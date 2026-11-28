@@ -113,6 +113,8 @@ export function ChartPage() {
   }, [markets.data, config.data])
 
   const symbol = symbolSel || symbolOptions[0] || 'BTCUSD'
+  const comparisonActive = Boolean(comparisonId && view === 'single')
+  const displayedBook = comparisonActive ? 'shadow' : journalBook
   const comparisons = useQuery({
     queryKey: ['chart-cohorts', symbol, tf],
     queryFn: () => api.chartCohorts(symbol, tf),
@@ -149,7 +151,7 @@ export function ChartPage() {
     [symbolPositions, positionId, tf],
   )
   // the scanner that opened the position is always overlaid while that position is on screen
-  const autoScannerId = position?.scannerId ?? null
+  const autoScannerId = comparisonActive ? null : (position?.scannerId ?? null)
   const heldScanner = useMemo(
     () => (scanners.data ?? []).find((s) => s.id === autoScannerId && s.status === 'ok'),
     [autoScannerId, scanners.data],
@@ -240,8 +242,8 @@ export function ChartPage() {
   const peakR = position?.peakR ?? null
 
   const positionLevels = useMemo(
-    () => (showPosition && position ? positionOverlay(position, peakR) : null),
-    [showPosition, position, peakR],
+    () => (showPosition && position && !comparisonActive ? positionOverlay(position, peakR) : null),
+    [showPosition, position, peakR, comparisonActive],
   )
 
   const [allSignalFrames, setAllSignalFrames] = useState(false)
@@ -262,11 +264,12 @@ export function ChartPage() {
   const tradeFrom =
     tradeDays === 'all' ? undefined : Math.floor(now / 86400000) * 86400000 - Number(tradeDays) * 86400000
   const journalQuery = {
-    book: journalBook,
+    book: displayedBook,
+    scanner: comparisonActive ? comparisonId : undefined,
     symbol,
     tf: view === 'frames' ? undefined : tf,
     status: 'closed',
-    scope: 'all',
+    scope: comparisonActive ? 'plans' : 'all',
     history: 'all',
     dateBy: 'exit',
     sort: 'newest',
@@ -302,16 +305,30 @@ export function ChartPage() {
   )
   const marksByFrame = useMemo(() => {
     const build = (frame: string) => [
-      ...decisionMarks((signals.data ?? []).filter((s) => allSignalFrames || s.tf === frame)),
+      ...decisionMarks(
+        comparisonActive ? [] : (signals.data ?? []).filter((s) => allSignalFrames || s.tf === frame),
+      ),
       ...(showClosed ? botTradeMarks(tradeRows.filter((r) => r.tf === frame)) : []),
-      ...(showAuthors ? authorTradeMarks(shownLedgers.filter((l) => l.tf === frame)) : []),
+      ...(showAuthors && !comparisonActive
+        ? authorTradeMarks(shownLedgers.filter((l) => l.tf === frame))
+        : []),
     ]
     return Object.fromEntries([...new Set([tf, ...frames])].map((frame) => [frame, build(frame)]))
-  }, [signals.data, allSignalFrames, showClosed, tradeRows, showAuthors, shownLedgers, frames, tf])
+  }, [
+    signals.data,
+    allSignalFrames,
+    showClosed,
+    tradeRows,
+    showAuthors,
+    shownLedgers,
+    frames,
+    tf,
+    comparisonActive,
+  ])
   const marks = marksByFrame[tf] ?? []
 
   const positionBadge =
-    showPosition && position ? (
+    showPosition && position && !comparisonActive ? (
       <details className="panel chart-position-summary">
         <summary>
           <strong>
@@ -591,7 +608,8 @@ export function ChartPage() {
             <select
               className="select"
               aria-label="Chart trade book"
-              value={journalBook}
+              value={displayedBook}
+              disabled={comparisonActive}
               onChange={(e) => setJournalBook(e.target.value as 'paper' | 'shadow')}
             >
               <option value="paper">Paper</option>
@@ -613,7 +631,8 @@ export function ChartPage() {
           </label>
         </Toolbar>
         <p className="small muted">
-          {tradeRows.length} of {closedTrades.data?.pages[0]?.total ?? '…'} closed {journalBook} trades
+          {tradeRows.length} of {closedTrades.data?.pages[0]?.total ?? '…'} closed {displayedBook} trades
+          {comparisonActive ? ' for this exact cohort' : ''}
           loaded, including reset archives. B = bot entry · P = partial exit · X = final exit · A/x = author
           simulation. Click timeline marks for prices, fees, net R and exit reasons.
         </p>
@@ -718,20 +737,27 @@ export function ChartPage() {
           className="chart-side"
           pad={false}
         >
-          <QueryState
-            {...signals}
-            data={signals.data}
-            empty="No signals for this symbol."
-            hint="Pick another symbol or enable a scanner on it."
-            skeleton="cards"
-            skeletonRows={4}
-            onRetry={() => signals.refetch()}
-          >
-            {(d) => <AlertsFeed signals={d} limit={100} title="Recorded bot decisions" showActions />}
-          </QueryState>
+          {comparisonActive ? (
+            <p className="small muted">
+              This is a shadow research cohort. Its captured reader decisions are listed in the closed-bar
+              checks below; unrelated paper signals are excluded.
+            </p>
+          ) : (
+            <QueryState
+              {...signals}
+              data={signals.data}
+              empty="No signals for this symbol."
+              hint="Pick another symbol or enable a scanner on it."
+              skeleton="cards"
+              skeletonRows={4}
+              onRetry={() => signals.refetch()}
+            >
+              {(d) => <AlertsFeed signals={d} limit={100} title="Recorded bot decisions" showActions />}
+            </QueryState>
+          )}
         </Section>
       </div>
-      {showAuthors && (
+      {showAuthors && !comparisonActive && (
         <TradeComparisonPanel
           rows={tradeRows}
           ledgers={shownLedgers}

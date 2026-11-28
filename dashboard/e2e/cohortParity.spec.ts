@@ -63,10 +63,20 @@ test('candidate/control use their own frozen reader and durable window; wrong co
       ...Array.from({ length: 20 }, (_, i) => ({ ...bars[0], time: T + (200 + i) * M })),
     ]
     await page.route('**/api/candles?**', (r) => r.fulfill({ json: liveBars }))
+    await page.route('**/api/journal?**', (r) => {
+      const q = new URL(r.request().url()).searchParams
+      expect(q.get('book')).toBe('shadow')
+      expect(q.get('scanner')).toMatch(/^plan:fixture-/)
+      expect(q.get('scope')).toBe('plans')
+      return r.fulfill({ json: { rows: [], total: 0, limit: 200, offset: 0 } })
+    })
     await page.goto(`/chart?symbol=ETHUSD&tf=15m&cohort=${encodeURIComponent(candidate.id)}`)
     const picker = page.getByRole('combobox', { name: 'Shadow comparison cohort' }),
       panel = page.getByRole('region', { name: 'Chart versus bot signal checks' })
     await expect(picker).toHaveValue(candidate.id)
+    await expect(page.getByRole('combobox', { name: 'Chart trade book' })).toHaveValue('shadow')
+    await expect(page.getByRole('combobox', { name: 'Chart trade book' })).toBeDisabled()
+    await expect(page.getByText('Recorded bot decisions', { exact: true })).toHaveCount(0)
     await expect(panel).toContainText('Closed-bar plots, alerts and labels agree; bot signals shown', {
       timeout: 25000,
     })
