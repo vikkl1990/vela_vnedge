@@ -1,4 +1,4 @@
-import type { SignalReceipt, FillComparison } from '../../../shared/chartVerification'
+import type { SignalReceipt, FillComparison, ChartCohort } from '../../../shared/chartVerification'
 import type { ScannerContractDetail, ScannerReadiness } from '../../../shared/scannerContracts'
 import { fetchJournalCsv } from '../lib/journalExport'
 import type { ContributionDetail, Contributions } from './contributions'
@@ -140,6 +140,10 @@ const put = <T>(path: string, body: unknown) =>
 const del = <T>(path: string) => request<T>(path, { method: 'DELETE' })
 
 export const api = {
+  chartCohorts: (symbol: string, tf: string) =>
+    get<Array<ChartCohort & { id: string; label: string; role: string }>>(
+      `/chart/cohorts${qs({ symbol, tf })}`,
+    ),
   chartWindow: (id: string, symbol: string, tf: string, barTime: number) =>
     get<{ bars: Candle[] } | null>(
       `/scanners/${encodeURIComponent(id)}/chart-window${qs({ symbol, tf, barTime })}`,

@@ -1,3 +1,4 @@
+import {recordChartReceipt} from '../scanners/chartReceipts.ts';
 import type { AppConfig } from '../config.ts';
 import {solFilterPlan} from '../scanners/solMakerExperiment.ts';
 import {SETUP_LIFECYCLE,invalidatesSetup} from './setupLifecycle.ts';
@@ -141,6 +142,8 @@ export class PlanComparisons {
       const events=extractEvents(input.result.alerts,input.result.shapes,{...read.extract,drawn:input.result.labels,derived,sinceBarTime:input.since,drops})
         .filter(e=>e.kind!=='entry'||e.barTime>=input.bars.at(-1)!.time);
       this.remember(input,p);
+      recordChartReceipt(this.db,scannerId,p.symbol,p.tf,input.patched,p.reading??undefined,input.bars,input.result,events,
+        {planId:p.id,revision:p.revision,signature:p.signature,sourceScannerId:p.sourceScannerId,symbol:p.symbol,tf:p.tf});
       if(enabled)this.db.run('INSERT OR IGNORE INTO execution_plan_scans VALUES(?,?,?,?,?,?)',scannerId,input.bars.at(-1)!.time,input.at,events.filter(e=>e.kind==='entry').length,events.filter(e=>e.kind==='exit').length,JSON.stringify(drops));
       // Input studies already consume the normal source-event path. This receipt
       // exposes successful zero-signal runs without admitting the event twice.

@@ -1,3 +1,4 @@
+import type { ChartCohort } from '../../../../shared/chartVerification.ts'
 import type { ExitMode, ScannerStatus } from './common.ts'
 
 // ---------- Scanners ----------
@@ -179,6 +180,9 @@ export interface ScannerUpdate {
 }
 
 export interface ScannerSource {
+  name?: string
+  overlay?: boolean
+  cohort?: ChartCohort
   readingHash?: string
   inputs?: Record<string, number | string | boolean>
   timezone?: string

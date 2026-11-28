@@ -27,6 +27,7 @@ export const scriptContextKey = (script: ChartScript) =>
     script.inputs ?? {},
     script.timezone ?? 'UTC',
     script.readingHash ?? null,
+    script.cohort ?? null,
   ])
 
 /** Exclude forming-bar fills. A closing fill on the forming bar leaves a settled entry open. */
