@@ -1,4 +1,4 @@
-import type { ChartObservation } from '../../../shared/chartVerification'
+import { chartWindowKey, type ChartCohort, type ChartObservation } from '../../../shared/chartVerification'
 import type { IndicatorHandle, ScriptRun, TimelineMark, Vela as VelaType } from '@luxalgo/vela'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
@@ -15,6 +15,7 @@ import { venueSymbol, type ChartVenue } from './venues'
 import { POSITION_LEVELS, positionLevelsIndicator, type PositionOverlay } from './positionOverlay'
 
 export interface ChartScript {
+  cohort?: ChartCohort
   /** Stable id, e.g. scanner id. */
   id: string
   title: string
@@ -160,7 +161,7 @@ export function VelaChart({
     const collect = (run: ScriptRun) => {
       if (!cbRef.current.captureLedger || cancelled) return
       const script = scriptsRef.current.find((s) => `vn:${s.id}` === run.id)
-      if (!script) return
+      if (!script || script.cohort) return
       const contextKey = scriptContextKey(script)
       const handle = handlesRef.current.get(script.id)?.handle
       const expected = handle ? scriptInputs(handle.inputs, script.inputs) : {}
@@ -321,6 +322,7 @@ export function VelaChart({
                 market = { ...marketRef.current },
                 context = scriptContextKey(script)
               const time = run.forming ? run.time - tfMs(market.tf) : run.time
+              let checkedTime = time
               const inputHistory = history(run.id, time)
               const handle = handlesRef.current.get(script.id)?.handle
               const expected = handle ? scriptInputs(handle.inputs, script.inputs) : {}
@@ -332,6 +334,7 @@ export function VelaChart({
                 )
               cbRef.current.onSignalCheck?.({
                 scannerId: script.id,
+                cohort: script.cohort,
                 symbol: market.symbol,
                 tf: market.tf,
                 barTime: time,
@@ -355,31 +358,39 @@ export function VelaChart({
                 // Resolve the exact server window independently of chart zoom/backfill.
                 // This is a read-only chart-engine diagnostic, not a journal replay.
                 let receipt = await api.chartReceipt(script.id, market.symbol, market.tf).catch(() => null)
-                for (let attempt = 0; attempt < 5 && receipt?.barTime !== time; attempt++) {
+                for (
+                  let attempt = 0;
+                  attempt < 5 && (!receipt?.barTime || (!script.cohort && receipt.barTime !== time));
+                  attempt++
+                ) {
                   if (cancelled || epoch !== generation || signalRequests.get(run.id) !== ticket) return null
                   await new Promise((resolve) => setTimeout(resolve, 3000))
                   receipt = await api.chartReceipt(script.id, market.symbol, market.tf).catch(() => null)
                 }
-                if (!receipt || receipt.barTime !== time || receipt.bars > 4000) return null
-                const windowKey = JSON.stringify([
-                  market.symbol,
-                  market.tf,
-                  receipt.historyFrom,
-                  time,
-                  receipt.bars,
-                ])
+                if (
+                  !receipt?.barTime ||
+                  receipt.barTime > time ||
+                  (!script.cohort && receipt.barTime !== time) ||
+                  receipt.bars > 4000
+                )
+                  return null
+                checkedTime = receipt.barTime
+                const windowKey = chartWindowKey(receipt)
                 let loading = verificationHistory.get(windowKey)
                 if (!loading) {
                   if (verificationHistory.size >= 4) verificationHistory.clear()
-                  loading = api.chartWindow(script.id, market.symbol, market.tf, time).then((window) => {
-                    if (!window) throw new Error('Captured scanner inputs unavailable; wait for a fresh scan')
-                    return window.bars
-                  })
+                  loading = api
+                    .chartWindow(script.id, market.symbol, market.tf, checkedTime)
+                    .then((window) => {
+                      if (!Array.isArray(window?.bars))
+                        throw new Error('Captured scanner inputs unavailable; wait for a fresh scan')
+                      return window.bars
+                    })
                   verificationHistory.set(windowKey, loading)
                   void loading.catch(() => verificationHistory.delete(windowKey))
                 }
                 const bars = await loading
-                return verifyClosed(run.id, time, actual, bars)
+                return verifyClosed(run.id, checkedTime, actual, bars)
               })()
                 .catch(() => null)
                 .then(async (proof) => {
@@ -399,7 +410,7 @@ export function VelaChart({
                     return
                   const rawValues = Object.entries(snapshot.plots).filter(([key]) => !key.startsWith('__'))
                   const values = rawValues.slice(0, 512).map(([key, points]) => {
-                    const value = points.findLast((p) => p.time === time)?.value
+                    const value = points.findLast((p) => p.time === checkedTime)?.value
                     return [
                       key,
                       typeof value === 'boolean'
@@ -411,9 +422,10 @@ export function VelaChart({
                   })
                   cbRef.current.onSignalCheck?.({
                     scannerId: script.id,
+                    cohort: script.cohort,
                     symbol: market.symbol,
                     tf: market.tf,
-                    barTime: time,
+                    barTime: checkedTime,
                     sourceHash: script.sourceHash ?? null,
                     historyFrom: proof?.history.from ?? firstBar(run.id),
                     signalMetadata: proof?.signalMetadata,

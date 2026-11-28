@@ -178,6 +178,14 @@ export function ExecutionPlans() {
                             (p) => p.enabled && p.id === c.id && p.signature === c.signature,
                           ) && ' · previous cohort'}
                         </div>
+                        {c.readingVersion && (
+                          <Link
+                            className="btn btn-xs"
+                            to={`/chart?symbol=${encodeURIComponent(c.symbol)}&tf=${encodeURIComponent(c.tf)}&cohort=${encodeURIComponent(`plan:${c.id}:v${c.revision}:${c.signature}`)}`}
+                          >
+                            Chart this reader / cohort
+                          </Link>
+                        )}
                       </td>
                       <td>
                         {c.signals} → {c.placed} → {c.filled} → {c.closed}

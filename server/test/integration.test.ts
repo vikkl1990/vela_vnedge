@@ -379,6 +379,27 @@ test('ops endpoints: backup on demand, alerts status, metrics JSON, log rotation
   assert.ok(h.body.ops.log.file.endsWith('vnedge.log'));
 });
 
+test('cohort chart source, receipts and exact windows are authenticated read-only surfaces',async()=>{
+ const {planSnapshot,planScannerId}=await import('../src/paper/executionPlans.ts');
+ const {sourceHash}=await import('../src/paper/fingerprint.ts');
+ const {recordChartReceipt}=await import('../src/scanners/chartReceipts.ts');
+ const {chartCohort}=await import('../src/api/chartSubjects.ts');
+ const before=JSON.stringify(app.config.get()),positions=app.db.get<any>('SELECT count(*) n FROM positions')!.n,orders=app.db.get<any>('SELECT count(*) n FROM orders')!.n;
+ const p=planSnapshot(app.config.get(),{id:'api-chart-fixture',revision:1,enabled:true,scannerId:'tiny',symbol:'BTCUSD',tf:'5m',variant:'current',referenceEquity:1000,readingOverride:{version:1,reader:2,invert:true}},sourceHash(PINE)),id=planScannerId(p);
+ app.db.run('INSERT INTO execution_plan_cohorts VALUES(?,?,?,?,?,?,?,?)',id,p.id,p.revision,p.signature,p.symbol,p.tf,NOW,JSON.stringify(p));
+ const bars=[{time:T0-TF,open:100,high:102,low:98,close:101,volume:100}];
+ recordChartReceipt(app.db,id,p.symbol,p.tf,PINE,p.reading??undefined,bars,{id:1,ok:true,ms:1,bars:1,lastBarTime:T0-TF,warnings:0,alerts:[],labels:[],plots:[],shapes:[]},[],chartCohort(p));
+ const prefix='/api/scanners/'+encodeURIComponent(id),paths=['/api/chart/cohorts?symbol=BTCUSD&tf=5m',prefix+'/source',prefix+'/chart-receipt?symbol=BTCUSD&tf=5m',prefix+`/chart-window?symbol=BTCUSD&tf=5m&barTime=${T0-TF}`];
+ for(const path of paths){assert.equal((await fetch(base+path)).status,401);assert.equal((await getJson(path)).status,200);}
+ const source=await getJson(prefix+'/source'),receipt=await getJson(paths[2]),window=await getJson(paths[3]);
+ assert.deepEqual(source.body.cohort,receipt.body.cohort);assert.equal(source.body.readingHash,receipt.body.readingHash);assert.deepEqual(window.body.bars,bars);
+ assert.equal((await getJson(prefix+'/chart-window?barTime=NaN')).status,400);
+ assert.equal((await getJson(prefix+`/chart-window?symbol=BTCUSD&tf=5m&barTime=${T0-2*TF}`)).status,410);
+ assert.equal((await getJson('/api/scanners/plan%3Aunknown/source')).status,409);
+ assert.equal((await getJson(paths[0],{method:'POST'})).status,404);
+ assert.equal(JSON.stringify(app.config.get()),before);assert.equal(app.db.get<any>('SELECT count(*) n FROM positions')!.n,positions);assert.equal(app.db.get<any>('SELECT count(*) n FROM orders')!.n,orders);
+});
+
 after(async () => {
   api.close();
   const r = await app.ops.shutdown(() => app.stop());

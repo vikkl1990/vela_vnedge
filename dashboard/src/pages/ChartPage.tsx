@@ -1,7 +1,7 @@
 import type { ChartObservation } from '../../../shared/chartVerification'
 import { SignalChecks } from '../chart/SignalChecks'
 import type { ScriptRun } from '@luxalgo/vela'
-import { useInfiniteQuery, useQueries } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
@@ -40,6 +40,7 @@ export function ChartPage() {
   const config = useConfig()
   const scanners = useScannerIndex()
   const [params, setParams] = useSearchParams()
+  const comparisonId = params.get('cohort') ?? ''
 
   const [symbolSel, setSymbol] = useState<string>(() => {
     if (params.get('symbol')) return params.get('symbol')!
@@ -61,6 +62,7 @@ export function ChartPage() {
   })
   // single chart or several timeframes side by side (decision 97), remembered with the symbol
   const [view, setView] = useState<'single' | 'frames'>(() => {
+    if (params.get('cohort')) return 'single'
     try {
       return JSON.parse(localStorage.getItem(LS_KEY) ?? '{}').view === 'frames' ? 'frames' : 'single'
     } catch {
@@ -111,6 +113,14 @@ export function ChartPage() {
   }, [markets.data, config.data])
 
   const symbol = symbolSel || symbolOptions[0] || 'BTCUSD'
+  const comparisonActive = Boolean(comparisonId && view === 'single')
+  const displayedBook = comparisonActive ? 'shadow' : journalBook
+  const comparisons = useQuery({
+    queryKey: ['chart-cohorts', symbol, tf],
+    queryFn: () => api.chartCohorts(symbol, tf),
+    staleTime: 30000,
+  })
+  const comparisonOptions = Array.isArray(comparisons.data) ? comparisons.data : []
   useEffect(() => {
     try {
       localStorage.setItem(LS_KEY, JSON.stringify({ symbol, tf, view, frames }))
@@ -141,7 +151,7 @@ export function ChartPage() {
     [symbolPositions, positionId, tf],
   )
   // the scanner that opened the position is always overlaid while that position is on screen
-  const autoScannerId = position?.scannerId ?? null
+  const autoScannerId = comparisonActive ? null : (position?.scannerId ?? null)
   const heldScanner = useMemo(
     () => (scanners.data ?? []).find((s) => s.id === autoScannerId && s.status === 'ok'),
     [autoScannerId, scanners.data],
@@ -162,8 +172,9 @@ export function ChartPage() {
     const ids = enabledScanners.filter((s) => shownSelection.includes(s.name)).map((s) => s.id)
     if (heldScanner && !ids.includes(heldScanner.id)) ids.push(heldScanner.id)
     for (const s of addedScanners) if (!ids.includes(s.id)) ids.push(s.id)
+    if (comparisonId && view === 'single' && !ids.includes(comparisonId)) ids.push(comparisonId)
     return ids
-  }, [enabledScanners, shownSelection, addedScanners, heldScanner])
+  }, [enabledScanners, shownSelection, addedScanners, heldScanner, comparisonId, view])
 
   const recordSignalCheck = (o: ChartObservation) =>
     setSignalChecks((prev) =>
@@ -208,12 +219,17 @@ export function ChartPage() {
     selectedIds.forEach((id, i) => {
       const src = sources[i]?.data
       const sc = (scanners.data ?? []).find((s) => s.id === id)
-      if (src?.patched && sc)
+      if (
+        src?.patched &&
+        (sc || src.cohort) &&
+        (!src.cohort || (src.cohort.symbol === symbol && src.cohort.tf === tf))
+      )
         out.push({
           id,
-          title: sc.name,
+          title: src.cohort ? (src.name ?? id) : sc!.name,
           source: src.patched,
-          overlay: sc.overlay,
+          overlay: src.overlay ?? sc?.overlay,
+          cohort: src.cohort,
           inputs: src.inputs,
           sourceHash: src.sourceHash,
           readingHash: src.readingHash,
@@ -221,13 +237,13 @@ export function ChartPage() {
         })
     })
     return out
-  }, [selectedIds, sources, scanners.data])
+  }, [selectedIds, sources, scanners.data, symbol, tf])
 
   const peakR = position?.peakR ?? null
 
   const positionLevels = useMemo(
-    () => (showPosition && position ? positionOverlay(position, peakR) : null),
-    [showPosition, position, peakR],
+    () => (showPosition && position && !comparisonActive ? positionOverlay(position, peakR) : null),
+    [showPosition, position, peakR, comparisonActive],
   )
 
   const [allSignalFrames, setAllSignalFrames] = useState(false)
@@ -248,11 +264,12 @@ export function ChartPage() {
   const tradeFrom =
     tradeDays === 'all' ? undefined : Math.floor(now / 86400000) * 86400000 - Number(tradeDays) * 86400000
   const journalQuery = {
-    book: journalBook,
+    book: displayedBook,
+    scanner: comparisonActive ? comparisonId : undefined,
     symbol,
     tf: view === 'frames' ? undefined : tf,
     status: 'closed',
-    scope: 'all',
+    scope: comparisonActive ? 'plans' : 'all',
     history: 'all',
     dateBy: 'exit',
     sort: 'newest',
@@ -288,16 +305,30 @@ export function ChartPage() {
   )
   const marksByFrame = useMemo(() => {
     const build = (frame: string) => [
-      ...decisionMarks((signals.data ?? []).filter((s) => allSignalFrames || s.tf === frame)),
+      ...decisionMarks(
+        comparisonActive ? [] : (signals.data ?? []).filter((s) => allSignalFrames || s.tf === frame),
+      ),
       ...(showClosed ? botTradeMarks(tradeRows.filter((r) => r.tf === frame)) : []),
-      ...(showAuthors ? authorTradeMarks(shownLedgers.filter((l) => l.tf === frame)) : []),
+      ...(showAuthors && !comparisonActive
+        ? authorTradeMarks(shownLedgers.filter((l) => l.tf === frame))
+        : []),
     ]
     return Object.fromEntries([...new Set([tf, ...frames])].map((frame) => [frame, build(frame)]))
-  }, [signals.data, allSignalFrames, showClosed, tradeRows, showAuthors, shownLedgers, frames, tf])
+  }, [
+    signals.data,
+    allSignalFrames,
+    showClosed,
+    tradeRows,
+    showAuthors,
+    shownLedgers,
+    frames,
+    tf,
+    comparisonActive,
+  ])
   const marks = marksByFrame[tf] ?? []
 
   const positionBadge =
-    showPosition && position ? (
+    showPosition && position && !comparisonActive ? (
       <details className="panel chart-position-summary">
         <summary>
           <strong>
@@ -577,7 +608,8 @@ export function ChartPage() {
             <select
               className="select"
               aria-label="Chart trade book"
-              value={journalBook}
+              value={displayedBook}
+              disabled={comparisonActive}
               onChange={(e) => setJournalBook(e.target.value as 'paper' | 'shadow')}
             >
               <option value="paper">Paper</option>
@@ -599,7 +631,8 @@ export function ChartPage() {
           </label>
         </Toolbar>
         <p className="small muted">
-          {tradeRows.length} of {closedTrades.data?.pages[0]?.total ?? '…'} closed {journalBook} trades
+          {tradeRows.length} of {closedTrades.data?.pages[0]?.total ?? '…'} closed {displayedBook} trades
+          {comparisonActive ? ' for this exact cohort' : ''}
           loaded, including reset archives. B = bot entry · P = partial exit · X = final exit · A/x = author
           simulation. Click timeline marks for prices, fees, net R and exit reasons.
         </p>
@@ -704,28 +737,84 @@ export function ChartPage() {
           className="chart-side"
           pad={false}
         >
-          <QueryState
-            {...signals}
-            data={signals.data}
-            empty="No signals for this symbol."
-            hint="Pick another symbol or enable a scanner on it."
-            skeleton="cards"
-            skeletonRows={4}
-            onRetry={() => signals.refetch()}
-          >
-            {(d) => <AlertsFeed signals={d} limit={100} title="Recorded bot decisions" showActions />}
-          </QueryState>
+          {comparisonActive ? (
+            <p className="small muted">
+              This is a shadow research cohort. Its captured reader decisions are listed in the closed-bar
+              checks below; unrelated paper signals are excluded.
+            </p>
+          ) : (
+            <QueryState
+              {...signals}
+              data={signals.data}
+              empty="No signals for this symbol."
+              hint="Pick another symbol or enable a scanner on it."
+              skeleton="cards"
+              skeletonRows={4}
+              onRetry={() => signals.refetch()}
+            >
+              {(d) => <AlertsFeed signals={d} limit={100} title="Recorded bot decisions" showActions />}
+            </QueryState>
+          )}
         </Section>
       </div>
-      {showAuthors && (
+      {showAuthors && !comparisonActive && (
         <TradeComparisonPanel
           rows={tradeRows}
           ledgers={shownLedgers}
-          selectedCount={scripts.length}
+          selectedCount={scripts.filter((s) => !s.cohort).length}
           loading={closedTrades.isLoading}
           error={closedTrades.error?.message}
         />
       )}
+      <Section title="Shadow reader comparison">
+        <label className="chart-comparison-picker">
+          <span>Captured reader / cohort</span>
+          <select
+            className="select"
+            aria-label="Shadow comparison cohort"
+            value={comparisonId}
+            onChange={(e) => {
+              const p = new URLSearchParams(params)
+              if (e.target.value) p.set('cohort', e.target.value)
+              else p.delete('cohort')
+              setParams(p, { replace: true })
+              setView('single')
+            }}
+          >
+            <option value="">No comparison selected</option>
+            {comparisonId && !comparisonOptions.some((p) => p.id === comparisonId) && (
+              <option value={comparisonId}>{comparisonId}</option>
+            )}
+            {comparisonOptions.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.role} · {p.label} · v{p.revision} · {p.signature}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="small muted">
+          Select a recorded cohort for this market and timeframe. Its frozen reader, source and inputs are
+          used; the check is dated to its last captured closed bar. Signals shown are that reader’s server
+          decisions. This does not create trades or promotion evidence.
+        </p>
+        {comparisons.isError && <p className="loss">Comparison list unavailable.</p>}
+        {comparisonId && view !== 'single' && (
+          <p className="loss">Select Single view to inspect the comparison’s exact market and timeframe.</p>
+        )}
+        {comparisonId && sources.find((_, i) => selectedIds[i] === comparisonId)?.isError && (
+          <p className="loss">
+            Comparison source unavailable or changed; the base reader is not substituted.
+          </p>
+        )}
+        {comparisonId &&
+          sources.some(
+            (s) => s.data?.cohort && (s.data.cohort.symbol !== symbol || s.data.cohort.tf !== tf),
+          ) && (
+            <p className="loss">
+              Selected cohort belongs to another market or timeframe. Choose a matching cohort.
+            </p>
+          )}
+      </Section>
       <SignalChecks
         observations={Object.values(signalChecks).filter(
           (o) =>

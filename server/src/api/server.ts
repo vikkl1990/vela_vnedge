@@ -1,5 +1,6 @@
+import {chartSource,chartCohorts} from './chartSubjects.ts';
 import {fillComparison} from './fillComparison.ts';
-import {chartReceipt,chartReadingHash,chartWindow} from '../scanners/chartReceipts.ts';
+import {chartReceipt,chartWindow} from '../scanners/chartReceipts.ts';
 import {gatedSignalPage} from '../evidence/gatedSignals.ts';
 import {positionsHealthReader} from './positionsHealth.ts';
 import {paperPositionViews} from './paperPositions.ts';
@@ -395,20 +396,26 @@ export class ApiServer {
       catch (error) { throw new HttpError(409, (error as Error).message); }
     });
     this.add('GET','/api/scanners/:id/chart-receipt',(_r,_s,p,url)=>{
-      if(!a.registry.get(p.id))throw new HttpError(404,'unknown scanner');
+      if(!a.registry.get(p.id)&&!a.db.get("SELECT 1 FROM execution_plan_cohorts WHERE scanner_id=?",p.id))throw new HttpError(404,'unknown scanner or cohort');
       return chartReceipt(a.db,p.id,url.searchParams.get('symbol')??'',url.searchParams.get('tf')??'');
     });
     this.add('GET','/api/scanners/:id/chart-window',(_r,_s,p,url)=>{
-      if(!a.registry.get(p.id))throw new HttpError(404,'unknown scanner');
+      if(!a.registry.get(p.id)&&!a.db.get("SELECT 1 FROM execution_plan_cohorts WHERE scanner_id=?",p.id))throw new HttpError(404,'unknown scanner or cohort');
       const at=Number(url.searchParams.get('barTime'));
       if(!Number.isSafeInteger(at)||at<=0)throw new HttpError(400,'Invalid closed bar');
-      return chartWindow(a.db,p.id,url.searchParams.get('symbol')??'',url.searchParams.get('tf')??'',at);
+      const window=chartWindow(a.db,p.id,url.searchParams.get('symbol')??'',url.searchParams.get('tf')??'',at);
+      if(!window)throw new HttpError(410,'Captured scanner inputs unavailable; no history reconstructed');
+      return window;
     });
     this.add('GET','/api/positions/:id/fill-comparison',(_r,_s,p)=>{
       const id=Number(p.id);if(!Number.isSafeInteger(id)||id<1)throw new HttpError(400,'Invalid position');
       const result=fillComparison(a.db,id);if(!result)throw new HttpError(404,'No such position');return result;
     });
-    this.add('GET', '/api/scanners/:id/source', (_r, _s, p) => { const s = a.registry.get(p.id); if (!s) throw new HttpError(404, 'unknown scanner'); const read = a.config.get().scanners[p.id]; return { id: s.id, name: s.name, source: s.source, patched: s.patched, patches: s.patches, sourceHash: sourceHash(s.patched), readingHash:chartReadingHash(s.id,read), inputs: read?.inputs ?? {}, timezone: read?.timezone ?? 'UTC' }; });
+    this.add('GET','/api/chart/cohorts',(_r,_s,_p,url)=>chartCohorts(a.db,url.searchParams.get('symbol')??'',url.searchParams.get('tf')??''));
+    this.add('GET','/api/scanners/:id/source',(_r,_s,p)=>{
+      if(!p.id.startsWith('plan:')&&!a.registry.get(p.id))throw new HttpError(404,'unknown scanner');
+      try{return chartSource(a.db,a.registry,a.config.get(),p.id);}catch(e){throw new HttpError(409,(e as Error).message);}
+    });
     this.add('GET', '/api/scanners/:id/overlay', (_r, _s, p, url) => {
       const symbol = url.searchParams.get('symbol') ?? a.scanners.symbolsFor(p.id)[0];
       const tf = url.searchParams.get('tf') ?? a.scanners.timeframesFor(p.id)[0];

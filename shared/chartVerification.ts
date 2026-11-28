@@ -1,5 +1,9 @@
 import type {ChartChannels} from './chartChannels.ts';
+export interface ChartCohort {planId:string;revision:number;signature:string;sourceScannerId:string;symbol:string;tf:string}
+export const validChartCohort=(c:ChartCohort)=>[c.planId,c.signature,c.sourceScannerId,c.symbol,c.tf].every(v=>typeof v==='string'&&v.length>0)&&Number.isSafeInteger(c.revision)&&c.revision>0;
+export const chartCohortKey=(c:ChartCohort|undefined)=>c?JSON.stringify([c.planId,c.revision,c.signature,c.sourceScannerId,c.symbol,c.tf]):null;
 export interface SignalReceipt {
+ cohort?:ChartCohort;
  scannerId:string;symbol:string;tf:string;barTime:number;at:number;sourceHash:string|null;
  inputs:Record<string,number|string|boolean>;timezone:string;historyFrom:number;bars:number;historyHash?:string;
  candle:{time:number;open:number;high:number;low:number;close:number;volume:number};
@@ -8,9 +12,12 @@ export interface SignalReceipt {
  signalCoverage:'shape'|'outputs-only';truncated:boolean;signalMetadata?:string;readingHash?:string;channels?:ChartChannels;
 }
 export interface ChartObservation {
+ cohort?:ChartCohort;
  scannerId:string;symbol:string;tf:string;barTime:number;sourceHash:string|null;historyFrom:number|null;
  inputs:Record<string,number|string|boolean>;inputsChanged:boolean;timezone:string;values:Record<string,number|null>;complete:boolean;historyHash?:string;historyBars?:number;valuesTruncated?:boolean;signalMetadata?:string;readingHash?:string;channels?:ChartChannels;
 }
+/** Cache identity includes candle content, not just its geometry. */
+export const chartWindowKey=(r:SignalReceipt)=>JSON.stringify([r.symbol,r.tf,r.historyFrom,r.barTime,r.bars,r.historyHash??null]);
 /** Canonical primary closed-bar inputs. Both runtimes hash these bytes with SHA-256.
  * Deliberately excludes the forming bar and non-OHLCV provider metadata. Diagnostic only. */
 export function chartHistoryText(bars:readonly {time:number;open:number;high:number;low:number;close:number;volume?:number}[],through:number){
@@ -18,6 +25,7 @@ export function chartHistoryText(bars:readonly {time:number;open:number;high:num
 }
 export function compareChart(o:ChartObservation,r:SignalReceipt|null){
  if(!r||r.barTime!==o.barTime)return {status:'Waiting for matching server bar',differences:[] as string[],comparable:false};
+ if((o.cohort&&(!validChartCohort(o.cohort)||o.cohort.symbol!==o.symbol||o.cohort.tf!==o.tf))||(r.cohort&&!validChartCohort(r.cohort))||chartCohortKey(o.cohort)!==chartCohortKey(r.cohort))return {status:'Comparison cohort differs or is unverified',differences:[],comparable:false};
  const inputs=(v:Record<string,number|string|boolean>)=>JSON.stringify(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)));
  if(o.symbol!==r.symbol||o.tf!==r.tf||o.scannerId!==r.scannerId||inputs(o.inputs)!==inputs(r.inputs)||!o.complete||o.inputsChanged||!o.sourceHash||o.sourceHash!==r.sourceHash||o.timezone!==r.timezone)
   return {status:'Source, inputs or execution context differs',differences:[],comparable:false};
