@@ -1,5 +1,6 @@
 import {fillComparison} from './fillComparison.ts';
 import {costRuleRatio,feeInR} from '../paper/logic.ts';
+import {scannerEntryConfig} from '../paper/entryProtection.ts';
 import {chartReceipt} from '../scanners/chartReceipts.ts';
 import {parseObservation,ParityInputError,recordParity,parityReport} from '../scanners/chartParity.ts';
 import {gatedSignalPage} from '../evidence/gatedSignals.ts';
@@ -441,7 +442,7 @@ export class ApiServer {
           : { ...r, price: r.price ?? p.entryPrice, sl: r.sl ?? p.slOriginal ?? p.sl, tp: r.tp?.length ? r.tp : p.tp, levelsSource: r.levelsSource ?? p.levelsSource, derived: true };
         if (row.kind !== 'entry') return row;
         // S5: fees in R by the cost rule's arithmetic, under the position's bound fees when it has one
-        const cfg = p?.policy?.paper ?? current;
+        const cfg = p?.policy?.paper ?? scannerEntryConfig(current, a.config.get().scanners[row.scannerId], row.tf);
         const ratio = costRuleRatio(cfg, row.symbol);
         return { ...row, feeR: feeInR(row.price ?? 0, row.sl, cfg), feeRLimit: ratio > 0 ? 1 / ratio : null };
       });

@@ -8,6 +8,8 @@ export function protectEntry(ev: ScanEvent, mode?: EntryProtection): ScanEvent {
 }
 
 export function scannerEntryConfig(paper:PaperConfig, scanner:Partial<ScannerConfig>|undefined, tf:string):PaperConfig {
+  // decision 344: a scanner may set its own cost rule; a per-market override still wins (costRuleRatio)
+  if(scanner?.minRiskFeeRatio!==undefined&&scanner.minRiskFeeRatio!==paper.minRiskFeeRatio)paper={...paper,minRiskFeeRatio:scanner.minRiskFeeRatio};
   if(scanner?.entryExecution==='market')return {...paper,limitEntry:undefined};
   const le=scanner?.entryLimit;
   if(!le?.tfs.includes(tf))return paper;

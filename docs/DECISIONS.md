@@ -8756,3 +8756,34 @@ trend gate, followed and faded, spread and the stop charge paid: 1,691 candidate
 Twelve candidates pass when pooled; none clears a Deflated Sharpe of 95% against the best of 1,691 skill-less tries
 (per-trade Sharpe 0.378). The best, Elliott Wave faded (+0.57R on 34 trades, 3 of 3 markets), reaches 67% — too few
 trades to tell from luck. No scanner is added; the live set stays as decision 340 left it.
+
+## 344. The cost rule per scanner: 12× for Breakout Retest and 8AM 1h; Monte Carlo 1h off (28 November 2026)
+
+**Why.** "Scanners are not firing." They were: 511 entry signals in 30 hours, 20 opened. About 75% were refused by the
+cost rule (a stop of at least 16 round trips of cost, `paper.minRiskFeeRatio`) and 15% by the trend gate. The
+backtests that kept the live cells (decision 340) applied the same 16×, so the account trades as validated; the
+question was whether a looser rule earns more.
+
+**Test.** The live cells over the same windows at 16× (current), 12× and 8×, spread and the stop charge paid
+(`data/reports/cost-*.jsonl`, trade totals in R):
+
+| cell | 16× n / R per trade / total | 12× | 8× |
+|---|---|---|---|
+| ATR Trailing 5m | 137 / +0.159 / 22 | 228 / +0.063 / 14 | 433 / −0.016 / −7 |
+| Trend Pulse 5m | 156 / +0.167 / 26 | 261 / +0.056 / 15 | 449 / −0.050 / −22 |
+| Breakout Retest 5m | 432 / +0.174 / 75 | 731 / +0.155 / 113 | 1,316 / +0.036 / 48 |
+| RSI Ladder 5m | 151 / +0.129 / 20 | 227 / +0.095 / 22 | 368 / −0.017 / −6 |
+| 8AM 1h | 256 / +0.152 / 39 | 314 / +0.161 / 50 | 367 / +0.128 / 47 |
+| Monte Carlo 1h | 136 / −0.027 / −4 | 199 / −0.111 / −22 | 259 / −0.118 / −31 |
+| BOS 1h | 73 / +0.287 / 21 | 168 / +0.085 / 14 | 274 / +0.036 / 10 |
+| BOS 4h | 270 / +0.159 / 43 | 282 / +0.150 / 42 | 284 / +0.142 / 40 |
+
+8× loses (79R against 242R). A fleet-wide 12× is level in total (249R) at a much lower R per trade. Two cells gain at
+12× and keep it in the held-out third: Breakout Retest 68R against 51R (worst-market drawdown 6.8 → 11.1R), 8AM 1h
+52R against 40R. Monte Carlo 1h, kept under edge watch by decision 340, now loses at every ratio (PSR 40%).
+
+**What.** `scanners.<id>.minRiskFeeRatio` (`config.ts`, applied in `scannerEntryConfig`, so the live engine, trade
+policies, execution plans and cached backtests all read it; a `minRiskFeeRatioBySymbol` entry still wins). Set to 12
+for `breakout-retest-signals` and `8am-1h-range-breaks`; the fleet stays at 16. `predictive-monte-carlo-engine` is
+disabled. The paper screen's cost variants override a scanner's own ratio, so 8×/12×/16× comparisons stay honest.
+Expected from the backtest: about +53R over the same window (242 → ~295R: +38 Breakout Retest, +11 8AM, +4 without Monte Carlo), roughly 60% more Breakout Retest trades.

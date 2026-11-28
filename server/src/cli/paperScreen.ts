@@ -159,7 +159,8 @@ async function screen(s: ReturnType<ScannerRegistry['runnable']>[number], symbol
     // LATE=1: every policy again with each entry taken one bar later — how fast the edge decays with entry delay
     const runs = WITH_LATE ? base.flatMap(r => [r, [`${r[0]}_late`, r[1], late(r[2])] as const]) : base;
     for (const [name, over, evs] of runs) {
-      const pcfg = { ...cfg, paper: { ...cfg.paper, ...over } };
+      // a policy that sets the cost rule sets it for this scanner too, over the scanner's own (decision 344)
+      const pcfg = { ...cfg, paper: { ...cfg.paper, ...over }, ...('minRiskFeeRatio' in over ? { scanners: { ...cfg.scanners, [s.id]: { ...cfg.scanners[s.id], minRiskFeeRatio: undefined } } } : {}) };
       const bt = runBacktest({ scannerId: s.id, scannerName: s.name, symbol, tf, bars: m.bars, events: structuredClone(evs),
         ...backtestPolicy(pcfg, s.id, tf, 'account', { executor: false, productFees: m.info.productFees }), exitMode: sc.exitMode, contractValue: m.info.contractValue, tickSize: m.info.tickSize, ...(spreads[symbol] ? { spreadPct: spreads[symbol] } : {}) });
       const all = stats(bt.trades), seg = [stats(bt.trades.filter(t => t.entryAt < mid)), stats(bt.trades.filter(t => t.entryAt >= mid && t.entryAt < trainEnd)), stats(bt.trades.filter(t => t.entryAt >= trainEnd))];

@@ -310,6 +310,11 @@ export interface ScannerConfig {
   entryExecution?: 'market';
   /** Scanner-specific passive entry; expiry is wall-clock minutes, not a whole signal candle. */
   entryLimit?: { tfs:string[]; atr:number; minutes:number };
+  /**
+   * This scanner's own `paper.minRiskFeeRatio` (decision 344): its entries need a stop of at least this many
+   * round trips of cost. `paper.minRiskFeeRatioBySymbol` still wins on a market that sets one. Unset: the fleet's.
+   */
+  minRiskFeeRatio?: number;
   /** Removed from the dashboard list (kept disabled); restorable. */
   hidden?: boolean;
   symbols: string[] | null;
@@ -824,6 +829,7 @@ export function validateConfig(c: AppConfig): string[] {
   const p = c.paper;
   if(p.entryBatchMs!==undefined&&(!Number.isInteger(p.entryBatchMs)||p.entryBatchMs<0||p.entryBatchMs>5000))errs.push('paper.entryBatchMs must be 0..5000 milliseconds');
   for (const [id,sc] of Object.entries(c.scanners??{})) if (sc.entryProtection !== undefined && !['atr','native'].includes(sc.entryProtection)) errs.push(`scanner ${id}: entryProtection must be atr|native`);
+  for (const [id,sc] of Object.entries(c.scanners??{})) if (sc.minRiskFeeRatio !== undefined && !(Number.isFinite(sc.minRiskFeeRatio) && sc.minRiskFeeRatio >= 0)) errs.push(`scanner ${id}: minRiskFeeRatio must be ≥ 0`);
   for (const [id,sc] of Object.entries(c.scanners??{})) if (sc.entryExecution !== undefined && (sc.entryExecution !== 'market' || sc.entryLimit)) errs.push(`scanner ${id}: entryExecution must be market without entryLimit`);
   for (const [id,sc] of Object.entries(c.scanners??{})) if (sc.entryLimit && (!Array.isArray(sc.entryLimit.tfs) || !sc.entryLimit.tfs.length || sc.entryLimit.tfs.some(tf=>!(tf in TF_SECONDS)) || !Number.isFinite(sc.entryLimit.atr) || sc.entryLimit.atr<0 || sc.entryLimit.atr>2 || !Number.isFinite(sc.entryLimit.minutes) || sc.entryLimit.minutes<1 || sc.entryLimit.minutes>240)) errs.push(`scanner ${id}: invalid entryLimit`);
   const fg = p.fundingGuard;
