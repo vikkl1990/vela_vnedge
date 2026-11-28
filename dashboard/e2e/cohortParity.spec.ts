@@ -56,7 +56,13 @@ test('candidate/control use their own frozen reader and durable window; wrong co
     await page.route('**/api/scanners/*/chart-window?**', (r) =>
       r.fulfill({ json: data.windows[subjectId(r.request().url())] }),
     )
-    await page.route('**/api/candles?**', (r) => r.fulfill({ json: bars }))
+    // The chart has advanced well past the saved cohort. Verification must use
+    // its captured bar and exact old window, rather than substituting live bars.
+    const liveBars = [
+      ...bars,
+      ...Array.from({ length: 20 }, (_, i) => ({ ...bars[0], time: T + (200 + i) * M })),
+    ]
+    await page.route('**/api/candles?**', (r) => r.fulfill({ json: liveBars }))
     await page.goto(`/chart?symbol=ETHUSD&tf=15m&cohort=${encodeURIComponent(candidate.id)}`)
     const picker = page.getByRole('combobox', { name: 'Shadow comparison cohort' }),
       panel = page.getByRole('region', { name: 'Chart versus bot signal checks' })
