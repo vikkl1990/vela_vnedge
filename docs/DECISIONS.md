@@ -8842,3 +8842,26 @@ holdout. Through the account's rules: 143R → 150R, max drawdown 17.9R → 18.9
 
 **What.** `trend-pulse` loses its own `trendGate: follow` / `trendGateTfs: [5m]`; the fleet gate (EMA200, 1h and 4h)
 is unchanged. Config backup `data/config.json.before-tpgate`.
+
+## 347. Gap audit; edge-watch baselines refreshed (29 November 2026)
+
+**Audit, by evidence.**
+1. *Selection luck is not ruled out.* Every live cell beats zero (PSR 91–100%, per-trade Sharpe 0.12–0.25), none
+   clears the library screen's luck benchmark (best of 1,691 skill-less candidates: 0.378). Supporting evidence is
+   breadth, not significance: the 5m cells are positive in 8–9 of 10 time blocks and 7–11 of 10–13 markets; 8AM 1h in
+   5 of 10 blocks and BOS 1h in 4 of 10. Five of six live scanners trade the inverted reading. Only live trades
+   settle it: 25 so far at +0.14R.
+2. *Uptime 83.8%* over 3.7 days (ops heartbeats): outages of 391, 147, 182, 124 and 25 minutes. The parity check of
+   28 November: 33 backtest trades, 10 live, 6 matched; 18 missed with no live scan of the bar, 6 refused by the cost
+   rule at a wider live spread, 3 by account rules.
+3. *Edge-watch baselines were stale*: set before the stop charge (Trend Pulse 0.220R against 0.162R now, ATR Trailing
+   0.207R against 0.135R), so a cell would have been judged against an edge the backtest no longer claims.
+4. *Concentration.* 62% of the backtest's 308R is 5m; EVAA, ARIA, AKE and SOL are 56% of it. The 5m window is 60 days.
+5. *No alert channel*: pauses and parity alerts reach only the log.
+6. *Costs check out*: live round-trip cost matches the backtest's spread assumption at the median on every market;
+   the top decile runs 0.03–0.07 points wider.
+7. Housekeeping: the account replay and spread helper live in a temp folder, not the repo; snapshots are nightly but
+   on the database's own disk; 48 tests fail on this machine before any change (child-process and temp-file tests).
+
+**What.** Baselines reset from `data/reports/trend-*.jsonl` (the current rules: decisions 339, 344, 346), each cell's
+`since` unchanged so no live trade is dropped. Nothing else changes.
