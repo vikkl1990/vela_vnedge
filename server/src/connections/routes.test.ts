@@ -14,21 +14,46 @@ test('every connection route requires admin, including metadata reads and traili
   }
 });
 
-const req = (peer: string, headers: Record<string, string | undefined> = {}, encrypted = false) => ({
-  method: 'PUT', socket: { remoteAddress: peer, encrypted }, headers: { host: 'bot.example', 'content-type': 'application/json', ...headers },
-}) as any;
+const req = (peer: string, headers: Record<string, string | undefined> = {}, encrypted = false) =>
+  ({
+    method: 'PUT',
+    socket: { remoteAddress: peer, encrypted },
+    headers: { host: 'bot.example', 'content-type': 'application/json', ...headers },
+  }) as any;
 
 test('credentials require TLS or local tunnel; internet peers cannot forge proxy headers', () => {
-  assert.doesNotThrow(() => protectConnectionRequest(req('127.0.0.1', { host: 'localhost:18787', origin: 'http://localhost:18787' })));
-  assert.doesNotThrow(() => protectConnectionRequest(req('203.0.113.4', { origin: 'https://bot.example' }, true)));
-  assert.doesNotThrow(() => protectConnectionRequest(req('127.0.0.1', { 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.4', origin: 'https://bot.example' })));
-  for (const input of [req('203.0.113.4'), req('203.0.113.4', { 'x-forwarded-proto': 'https', 'x-forwarded-for': '127.0.0.1' }), req('127.0.0.1', { 'x-forwarded-for': '203.0.113.4' })]) {
+  assert.doesNotThrow(() =>
+    protectConnectionRequest(req('127.0.0.1', { host: 'localhost:18787', origin: 'http://localhost:18787' })),
+  );
+  assert.doesNotThrow(() =>
+    protectConnectionRequest(req('203.0.113.4', { origin: 'https://bot.example' }, true)),
+  );
+  assert.doesNotThrow(() =>
+    protectConnectionRequest(
+      req('127.0.0.1', {
+        'x-forwarded-proto': 'https',
+        'x-forwarded-for': '203.0.113.4',
+        origin: 'https://bot.example',
+      }),
+    ),
+  );
+  for (const input of [
+    req('203.0.113.4'),
+    req('203.0.113.4', { 'x-forwarded-proto': 'https', 'x-forwarded-for': '127.0.0.1' }),
+    req('127.0.0.1', { 'x-forwarded-for': '203.0.113.4' }),
+  ]) {
     assert.throws(() => protectConnectionRequest(input), /Use HTTPS/);
   }
 });
 
 test('cross-origin, cross-site, insecure origins and non-JSON mutations are rejected', () => {
-  for (const headers of [{ origin: 'https://evil.example' }, { origin: 'http://bot.example' }, { origin: 'null' }, { 'sec-fetch-site': 'cross-site' }, { 'content-type': 'text/plain' }]) {
+  for (const headers of [
+    { origin: 'https://evil.example' },
+    { origin: 'http://bot.example' },
+    { origin: 'null' },
+    { 'sec-fetch-site': 'cross-site' },
+    { 'content-type': 'text/plain' },
+  ]) {
     assert.throws(() => protectConnectionRequest(req('203.0.113.4', headers, true)));
   }
 });

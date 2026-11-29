@@ -14,8 +14,21 @@ export const OWN_LEDGER_COST_BPS = 2 * (0.05 * 1.18 * 100 + 2);
 /** [time ms, open, high, low, close, volume?] */
 export type OwnBar = [number, number, number, number, number, number?];
 /** The bar as the Pine worker takes it. A script that reads volume (VWAP, MFI, OBV, volume filters) must see the real one. */
-export const ownBarToWorkerBar = (b: OwnBar) => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4], volume: b[5] ?? 0 });
-export interface OwnTrade { size: number; entryPrice: number; exitPrice: number | null; entryIdx: number; exitIdx: number | null }
+export const ownBarToWorkerBar = (b: OwnBar) => ({
+  time: b[0],
+  open: b[1],
+  high: b[2],
+  low: b[3],
+  close: b[4],
+  volume: b[5] ?? 0,
+});
+export interface OwnTrade {
+  size: number;
+  entryPrice: number;
+  exitPrice: number | null;
+  entryIdx: number;
+  exitIdx: number | null;
+}
 export interface OwnCell {
   symbol: string;
   tf: string;
@@ -59,60 +72,115 @@ export interface OwnLedgerSummary {
   partialExits: number;
 }
 
-const avg = (a: number[]) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN;
+const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
 export function tStat(a: number[]): number {
   if (a.length < 3) return NaN;
-  const m = avg(a), sd = Math.sqrt(avg(a.map(x => (x - m) ** 2)));
+  const m = avg(a),
+    sd = Math.sqrt(avg(a.map((x) => (x - m) ** 2)));
   return sd > 0 ? m / (sd / Math.sqrt(a.length)) : NaN;
 }
 
 /** Grade one script over every cell it ran on. Cells without trades, or with no bars, add nothing. */
 export function summariseOwnLedger(cells: OwnCell[], cost = OWN_LEDGER_COST_BPS): OwnLedgerSummary {
-  const closed: number[] = [], open: number[] = [], delayed: number[] = [], beyond: number[] = [], mae: number[] = [];
-  const halves: [number[], number[]] = [[], []], side = { long: [] as number[], short: [] as number[] };
+  const closed: number[] = [],
+    open: number[] = [],
+    delayed: number[] = [],
+    beyond: number[] = [],
+    mae: number[] = [];
+  const halves: [number[], number[]] = [[], []],
+    side = { long: [] as number[], short: [] as number[] };
   const per = new Map<string, number[]>();
-  let bad = 0, partialExits = 0;
+  let bad = 0,
+    partialExits = 0;
   for (const c of cells) {
     const b = c.bars;
     if (b.length < 3) continue;
-    const last = b.length - 1, mid = b[0][0] + (b[last][0] - b[0][0]) / 2;
-    const driftPerBar = Math.log(b[last][4] / b[0][1]) / last, lag = c.fillsOnClose ? 2 : 1;
+    const last = b.length - 1,
+      mid = b[0][0] + (b[last][0] - b[0][0]) / 2;
+    const driftPerBar = Math.log(b[last][4] / b[0][1]) / last,
+      lag = c.fillsOnClose ? 2 : 1;
     for (const t of c.trades) {
-      if (t.exitPrice !== null && t.exitIdx !== null && c.trades.some(o => o !== t && Math.sign(o.size) === Math.sign(t.size) && o.entryIdx <= t.exitIdx! && (o.exitIdx === null || o.exitIdx > t.exitIdx!))) partialExits++;
-      const isOpen = t.exitPrice === null, ei = t.entryIdx, xi = isOpen ? last : t.exitIdx!, xp = isOpen ? b[last][4] : t.exitPrice!;
+      if (
+        t.exitPrice !== null &&
+        t.exitIdx !== null &&
+        c.trades.some(
+          (o) =>
+            o !== t &&
+            Math.sign(o.size) === Math.sign(t.size) &&
+            o.entryIdx <= t.exitIdx! &&
+            (o.exitIdx === null || o.exitIdx > t.exitIdx!),
+        )
+      )
+        partialExits++;
+      const isOpen = t.exitPrice === null,
+        ei = t.entryIdx,
+        xi = isOpen ? last : t.exitIdx!,
+        xp = isOpen ? b[last][4] : t.exitPrice!;
       if (!b[ei] || !b[xi] || !(t.entryPrice > 0) || !(xp > 0)) continue;
-      const dir = Math.sign(t.size), gross = (xp - t.entryPrice) / t.entryPrice * dir * 1e4, net = gross - cost;
+      const dir = Math.sign(t.size),
+        gross = ((xp - t.entryPrice) / t.entryPrice) * dir * 1e4,
+        net = gross - cost;
       (isOpen ? open : closed).push(net);
       // one bar late on both ends; an open trade leaves at the last close
-      const e2 = b[ei + lag]?.[1], x2 = isOpen ? b[last][4] : (b[xi + lag]?.[1] ?? b[last][4]);
-      if (e2) delayed.push((x2 - e2) / e2 * dir * 1e4 - cost);
+      const e2 = b[ei + lag]?.[1],
+        x2 = isOpen ? b[last][4] : (b[xi + lag]?.[1] ?? b[last][4]);
+      if (e2) delayed.push(((x2 - e2) / e2) * dir * 1e4 - cost);
       beyond.push(gross - (Math.exp(driftPerBar * (xi - ei)) - 1) * dir * 1e4);
       let worst = 0;
-      for (let i = ei; i <= xi; i++) { const adv = dir > 0 ? (b[i][3] - t.entryPrice) / t.entryPrice : (t.entryPrice - b[i][2]) / t.entryPrice; worst = Math.min(worst, adv * 1e4); }
+      for (let i = ei; i <= xi; i++) {
+        const adv =
+          dir > 0 ? (b[i][3] - t.entryPrice) / t.entryPrice : (t.entryPrice - b[i][2]) / t.entryPrice;
+        worst = Math.min(worst, adv * 1e4);
+      }
       mae.push(-worst);
       if (t.entryPrice > b[ei][2] * 1.0005 || t.entryPrice < b[ei][3] * 0.9995) bad++;
       halves[b[ei][0] < mid ? 0 : 1].push(net);
       side[dir > 0 ? 'long' : 'short'].push(net);
-      const k = `${c.symbol} ${c.tf}`; (per.get(k) ?? per.set(k, []).get(k)!).push(net);
+      const k = `${c.symbol} ${c.tf}`;
+      (per.get(k) ?? per.set(k, []).get(k)!).push(net);
     }
   }
-  const all = [...closed, ...open], sorted = [...mae].sort((a, b) => a - b), q = (p: number) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : NaN;
+  const all = [...closed, ...open],
+    sorted = [...mae].sort((a, b) => a - b),
+    q = (p: number) =>
+      sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : NaN;
   return {
-    trades: closed.length, open: open.length, closedNet: avg(closed), net: avg(all), delayedNet: avg(delayed), beyondDrift: avg(beyond),
-    firstHalf: avg(halves[0]), secondHalf: avg(halves[1]), long: avg(side.long), short: avg(side.short), longTrades: side.long.length, shortTrades: side.short.length,
-    t: tStat(all), cells: per.size, cellsUp: [...per.values()].filter(v => avg(v) > 0).length,
-    adverseMedian: q(0.5), adverse95: q(0.95), adverseMax: sorted.at(-1) ?? NaN,
-    over3Pct: mae.length ? mae.filter(x => x > 300).length / mae.length : NaN, badFills: bad,
-    openLoss: open.reduce((a, x) => a + (x < 0 ? x : 0), 0), partialExits,
+    trades: closed.length,
+    open: open.length,
+    closedNet: avg(closed),
+    net: avg(all),
+    delayedNet: avg(delayed),
+    beyondDrift: avg(beyond),
+    firstHalf: avg(halves[0]),
+    secondHalf: avg(halves[1]),
+    long: avg(side.long),
+    short: avg(side.short),
+    longTrades: side.long.length,
+    shortTrades: side.short.length,
+    t: tStat(all),
+    cells: per.size,
+    cellsUp: [...per.values()].filter((v) => avg(v) > 0).length,
+    adverseMedian: q(0.5),
+    adverse95: q(0.95),
+    adverseMax: sorted.at(-1) ?? NaN,
+    over3Pct: mae.length ? mae.filter((x) => x > 300).length / mae.length : NaN,
+    badFills: bad,
+    openLoss: open.reduce((a, x) => a + (x < 0 ? x : 0), 0),
+    partialExits,
   };
 }
 
-export type OwnLedgerGate = 'open-trades' | 'delay' | 'halves' | 'drift' | 'significance' | 'sample' | 'fills' | 'sides';
+export type OwnLedgerGate =
+  'open-trades' | 'delay' | 'halves' | 'drift' | 'significance' | 'sample' | 'fills' | 'sides';
 /**
  * `replicable` is separate from `pass`: a script can have a real own-ledger edge and still use partial exits, which the shadow
  * plans cannot reproduce (a plan would hold the whole position to the author's last exit). Propose plans only when both hold.
  */
-export interface OwnLedgerVerdict { pass: boolean; failed: OwnLedgerGate[]; replicable: boolean; }
+export interface OwnLedgerVerdict {
+  pass: boolean;
+  failed: OwnLedgerGate[];
+  replicable: boolean;
+}
 /**
  * The stress ladder of the 14 Nov 2026 study, each gate on top of the last: positive with open trades marked, positive with
  * a one-bar delay, positive in both halves, positive beyond the market's drift, t above 2. `sample` demands enough trades for

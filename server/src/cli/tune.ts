@@ -31,8 +31,13 @@ import { ConfigStore, TF_SECONDS } from '../config.ts';
 import type { Bar } from '../data/candleStore.ts';
 
 const [scannerArg, symArg = 'BTCUSD,SOLUSD', tfArg = '15m', barsArg = '3000'] = process.argv.slice(2);
-if (!scannerArg) { console.error('usage: npm run tune -- <id,id,…|@file> [SYMBOLS] [TF] [BARS]'); process.exit(1); }
-const IDS = scannerArg.startsWith('@') ? fs.readFileSync(scannerArg.slice(1), 'utf8').split(/\s+/).filter(Boolean) : scannerArg.split(',');
+if (!scannerArg) {
+  console.error('usage: npm run tune -- <id,id,…|@file> [SYMBOLS] [TF] [BARS]');
+  process.exit(1);
+}
+const IDS = scannerArg.startsWith('@')
+  ? fs.readFileSync(scannerArg.slice(1), 'utf8').split(/\s+/).filter(Boolean)
+  : scannerArg.split(',');
 const SYMBOLS = symArg.split(',');
 const TF = tfArg;
 const BARS = Number(barsArg);
@@ -65,21 +70,63 @@ function candidates(d: PineInputDecl): InputValue[] {
   return [...out];
 }
 
-interface Split { trades: number; pnl: number; gp: number; gl: number }
+interface Split {
+  trades: number;
+  pnl: number;
+  gp: number;
+  gl: number;
+}
 const pf = (s: Split) => (s.gl > 0 ? s.gp / s.gl : s.gp > 0 ? 99 : 0);
 
 /** Run a scanner with some inputs over every symbol and split its trades into train and test. */
-async function evaluate(s: any, inputs: Record<string, InputValue> | undefined, data: Map<string, { bars: Bar[]; market: any; cut: number }>) {
-  const train: Split = { trades: 0, pnl: 0, gp: 0, gl: 0 }, test: Split = { trades: 0, pnl: 0, gp: 0, gl: 0 };
+async function evaluate(
+  s: any,
+  inputs: Record<string, InputValue> | undefined,
+  data: Map<string, { bars: Bar[]; market: any; cut: number }>,
+) {
+  const train: Split = { trades: 0, pnl: 0, gp: 0, gl: 0 },
+    test: Split = { trades: 0, pnl: 0, gp: 0, gl: 0 };
   for (const [symbol, d] of data) {
-    const res = await pool.run({ scannerId: s.id, source: s.patched, symbol, tf: TF, tickSize: d.market.tickSize, bars: d.bars, tailBars: 'all', plotTail: d.bars.length, inputs });
+    const res = await pool.run({
+      scannerId: s.id,
+      source: s.patched,
+      symbol,
+      tf: TF,
+      tickSize: d.market.tickSize,
+      bars: d.bars,
+      tailBars: 'all',
+      plotTail: d.bars.length,
+      inputs,
+    });
     if (!res.ok) return null;
-    const derived = applyRules({ scannerId: s.id, alerts: res.alerts, shapes: res.shapes, labels: res.labels, plots: res.plots, rule: cfg.scanners[s.id]?.rule ?? null, bars: d.bars, mode: 'backtest' });
-    const bt = runBacktest({ scannerId: s.id, scannerName: s.id, symbol, tf: TF, bars: d.bars, events: extractEvents(res.alerts, res.shapes, { derived }), cfg: cfg.paper, exitMode: cfg.scanners[s.id]?.exitMode ?? 'both', contractValue: d.market.contractValue, tickSize: d.market.tickSize });
+    const derived = applyRules({
+      scannerId: s.id,
+      alerts: res.alerts,
+      shapes: res.shapes,
+      labels: res.labels,
+      plots: res.plots,
+      rule: cfg.scanners[s.id]?.rule ?? null,
+      bars: d.bars,
+      mode: 'backtest',
+    });
+    const bt = runBacktest({
+      scannerId: s.id,
+      scannerName: s.id,
+      symbol,
+      tf: TF,
+      bars: d.bars,
+      events: extractEvents(res.alerts, res.shapes, { derived }),
+      cfg: cfg.paper,
+      exitMode: cfg.scanners[s.id]?.exitMode ?? 'both',
+      contractValue: d.market.contractValue,
+      tickSize: d.market.tickSize,
+    });
     for (const t of bt.trades as any[]) {
       const side = t.entryAt < d.cut ? train : test;
-      side.trades++; side.pnl += t.pnl;
-      if (t.pnl > 0) side.gp += t.pnl; else side.gl -= t.pnl;
+      side.trades++;
+      side.pnl += t.pnl;
+      if (t.pnl > 0) side.gp += t.pnl;
+      else side.gl -= t.pnl;
     }
   }
   return { train, test };
@@ -91,21 +138,45 @@ for (const symbol of SYMBOLS) {
   const p = await rest.product(symbol);
   const market = { contractValue: Number(p?.contract_value ?? 0.001), tickSize: Number(p?.tick_size ?? 0.5) };
   const c = await rest.recentCandles(symbol, TF, BARS, TF_SECONDS[TF]);
-  const bars: Bar[] = c.slice(0, -1).map(x => ({ time: x.time * 1000, open: x.open, high: x.high, low: x.low, close: x.close, volume: x.volume }));
+  const bars: Bar[] = c.slice(0, -1).map((x) => ({
+    time: x.time * 1000,
+    open: x.open,
+    high: x.high,
+    low: x.low,
+    close: x.close,
+    volume: x.volume,
+  }));
   data.set(symbol, { bars, market, cut: bars[Math.floor(bars.length * TRAIN_SHARE)].time });
 }
 const firstBars = [...data.values()][0].bars;
-console.error(`tune: ${IDS.length} scanners · ${SYMBOLS.join(',')} ${TF} · ${firstBars.length} bars · train ${Math.round(TRAIN_SHARE * 100)}% / test ${Math.round((1 - TRAIN_SHARE) * 100)}%`);
+console.error(
+  `tune: ${IDS.length} scanners · ${SYMBOLS.join(',')} ${TF} · ${firstBars.length} bars · train ${Math.round(TRAIN_SHARE * 100)}% / test ${Math.round((1 - TRAIN_SHARE) * 100)}%`,
+);
 
-interface Result { id: string; inputs: number; variants: number; def: { train: Split; test: Split }; best?: { change: string; train: Split; test: Split }; verdict: string }
+interface Result {
+  id: string;
+  inputs: number;
+  variants: number;
+  def: { train: Split; test: Split };
+  best?: { change: string; train: Split; test: Split };
+  verdict: string;
+}
 const results: Result[] = [];
 
 for (const id of IDS) {
   const s = registry.get(id);
-  if (!s || s.status !== 'ok') { console.error(`  ${id}: not runnable, skipped`); continue; }
-  const decls = parseInputs(s.source).filter(d => d.type === 'int' || d.type === 'float' || d.type === 'bool');
+  if (!s || s.status !== 'ok') {
+    console.error(`  ${id}: not runnable, skipped`);
+    continue;
+  }
+  const decls = parseInputs(s.source).filter(
+    (d) => d.type === 'int' || d.type === 'float' || d.type === 'bool',
+  );
   const def = await evaluate(s, undefined, data);
-  if (!def) { console.error(`  ${id}: default run failed`); continue; }
+  if (!def) {
+    console.error(`  ${id}: default run failed`);
+    continue;
+  }
 
   let best: Result['best'];
   let variants = 0;
@@ -116,13 +187,20 @@ for (const id of IDS) {
       const r = await evaluate(s, { [d.name]: v }, data);
       if (!r || r.train.trades < MIN_TRAIN_TRADES) continue;
       // chosen on TRAIN only
-      if (!best || r.train.pnl > best.train.pnl) best = { change: `${d.name}: ${d.default} → ${v}`, train: r.train, test: r.test };
+      if (!best || r.train.pnl > best.train.pnl)
+        best = { change: `${d.name}: ${d.default} → ${v}`, train: r.train, test: r.test };
     }
   }
 
   let verdict: string;
   if (def.train.trades < MIN_TRAIN_TRADES) verdict = 'too few trades to tune';
-  else if (NO_TUNE) verdict = def.test.trades >= 5 && def.test.pnl > 0 && pf(def.test) >= 1.1 ? 'default PASSES out of sample' : def.test.pnl > 0 ? 'default positive OOS, weak' : 'default loses out of sample';
+  else if (NO_TUNE)
+    verdict =
+      def.test.trades >= 5 && def.test.pnl > 0 && pf(def.test) >= 1.1
+        ? 'default PASSES out of sample'
+        : def.test.pnl > 0
+          ? 'default positive OOS, weak'
+          : 'default loses out of sample';
   else if (!best || best.train.pnl <= def.train.pnl) verdict = 'default already best in-sample';
   else if (best.test.pnl > def.test.pnl && best.test.pnl > 0) verdict = 'IMPROVED out of sample';
   else if (best.test.pnl > def.test.pnl) verdict = 'better OOS but still losing';
@@ -133,14 +211,19 @@ for (const id of IDS) {
 await pool.stop();
 
 const pad = (x: string, n: number) => x.padEnd(n).slice(0, n);
-const f = (s: Split) => `${String(s.trades).padStart(4)}t ${s.pnl.toFixed(0).padStart(6)} PF ${pf(s).toFixed(2).padStart(5)}`;
+const f = (s: Split) =>
+  `${String(s.trades).padStart(4)}t ${s.pnl.toFixed(0).padStart(6)} PF ${pf(s).toFixed(2).padStart(5)}`;
 console.log(`\nTUNING · ${results.length} scanners · ${SYMBOLS.join(',')} ${TF}\n`);
 console.log(`  ${pad('scanner', 38)} ${pad('default TEST', 24)} ${pad('tuned TEST', 24)} change / verdict`);
-for (const r of results.sort((a, b) => ((b.best?.test.pnl ?? -1e9) - b.def.test.pnl) - ((a.best?.test.pnl ?? -1e9) - a.def.test.pnl))) {
-  console.log(`  ${pad(r.id, 38)} ${pad(f(r.def.test), 24)} ${pad(r.best ? f(r.best.test) : '-', 24)} ${r.best ? r.best.change + '  ' : ''}[${r.verdict}]`);
+for (const r of results.sort(
+  (a, b) => (b.best?.test.pnl ?? -1e9) - b.def.test.pnl - ((a.best?.test.pnl ?? -1e9) - a.def.test.pnl),
+)) {
+  console.log(
+    `  ${pad(r.id, 38)} ${pad(f(r.def.test), 24)} ${pad(r.best ? f(r.best.test) : '-', 24)} ${r.best ? r.best.change + '  ' : ''}[${r.verdict}]`,
+  );
 }
-const tally = (v: string) => results.filter(r => r.verdict === v).length;
-const tuned = results.filter(r => r.best && r.best.train.pnl > r.def.train.pnl);
+const tally = (v: string) => results.filter((r) => r.verdict === v).length;
+const tuned = results.filter((r) => r.best && r.best.train.pnl > r.def.train.pnl);
 console.log(`\n  found an in-sample improvement:        ${tuned.length} of ${results.length}`);
 console.log(`  of those, survived out of sample:       ${tally('IMPROVED out of sample')}`);
 console.log(`  better OOS but still a losing scanner:  ${tally('better OOS but still losing')}`);

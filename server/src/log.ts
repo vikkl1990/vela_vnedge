@@ -50,7 +50,15 @@ class Logger extends EventEmitter {
   /** Per-level counters since process start (metrics). */
   readonly counts: Record<LogLevel, number> = { debug: 0, info: 0, warn: 0, error: 0 };
 
-  private file: { opts: Required<Omit<LogFileOptions, 'level'>> & { level: LogLevel }; path: string; fd: number | null; bytes: number; rotations: number; writeErrors: number; lastError: string | null } | null = null;
+  private file: {
+    opts: Required<Omit<LogFileOptions, 'level'>> & { level: LogLevel };
+    path: string;
+    fd: number | null;
+    bytes: number;
+    rotations: number;
+    writeErrors: number;
+    lastError: string | null;
+  } | null = null;
 
   log(level: LogLevel, scope: string, msg: string, data?: unknown): void {
     const entry: LogEntry = { at: Date.now(), level, scope, msg, data };
@@ -63,7 +71,8 @@ class Logger extends EventEmitter {
       else if (level === 'warn') console.warn(line);
       else console.log(line);
     }
-    if (this.file && LEVELS[level] >= LEVELS[this.file.opts.level]) this.writeFile(this.format === 'json' ? formatJson(entry) : formatText(entry));
+    if (this.file && LEVELS[level] >= LEVELS[this.file.opts.level])
+      this.writeFile(this.format === 'json' ? formatJson(entry) : formatText(entry));
     this.emit('entry', entry);
   }
 
@@ -91,7 +100,13 @@ class Logger extends EventEmitter {
   enableFile(opts: LogFileOptions): void {
     this.disableFile();
     const name = opts.name ?? 'vnedge.log';
-    const full: Required<Omit<LogFileOptions, 'level'>> & { level: LogLevel } = { dir: opts.dir, name, maxBytes: Math.max(1024, opts.maxBytes), maxFiles: Math.max(1, Math.floor(opts.maxFiles)), level: opts.level ?? this.minLevel };
+    const full: Required<Omit<LogFileOptions, 'level'>> & { level: LogLevel } = {
+      dir: opts.dir,
+      name,
+      maxBytes: Math.max(1024, opts.maxBytes),
+      maxFiles: Math.max(1, Math.floor(opts.maxFiles)),
+      level: opts.level ?? this.minLevel,
+    };
     const file = path.join(opts.dir, name);
     this.file = { opts: full, path: file, fd: null, bytes: 0, rotations: 0, writeErrors: 0, lastError: null };
     this.open();
@@ -99,20 +114,39 @@ class Logger extends EventEmitter {
 
   disableFile(): void {
     if (!this.file) return;
-    if (this.file.fd !== null) { try { fs.closeSync(this.file.fd); } catch { /* ignore */ } }
+    if (this.file.fd !== null) {
+      try {
+        fs.closeSync(this.file.fd);
+      } catch {
+        /* ignore */
+      }
+    }
     this.file = null;
   }
 
   /** Flush + close the file descriptor (writes are synchronous, so this only closes). */
   flush(): void {
     const f = this.file;
-    if (f && f.fd !== null) { try { fs.fsyncSync(f.fd); } catch { /* ignore */ } }
+    if (f && f.fd !== null) {
+      try {
+        fs.fsyncSync(f.fd);
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   fileStats(): LogFileStats {
     const f = this.file;
     if (!f) return { enabled: false, file: null, bytes: 0, rotations: 0, writeErrors: 0, lastError: null };
-    return { enabled: true, file: f.path, bytes: f.bytes, rotations: f.rotations, writeErrors: f.writeErrors, lastError: f.lastError };
+    return {
+      enabled: true,
+      file: f.path,
+      bytes: f.bytes,
+      rotations: f.rotations,
+      writeErrors: f.writeErrors,
+      lastError: f.lastError,
+    };
   }
 
   /** Force a rotation now (also used by tests). Returns false when no file sink is active. */
@@ -120,24 +154,40 @@ class Logger extends EventEmitter {
     const f = this.file;
     if (!f) return false;
     try {
-      if (f.fd !== null) { fs.closeSync(f.fd); f.fd = null; }
+      if (f.fd !== null) {
+        fs.closeSync(f.fd);
+        f.fd = null;
+      }
       const { dir, name, maxFiles } = f.opts;
       // shift name.(N-1) → name.N …, drop anything beyond maxFiles
       for (let i = maxFiles; i >= 1; i--) {
         const from = i === 1 ? path.join(dir, name) : path.join(dir, `${name}.${i - 1}`);
         const to = path.join(dir, `${name}.${i}`);
         if (!fs.existsSync(from)) continue;
-        if (i === maxFiles) { try { fs.rmSync(to, { force: true }); } catch { /* ignore */ } }
+        if (i === maxFiles) {
+          try {
+            fs.rmSync(to, { force: true });
+          } catch {
+            /* ignore */
+          }
+        }
         fs.renameSync(from, to);
       }
       // anything older than maxFiles that a previous, larger setting left behind
       for (const entry of safeReaddir(dir)) {
         const m = entry.match(new RegExp(`^${escapeRe(name)}\\.(\\d+)$`));
-        if (m && Number(m[1]) > maxFiles) { try { fs.rmSync(path.join(dir, entry), { force: true }); } catch { /* ignore */ } }
+        if (m && Number(m[1]) > maxFiles) {
+          try {
+            fs.rmSync(path.join(dir, entry), { force: true });
+          } catch {
+            /* ignore */
+          }
+        }
       }
       f.rotations++;
     } catch (e: any) {
-      f.writeErrors++; f.lastError = String(e?.message ?? e);
+      f.writeErrors++;
+      f.lastError = String(e?.message ?? e);
     }
     this.open();
     return true;
@@ -151,7 +201,9 @@ class Logger extends EventEmitter {
       f.fd = fs.openSync(f.path, 'a');
       f.bytes = fs.fstatSync(f.fd).size;
     } catch (e: any) {
-      f.fd = null; f.writeErrors++; f.lastError = String(e?.message ?? e);
+      f.fd = null;
+      f.writeErrors++;
+      f.lastError = String(e?.message ?? e);
     }
   }
 
@@ -160,9 +212,23 @@ class Logger extends EventEmitter {
     if (!f) return;
     const buf = Buffer.from(line + '\n', 'utf8');
     if (f.bytes + buf.length > f.opts.maxBytes && f.bytes > 0) this.rotate();
-    if (f.fd === null) { this.open(); if (f.fd === null) return; }
-    try { fs.writeSync(f.fd, buf); f.bytes += buf.length; }
-    catch (e: any) { f.writeErrors++; f.lastError = String(e?.message ?? e); try { fs.closeSync(f.fd); } catch { /* ignore */ } f.fd = null; }
+    if (f.fd === null) {
+      this.open();
+      if (f.fd === null) return;
+    }
+    try {
+      fs.writeSync(f.fd, buf);
+      f.bytes += buf.length;
+    } catch (e: any) {
+      f.writeErrors++;
+      f.lastError = String(e?.message ?? e);
+      try {
+        fs.closeSync(f.fd);
+      } catch {
+        /* ignore */
+      }
+      f.fd = null;
+    }
   }
 }
 
@@ -173,9 +239,18 @@ function formatText(entry: LogEntry): string {
 }
 
 function formatJson(entry: LogEntry): string {
-  const o: Record<string, unknown> = { time: new Date(entry.at).toISOString(), level: entry.level, scope: entry.scope, msg: entry.msg };
+  const o: Record<string, unknown> = {
+    time: new Date(entry.at).toISOString(),
+    level: entry.level,
+    scope: entry.scope,
+    msg: entry.msg,
+  };
   if (entry.data !== undefined) o.data = entry.data;
-  try { return JSON.stringify(o); } catch { return JSON.stringify({ ...o, data: safeJson(entry.data) }); }
+  try {
+    return JSON.stringify(o);
+  } catch {
+    return JSON.stringify({ ...o, data: safeJson(entry.data) });
+  }
 }
 
 function safeJson(v: unknown): string {
@@ -187,8 +262,16 @@ function safeJson(v: unknown): string {
   }
 }
 
-function safeReaddir(dir: string): string[] { try { return fs.readdirSync(dir); } catch { return []; } }
-function escapeRe(s: string): string { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function safeReaddir(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 export const logger = new Logger();
 export type ScopedLogger = ReturnType<Logger['scoped']>;

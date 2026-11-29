@@ -20,6 +20,8 @@ jobs:
         node: ['22.x', '24.22.3']   # production LTS pinned in .node-version
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -30,6 +32,19 @@ jobs:
         run: npm audit --audit-level=moderate
       - name: Type-check server
         run: npx tsc --noEmit -p server/tsconfig.json
+      - name: Server lint
+        if: matrix.node == '24.22.3'
+        run: npm run lint --workspace=server
+      - name: Server formatting
+        if: matrix.node == '24.22.3'
+        run: npm run format:check --workspace=server
+      - name: Runtime import cycle and boundary ratchet
+        if: matrix.node == '24.22.3'
+        env:
+          VNEDGE_ARCHITECTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: npm run architecture:check --workspace=server
+      - name: Committed replay parity
+        run: npm run test:parity --workspace=server
       - name: Validate author-review receipts
         run: python3 ops/test_author_review_records.py
       - name: Server unit + integration tests
@@ -37,7 +52,26 @@ jobs:
         env:
           LOG_LEVEL: warn
           VNEDGE_WORKERS: '2'
-        run: node --no-warnings=ExperimentalWarning --test --test-concurrency=2 'src/**/*.test.ts' 'test/**/*.test.ts'
+        run: |
+          if [ '${{ matrix.node }}' = '24.22.3' ]; then
+            npm run test:coverage
+          else
+            npm test
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: server-replay-${{ matrix.node }}
+          path: server/.test-artifacts/parity
+          include-hidden-files: true
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.node == '24.22.3'
+        with:
+          name: server-coverage
+          path: server/.test-artifacts/coverage.lcov
+          include-hidden-files: true
+          retention-days: 7
 
   dashboard:
     name: dashboard build + lint

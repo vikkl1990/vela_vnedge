@@ -4,7 +4,9 @@ import { Db } from '../db.ts';
 import { ScriptHealth, permanentReason } from './health.ts';
 
 test('only failures that will repeat are permanent', () => {
-  assert.ok(permanentReason('request.security(VIX): VIX is not a Delta market; external series are not supported'));
+  assert.ok(
+    permanentReason('request.security(VIX): VIX is not a Delta market; external series are not supported'),
+  );
   assert.ok(permanentReason('Failed to transpile Pine Script version 6: Unexpected token'));
   assert.ok(permanentReason('hung: no result within 150s'));
   assert.equal(permanentReason('worker out of memory'), null);
@@ -43,21 +45,32 @@ test('decision 78: three timeouts in a day quarantine a script; a success in bet
   const h = new ScriptHealth(db);
   const t0 = Date.UTC(2026, 9, 4);
   assert.equal(h.record('slow', 'timeout after 90000ms', t0), false);
-  h.clear('slow');                                                        // a run that worked in between
+  h.clear('slow'); // a run that worked in between
   assert.equal(h.record('slow', 'timeout after 90000ms', t0 + 3_600_000), false);
   assert.equal(h.isQuarantined('slow'), false);
-  assert.equal(h.record('slow', 'timeout after 90000ms', t0 + 7_200_000), true, 'the third strike quarantines');
+  assert.equal(
+    h.record('slow', 'timeout after 90000ms', t0 + 7_200_000),
+    true,
+    'the third strike quarantines',
+  );
   assert.equal(h.isQuarantined('slow'), true);
   assert.match(h.row('slow')?.reason ?? '', /timed out 3×/);
   // strikes older than a day fall out of the window
   const h2 = new ScriptHealth(new Db(':memory:'));
-  h2.record('x', 'timeout after 90000ms', t0); h2.record('x', 'timeout after 90000ms', t0 + 1000);
+  h2.record('x', 'timeout after 90000ms', t0);
+  h2.record('x', 'timeout after 90000ms', t0 + 1000);
   assert.equal(h2.record('x', 'timeout after 90000ms', t0 + 2 * 86_400_000), false);
 });
 
 test('decision 87: a repaint verdict survives a run that happened to work; a failure record does not', () => {
   const h = new ScriptHealth(new Db(':memory:'));
-  assert.equal(h.quarantine('cheat', 'repaints: 9 of 20 earlier entries changed when the last 60 bars were hidden (45%)'), true);
+  assert.equal(
+    h.quarantine(
+      'cheat',
+      'repaints: 9 of 20 earlier entries changed when the last 60 bars were hidden (45%)',
+    ),
+    true,
+  );
   h.clear('cheat');
   assert.equal(h.isQuarantined('cheat'), true, 'a good run does not unquarantine a repainter');
   assert.match(h.row('cheat')?.reason ?? '', /^repaints/);
@@ -91,10 +104,19 @@ test('decision 108: runtime verdicts get one retry after a week, permanent ones 
   const t0 = Date.UTC(2026, 9, 1);
   h.quarantine('slow', 'timed out in the daily screen (120 s over 4000 bars)', t0);
   h.quarantine('hog', 'memory: one run on STRKUSD took 1988 MB', t0);
-  h.record('gap', "ta.foo is not a function", t0); h.record('gap', "ta.foo is not a function", t0);
-  h.record('broken', 'Failed to transpile Pine Script version 6', t0); h.record('broken', 'Failed to transpile Pine Script version 6', t0);
+  h.record('gap', 'ta.foo is not a function', t0);
+  h.record('gap', 'ta.foo is not a function', t0);
+  h.record('broken', 'Failed to transpile Pine Script version 6', t0);
+  h.record('broken', 'Failed to transpile Pine Script version 6', t0);
   h.quarantine('fresh', 'hung: no result within 150s', t0 + 6 * 86_400_000);
-  assert.deepEqual(h.dueForRetry(7 * 86_400_000, t0 + 8 * 86_400_000).map(r => r.scannerId).sort(), ['gap', 'hog', 'slow'], 'transpile failures and verdicts under a week old are not due');
+  assert.deepEqual(
+    h
+      .dueForRetry(7 * 86_400_000, t0 + 8 * 86_400_000)
+      .map((r) => r.scannerId)
+      .sort(),
+    ['gap', 'hog', 'slow'],
+    'transpile failures and verdicts under a week old are not due',
+  );
   assert.ok(ScriptHealth.retryable('never finishes under PineTS'));
   assert.equal(ScriptHealth.retryable('does not transpile'), false);
   // a retry that fails again is marked and never due again
@@ -104,5 +126,11 @@ test('decision 108: runtime verdicts get one retry after a week, permanent ones 
   h.markRetried('slow', t0 + 8 * 86_400_000);
   assert.match(h.row('slow')!.reason!, /\(retried 2026-10-09\)$/);
   assert.equal(ScriptHealth.retryable(h.row('slow')!.reason), false);
-  assert.deepEqual(h.dueForRetry(0, t0 + 30 * 86_400_000).map(r => r.scannerId).sort(), ['gap', 'hog']);
+  assert.deepEqual(
+    h
+      .dueForRetry(0, t0 + 30 * 86_400_000)
+      .map((r) => r.scannerId)
+      .sort(),
+    ['gap', 'hog'],
+  );
 });

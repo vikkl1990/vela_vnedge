@@ -5,15 +5,25 @@ import { findGaps, toMs } from '../src/data/candleStore.ts';
 import { TF_SECONDS } from '../src/config.ts';
 
 /** Small deterministic PRNG so failures are reproducible. */
-function rng(seed: number) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; }; }
+function rng(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 2 ** 32;
+  };
+}
 
-const TFS = Object.values(TF_SECONDS).map(s => s * 1000);
+const TFS = Object.values(TF_SECONDS).map((s) => s * 1000);
 
 test('a complete series has no gaps, for every timeframe and length', () => {
-  for (const tfMs of TFS) for (const n of [0, 1, 2, 7, 100]) {
-    const times = Array.from({ length: n }, (_, i) => 1_700_000_000_000 - (1_700_000_000_000 % tfMs) + i * tfMs);
-    assert.deepEqual(findGaps(times, tfMs), [], `tf ${tfMs} n ${n}`);
-  }
+  for (const tfMs of TFS)
+    for (const n of [0, 1, 2, 7, 100]) {
+      const times = Array.from(
+        { length: n },
+        (_, i) => 1_700_000_000_000 - (1_700_000_000_000 % tfMs) + i * tfMs,
+      );
+      assert.deepEqual(findGaps(times, tfMs), [], `tf ${tfMs} n ${n}`);
+    }
 });
 
 test('property: removing bars from a complete series returns exactly the removed times, ascending', () => {
@@ -25,9 +35,13 @@ test('property: removing bars from a complete series returns exactly the removed
     const full = Array.from({ length: n }, (_, i) => start + i * tfMs);
     const removed = new Set<number>();
     for (let i = 1; i < n - 1; i++) if (r() < 0.3) removed.add(full[i]);
-    const kept = full.filter(t => !removed.has(t));
+    const kept = full.filter((t) => !removed.has(t));
     const gaps = findGaps(kept, tfMs);
-    assert.deepEqual(gaps, [...removed].sort((a, b) => a - b), `round ${round} tf ${tfMs}`);
+    assert.deepEqual(
+      gaps,
+      [...removed].sort((a, b) => a - b),
+      `round ${round} tf ${tfMs}`,
+    );
     // ascending and strictly increasing
     for (let i = 1; i < gaps.length; i++) assert.ok(gaps[i] > gaps[i - 1]);
     // filling the gaps restores a complete series
@@ -60,5 +74,6 @@ test('toMs normalises seconds, milliseconds and microseconds', () => {
   assert.equal(toMs(1_700_000_000), 1_700_000_000_000);
   assert.equal(toMs(1_700_000_000_000), 1_700_000_000_000);
   assert.equal(toMs(1_700_000_000_000_000), 1_700_000_000_000);
-  assert.ok(Number.isNaN(toMs(0))); assert.ok(Number.isNaN(toMs(NaN)));
+  assert.ok(Number.isNaN(toMs(0)));
+  assert.ok(Number.isNaN(toMs(NaN)));
 });

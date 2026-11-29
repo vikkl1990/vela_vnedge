@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import { createHash } from 'node:crypto';
 /**
  * Alert delivery: a Telegram sender plus de-duplication and rate limiting. Conditions are
  * evaluated elsewhere (`monitor.ts`); this module only decides whether a message goes out.
@@ -9,11 +9,14 @@ import {createHash} from 'node:crypto';
  * The bot token is never logged; `status()` exposes only whether a target is configured.
  */
 import { logger } from '../log.ts';
-import {telegramClient} from '../telegram/client.ts';
+import { telegramClient } from '../telegram/client.ts';
 
 const log = logger.scoped('alerts');
 
-export interface TelegramTarget { botToken: string; chatId: string }
+export interface TelegramTarget {
+  botToken: string;
+  chatId: string;
+}
 export type Transport = (text: string) => Promise<void>;
 
 export interface AlertOptions {
@@ -24,7 +27,13 @@ export interface AlertOptions {
   telegram?: TelegramTarget | null;
 }
 
-export interface AlertRecord { at: number; key: string | null; text: string; delivered: boolean; error?: string }
+export interface AlertRecord {
+  at: number;
+  key: string | null;
+  text: string;
+  delivered: boolean;
+  error?: string;
+}
 
 export interface AlertStatus {
   configured: boolean;
@@ -37,7 +46,10 @@ export interface AlertStatus {
 }
 
 /** Resolve the Telegram target: environment variables win over config; empty strings mean "not configured". */
-export function telegramFromEnv(cfg?: TelegramTarget | null, env: NodeJS.ProcessEnv = process.env): TelegramTarget | null {
+export function telegramFromEnv(
+  cfg?: TelegramTarget | null,
+  env: NodeJS.ProcessEnv = process.env,
+): TelegramTarget | null {
   const botToken = (env.TELEGRAM_BOT_TOKEN || cfg?.botToken || '').trim();
   const chatId = (env.TELEGRAM_CHAT_ID || cfg?.chatId || '').trim();
   return botToken && chatId ? { botToken, chatId } : null;
@@ -45,44 +57,79 @@ export function telegramFromEnv(cfg?: TelegramTarget | null, env: NodeJS.Process
 
 /** Sends one message through the Bot API. Errors never include the token (the URL is stripped from messages). */
 export function telegramTransport(target: TelegramTarget, fetchImpl: typeof fetch = fetch): Transport {
-  const call=telegramClient(target.botToken,fetchImpl);
-  return async text=>{await call('sendMessage',{chat_id:target.chatId,text:text.slice(0,4000),disable_web_page_preview:true,protect_content:true});};
+  const call = telegramClient(target.botToken, fetchImpl);
+  return async (text) => {
+    await call('sendMessage', {
+      chat_id: target.chatId,
+      text: text.slice(0, 4000),
+      disable_web_page_preview: true,
+      protect_content: true,
+    });
+  };
 }
 
 export class AlertManager {
   private transport: Transport | null;
-  deliveryScope='none';
+  deliveryScope = 'none';
   private channel: AlertStatus['channel'];
   private opts: { repeatMinutes: number; maxPerHour: number };
   private activeKeys = new Map<string, { since: number; lastSentAt: number; text: string }>();
   private sentTimes: number[] = [];
   private history: AlertRecord[] = [];
-  sent = 0; suppressed = 0; failed = 0;
+  sent = 0;
+  suppressed = 0;
+  failed = 0;
   lastSent: AlertRecord | null = null;
 
   constructor(opts: AlertOptions) {
-    this.deliveryScope=opts.telegram?createHash('sha256').update(JSON.stringify(opts.telegram)).digest('hex'):opts.transport?'custom':'none';
+    this.deliveryScope = opts.telegram
+      ? createHash('sha256').update(JSON.stringify(opts.telegram)).digest('hex')
+      : opts.transport
+        ? 'custom'
+        : 'none';
     this.opts = { repeatMinutes: opts.repeatMinutes, maxPerHour: opts.maxPerHour };
-    if (opts.transport) { this.transport = opts.transport; this.channel = 'custom'; }
-    else if (opts.telegram) { this.transport = telegramTransport(opts.telegram); this.channel = 'telegram'; }
-    else { this.transport = null; this.channel = 'none'; }
+    if (opts.transport) {
+      this.transport = opts.transport;
+      this.channel = 'custom';
+    } else if (opts.telegram) {
+      this.transport = telegramTransport(opts.telegram);
+      this.channel = 'telegram';
+    } else {
+      this.transport = null;
+      this.channel = 'none';
+    }
   }
 
-  get configured(): boolean { return this.transport !== null; }
+  get configured(): boolean {
+    return this.transport !== null;
+  }
 
   /** Change delivery/rate settings at runtime (config reload). */
   configure(opts: Partial<AlertOptions>) {
     if (opts.repeatMinutes !== undefined) this.opts.repeatMinutes = opts.repeatMinutes;
     if (opts.maxPerHour !== undefined) this.opts.maxPerHour = opts.maxPerHour;
     if (opts.transport !== undefined || opts.telegram !== undefined) {
-      this.deliveryScope=opts.transport?'custom':opts.telegram?createHash('sha256').update(JSON.stringify(opts.telegram)).digest('hex'):'none';
-      if (opts.transport) { this.transport = opts.transport; this.channel = 'custom'; }
-      else if (opts.telegram) { this.transport = telegramTransport(opts.telegram); this.channel = 'telegram'; }
-      else { this.transport = null; this.channel = 'none'; }
+      this.deliveryScope = opts.transport
+        ? 'custom'
+        : opts.telegram
+          ? createHash('sha256').update(JSON.stringify(opts.telegram)).digest('hex')
+          : 'none';
+      if (opts.transport) {
+        this.transport = opts.transport;
+        this.channel = 'custom';
+      } else if (opts.telegram) {
+        this.transport = telegramTransport(opts.telegram);
+        this.channel = 'telegram';
+      } else {
+        this.transport = null;
+        this.channel = 'none';
+      }
     }
   }
 
-  isActive(key: string): boolean { return this.activeKeys.has(key); }
+  isActive(key: string): boolean {
+    return this.activeKeys.has(key);
+  }
 
   /**
    * Raise a keyed condition. The first raise sends immediately; later raises of the same key
@@ -92,7 +139,10 @@ export class AlertManager {
     const cur = this.activeKeys.get(key);
     if (cur) {
       cur.text = text;
-      if (now - cur.lastSentAt < this.opts.repeatMinutes * 60_000) { this.suppressed++; return false; }
+      if (now - cur.lastSentAt < this.opts.repeatMinutes * 60_000) {
+        this.suppressed++;
+        return false;
+      }
       cur.lastSentAt = now;
       return this.deliver(key, `🔁 still active: ${text}`, now);
     }
@@ -113,24 +163,47 @@ export class AlertManager {
   }
 
   /** One-off notification (no dedupe; hourly cap only). */
-  async notify(text: string, now = Date.now()): Promise<boolean> { return this.deliver(null, text, now); }
+  async notify(text: string, now = Date.now()): Promise<boolean> {
+    return this.deliver(null, text, now);
+  }
 
   private async deliver(key: string | null, text: string, now: number): Promise<boolean> {
-    this.sentTimes = this.sentTimes.filter(t => now - t < 3_600_000);
-    if (this.sentTimes.length >= this.opts.maxPerHour) { this.suppressed++; return false; }
+    this.sentTimes = this.sentTimes.filter((t) => now - t < 3_600_000);
+    if (this.sentTimes.length >= this.opts.maxPerHour) {
+      this.suppressed++;
+      return false;
+    }
     if (!this.transport) return false; // unconfigured: logging above is the only side effect
     this.sentTimes.push(now);
     const rec: AlertRecord = { at: now, key, text, delivered: false };
-    try { await this.transport(text); rec.delivered = true; this.sent++; }
-    catch (e: any) { rec.error = String(e?.message ?? e).slice(0, 200); this.failed++; log.warn(`alert delivery failed: ${rec.error}`); }
+    try {
+      await this.transport(text);
+      rec.delivered = true;
+      this.sent++;
+    } catch (e: any) {
+      rec.error = String(e?.message ?? e).slice(0, 200);
+      this.failed++;
+      log.warn(`alert delivery failed: ${rec.error}`);
+    }
     this.lastSent = rec;
-    this.history.push(rec); if (this.history.length > 100) this.history.splice(0, this.history.length - 100);
+    this.history.push(rec);
+    if (this.history.length > 100) this.history.splice(0, this.history.length - 100);
     return rec.delivered;
   }
 
-  recent(limit = 20): AlertRecord[] { return this.history.slice(-limit).reverse(); }
+  recent(limit = 20): AlertRecord[] {
+    return this.history.slice(-limit).reverse();
+  }
 
   status(): AlertStatus {
-    return { configured: this.configured, channel: this.channel, sent: this.sent, suppressed: this.suppressed, failed: this.failed, lastSent: this.lastSent, active: [...this.activeKeys.keys()] };
+    return {
+      configured: this.configured,
+      channel: this.channel,
+      sent: this.sent,
+      suppressed: this.suppressed,
+      failed: this.failed,
+      lastSent: this.lastSent,
+      active: [...this.activeKeys.keys()],
+    };
   }
 }

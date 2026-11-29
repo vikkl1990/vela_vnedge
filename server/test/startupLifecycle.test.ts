@@ -9,27 +9,58 @@ const moduleUrl = (name: string) => JSON.stringify(new URL(`../src/${name}.ts`, 
 
 async function child(source: string): Promise<{ code: number | null; output: string }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vnedge-lifecycle-'));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
-    symbols: ['BTCUSD'], timeframes: ['15m'], autoTune: { enabled: false },
-    execution: { mode: 'paper', allowProduction: false }, incubator: { enabled: false },
-  }));
+  fs.writeFileSync(
+    path.join(dir, 'config.json'),
+    JSON.stringify({
+      symbols: ['BTCUSD'],
+      timeframes: ['15m'],
+      autoTune: { enabled: false },
+      execution: { mode: 'paper', allowProduction: false },
+      incubator: { enabled: false },
+    }),
+  );
   try {
     return await new Promise((resolve, reject) => {
-      const processChild = spawn(process.execPath, ['--no-warnings', '--input-type=module', '-e', `
+      const processChild = spawn(
+        process.execPath,
+        [
+          '--no-warnings',
+          '--input-type=module',
+          '-e',
+          `
         delete process.env.TELEGRAM_BOT_TOKEN; delete process.env.TELEGRAM_CHAT_ID; delete process.env.DELTA_LIVE;
         ${source}
-      `], { timeout: 15_000, env: { ...process.env, VNEDGE_DATA_DIR: dir, VNEDGE_WORKERS: '1', VNEDGE_LOG_FILE: '0', LOG_LEVEL: 'error' } });
+      `,
+        ],
+        {
+          timeout: 15_000,
+          env: {
+            ...process.env,
+            VNEDGE_DATA_DIR: dir,
+            VNEDGE_WORKERS: '1',
+            VNEDGE_LOG_FILE: '0',
+            LOG_LEVEL: 'error',
+          },
+        },
+      );
       let output = '';
-      processChild.stdout.on('data', b => { output += b; });
-      processChild.stderr.on('data', b => { output += b; });
+      processChild.stdout.on('data', (b) => {
+        output += b;
+      });
+      processChild.stderr.on('data', (b) => {
+        output += b;
+      });
       processChild.on('error', reject);
-      processChild.on('close', code => resolve({ code, output }));
+      processChild.on('close', (code) => resolve({ code, output }));
     });
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
-for (const stalled of [false, true]) test(`occupied API port cleans up once under the supervisor${stalled ? ', even when cleanup stalls' : ''}`, async () => {
-  const result = await child(`
+for (const stalled of [false, true])
+  test(`occupied API port cleans up once under the supervisor${stalled ? ', even when cleanup stalls' : ''}`, async () => {
+    const result = await child(`
     import net from 'node:net';
     import {App} from ${moduleUrl('app')};
     import {ScannerRegistry} from ${moduleUrl('scanners/registry')};
@@ -53,11 +84,11 @@ for (const stalled of [false, true]) test(`occupied API port cleans up once unde
     App.prototype.start = async function() { console.log('unexpected-start'); };
     await import(${moduleUrl('index')});
   `);
-  assert.equal(result.code, 1, result.output);
-  assert.equal(result.output.split('cleanup:failed').length - 1, 1, result.output);
-  assert.equal(result.output.includes('cleanup-complete'), !stalled, result.output);
-  assert.ok(!result.output.includes('unexpected-start'), result.output);
-});
+    assert.equal(result.code, 1, result.output);
+    assert.equal(result.output.split('cleanup:failed').length - 1, 1, result.output);
+    assert.equal(result.output.includes('cleanup-complete'), !stalled, result.output);
+    assert.ok(!result.output.includes('unexpected-start'), result.output);
+  });
 
 test('App.stop cancels every wired execution timer, including funding and housekeeping', async () => {
   const result = await child(`

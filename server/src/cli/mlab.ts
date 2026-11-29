@@ -34,7 +34,15 @@ const THRESHOLDS = (process.env.THRESHOLDS ?? '0.45,0.5,0.55,0.6,0.65').split(',
 const registry = new ScannerRegistry();
 const rest = new DeltaRest();
 const pool = new PinePool(Number(process.env.CONCURRENCY ?? 7), 300_000);
-const toBars = (c: any[]): Bar[] => c.slice(0, -1).map(x => ({ time: x.time * 1000, open: x.open, high: x.high, low: x.low, close: x.close, volume: x.volume }));
+const toBars = (c: any[]): Bar[] =>
+  c.slice(0, -1).map((x) => ({
+    time: x.time * 1000,
+    open: x.open,
+    high: x.high,
+    low: x.low,
+    close: x.close,
+    volume: x.volume,
+  }));
 
 /** Every backtest trade of one scanner on one timeframe, with the features it was opened on. */
 const collected = new Map<string, Array<Sample & { rMultiple: number }>>();
@@ -45,43 +53,102 @@ for (const tf of TFS) {
     for (const symbol of MARKETS) {
       try {
         const product = await rest.product(symbol);
-        const market = { contractValue: Number(product?.contract_value ?? 0.001), tickSize: Number(product?.tick_size ?? 0.5) };
+        const market = {
+          contractValue: Number(product?.contract_value ?? 0.001),
+          tickSize: Number(product?.tick_size ?? 0.5),
+        };
         const bars = toBars(await rest.recentCandles(symbol, tf, BARS[tf] ?? 4000, TF_SECONDS[tf]));
         if (bars.length < 500) continue;
-        const res = await pool.run({ scannerId: s.id, source: s.patched, symbol, tf, tickSize: market.tickSize, bars, tailBars: 'all', plotTail: bars.length });
+        const res = await pool.run({
+          scannerId: s.id,
+          source: s.patched,
+          symbol,
+          tf,
+          tickSize: market.tickSize,
+          bars,
+          tailBars: 'all',
+          plotTail: bars.length,
+        });
         if (!res.ok) continue;
-        const derived = applyRules({ scannerId: s.id, alerts: res.alerts, shapes: res.shapes, labels: res.labels, plots: res.plots, rule: null, bars, mode: 'backtest' });
+        const derived = applyRules({
+          scannerId: s.id,
+          alerts: res.alerts,
+          shapes: res.shapes,
+          labels: res.labels,
+          plots: res.plots,
+          rule: null,
+          bars,
+          mode: 'backtest',
+        });
         const events = extractEvents(res.alerts, res.shapes, { derived });
-        const bt = runBacktest({ scannerId: s.id, scannerName: s.id, symbol, tf, bars, events, cfg: cfg.paper, exitMode: 'both', contractValue: market.contractValue, tickSize: market.tickSize });
+        const bt = runBacktest({
+          scannerId: s.id,
+          scannerName: s.id,
+          symbol,
+          tf,
+          bars,
+          events,
+          cfg: cfg.paper,
+          exitMode: 'both',
+          contractValue: market.contractValue,
+          tickSize: market.tickSize,
+        });
         const key = `${id}|${tf}`;
         const list = collected.get(key) ?? [];
         for (const t of bt.trades as any[]) {
           if (!t.features) continue;
-          list.push({ scannerId: id, symbol, tf, at: t.entryAt, features: t.features, win: t.pnl > 0 ? 1 : 0, r: t.rMultiple ?? 0, pnl: t.pnl, exitReason: String(t.exitReason ?? ''), bt: true, rMultiple: t.rMultiple ?? 0 });
+          list.push({
+            scannerId: id,
+            symbol,
+            tf,
+            at: t.entryAt,
+            features: t.features,
+            win: t.pnl > 0 ? 1 : 0,
+            r: t.rMultiple ?? 0,
+            pnl: t.pnl,
+            exitReason: String(t.exitReason ?? ''),
+            bt: true,
+            rMultiple: t.rMultiple ?? 0,
+          });
         }
         collected.set(key, list);
-      } catch (e: any) { console.error(`  ${id}/${symbol}/${tf}: ${e?.message ?? e}`); }
+      } catch (e: any) {
+        console.error(`  ${id}/${symbol}/${tf}: ${e?.message ?? e}`);
+      }
     }
     console.error(`  collected ${id} ${tf}: ${collected.get(`${id}|${tf}`)?.length ?? 0} trades`);
   }
 }
 
-console.log(`\n${'scanner × tf'.padEnd(46)} ${'train'.padStart(6)} ${'test'.padStart(6)} ${'test R/trade'.padStart(12)}   filter results (kept · R/trade · total R)`);
+console.log(
+  `\n${'scanner × tf'.padEnd(46)} ${'train'.padStart(6)} ${'test'.padStart(6)} ${'test R/trade'.padStart(12)}   filter results (kept · R/trade · total R)`,
+);
 for (const [key, all] of collected) {
-  if (all.length < 120) { console.log(`${key.padEnd(46)} ${String(all.length).padStart(6)}   too few trades to train`); continue; }
+  if (all.length < 120) {
+    console.log(`${key.padEnd(46)} ${String(all.length).padStart(6)}   too few trades to train`);
+    continue;
+  }
   const sorted = [...all].sort((a, b) => a.at - b.at);
   const cut = Math.floor(sorted.length / 2);
-  const train = sorted.slice(0, cut), test = sorted.slice(cut);
+  const train = sorted.slice(0, cut),
+    test = sorted.slice(cut);
   const model = trainLogReg(train, {});
-  if (!model) { console.log(`${key.padEnd(46)} ${String(train.length).padStart(6)}   model did not fit`); continue; }
+  if (!model) {
+    console.log(`${key.padEnd(46)} ${String(train.length).padStart(6)}   model did not fit`);
+    continue;
+  }
   const baseR = test.reduce((a, t) => a + t.rMultiple, 0) / test.length;
   const parts: string[] = [];
   for (const th of THRESHOLDS) {
-    const kept = test.filter(t => predict(model, t.features) >= th);
+    const kept = test.filter((t) => predict(model, t.features) >= th);
     const r = kept.length ? kept.reduce((a, t) => a + t.rMultiple, 0) / kept.length : 0;
-    parts.push(`${th}: ${Math.round(kept.length / test.length * 100)}% ${r >= 0 ? '+' : ''}${r.toFixed(3)}R ${(r * kept.length).toFixed(0)}R`);
+    parts.push(
+      `${th}: ${Math.round((kept.length / test.length) * 100)}% ${r >= 0 ? '+' : ''}${r.toFixed(3)}R ${(r * kept.length).toFixed(0)}R`,
+    );
   }
-  console.log(`${key.padEnd(46)} ${String(train.length).padStart(6)} ${String(test.length).padStart(6)} ${baseR >= 0 ? '+' : ''}${baseR.toFixed(3)}R (${(baseR * test.length).toFixed(0)}R)   ${parts.join(' | ')}`);
+  console.log(
+    `${key.padEnd(46)} ${String(train.length).padStart(6)} ${String(test.length).padStart(6)} ${baseR >= 0 ? '+' : ''}${baseR.toFixed(3)}R (${(baseR * test.length).toFixed(0)}R)   ${parts.join(' | ')}`,
+  );
 }
 await pool.stop();
 process.exit(0);

@@ -1,32 +1,78 @@
-import {sourceReader,PRECISION_NATIVE} from '../scanners/sourceReaders.ts';
-import {twoBarFailure} from './failedTradeExit.ts';
-import {SETUP_LIFECYCLE,initSetupLifecycle,claimSetupExit,invalidatesSetup,type SetupExitEvent} from './setupLifecycle.ts';
-import {nativeGeometryError} from '../scanners/plotLifecycle.ts';
-import {BASKET_SCANNER,BASKET_MARKER,basketRefusal,basketLevels,basketSizing,basketStopRisk,sizeBasketEntry} from './basket.ts';
-import {PartialExits} from './partialExits.ts';
-import {PartialMakerLedger,makerSlice,makerPrintKey,makerDepthEvidence,tickDepthMaker,type MakerProgress} from './partialMaker.ts';
-import {reclaimRestoreRefusal,recoverReclaim,nextReclaimMinute,type ReclaimCheckpoint} from './reclaimRecovery.ts';
-import {isExecutableTrade} from '../execution/tradeFreshness.ts';
-import {quoteMakerCell,passiveMakerPrice,tradedVolume,makerTapeCell,freshMakerPrint} from './makerPricing.ts';
-import {SOL_MAKER_FILTER_OFF,solMakerRiskSource} from '../scanners/solMakerExperiment.ts';
-import {qualifiedEvidence,evidenceCoverage} from '../evidence/trades.ts';
-import {PaperExitExecution,CAUSAL_EXIT_VERSION,CAUSAL_CANDLE_VERSION,type ExitBook} from './exitExecution.ts';
-import {recordGatedSignal,type GateStage} from '../evidence/gatedSignals.ts';
+import { sourceReader, PRECISION_NATIVE } from '../scanners/sourceReaders.ts';
+import { twoBarFailure } from './failedTradeExit.ts';
+import {
+  SETUP_LIFECYCLE,
+  initSetupLifecycle,
+  claimSetupExit,
+  invalidatesSetup,
+  type SetupExitEvent,
+} from './setupLifecycle.ts';
+import { nativeGeometryError } from '../scanners/plotLifecycle.ts';
+import {
+  BASKET_SCANNER,
+  BASKET_MARKER,
+  basketRefusal,
+  basketLevels,
+  basketSizing,
+  basketStopRisk,
+  sizeBasketEntry,
+} from './basket.ts';
+import { PartialExits } from './partialExits.ts';
+import {
+  PartialMakerLedger,
+  makerSlice,
+  makerPrintKey,
+  makerDepthEvidence,
+  tickDepthMaker,
+  type MakerProgress,
+} from './partialMaker.ts';
+import {
+  reclaimRestoreRefusal,
+  recoverReclaim,
+  nextReclaimMinute,
+  type ReclaimCheckpoint,
+} from './reclaimRecovery.ts';
+import { isExecutableTrade } from '../execution/tradeFreshness.ts';
+import {
+  quoteMakerCell,
+  passiveMakerPrice,
+  tradedVolume,
+  makerTapeCell,
+  freshMakerPrint,
+} from './makerPricing.ts';
+import { SOL_MAKER_FILTER_OFF, solMakerRiskSource } from '../scanners/solMakerExperiment.ts';
+import { qualifiedEvidence, evidenceCoverage } from '../evidence/trades.ts';
+import {
+  PaperExitExecution,
+  CAUSAL_EXIT_VERSION,
+  CAUSAL_CANDLE_VERSION,
+  type ExitBook,
+} from './exitExecution.ts';
+import { recordGatedSignal, type GateStage } from '../evidence/gatedSignals.ts';
 import { transientTradingBlock } from '../delta/tradingStatus.ts';
 import type { ExecutionPlanSnapshot } from './executionPlans.ts';
-import {makeTradePolicy,saveTradePolicy,loadTradePolicy,type TradePolicy} from './tradePolicy.ts';
-import {scannerExitPolicy} from './policy.ts';
-import {applyFundingSettlement, restingEntryStop} from './logic.ts';
-import {recordFillBudget,fillBudget} from './decisionTrace.ts';
-import {depthBookKey} from './depthLiquidity.ts';
-import {depthPlan} from './depthPlan.ts';
-import { initEntryExecution, recordEntryExecution, recordEntryFillEvidence, entryFillAudit, type EntryFillEvidence, type EntryDepthSnapshot, type EntryAdmissionDepth, type LimitFillObservation } from './entryExecution.ts';
-import {alignmentRule,alignmentRefusal} from './entryAlignment.ts';
-import {createReclaim, advanceReclaim, type ReclaimState} from './reclaim.ts';
-import {selectiveReclaimRule,trialRiskConfig,expansionRatio} from './selectiveEntry.ts';
+import { makeTradePolicy, saveTradePolicy, loadTradePolicy, type TradePolicy } from './tradePolicy.ts';
+import { scannerExitPolicy } from './policy.ts';
+import { applyFundingSettlement, restingEntryStop } from './logic.ts';
+import { recordFillBudget, fillBudget } from './decisionTrace.ts';
+import { depthBookKey } from './depthLiquidity.ts';
+import { depthPlan } from './depthPlan.ts';
+import {
+  initEntryExecution,
+  recordEntryExecution,
+  recordEntryFillEvidence,
+  entryFillAudit,
+  type EntryFillEvidence,
+  type EntryDepthSnapshot,
+  type EntryAdmissionDepth,
+  type LimitFillObservation,
+} from './entryExecution.ts';
+import { alignmentRule, alignmentRefusal } from './entryAlignment.ts';
+import { createReclaim, advanceReclaim, type ReclaimState } from './reclaim.ts';
+import { selectiveReclaimRule, trialRiskConfig, expansionRatio } from './selectiveEntry.ts';
 import { protectEntry, scannerEntryConfig } from './entryProtection.ts';
-import {initReclaimAudit,recordReclaimEvent} from './reclaimAudit.ts';
-import type {Bar} from '../data/candleStore.ts';
+import { initReclaimAudit, recordReclaimEvent } from './reclaimAudit.ts';
+import type { Bar } from '../data/candleStore.ts';
 import { withProductFees, type ProductFees } from './productFees.ts';
 import { offerStatus, commissionRatePct, type EntryExecution } from './costs.ts';
 import { EventEmitter } from 'node:events';
@@ -36,22 +82,98 @@ import type { Side, ExitType, ScanEvent } from '../scanners/extractor.ts';
 import { logger } from '../log.ts';
 import { configFingerprint, sourceHash } from './fingerprint.ts';
 import {
-  feeFor, slip, roundTick, giveBackPct, type Position, type Fill, type PriceBar, type LevelResult, applyLiveBar, openR, reversalAllowed, applyScriptExit, applyTrade, applyMark, applyFunding, checkRiskVsFees, trendExit, computeStats, fillExit, openPosition, resolveLevels, sizeContracts, recordLeverage, unrealized, notionalOf, rMultiple, type TradeStats, exitConfigFor, earlyStallExit, earlyCutExit, staleExit, splitLegs, liquidationPrice, pnlOf, modelTrail, trailStop, stopMarketReference, stopReason } from './logic.ts';
+  feeFor,
+  slip,
+  roundTick,
+  giveBackPct,
+  type Position,
+  type Fill,
+  type PriceBar,
+  type LevelResult,
+  applyLiveBar,
+  openR,
+  reversalAllowed,
+  applyScriptExit,
+  applyTrade,
+  applyMark,
+  applyFunding,
+  checkRiskVsFees,
+  trendExit,
+  computeStats,
+  fillExit,
+  openPosition,
+  resolveLevels,
+  sizeContracts,
+  recordLeverage,
+  unrealized,
+  notionalOf,
+  rMultiple,
+  type TradeStats,
+  exitConfigFor,
+  earlyStallExit,
+  earlyCutExit,
+  staleExit,
+  splitLegs,
+  liquidationPrice,
+  pnlOf,
+  modelTrail,
+  trailStop,
+  stopMarketReference,
+  stopReason,
+} from './logic.ts';
 import type { StructureLevel } from './luxExits.ts';
 import { classOf, matchesClass } from '../markets/classes.ts';
 
 const log = logger.scoped('paper');
 
 /** Pricing provenance belongs to one fill, never to an engine-wide pending context. */
-interface FillContext extends EntryFillEvidence { ref?: number; source?: 'quote' | 'depth' | 'slippage' | 'exchange' | 'candle-model' | 'tape-limit-model' | 'limit-candle-model' | 'limit-tape-model' | 'limit-tick-depth-model' }
+interface FillContext extends EntryFillEvidence {
+  ref?: number;
+  source?:
+    | 'quote'
+    | 'depth'
+    | 'slippage'
+    | 'exchange'
+    | 'candle-model'
+    | 'tape-limit-model'
+    | 'limit-candle-model'
+    | 'limit-tape-model'
+    | 'limit-tick-depth-model';
+}
 
-export interface MarketInfo { contractValue: number; tickSize: number; maintenanceMarginPct?: number; maxLeverage?: number; productFees?:ProductFees }
-export type EntryContext = {entryOrigin?: 'own'|'copy';policy?: TradePolicy;executionPlan?: ExecutionPlanSnapshot;scannerId: string; scannerName: string; symbol: string; tf: string; market: MarketInfo; signalBar?: Pick<Bar,'time'|'high'|'low'|'close'>; atr?: number; refPrice: number; at: number; signalId: number | null; exitMode: ExitMode; features?: Record<string, number>; mlProb?: number | null; scoreOverride?: number; sizeScale?: number};
+export interface MarketInfo {
+  contractValue: number;
+  tickSize: number;
+  maintenanceMarginPct?: number;
+  maxLeverage?: number;
+  productFees?: ProductFees;
+}
+export type EntryContext = {
+  entryOrigin?: 'own' | 'copy';
+  policy?: TradePolicy;
+  executionPlan?: ExecutionPlanSnapshot;
+  scannerId: string;
+  scannerName: string;
+  symbol: string;
+  tf: string;
+  market: MarketInfo;
+  signalBar?: Pick<Bar, 'time' | 'high' | 'low' | 'close'>;
+  atr?: number;
+  refPrice: number;
+  at: number;
+  signalId: number | null;
+  exitMode: ExitMode;
+  features?: Record<string, number>;
+  mlProb?: number | null;
+  scoreOverride?: number;
+  sizeScale?: number;
+};
 type ReclaimTrial = NonNullable<PaperConfig['reclaimTrials']>[number];
-type PlannedReclaim = {price: number; expiresAt: number; ruleKey: string};
+type PlannedReclaim = { price: number; expiresAt: number; ruleKey: string };
 
-const entryObservation=(event:ScanEvent,ctx:EntryContext):NonNullable<PendingEntry['observation']> => ({
-  event:structuredClone(event),context:{signalBar:ctx.signalBar,atr:ctx.atr,refPrice:ctx.refPrice,at:ctx.at}
+const entryObservation = (event: ScanEvent, ctx: EntryContext): NonNullable<PendingEntry['observation']> => ({
+  event: structuredClone(event),
+  context: { signalBar: ctx.signalBar, atr: ctx.atr, refPrice: ctx.refPrice, at: ctx.at },
 });
 
 export interface EntryDecision {
@@ -64,9 +186,18 @@ export interface EntryDecision {
 }
 
 /** Entry request passed to the portfolio risk layer (phase 3) before sizing. */
-export interface RiskEntryRequest { scannerId: string; symbol: string; tf: string; side: Side; price: number; sl: number; atr?: number; at: number;
+export interface RiskEntryRequest {
+  scannerId: string;
+  symbol: string;
+  tf: string;
+  side: Side;
+  price: number;
+  sl: number;
+  atr?: number;
+  at: number;
   /** A reversal: the open position this entry replaces; it does not count against caps or exposure (decision 77). */
-  replacing?: number }
+  replacing?: number;
+}
 /** Portfolio risk layer hook (implemented by risk/manager.ts; optional so the engine and tests work without it). */
 export interface RiskGate {
   /** Restore in-memory gate state if a synchronous account decision rolls back. */
@@ -75,7 +206,13 @@ export interface RiskGate {
   /** Veto (`reject`) or scale (`leverageMult` ≤ 1 from drawdown scaling) an entry before sizing. */
   gate(req: RiskEntryRequest): { reject?: string; leverageMult: number };
   /** Correlation / exposure cap once the candidate's notional is known; returns a rejection reason or null. */
-  exposureCheck(req: { symbol: string; side: Side; tf: string; notional: number; replacing?: number }): string | null;
+  exposureCheck(req: {
+    symbol: string;
+    side: Side;
+    tf: string;
+    notional: number;
+    replacing?: number;
+  }): string | null;
 }
 
 /** A pending entry is abandoned this long after its latency window closes. */
@@ -88,24 +225,54 @@ export const QUIET_FILL_MS = 1000;
 /** Tape-mode entry waiting for its first print after signal time + latency. */
 export interface PendingEntry {
   /** A failed depth observation cannot be reused as a fill after the book recovers. */
-  depthObservedFrom?:number;
-  makerPartial?:MakerProgress;
-  makerArrival?:{at:number;depth:NonNullable<EntryFillEvidence['admissionDepth']>};
+  depthObservedFrom?: number;
+  makerPartial?: MakerProgress;
+  makerArrival?: { at: number; depth: NonNullable<EntryFillEvidence['admissionDepth']> };
   /** Fresh observations only after recovery; not persisted as an inferred exchange fill. */
-  makerObservedFrom?:number;
-  observation?: {event:ScanEvent; context:Pick<EntryContext,'signalBar'|'atr'|'refPrice'|'at'>};
+  makerObservedFrom?: number;
+  observation?: { event: ScanEvent; context: Pick<EntryContext, 'signalBar' | 'atr' | 'refPrice' | 'at'> };
   policy?: TradePolicy;
-  reservation?: {qty:number;notional:number;margin:number;riskAmount:number};
+  reservation?: { qty: number; notional: number; margin: number; riskAmount: number };
   executionPlan?: ExecutionPlanSnapshot;
-  id: number; scannerId: string; scannerName: string; symbol: string; tf: string; side: Side; signalPrice: number; levels: LevelResult;
-  market: MarketInfo; at: number; dueAt: number; signalId: number | null; features?: Record<string, number>; mlProb: number | null; score?: number; leverageMult: number; sizeScale?: number;
+  id: number;
+  scannerId: string;
+  scannerName: string;
+  symbol: string;
+  tf: string;
+  side: Side;
+  signalPrice: number;
+  levels: LevelResult;
+  market: MarketInfo;
+  at: number;
+  dueAt: number;
+  signalId: number | null;
+  features?: Record<string, number>;
+  mlProb: number | null;
+  score?: number;
+  leverageMult: number;
+  sizeScale?: number;
   /** Decision 185: a resting maker limit — its price, when it lapses, and what the levels are resolved from at the fill. */
-  limit?: { price: number; expiresAt: number; atr: number; sl?: number; tp?: number[]; bars: number; quoteAnchor?: number };
+  limit?: {
+    price: number;
+    expiresAt: number;
+    atr: number;
+    sl?: number;
+    tp?: number[];
+    bars: number;
+    quoteAnchor?: number;
+  };
   /** Decision 186: a reversal's held position, closed only when this entry fills (a cancelled reversal keeps it). */
   replacingId?: number;
   /** Native author close already requested; never turn this wait into another exit. */
   awaitingNativeClose?: boolean;
-  reclaim?: {state: ReclaimState; event: ScanEvent; context: EntryContext; ruleKey: string; checkpoint?:ReclaimCheckpoint; recovery?:{startedAt:number}};
+  reclaim?: {
+    state: ReclaimState;
+    event: ScanEvent;
+    context: EntryContext;
+    ruleKey: string;
+    checkpoint?: ReclaimCheckpoint;
+    recovery?: { startedAt: number };
+  };
   reclaimRuleKey?: string;
 }
 
@@ -124,17 +291,21 @@ export class PaperEngine extends EventEmitter {
   executionIntent?: (orderId: number, order: ReturnType<typeof orderOf>) => void;
   /** Wired only in production-feed paper mode; old bound policies retain their execution model. */
   causalExits = false;
-  exitQuantity?: (p:Position,market:MarketInfo)=>number;
-  readonly exitExecution:PaperExitExecution;
-  readonly partialExits:PartialExits;
-  readonly partialMaker:PartialMakerLedger;
-  private settlingExit=false;
+  exitQuantity?: (p: Position, market: MarketInfo) => number;
+  readonly exitExecution: PaperExitExecution;
+  readonly partialExits: PartialExits;
+  readonly partialMaker: PartialMakerLedger;
+  private settlingExit = false;
   private decisionActive = false;
-  private now:()=>number;
-  private logInfo(message:string){this.db.afterCommit(()=>log.info(message));}
+  private now: () => number;
+  private logInfo(message: string) {
+    this.db.afterCommit(() => log.info(message));
+  }
   override emit(event: string | symbol, ...args: any[]): boolean {
     if (this.db?.inTransaction) {
-      this.db.afterCommit(() => { super.emit(event, ...args); });
+      this.db.afterCommit(() => {
+        super.emit(event, ...args);
+      });
       return this.listenerCount(event) > 0;
     }
     return super.emit(event, ...args);
@@ -142,25 +313,56 @@ export class PaperEngine extends EventEmitter {
 
   /** The signal outcome, paper mutations and inbox completion share one commit.
    * Keep original position identities on rollback; callers may still hold those objects. */
-  commitDecision<T>(fn: () => T, exitPosition?:Position): T {
-    if (this.db.inTransaction || this.decisionActive) throw new Error('account decision must own its transaction');
+  commitDecision<T>(fn: () => T, exitPosition?: Position): T {
+    if (this.db.inTransaction || this.decisionActive)
+      throw new Error('account decision must own its transaction');
     // A price tick/exit report mutates one held position only. Avoid cloning the
     // entire shadow fleet on every tape print; entry/reversal decisions retain the full checkpoint.
-    const open=(exitPosition?[[exitPosition.id,exitPosition] as const]:[...this.open]).map(([id,ref])=>({id,ref,saved:structuredClone(ref)}));
-    const partial=exitPosition?this.pending.get(exitPosition.id):undefined;
-    const pending=(exitPosition?(partial?[[partial.id,partial] as const]:[]):[...this.pending]).map(([id,ref])=>({id,ref,saved:structuredClone(ref)}));
-    const state={peak:this.peak,maxDd:this.maxDd,lastEquityPoint:this.lastEquityPoint,lastEquityValue:this.lastEquityValue,
-      fpSeen:new Set(this.fpSeen),lastPathAt:new Map(this.lastPathAt),peakSeen:new Map(this.peakSeen),priceSource:{...this.priceSource}};
-    const restoreRisk=this.risk?.checkpoint?.();
-    this.decisionActive=true;
-    try { return this.db.transaction(fn); }
-    catch(e) {
-      if(!exitPosition){this.open.clear();this.pending.clear();}else this.pending.delete(exitPosition.id);
-      for(const x of open){for(const k of Object.keys(x.ref))delete (x.ref as any)[k];Object.assign(x.ref,x.saved);this.open.set(x.id,x.ref);}
-      for(const x of pending){for(const k of Object.keys(x.ref))delete (x.ref as any)[k];Object.assign(x.ref,x.saved);this.pending.set(x.id,x.ref);}
-      const {priceSource,...rest}=state;Object.assign(this,rest);Object.assign(this.priceSource,priceSource);
-      this.closedCache=null;restoreRisk?.();throw e;
-    } finally { this.decisionActive=false; }
+    const open = (exitPosition ? [[exitPosition.id, exitPosition] as const] : [...this.open]).map(
+      ([id, ref]) => ({ id, ref, saved: structuredClone(ref) }),
+    );
+    const partial = exitPosition ? this.pending.get(exitPosition.id) : undefined;
+    const pending = (
+      exitPosition ? (partial ? [[partial.id, partial] as const] : []) : [...this.pending]
+    ).map(([id, ref]) => ({ id, ref, saved: structuredClone(ref) }));
+    const state = {
+      peak: this.peak,
+      maxDd: this.maxDd,
+      lastEquityPoint: this.lastEquityPoint,
+      lastEquityValue: this.lastEquityValue,
+      fpSeen: new Set(this.fpSeen),
+      lastPathAt: new Map(this.lastPathAt),
+      peakSeen: new Map(this.peakSeen),
+      priceSource: { ...this.priceSource },
+    };
+    const restoreRisk = this.risk?.checkpoint?.();
+    this.decisionActive = true;
+    try {
+      return this.db.transaction(fn);
+    } catch (e) {
+      if (!exitPosition) {
+        this.open.clear();
+        this.pending.clear();
+      } else this.pending.delete(exitPosition.id);
+      for (const x of open) {
+        for (const k of Object.keys(x.ref)) delete (x.ref as any)[k];
+        Object.assign(x.ref, x.saved);
+        this.open.set(x.id, x.ref);
+      }
+      for (const x of pending) {
+        for (const k of Object.keys(x.ref)) delete (x.ref as any)[k];
+        Object.assign(x.ref, x.saved);
+        this.pending.set(x.id, x.ref);
+      }
+      const { priceSource, ...rest } = state;
+      Object.assign(this, rest);
+      Object.assign(this.priceSource, priceSource);
+      this.closedCache = null;
+      restoreRisk?.();
+      throw e;
+    } finally {
+      this.decisionActive = false;
+    }
   }
   /**
    * Which book this engine owns: 0 is the live paper account, 2 the incubator's shadow book.
@@ -169,9 +371,16 @@ export class PaperEngine extends EventEmitter {
    */
   readonly book: number;
   /** Ready, complete local history; null means the feed/history is still recovering. */
-  reclaimHistory?: (symbol:string,from:number,to:number)=>Bar[]|null;
+  reclaimHistory?: (symbol: string, from: number, to: number) => Bar[] | null;
   /** Live exchange status veto, also rechecked when a pending order fills. */
-  fundingEntryBlock?: (symbol: string, side: Side, tf: string, notional: number, risk: number, at: number) => string | null;
+  fundingEntryBlock?: (
+    symbol: string,
+    side: Side,
+    tf: string,
+    notional: number,
+    risk: number,
+    at: number,
+  ) => string | null;
   entryBlock?: (symbol: string, at: number) => string | null;
   private readonly kvPrefix: string;
   private db: Db;
@@ -195,10 +404,27 @@ export class PaperEngine extends EventEmitter {
   private pending = new Map<number, PendingEntry>();
   /** Portfolio risk layer; set by the composition root (app.ts). */
   risk: RiskGate | null = null;
-  alignmentBars?: (symbol:string,tf:string)=>import('../data/candleStore.ts').Bar[];
-  private alignmentBlock(cell:{scannerId:string;symbol:string;tf:string;policy?:TradePolicy;executionPlan?:ExecutionPlanSnapshot},side:Side,at:number):string|null {
-    const rule=alignmentRule(cell.policy?.paper??cell.executionPlan?.paper??this.paper,solMakerRiskSource(cell.executionPlan?.sourceScannerId??cell.scannerId),cell.symbol,cell.tf);
-    return rule?alignmentRefusal(rule,side,this.alignmentBars?.(cell.symbol,rule.contextTf)??[],at):null;
+  alignmentBars?: (symbol: string, tf: string) => import('../data/candleStore.ts').Bar[];
+  private alignmentBlock(
+    cell: {
+      scannerId: string;
+      symbol: string;
+      tf: string;
+      policy?: TradePolicy;
+      executionPlan?: ExecutionPlanSnapshot;
+    },
+    side: Side,
+    at: number,
+  ): string | null {
+    const rule = alignmentRule(
+      cell.policy?.paper ?? cell.executionPlan?.paper ?? this.paper,
+      solMakerRiskSource(cell.executionPlan?.sourceScannerId ?? cell.scannerId),
+      cell.symbol,
+      cell.tf,
+    );
+    return rule
+      ? alignmentRefusal(rule, side, this.alignmentBars?.(cell.symbol, rule.contextTf) ?? [], at)
+      : null;
   }
   /**
    * How entry prices were obtained since start. `slippage` means no fresh top-of-book was
@@ -207,45 +433,154 @@ export class PaperEngine extends EventEmitter {
    */
   readonly priceSource = { quote: 0, slippage: 0, rejectedNoQuote: 0 };
 
-  offerConfigFor?: (cfg:PaperConfig)=>PaperConfig;
-  marketFeesFor?: (symbol:string)=>ProductFees|undefined;
-  marketDepthPrice?: (symbol:string,side:Side,qty:number,notBefore?:number,consumed?:number)=>{price?:number;reject?:string;depth?:EntryDepthSnapshot}|undefined;
-  entryMarketQuantity?: (req:{scannerId:string;symbol:string;tf:string;qty:number;price:number;sl:number;at:number;market:MarketInfo;score?:number})=>number;
-  private executableEntryDepth(symbol:string,side:Side,qty:number,notBefore?:number,cell?:{scannerId:string;tf:string;price:number;sl:number;at:number;market:MarketInfo;score?:number;executionPlan?:ExecutionPlanSnapshot}){
-    if(this.book===2&&cell&&!cell.executionPlan&&this.entryMarketQuantity)qty=this.entryMarketQuantity({...cell,symbol,qty});
-    const quote=this.marketDepthPrice?.(symbol,side,qty,notBefore);
-    if(this.book!==0||this.executionIntent||notBefore===undefined||!quote?.depth)return quote;
-    const d=quote.depth,key=depthBookKey(d),liquiditySide=side==='long'?'short':'long';
-    const used=this.db.get<{consumed:number}>('SELECT consumed FROM paper_exit_liquidity WHERE scope=? AND symbol=? AND side=? AND book_key=?','0',symbol,liquiditySide,key)?.consumed??0;
-    return used?this.marketDepthPrice?.(symbol,side,qty,notBefore,used):quote;
+  offerConfigFor?: (cfg: PaperConfig) => PaperConfig;
+  marketFeesFor?: (symbol: string) => ProductFees | undefined;
+  marketDepthPrice?: (
+    symbol: string,
+    side: Side,
+    qty: number,
+    notBefore?: number,
+    consumed?: number,
+  ) => { price?: number; reject?: string; depth?: EntryDepthSnapshot } | undefined;
+  entryMarketQuantity?: (req: {
+    scannerId: string;
+    symbol: string;
+    tf: string;
+    qty: number;
+    price: number;
+    sl: number;
+    at: number;
+    market: MarketInfo;
+    score?: number;
+  }) => number;
+  private executableEntryDepth(
+    symbol: string,
+    side: Side,
+    qty: number,
+    notBefore?: number,
+    cell?: {
+      scannerId: string;
+      tf: string;
+      price: number;
+      sl: number;
+      at: number;
+      market: MarketInfo;
+      score?: number;
+      executionPlan?: ExecutionPlanSnapshot;
+    },
+  ) {
+    if (this.book === 2 && cell && !cell.executionPlan && this.entryMarketQuantity)
+      qty = this.entryMarketQuantity({ ...cell, symbol, qty });
+    const quote = this.marketDepthPrice?.(symbol, side, qty, notBefore);
+    if (this.book !== 0 || this.executionIntent || notBefore === undefined || !quote?.depth) return quote;
+    const d = quote.depth,
+      key = depthBookKey(d),
+      liquiditySide = side === 'long' ? 'short' : 'long';
+    const used =
+      this.db.get<{ consumed: number }>(
+        'SELECT consumed FROM paper_exit_liquidity WHERE scope=? AND symbol=? AND side=? AND book_key=?',
+        '0',
+        symbol,
+        liquiditySide,
+        key,
+      )?.consumed ?? 0;
+    return used ? this.marketDepthPrice?.(symbol, side, qty, notBefore, used) : quote;
   }
-  private consumeEntryDepth(pos:Position,context:FillContext){
-    if(this.book!==0||this.executionIntent||context.source!=='depth'||!context.depth)return;
-    const d=context.depth,side=pos.side==='long'?'short':'long';
-    this.db.run('INSERT INTO paper_exit_liquidity(scope,symbol,side,book_key,consumed,at) VALUES(?,?,?,?,?,?) ON CONFLICT(scope,symbol,side,book_key) DO UPDATE SET consumed=consumed+excluded.consumed,at=excluded.at','0',pos.symbol,side,depthBookKey(d),pos.qty,pos.entryAt);
-    this.db.run('DELETE FROM paper_exit_liquidity WHERE at<?',pos.entryAt-86400000);
+  private consumeEntryDepth(pos: Position, context: FillContext) {
+    if (this.book !== 0 || this.executionIntent || context.source !== 'depth' || !context.depth) return;
+    const d = context.depth,
+      side = pos.side === 'long' ? 'short' : 'long';
+    this.db.run(
+      'INSERT INTO paper_exit_liquidity(scope,symbol,side,book_key,consumed,at) VALUES(?,?,?,?,?,?) ON CONFLICT(scope,symbol,side,book_key) DO UPDATE SET consumed=consumed+excluded.consumed,at=excluded.at',
+      '0',
+      pos.symbol,
+      side,
+      depthBookKey(d),
+      pos.qty,
+      pos.entryAt,
+    );
+    this.db.run('DELETE FROM paper_exit_liquidity WHERE at<?', pos.entryAt - 86400000);
   }
   prepareEntryDepth?: (symbol: string) => Promise<void>;
-  entryDepthGate?: (req: {symbol:string;qty:number;contractValue:number;maker?:boolean;at:number;price:number;sl:number;market:MarketInfo;scannerId:string;tf:string;score?:number;executionPlan?:ExecutionPlanSnapshot;fees:PaperConfig}) => {reject?:string;crossingPct?:number;admissionDepth?:EntryAdmissionDepth};
-  private depthRefusal(symbol:string,qty:number,cv:number,price:number,sl:number,cfg:PaperConfig,at:number,maker:boolean,cell:{scannerId:string;tf:string;market:MarketInfo;score?:number;executionPlan?:ExecutionPlanSnapshot},evidence?:EntryFillEvidence):string|null {
-    const d=this.entryDepthGate?.({symbol,qty,contractValue:cv,maker,at,price,sl,...cell,fees:cfg});
-    if(d?.reject)return d.reject;
-    if(evidence&&d?.admissionDepth)evidence.admissionDepth=d.admissionDepth;
-    return d?.crossingPct!==undefined?checkRiskVsFees(price,sl,cfg,symbol,d.crossingPct,{maker}):null;
+  entryDepthGate?: (req: {
+    symbol: string;
+    qty: number;
+    contractValue: number;
+    maker?: boolean;
+    at: number;
+    price: number;
+    sl: number;
+    market: MarketInfo;
+    scannerId: string;
+    tf: string;
+    score?: number;
+    executionPlan?: ExecutionPlanSnapshot;
+    fees: PaperConfig;
+  }) => { reject?: string; crossingPct?: number; admissionDepth?: EntryAdmissionDepth };
+  private depthRefusal(
+    symbol: string,
+    qty: number,
+    cv: number,
+    price: number,
+    sl: number,
+    cfg: PaperConfig,
+    at: number,
+    maker: boolean,
+    cell: {
+      scannerId: string;
+      tf: string;
+      market: MarketInfo;
+      score?: number;
+      executionPlan?: ExecutionPlanSnapshot;
+    },
+    evidence?: EntryFillEvidence,
+  ): string | null {
+    const d = this.entryDepthGate?.({
+      symbol,
+      qty,
+      contractValue: cv,
+      maker,
+      at,
+      price,
+      sl,
+      ...cell,
+      fees: cfg,
+    });
+    if (d?.reject) return d.reject;
+    if (evidence && d?.admissionDepth) evidence.admissionDepth = d.admissionDepth;
+    return d?.crossingPct !== undefined
+      ? checkRiskVsFees(price, sl, cfg, symbol, d.crossingPct, { maker })
+      : null;
   }
 
   /** Keep an accepted paper order through a temporary data gap, without executing
    * its failed observation or extending its reservation, price or deadline. The
    * existing scheduler refreshes depth; only a later price event can try again. */
-  private waitForEntryDepth(pe:PendingEntry,reason:string,at:number):boolean {
-    if(this.cfgRef().execution.mode!=='paper'||![0,2].includes(this.book)||this.executionIntent||!['fresh execution depth unavailable','depth predates entry arrival','observed entry depth already consumed',
-      'risk market: fresh depth stale depth','risk market: fresh depth missing depth',
-      'risk market: fresh depth missing depth timestamp'].includes(reason))return false;
-    pe.depthObservedFrom=Math.max(pe.depthObservedFrom??0,at);
-    this.pending.set(pe.id,pe);
-    this.db.run('UPDATE positions SET fills=json_set(fills,?,json(?)) WHERE id=?',
-      pe.limit?'$.limitEntry':'$.pendingEntry',JSON.stringify(pe),pe.id);
-    if(pe.signalId)this.db.updateSignalAction(pe.signalId,`pending:waiting for fresh depth (${reason})`,pe.id);
+  private waitForEntryDepth(pe: PendingEntry, reason: string, at: number): boolean {
+    if (
+      this.cfgRef().execution.mode !== 'paper' ||
+      ![0, 2].includes(this.book) ||
+      this.executionIntent ||
+      ![
+        'fresh execution depth unavailable',
+        'depth predates entry arrival',
+        'observed entry depth already consumed',
+        'risk market: fresh depth stale depth',
+        'risk market: fresh depth missing depth',
+        'risk market: fresh depth missing depth timestamp',
+      ].includes(reason)
+    )
+      return false;
+    pe.depthObservedFrom = Math.max(pe.depthObservedFrom ?? 0, at);
+    this.pending.set(pe.id, pe);
+    this.db.run(
+      'UPDATE positions SET fills=json_set(fills,?,json(?)) WHERE id=?',
+      pe.limit ? '$.limitEntry' : '$.pendingEntry',
+      JSON.stringify(pe),
+      pe.id,
+    );
+    if (pe.signalId)
+      this.db.updateSignalAction(pe.signalId, `pending:waiting for fresh depth (${reason})`, pe.id);
     void this.prepareEntryDepth?.(pe.symbol);
     return true;
   }
@@ -259,167 +594,354 @@ export class PaperEngine extends EventEmitter {
   scannerExit?: (scannerId: string, entryAt?: number) => ExitOverride | undefined;
   /** Decision 190: the hash of a scanner's patched source, for the trade's fingerprint. */
   sourceHashFor?: (scannerId: string) => string | null | undefined;
-  sourceCodeFor?: (scannerId:string)=>string|undefined;
+  sourceCodeFor?: (scannerId: string) => string | undefined;
   private fpSeen = new Set<string>();
 
   /** The position timeframe's trend, +1 or −1, for the trend exit (set by the composition root). */
-  trendFor?: (symbol: string, tf: string, emaLen?:number) => 1 | -1 | undefined;
+  trendFor?: (symbol: string, tf: string, emaLen?: number) => 1 | -1 | undefined;
   /** Decision 178: the market-structure stop of a market and timeframe as of its last closed bar; null while the structure has not spoken. */
   structureFor?: (symbol: string, tf: string) => StructureLevel | null;
   /** Decision 185: whether a resting limit entry may be used (false while an exchange executor mirrors this book with market orders). */
   limitEntryAllowed?: () => boolean;
 
-  constructor(db: Db, cfgRef: () => AppConfig, opts: { book?: number; now?:()=>number } = {}) {
+  constructor(db: Db, cfgRef: () => AppConfig, opts: { book?: number; now?: () => number } = {}) {
     super();
-    this.db = db; this.cfgRef = cfgRef;this.now=opts.now??(()=>Date.now());
+    this.db = db;
+    this.cfgRef = cfgRef;
+    this.now = opts.now ?? (() => Date.now());
     this.book = opts.book ?? 0;
-    this.exitExecution=new PaperExitExecution(db,this.book);
-    this.partialExits=new PartialExits(db,this.exitExecution);
-    this.partialMaker=new PartialMakerLedger(db,this.book);
+    this.exitExecution = new PaperExitExecution(db, this.book);
+    this.partialExits = new PartialExits(db, this.exitExecution);
+    this.partialMaker = new PartialMakerLedger(db, this.book);
     initEntryExecution(db);
     initSetupLifecycle(db);
-    db.run('CREATE TABLE IF NOT EXISTS paper_basket_entries(position_id INTEGER NOT NULL,sequence INTEGER NOT NULL,at INTEGER NOT NULL,qty INTEGER NOT NULL,price REAL NOT NULL,fee REAL NOT NULL,signal_bar INTEGER NOT NULL,plan_event_id INTEGER,context TEXT NOT NULL,PRIMARY KEY(position_id,sequence))');
+    db.run(
+      'CREATE TABLE IF NOT EXISTS paper_basket_entries(position_id INTEGER NOT NULL,sequence INTEGER NOT NULL,at INTEGER NOT NULL,qty INTEGER NOT NULL,price REAL NOT NULL,fee REAL NOT NULL,signal_bar INTEGER NOT NULL,plan_event_id INTEGER,context TEXT NOT NULL,PRIMARY KEY(position_id,sequence))',
+    );
     initReclaimAudit(db);
-    db.run('CREATE UNIQUE INDEX IF NOT EXISTS basket_entry_event ON paper_basket_entries(plan_event_id) WHERE plan_event_id IS NOT NULL');
+    db.run(
+      'CREATE UNIQUE INDEX IF NOT EXISTS basket_entry_event ON paper_basket_entries(plan_event_id) WHERE plan_event_id IS NOT NULL',
+    );
     this.kvPrefix = this.book === 0 ? 'paper' : `book${this.book}`;
-    this.db.run('CREATE TABLE IF NOT EXISTS config_fingerprints (fp TEXT PRIMARY KEY, parts TEXT NOT NULL, first_at INTEGER NOT NULL)');
+    this.db.run(
+      'CREATE TABLE IF NOT EXISTS config_fingerprints (fp TEXT PRIMARY KEY, parts TEXT NOT NULL, first_at INTEGER NOT NULL)',
+    );
     this.loadPeak();
     for (const row of db.all<any>(`SELECT * FROM positions WHERE status='open' AND bt=${this.book}`)) {
-      const p = this.readPosition(row); this.open.set(p.id, p);
+      const p = this.readPosition(row);
+      this.open.set(p.id, p);
       // the peak already recorded is the one to beat: a restart must not re-stamp it as newly observed
       if (p.peakR !== undefined) this.peakSeen.set(p.id, p.peakR);
     }
     // pending tape entries do not survive a restart (their signal is seconds old at most); a resting limit (decision 185)
     // does, until it lapses — it can rest for hours, and a deploy must not cancel it
-    for (const row of db.all<any>(`SELECT id, signal_id, fills FROM positions WHERE status='pending' AND bt=${this.book}`)) {
+    for (const row of db.all<any>(
+      `SELECT id, signal_id, fills FROM positions WHERE status='pending' AND bt=${this.book}`,
+    )) {
       let kept: PendingEntry | null = null;
-      let trial:PendingEntry|undefined;
-      try { const j = JSON.parse(row.fills ?? 'null'); if (j?.limitEntry?.limit && j.limitEntry.limit.expiresAt > this.now()) kept = { ...j.limitEntry, id: row.id }; trial=j?.limitEntry??j?.reclaimSetup??j?.pendingEntry; } catch { kept = null; }
+      let trial: PendingEntry | undefined;
+      try {
+        const j = JSON.parse(row.fills ?? 'null');
+        if (j?.limitEntry?.limit && j.limitEntry.limit.expiresAt > this.now())
+          kept = { ...j.limitEntry, id: row.id };
+        trial = j?.limitEntry ?? j?.reclaimSetup ?? j?.pendingEntry;
+      } catch {
+        kept = null;
+      }
       // A setup has no exchange order yet. Recover only committed pre-order progress;
       // short resting trial orders still cannot infer what filled while we were down.
-      if (kept && !kept.features?.reclaim_trial) { kept.makerObservedFrom=Math.max(kept.makerObservedFrom??0,this.now());this.pending.set(kept.id, kept); continue; }
-      let reason='pending entry dropped on restart';
-      if(trial?.reclaim && !trial.limit){
-        const r=trial.reclaim;
-        const invalid=reclaimRestoreRefusal(r.state,r.checkpoint,this.now());
-        if(!invalid && JSON.stringify(r.state.options)===r.ruleKey && trial.policy && r.context?.policy?.id===trial.policy.id && trial.at===r.state.at
-          && this.reclaimAvailable(trial,r.ruleKey)){
-          const restored={...trial,id:row.id,reclaim:{...r,recovery:{startedAt:this.now()}}};
-          this.pending.set(row.id,restored);
-          this.auditReclaim(restored,'restored',this.now(),'waiting for complete minute continuity and a fresh confirmation');
+      if (kept && !kept.features?.reclaim_trial) {
+        kept.makerObservedFrom = Math.max(kept.makerObservedFrom ?? 0, this.now());
+        this.pending.set(kept.id, kept);
+        continue;
+      }
+      let reason = 'pending entry dropped on restart';
+      if (trial?.reclaim && !trial.limit) {
+        const r = trial.reclaim;
+        const invalid = reclaimRestoreRefusal(r.state, r.checkpoint, this.now());
+        if (
+          !invalid &&
+          JSON.stringify(r.state.options) === r.ruleKey &&
+          trial.policy &&
+          r.context?.policy?.id === trial.policy.id &&
+          trial.at === r.state.at &&
+          this.reclaimAvailable(trial, r.ruleKey)
+        ) {
+          const restored = { ...trial, id: row.id, reclaim: { ...r, recovery: { startedAt: this.now() } } };
+          this.pending.set(row.id, restored);
+          this.auditReclaim(
+            restored,
+            'restored',
+            this.now(),
+            'waiting for complete minute continuity and a fresh confirmation',
+          );
           continue;
         }
-        reason=`pending entry dropped on restart: ${invalid??'reclaim policy or allocation changed'}`;
+        reason = `pending entry dropped on restart: ${invalid ?? 'reclaim policy or allocation changed'}`;
       }
-      if(trial)this.recordPendingGate(trial,reason);
-      if(trial?.features?.reclaim_trial)this.auditReclaim(trial,'cancelled',this.now(),`restart cancelled short trial setup/order: ${reason}`);
+      if (trial) this.recordPendingGate(trial, reason);
+      if (trial?.features?.reclaim_trial)
+        this.auditReclaim(
+          trial,
+          'cancelled',
+          this.now(),
+          `restart cancelled short trial setup/order: ${reason}`,
+        );
       db.run('DELETE FROM positions WHERE id=?', row.id);
       if (row.signal_id) db.updateSignalAction(row.signal_id, `rejected:${reason}`, null);
     }
-    for(const row of db.all<{position_id:number;state:string}>("SELECT position_id,state FROM paper_maker_orders WHERE book=? AND status='partial'",this.book)){
+    for (const row of db.all<{ position_id: number; state: string }>(
+      "SELECT position_id,state FROM paper_maker_orders WHERE book=? AND status='partial'",
+      this.book,
+    )) {
       // Bad research state must not stop account protection or create a replacement fill.
-      let pe:PendingEntry;
-      try{
-        pe=JSON.parse(row.state) as PendingEntry;const p=this.open.get(row.position_id);
-        if(!p||!pe.makerPartial||pe.id!==row.position_id||p.qty!==pe.makerPartial.filledQty||!(tickDepthMaker(pe.executionPlan?.makerFill)||this.makerTape(pe)||this.configFor(pe).fillSource==='tape')||!pe.limit)throw Error('inconsistent partial maker recovery');
-        if(p.qtyOpen!==p.qty||this.exitExecution.active(p.id)||pe.limit.expiresAt<=this.now()||!this.planEnabled(pe.executionPlan)){
-          this.partialMaker.save(pe.id,pe,'cancelled',this.now(),'recovery: expired, disabled or exit already started');continue;
+      let pe: PendingEntry;
+      try {
+        pe = JSON.parse(row.state) as PendingEntry;
+        const p = this.open.get(row.position_id);
+        if (
+          !p ||
+          !pe.makerPartial ||
+          pe.id !== row.position_id ||
+          p.qty !== pe.makerPartial.filledQty ||
+          !(
+            tickDepthMaker(pe.executionPlan?.makerFill) ||
+            this.makerTape(pe) ||
+            this.configFor(pe).fillSource === 'tape'
+          ) ||
+          !pe.limit
+        )
+          throw Error('inconsistent partial maker recovery');
+        if (
+          p.qtyOpen !== p.qty ||
+          this.exitExecution.active(p.id) ||
+          pe.limit.expiresAt <= this.now() ||
+          !this.planEnabled(pe.executionPlan)
+        ) {
+          this.partialMaker.save(
+            pe.id,
+            pe,
+            'cancelled',
+            this.now(),
+            'recovery: expired, disabled or exit already started',
+          );
+          continue;
         }
-      }catch(error){
-        this.db.run("UPDATE paper_maker_orders SET status='cancelled',reason='invalid recovery state',updated_at=? WHERE position_id=?",this.now(),row.position_id);
-        log.error(`partial maker #${row.position_id} remainder cancelled: ${String(error)}`);continue;
+      } catch (error) {
+        this.db.run(
+          "UPDATE paper_maker_orders SET status='cancelled',reason='invalid recovery state',updated_at=? WHERE position_id=?",
+          this.now(),
+          row.position_id,
+        );
+        log.error(`partial maker #${row.position_id} remainder cancelled: ${String(error)}`);
+        continue;
       }
-      pe.makerObservedFrom=this.now();this.pending.set(pe.id,pe);
+      pe.makerObservedFrom = this.now();
+      this.pending.set(pe.id, pe);
     }
     this.logInfo(`loaded ${this.open.size} open ${this.book === 0 ? 'paper' : 'shadow'} positions`);
   }
 
-
-  private entryPaper(cell: {scannerId:string;symbol:string;tf:string}): PaperConfig {
-    return this.book===0 && this.cfgRef().execution.mode==='paper'
-      ? trialRiskConfig(this.paper,selectiveReclaimRule(this.paper,cell)) : this.paper;
+  private entryPaper(cell: { scannerId: string; symbol: string; tf: string }): PaperConfig {
+    return this.book === 0 && this.cfgRef().execution.mode === 'paper'
+      ? trialRiskConfig(this.paper, selectiveReclaimRule(this.paper, cell))
+      : this.paper;
   }
 
-  private configFor(cell: {scannerId:string;symbol:string;tf:string;entryAt?:number;at?:number;policy?:TradePolicy;executionPlan?:ExecutionPlanSnapshot}): PaperConfig {
-    return cell.policy?.paper ?? cell.executionPlan?.paper ?? scannerEntryConfig(exitConfigFor(this.entryPaper(cell),cell.symbol,this.scannerExit?.(cell.scannerId,cell.entryAt ?? cell.at),cell.tf),this.cfgRef().scanners[cell.scannerId],cell.tf);
+  private configFor(cell: {
+    scannerId: string;
+    symbol: string;
+    tf: string;
+    entryAt?: number;
+    at?: number;
+    policy?: TradePolicy;
+    executionPlan?: ExecutionPlanSnapshot;
+  }): PaperConfig {
+    return (
+      cell.policy?.paper ??
+      cell.executionPlan?.paper ??
+      scannerEntryConfig(
+        exitConfigFor(
+          this.entryPaper(cell),
+          cell.symbol,
+          this.scannerExit?.(cell.scannerId, cell.entryAt ?? cell.at),
+          cell.tf,
+        ),
+        this.cfgRef().scanners[cell.scannerId],
+        cell.tf,
+      )
+    );
   }
-  policyForCell(cell:{scannerId:string;symbol:string;tf:string;exitMode?:ExitMode;market?:MarketInfo}, legacy=false):TradePolicy {
-    const cfg=this.cfgRef(), exitMode=cell.exitMode??cfg.scanners[cell.scannerId]?.exitMode??'both';
-    const entryCfg=this.entryPaper(cell);
-    const sizing=legacy?entryCfg:withProductFees(this.offerConfigFor?.(entryCfg)??entryCfg,cell.market?.productFees??this.marketFeesFor?.(cell.symbol),cell.symbol);
-    const paper=scannerEntryConfig(exitConfigFor(sizing,cell.symbol,
-      this.scannerExit?.(cell.scannerId)??scannerExitPolicy(cfg,cell.scannerId),cell.tf),cfg.scanners[cell.scannerId],cell.tf);
-    return makeTradePolicy(cfg,{...cell,exitMode},paper,sizing,this.sourceHashFor?.(cell.scannerId)??null,this.book);
+  policyForCell(
+    cell: { scannerId: string; symbol: string; tf: string; exitMode?: ExitMode; market?: MarketInfo },
+    legacy = false,
+  ): TradePolicy {
+    const cfg = this.cfgRef(),
+      exitMode = cell.exitMode ?? cfg.scanners[cell.scannerId]?.exitMode ?? 'both';
+    const entryCfg = this.entryPaper(cell);
+    const sizing = legacy
+      ? entryCfg
+      : withProductFees(
+          this.offerConfigFor?.(entryCfg) ?? entryCfg,
+          cell.market?.productFees ?? this.marketFeesFor?.(cell.symbol),
+          cell.symbol,
+        );
+    const paper = scannerEntryConfig(
+      exitConfigFor(
+        sizing,
+        cell.symbol,
+        this.scannerExit?.(cell.scannerId) ?? scannerExitPolicy(cfg, cell.scannerId),
+        cell.tf,
+      ),
+      cfg.scanners[cell.scannerId],
+      cell.tf,
+    );
+    return makeTradePolicy(
+      cfg,
+      { ...cell, exitMode },
+      paper,
+      sizing,
+      this.sourceHashFor?.(cell.scannerId) ?? null,
+      this.book,
+    );
   }
-  private readPosition(row:any):Position {
-    const p=rowToPosition(row);p.policy=loadTradePolicy(this.db,row.policy_id,row.policy_adopted_at);return p;
+  private readPosition(row: any): Position {
+    const p = rowToPosition(row);
+    p.policy = loadTradePolicy(this.db, row.policy_id, row.policy_adopted_at);
+    return p;
   }
   /** Run after source providers are wired, before feeds/entries start. */
-  adoptLegacyPolicies(at=this.now()):number {
-    let n=0;
-    this.commitDecision(()=>{
-      for(const p of [...this.open.values(),...this.pending.values()])if(!p.policy&&!p.executionPlan){
-        p.policy={...this.policyForCell(p,true),adoptedAt:at};saveTradePolicy(this.db,p.policy);
-        const source=this.sourceCodeFor?.(p.scannerId);if(source&&p.policy.sourceHash)this.db.run('INSERT OR IGNORE INTO scanner_source_versions(hash,source) VALUES(?,?)',p.policy.sourceHash,source);
-        this.db.run('UPDATE positions SET policy_id=?,policy_adopted_at=? WHERE id=?',p.policy.id,at,p.id);
-        if('limit' in p && p.limit)this.db.run('UPDATE positions SET fills=? WHERE id=?',JSON.stringify({limitEntry:p}),p.id);
-        n++;
-      }
-      for(const pe of [...this.pending.values()])if(!pe.reservation&&!pe.reclaim){
-        const price=pe.limit?.price??pe.signalPrice;
-        const size=this.size(price,pe.levels.sl,pe.market,pe.score,pe.leverageMult,pe.replacingId,pe,{maker:!!pe.limit},pe.sizeScale);
-        if(size.qty<1){this.cancelPending(pe.id,'legacy order has no reservable margin after restart');continue;}
-        pe.reservation=this.reservation(size,price,pe.market.contractValue);
-        if(pe.limit)this.db.run('UPDATE positions SET fills=? WHERE id=?',JSON.stringify({limitEntry:pe}),pe.id);
-      }
-    });return n;
+  adoptLegacyPolicies(at = this.now()): number {
+    let n = 0;
+    this.commitDecision(() => {
+      for (const p of [...this.open.values(), ...this.pending.values()])
+        if (!p.policy && !p.executionPlan) {
+          p.policy = { ...this.policyForCell(p, true), adoptedAt: at };
+          saveTradePolicy(this.db, p.policy);
+          const source = this.sourceCodeFor?.(p.scannerId);
+          if (source && p.policy.sourceHash)
+            this.db.run(
+              'INSERT OR IGNORE INTO scanner_source_versions(hash,source) VALUES(?,?)',
+              p.policy.sourceHash,
+              source,
+            );
+          this.db.run(
+            'UPDATE positions SET policy_id=?,policy_adopted_at=? WHERE id=?',
+            p.policy.id,
+            at,
+            p.id,
+          );
+          if ('limit' in p && p.limit)
+            this.db.run('UPDATE positions SET fills=? WHERE id=?', JSON.stringify({ limitEntry: p }), p.id);
+          n++;
+        }
+      for (const pe of [...this.pending.values()])
+        if (!pe.reservation && !pe.reclaim) {
+          const price = pe.limit?.price ?? pe.signalPrice;
+          const size = this.size(
+            price,
+            pe.levels.sl,
+            pe.market,
+            pe.score,
+            pe.leverageMult,
+            pe.replacingId,
+            pe,
+            { maker: !!pe.limit },
+            pe.sizeScale,
+          );
+          if (size.qty < 1) {
+            this.cancelPending(pe.id, 'legacy order has no reservable margin after restart');
+            continue;
+          }
+          pe.reservation = this.reservation(size, price, pe.market.contractValue);
+          if (pe.limit)
+            this.db.run('UPDATE positions SET fills=? WHERE id=?', JSON.stringify({ limitEntry: pe }), pe.id);
+        }
+    });
+    return n;
   }
-  policyCoverage(cell:{scannerId:string;symbol:string;tf:string},book=this.book,at=this.now()) {
-    return evidenceCoverage(this.db,cell,book,this.policyForCell(cell),at);
+  policyCoverage(cell: { scannerId: string; symbol: string; tf: string }, book = this.book, at = this.now()) {
+    return evidenceCoverage(this.db, cell, book, this.policyForCell(cell), at);
   }
   private planEnabled(p: ExecutionPlanSnapshot | undefined): boolean {
-    return !p || (this.book===2 && this.cfgRef().executionPlans?.some(x=>x.enabled&&x.id===p.id&&x.revision===p.revision)===true);
+    return (
+      !p ||
+      (this.book === 2 &&
+        this.cfgRef().executionPlans?.some((x) => x.enabled && x.id === p.id && x.revision === p.revision) ===
+          true)
+    );
   }
 
-  private get paper(): PaperConfig { return this.cfgRef().paper; }
+  private get paper(): PaperConfig {
+    return this.cfgRef().paper;
+  }
   /** Account capacity is a runtime portfolio control, even for an older pending order. */
-  private positionCap(cfg:PaperConfig):number { return this.book===0?this.paper.maxOpenPositions:cfg.maxOpenPositions; }
+  private positionCap(cfg: PaperConfig): number {
+    return this.book === 0 ? this.paper.maxOpenPositions : cfg.maxOpenPositions;
+  }
 
   // ---- account state ----
 
   /** The database this book writes to (the executor's order ledger lives beside it). */
-  get store(): Db { return this.db; }
-  get initialEquity(): number { return this.db.kvGet<number>(`${this.kvPrefix}.initialEquity`) ?? this.paper.initialEquity; }
+  get store(): Db {
+    return this.db;
+  }
+  get initialEquity(): number {
+    return this.db.kvGet<number>(`${this.kvPrefix}.initialEquity`) ?? this.paper.initialEquity;
+  }
 
   closedPositions(): Position[] {
-    if (!this.closedCache) this.closedCache = this.db.all<any>(`SELECT * FROM positions WHERE status='closed' AND bt=${this.book} ORDER BY exit_at ASC, id ASC`).map(r=>this.readPosition(r));
+    if (!this.closedCache)
+      this.closedCache = this.db
+        .all<any>(
+          `SELECT * FROM positions WHERE status='closed' AND bt=${this.book} ORDER BY exit_at ASC, id ASC`,
+        )
+        .map((r) => this.readPosition(r));
     return this.closedCache;
   }
 
   /** A committed close/accounting correction changes one journal row, not its
    * entire history. Keep the persisted representation and chronological order;
    * outer decision rollback still invalidates the cache before the next read. */
-  private refreshClosedPosition(id:number):void {
-    if(!this.closedCache)return;
-    const row=this.db.get<any>("SELECT * FROM positions WHERE id=? AND bt=? AND status='closed'",id,this.book);
-    if(!row){this.closedCache=null;return;}
-    const pos=this.readPosition(row);
-    const existing=this.closedCache.findIndex(p=>p.id===id);
-    if(existing>=0)this.closedCache.splice(existing,1);
-    let lo=0,hi=this.closedCache.length;
-    while(lo<hi){
-      const mid=(lo+hi)>>>1,p=this.closedCache[mid];
-      if((p.exitAt??0)<(pos.exitAt??0)||((p.exitAt??0)===(pos.exitAt??0)&&p.id<pos.id))lo=mid+1;
-      else hi=mid;
+  private refreshClosedPosition(id: number): void {
+    if (!this.closedCache) return;
+    const row = this.db.get<any>(
+      "SELECT * FROM positions WHERE id=? AND bt=? AND status='closed'",
+      id,
+      this.book,
+    );
+    if (!row) {
+      this.closedCache = null;
+      return;
     }
-    this.closedCache.splice(lo,0,pos);
+    const pos = this.readPosition(row);
+    const existing = this.closedCache.findIndex((p) => p.id === id);
+    if (existing >= 0) this.closedCache.splice(existing, 1);
+    let lo = 0,
+      hi = this.closedCache.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1,
+        p = this.closedCache[mid];
+      if ((p.exitAt ?? 0) < (pos.exitAt ?? 0) || ((p.exitAt ?? 0) === (pos.exitAt ?? 0) && p.id < pos.id))
+        lo = mid + 1;
+      else hi = mid;
+    }
+    this.closedCache.splice(lo, 0, pos);
   }
 
-  realizedPnl(): number { return this.closedPositions().reduce((a, p) => a + p.realizedPnl - p.fees, 0) + [...this.open.values()].reduce((a, p) => a + p.realizedPnl - p.fees, 0); }
+  realizedPnl(): number {
+    return (
+      this.closedPositions().reduce((a, p) => a + p.realizedPnl - p.fees, 0) +
+      [...this.open.values()].reduce((a, p) => a + p.realizedPnl - p.fees, 0)
+    );
+  }
 
   unrealizedPnl(): number {
     let u = 0;
-    for (const p of this.open.values()) { const m = this.marks.get(p.symbol); if (m) u += unrealized(p, m); }
+    for (const p of this.open.values()) {
+      const m = this.marks.get(p.symbol);
+      if (m) u += unrealized(p, m);
+    }
     return u;
   }
 
@@ -443,148 +965,332 @@ export class PaperEngine extends EventEmitter {
   private loadPeak() {
     if (this.book !== 0) return;
     const p = this.db.kvGet<number>('paper.peakEquity');
-    if (p && p > 0) { this.peak = p; this.maxDd = this.db.kvGet<number>('paper.maxDrawdownPct') ?? 0; return; }
-    // first run on an existing account: rebuild both from the equity path recorded since the reset
-    let peak = this.initialEquity, dd = 0;
-    for (const r of this.db.all<{ equity: number }>('SELECT equity FROM equity WHERE scanner_id IS NULL ORDER BY at')) {
-      if (r.equity > peak) peak = r.equity; else if (peak > 0) dd = Math.max(dd, (peak - r.equity) / peak * 100);
+    if (p && p > 0) {
+      this.peak = p;
+      this.maxDd = this.db.kvGet<number>('paper.maxDrawdownPct') ?? 0;
+      return;
     }
-    this.peak = peak; this.maxDd = dd;
-    this.db.kvSet('paper.peakEquity', peak); this.db.kvSet('paper.maxDrawdownPct', dd);
+    // first run on an existing account: rebuild both from the equity path recorded since the reset
+    let peak = this.initialEquity,
+      dd = 0;
+    for (const r of this.db.all<{ equity: number }>(
+      'SELECT equity FROM equity WHERE scanner_id IS NULL ORDER BY at',
+    )) {
+      if (r.equity > peak) peak = r.equity;
+      else if (peak > 0) dd = Math.max(dd, ((peak - r.equity) / peak) * 100);
+    }
+    this.peak = peak;
+    this.maxDd = dd;
+    this.db.kvSet('paper.peakEquity', peak);
+    this.db.kvSet('paper.maxDrawdownPct', dd);
   }
 
   private observeEquity(eq: number) {
     if (!Number.isFinite(eq)) return;
-    if (eq > this.peak) { this.peak = eq; this.db.kvSet('paper.peakEquity', eq); return; }
-    const dd = this.peak > 0 ? (this.peak - eq) / this.peak * 100 : 0;
-    if (dd > this.maxDd + 0.01) { this.maxDd = dd; this.db.kvSet('paper.maxDrawdownPct', dd); }
+    if (eq > this.peak) {
+      this.peak = eq;
+      this.db.kvSet('paper.peakEquity', eq);
+      return;
+    }
+    const dd = this.peak > 0 ? ((this.peak - eq) / this.peak) * 100 : 0;
+    if (dd > this.maxDd + 0.01) {
+      this.maxDd = dd;
+      this.db.kvSet('paper.maxDrawdownPct', dd);
+    }
   }
 
   /** Highest equity since the last reset (a shadow book never moves). */
-  peakEquity(): number { return this.book === 0 ? this.peak : this.initialEquity; }
+  peakEquity(): number {
+    return this.book === 0 ? this.peak : this.initialEquity;
+  }
   /** Drawdown right now from that peak, open positions included. */
-  drawdownPct(): number { if (this.book !== 0) return 0; const eq = this.equity(); return this.peak > 0 ? Math.max(0, (this.peak - eq) / this.peak * 100) : 0; }
+  drawdownPct(): number {
+    if (this.book !== 0) return 0;
+    const eq = this.equity();
+    return this.peak > 0 ? Math.max(0, ((this.peak - eq) / this.peak) * 100) : 0;
+  }
   /** Deepest drawdown since the reset, on the same path. */
-  maxDrawdownPct(): number { return Math.max(this.maxDd, this.drawdownPct()); }
+  maxDrawdownPct(): number {
+    return Math.max(this.maxDd, this.drawdownPct());
+  }
 
   /** The same override resolution used by fills, including script-mode policy. */
   view(p: Position, exchangeMark?: number | null) {
-    return {...positionView(p, this.mark(p.symbol), exchangeMark, this.configFor(p), this.now()),execution:this.exitExecution.view(p.id)};
+    return {
+      ...positionView(p, this.mark(p.symbol), exchangeMark, this.configFor(p), this.now()),
+      execution: this.exitExecution.view(p.id),
+    };
   }
   /** Detached assumptions for research. This grants no execution or configuration authority. */
-  advisoryObservation(p:Position){
-    const frozen=this.exitExecution.state(p.id);
-    return {config:structuredClone(this.configFor(p)),marketQty:this.book===0?p.qtyOpen:frozen?Math.max(1,Math.ceil(frozen.market_qty*p.qtyOpen/p.qty)):null,
-      exitPending:!!this.exitExecution.active(p.id)};
+  advisoryObservation(p: Position) {
+    const frozen = this.exitExecution.state(p.id);
+    return {
+      config: structuredClone(this.configFor(p)),
+      marketQty:
+        this.book === 0
+          ? p.qtyOpen
+          : frozen
+            ? Math.max(1, Math.ceil((frozen.market_qty * p.qtyOpen) / p.qty))
+            : null,
+      exitPending: !!this.exitExecution.active(p.id),
+    };
   }
-  private partial(p:Position){return this.causal(p) && (p.executionPlan?.partialExitVersion===1 || p.legs.filter(q=>q>0).length>1);}
-  private setupLifecycle(cell:{executionPlan?:ExecutionPlanSnapshot}):boolean {
-    return this.book===2 && cell.executionPlan?.setupLifecycle===SETUP_LIFECYCLE &&
-      !!cell.executionPlan.sourceHash && this.causalExits && !this.mirrored() && this.cfgRef().execution.mode==='paper';
+  private partial(p: Position) {
+    return (
+      this.causal(p) && (p.executionPlan?.partialExitVersion === 1 || p.legs.filter((q) => q > 0).length > 1)
+    );
   }
-  private independentClose(p:Position):boolean {
-    if(!this.setupLifecycle(p))return false;
-    if(this.partial(p)&&this.partialExits.closing(p))return true;
-    const active=this.exitExecution.active(p.id);
-    return !!active && ['script_exit','script_flip','sl','be'].includes(active.reason) && active.qty>=p.qtyOpen;
+  private setupLifecycle(cell: { executionPlan?: ExecutionPlanSnapshot }): boolean {
+    return (
+      this.book === 2 &&
+      cell.executionPlan?.setupLifecycle === SETUP_LIFECYCLE &&
+      !!cell.executionPlan.sourceHash &&
+      this.causalExits &&
+      !this.mirrored() &&
+      this.cfgRef().execution.mode === 'paper'
+    );
   }
-  private mirrored(): boolean { return this.fillMode === 'mirrored' || Boolean(this.executionIntent); }
-  private causal(p:Position){return this.causalExits&&!this.mirrored()&&this.cfgRef().execution.mode==='paper'&&(p.executionPlan?.executionVersion??p.policy?.sim??0)>=CAUSAL_EXIT_VERSION;}
-  pendingExits(){return this.exitExecution.pending().filter(i=>{const p=this.open.get(i.position_id);return !!p&&this.causal(p);});}
+  private independentClose(p: Position): boolean {
+    if (!this.setupLifecycle(p)) return false;
+    if (this.partial(p) && this.partialExits.closing(p)) return true;
+    const active = this.exitExecution.active(p.id);
+    return (
+      !!active &&
+      ['script_exit', 'script_flip', 'sl', 'be'].includes(active.reason) &&
+      active.qty >= p.qtyOpen
+    );
+  }
+  private mirrored(): boolean {
+    return this.fillMode === 'mirrored' || Boolean(this.executionIntent);
+  }
+  private causal(p: Position) {
+    return (
+      this.causalExits &&
+      !this.mirrored() &&
+      this.cfgRef().execution.mode === 'paper' &&
+      (p.executionPlan?.executionVersion ?? p.policy?.sim ?? 0) >= CAUSAL_EXIT_VERSION
+    );
+  }
+  pendingExits() {
+    return this.exitExecution.pending().filter((i) => {
+      const p = this.open.get(i.position_id);
+      return !!p && this.causal(p);
+    });
+  }
   /** Reports and position accounting share one transaction and rollback checkpoint. */
-  settleExits(symbol:string,book:ExitBook|null,at=this.now()):number {
-    let n=0;
-    for(const i of this.pendingExits()){
-      const p=this.open.get(i.position_id);if(!p||p.symbol!==symbol||!this.causal(p))continue;
-      let committed=false;
-      try{this.commitDecision(()=>{
-        this.settlingExit=true;
-        try {if(this.exitExecution.settle(p,book,at,Math.min(1000,this.configFor(p).quoteMaxAgeMs||1000),(qty,price,reason)=>{
-          // A depth VWAP already includes spread and visible impact. Do not charge either twice.
-          const cfg=this.configFor(p);
-          const f=fillExit(p,price,qty,reason,at,cfg,'depth');
-          if(this.partial(p)){
-            const before=p.tpHit[0];this.partialExits.refresh(p);
-            if(!before&&p.tpHit[0]&&cfg.breakEvenAfterTp1&&p.status==='open')this.exitExecution.amend(p,p.entryPrice,at,cfg.latencyMs);
+  settleExits(symbol: string, book: ExitBook | null, at = this.now()): number {
+    let n = 0;
+    for (const i of this.pendingExits()) {
+      const p = this.open.get(i.position_id);
+      if (!p || p.symbol !== symbol || !this.causal(p)) continue;
+      let committed = false;
+      try {
+        this.commitDecision(() => {
+          this.settlingExit = true;
+          try {
+            if (
+              this.exitExecution.settle(
+                p,
+                book,
+                at,
+                Math.min(1000, this.configFor(p).quoteMaxAgeMs || 1000),
+                (qty, price, reason) => {
+                  // A depth VWAP already includes spread and visible impact. Do not charge either twice.
+                  const cfg = this.configFor(p);
+                  const f = fillExit(p, price, qty, reason, at, cfg, 'depth');
+                  if (this.partial(p)) {
+                    const before = p.tpHit[0];
+                    this.partialExits.refresh(p);
+                    if (!before && p.tpHit[0] && cfg.breakEvenAfterTp1 && p.status === 'open')
+                      this.exitExecution.amend(p, p.entryPrice, at, cfg.latencyMs);
+                  }
+                  if (!this.applyFills(p, [f], { source: 'depth', ref: i.reference }))
+                    throw Error('exit fill did not commit');
+                  this.recordPath(p, f.price, at, f.reason, 'causal market exit from observed depth');
+                },
+              )
+            ) {
+              committed = true;
+              if (this.partial(p)) this.partialExits.drain(p, this.configFor(p).latencyMs);
+            }
+          } finally {
+            this.settlingExit = false;
           }
-          if(!this.applyFills(p,[f],{source:'depth',ref:i.reference}))throw Error('exit fill did not commit');
-          this.recordPath(p,f.price,at,f.reason,'causal market exit from observed depth');
-        })){committed=true;if(this.partial(p))this.partialExits.drain(p,this.configFor(p).latencyMs);}}finally{this.settlingExit=false;}
-      },p);if(committed)n++;}catch(e){log.error(`paper exit #${p.id} rolled back: ${String(e)}`);}
+        }, p);
+        if (committed) n++;
+      } catch (e) {
+        log.error(`paper exit #${p.id} rolled back: ${String(e)}`);
+      }
     }
     return n;
   }
-  private requestExit(p:Position,reason:string,qty:number,reference:number,at:number){
-    if(this.pending.get(p.id)?.makerPartial)this.cancelPending(p.id,'exit requested: cancel maker remainder');
-    const existing=this.exitExecution.active(p.id);
-    if(this.partial(p)&&existing&&/^tp[123]$/.test(existing.reason)&&!/^tp[123]$/.test(reason))this.partialExits.full(p,reason,at,reference);
-    const i=this.exitExecution.request(p,reason,qty,reference,Math.max(at,p.entryAt),this.configFor(p).latencyMs);
-    if(!existing||i.id!==existing.id){this.recordPath(p,reference,at,'exit requested',`${reason}; awaiting executable depth`);this.emit('position',{type:'updated',position:p});}
+  private requestExit(p: Position, reason: string, qty: number, reference: number, at: number) {
+    if (this.pending.get(p.id)?.makerPartial)
+      this.cancelPending(p.id, 'exit requested: cancel maker remainder');
+    const existing = this.exitExecution.active(p.id);
+    if (this.partial(p) && existing && /^tp[123]$/.test(existing.reason) && !/^tp[123]$/.test(reason))
+      this.partialExits.full(p, reason, at, reference);
+    const i = this.exitExecution.request(
+      p,
+      reason,
+      qty,
+      reference,
+      Math.max(at, p.entryAt),
+      this.configFor(p).latencyMs,
+    );
+    if (!existing || i.id !== existing.id) {
+      this.recordPath(p, reference, at, 'exit requested', `${reason}; awaiting executable depth`);
+      this.emit('position', { type: 'updated', position: p });
+    }
     return i;
   }
-  private causalPrice(p:Position,price:number,at:number,qty:number=0,tradeTime=at,tradeId?:string){
-    if(at<p.entryAt)return;
-    if(this.exitExecution.active(p.id)){
-      if(this.partial(p)){const run=()=>{if(this.exitExecution.acknowledge(p,at))this.persist(p);this.partialExits.protect(p,price,at,this.configFor(p).latencyMs);};if(this.decisionActive)run();else this.commitDecision(run,p);}
+  private causalPrice(
+    p: Position,
+    price: number,
+    at: number,
+    qty: number = 0,
+    tradeTime = at,
+    tradeId?: string,
+  ) {
+    if (at < p.entryAt) return;
+    if (this.exitExecution.active(p.id)) {
+      if (this.partial(p)) {
+        const run = () => {
+          if (this.exitExecution.acknowledge(p, at)) this.persist(p);
+          this.partialExits.protect(p, price, at, this.configFor(p).latencyMs);
+        };
+        if (this.decisionActive) run();
+        else this.commitDecision(run, p);
+      }
       return;
     }
-    const run=()=>{
-      const ack=this.exitExecution.acknowledge(p,at),activeStop=p.sl,offBefore=p.trailOff;
-      const probe=structuredClone(p),cfg=this.configFor(p);
-      const fills=applyTrade(probe,{time:at,price,qty},cfg,this.markPrices.get(p.symbol)?.price,(cfg.trailAtrMult??0)>0?this.atrFor?.(p.symbol,p.tf):undefined);
-      if(fills.some(f=>f.liquidity!=='maker')){
-        const f=fills.find(f=>f.qty>0)!;this.requestExit(p,f.reason,Math.min(f.qty,p.qtyOpen),price,at);if(ack)this.persist(p);return;
+    const run = () => {
+      const ack = this.exitExecution.acknowledge(p, at),
+        activeStop = p.sl,
+        offBefore = p.trailOff;
+      const probe = structuredClone(p),
+        cfg = this.configFor(p);
+      const fills = applyTrade(
+        probe,
+        { time: at, price, qty },
+        cfg,
+        this.markPrices.get(p.symbol)?.price,
+        (cfg.trailAtrMult ?? 0) > 0 ? this.atrFor?.(p.symbol, p.tf) : undefined,
+      );
+      if (fills.some((f) => f.liquidity !== 'maker')) {
+        const f = fills.find((f) => f.qty > 0)!;
+        this.requestExit(p, f.reason, Math.min(f.qty, p.qtyOpen), price, at);
+        if (ack) this.persist(p);
+        return;
       }
       // Resting targets keep their separately audited through-price model in this phase.
       // A candle close alone cannot establish a resting fill.
-      if(fills.length&&qty>0){
-        if(this.partial(p)){
-          const before=p.tpHit[0],actual=this.partialExits.resting(p,price,qty,at,tradeTime,cfg,tradeId);
-          if(!before&&p.tpHit[0]&&cfg.breakEvenAfterTp1&&p.status==='open')p.sl=p.entryPrice;
-          if(actual.length)this.applyFills(p,actual,{source:'tape-limit-model'});
-        }else{Object.assign(p,probe);this.applyFills(p,fills,{source:'tape-limit-model'});}
-      }
-      else if(!fills.length)Object.assign(p,probe);
-      if(p.status==='open'){
-        const desired=p.sl;p.sl=activeStop;
-        if(p.breakEven&&activeStop!==p.entryPrice)p.breakEven=false;
-        this.exitExecution.amend(p,desired,at,cfg.latencyMs);
-        if(ack||desired!==activeStop||p.trailOff!==offBefore)this.persist(p);
-        this.recordPath(p,price,at,ack?'stop acknowledged':undefined);
+      if (fills.length && qty > 0) {
+        if (this.partial(p)) {
+          const before = p.tpHit[0],
+            actual = this.partialExits.resting(p, price, qty, at, tradeTime, cfg, tradeId);
+          if (!before && p.tpHit[0] && cfg.breakEvenAfterTp1 && p.status === 'open') p.sl = p.entryPrice;
+          if (actual.length) this.applyFills(p, actual, { source: 'tape-limit-model' });
+        } else {
+          Object.assign(p, probe);
+          this.applyFills(p, fills, { source: 'tape-limit-model' });
+        }
+      } else if (!fills.length) Object.assign(p, probe);
+      if (p.status === 'open') {
+        const desired = p.sl;
+        p.sl = activeStop;
+        if (p.breakEven && activeStop !== p.entryPrice) p.breakEven = false;
+        this.exitExecution.amend(p, desired, at, cfg.latencyMs);
+        if (ack || desired !== activeStop || p.trailOff !== offBefore) this.persist(p);
+        this.recordPath(p, price, at, ack ? 'stop acknowledged' : undefined);
         // Only the explicitly versioned research candidate. A candle or restart
         // catch-up cannot trigger this rule; onTrade already validates tick freshness.
-        if(this.book===2&&qty>0&&twoBarFailure(p,price,at)){
-          this.requestExit(p,'two_bar_failure',p.qtyOpen,price,at);return;
+        if (this.book === 2 && qty > 0 && twoBarFailure(p, price, at)) {
+          this.requestExit(p, 'two_bar_failure', p.qtyOpen, price, at);
+          return;
         }
-        const maxHold=p.executionPlan?.maxHoldMinutes;
-        if(maxHold&&at-p.entryAt>=maxHold*60000)this.requestExit(p,'plan_time',p.qtyOpen,price,at);
-        const early=earlyCutExit(structuredClone(p),price,at,cfg);
-        if(early){this.requestExit(p,early.reason,p.qtyOpen,price,at);return;}
-        const stale=staleExit(structuredClone(p),{time:at,close:price},cfg,(TF_SECONDS[p.tf]??0)*1000);
-        if(stale){this.requestExit(p,stale.reason,p.qtyOpen,price,at);return;}
-        const scratch=structuredClone(p),stall=earlyStallExit(scratch,price,at,cfg);
-        if(stall)this.requestExit(p,stall.reason,p.qtyOpen,price,at);
-        if(cfg.trendExit?.enabled){const f=trendExit(structuredClone(p),this.trendFor?.(p.symbol,p.tf,cfg.trendExit.emaLen),price,at,cfg);if(f)this.requestExit(p,f.reason,p.qtyOpen,price,at);}
+        const maxHold = p.executionPlan?.maxHoldMinutes;
+        if (maxHold && at - p.entryAt >= maxHold * 60000)
+          this.requestExit(p, 'plan_time', p.qtyOpen, price, at);
+        const early = earlyCutExit(structuredClone(p), price, at, cfg);
+        if (early) {
+          this.requestExit(p, early.reason, p.qtyOpen, price, at);
+          return;
+        }
+        const stale = staleExit(
+          structuredClone(p),
+          { time: at, close: price },
+          cfg,
+          (TF_SECONDS[p.tf] ?? 0) * 1000,
+        );
+        if (stale) {
+          this.requestExit(p, stale.reason, p.qtyOpen, price, at);
+          return;
+        }
+        const scratch = structuredClone(p),
+          stall = earlyStallExit(scratch, price, at, cfg);
+        if (stall) this.requestExit(p, stall.reason, p.qtyOpen, price, at);
+        if (cfg.trendExit?.enabled) {
+          const f = trendExit(
+            structuredClone(p),
+            this.trendFor?.(p.symbol, p.tf, cfg.trendExit.emaLen),
+            price,
+            at,
+            cfg,
+          );
+          if (f) this.requestExit(p, f.reason, p.qtyOpen, price, at);
+        }
       }
     };
-    if(this.decisionActive)run();else try{this.commitDecision(run,p);}catch(e){log.error(`paper price #${p.id} rolled back: ${String(e)}`);}
+    if (this.decisionActive) run();
+    else
+      try {
+        this.commitDecision(run, p);
+      } catch (e) {
+        log.error(`paper price #${p.id} rolled back: ${String(e)}`);
+      }
   }
-  openPositions(): Position[] { return [...this.open.values()]; }
-  position(id: number): Position | undefined { return this.open.get(id) ?? (this.db.get<any>('SELECT * FROM positions WHERE id=?', id) ? this.readPosition(this.db.get<any>('SELECT * FROM positions WHERE id=?', id)) : undefined); }
+  openPositions(): Position[] {
+    return [...this.open.values()];
+  }
+  position(id: number): Position | undefined {
+    return (
+      this.open.get(id) ??
+      (this.db.get<any>('SELECT * FROM positions WHERE id=?', id)
+        ? this.readPosition(this.db.get<any>('SELECT * FROM positions WHERE id=?', id))
+        : undefined)
+    );
+  }
 
   /** Last traded price (ticker / tape / candle close): reference for unrealized P&L and market fills. */
-  setMark(symbol: string, price: number) { if(Number.isFinite(price)&&price>0){this.marks.set(symbol,price);this.markTimes.set(symbol,this.now());} }
+  setMark(symbol: string, price: number) {
+    if (Number.isFinite(price) && price > 0) {
+      this.marks.set(symbol, price);
+      this.markTimes.set(symbol, this.now());
+    }
+  }
   /** Recovery cannot execute against the pre-crash signal price. Wait for a current quote/ticker. */
-  hasFreshPrice(symbol:string,side:'buy'|'sell',at=this.now()):boolean {
-    const age=this.paper.quoteMaxAgeMs>0?this.paper.quoteMaxAgeMs:10_000;
-    const quote=this.quotes?.executable(symbol,side,age,at);
-    return !!(quote&&Number.isFinite(quote)&&quote>0) || ((this.marks.get(symbol)??0)>0 && at-(this.markTimes.get(symbol)??0)<=age);
+  hasFreshPrice(symbol: string, side: 'buy' | 'sell', at = this.now()): boolean {
+    const age = this.paper.quoteMaxAgeMs > 0 ? this.paper.quoteMaxAgeMs : 10_000;
+    const quote = this.quotes?.executable(symbol, side, age, at);
+    return (
+      !!(quote && Number.isFinite(quote) && quote > 0) ||
+      ((this.marks.get(symbol) ?? 0) > 0 && at - (this.markTimes.get(symbol) ?? 0) <= age)
+    );
   }
 
   /** Live top-of-book source (set by the realtime wiring); enables spread-crossing fills. */
   quotes: {
     executable(symbol: string, side: 'buy' | 'sell', maxAgeMs: number, now?: number): number | null;
-    markState?(symbol: string): { bestBid: number | null; bestAsk: number | null; at: number; quoteAt?: number | null; quoteExchangeAt?: number | null } | undefined;
+    markState?(symbol: string):
+      | {
+          bestBid: number | null;
+          bestAsk: number | null;
+          at: number;
+          quoteAt?: number | null;
+          quoteExchangeAt?: number | null;
+        }
+      | undefined;
   } | null = null;
 
   /**
@@ -599,12 +1305,20 @@ export class PaperEngine extends EventEmitter {
   spreadPct(symbol: string, cfg: PaperConfig, now = this.now()): number {
     if (!cfg.useSpread || !this.quotes?.markState) return 0;
     const q = this.quotes.markState(symbol);
-    if (!q || q.bestBid == null || q.bestAsk == null || !(q.bestAsk > q.bestBid) || !(q.bestBid > 0)) return 0;
-    if ((cfg.quoteMaxAgeMs ?? 0) > 0 && q.quoteAt != null && now - q.quoteAt > (cfg.quoteMaxAgeMs ?? 0)) return 0;
-    return (q.bestAsk - q.bestBid) / ((q.bestAsk + q.bestBid) / 2) * 100;
+    if (!q || q.bestBid == null || q.bestAsk == null || !(q.bestAsk > q.bestBid) || !(q.bestBid > 0))
+      return 0;
+    if ((cfg.quoteMaxAgeMs ?? 0) > 0 && q.quoteAt != null && now - q.quoteAt > (cfg.quoteMaxAgeMs ?? 0))
+      return 0;
+    return ((q.bestAsk - q.bestBid) / ((q.bestAsk + q.bestBid) / 2)) * 100;
   }
 
-  marketPrice(symbol: string, side: 'buy' | 'sell', reference: number, cfg: PaperConfig, now = this.now()): { price: number; source: 'quote' | 'slippage' } {
+  marketPrice(
+    symbol: string,
+    side: 'buy' | 'sell',
+    reference: number,
+    cfg: PaperConfig,
+    now = this.now(),
+  ): { price: number; source: 'quote' | 'slippage' } {
     if (cfg.useSpread && this.quotes) {
       const q = this.quotes.executable(symbol, side, cfg.quoteMaxAgeMs ?? 0, now);
       if (q !== null && Number.isFinite(q) && q > 0) return { price: q, source: 'quote' };
@@ -617,7 +1331,13 @@ export class PaperEngine extends EventEmitter {
    * no book. When `paper.requireQuote` is on, an entry that cannot be priced off a fresh
    * top-of-book is refused rather than filled at an assumed price.
    */
-  private entryPrice(symbol: string, side: 'buy' | 'sell', reference: number, cfg: PaperConfig, now: number): { price: number; quoted: boolean } | { reject: string } {
+  private entryPrice(
+    symbol: string,
+    side: 'buy' | 'sell',
+    reference: number,
+    cfg: PaperConfig,
+    now: number,
+  ): { price: number; quoted: boolean } | { reject: string } {
     const quoted = this.marketPrice(symbol, side, reference, cfg, now);
     if (quoted.source === 'slippage' && cfg.useSpread && cfg.requireQuote) {
       this.priceSource.rejectedNoQuote++;
@@ -626,11 +1346,19 @@ export class PaperEngine extends EventEmitter {
     this.priceSource[quoted.source]++;
     return { price: quoted.price, quoted: quoted.source === 'quote' };
   }
-  mark(symbol: string): number | undefined { return this.marks.get(symbol); }
+  mark(symbol: string): number | undefined {
+    return this.marks.get(symbol);
+  }
   /** Exchange mark price (liquidation reference). */
-  markPrice(symbol: string): number | undefined { return this.markPrices.get(symbol)?.price; }
-  pendingEntries(): PendingEntry[] { return [...this.pending.values()]; }
-  private occupiedSlots(){return new Set([...this.open.keys(),...this.pending.keys()]).size;}
+  markPrice(symbol: string): number | undefined {
+    return this.markPrices.get(symbol)?.price;
+  }
+  pendingEntries(): PendingEntry[] {
+    return [...this.pending.values()];
+  }
+  private occupiedSlots() {
+    return new Set([...this.open.keys(), ...this.pending.keys()]).size;
+  }
   /** True when a tape print for the symbol arrived within `tapeFallbackMs`. */
   tapeActive(symbol: string, now = this.now(), cfg = this.paper): boolean {
     const last = this.lastTradeAt.get(symbol);
@@ -640,11 +1368,13 @@ export class PaperEngine extends EventEmitter {
   // ---- signals → positions ----
 
   findOpen(scannerId: string, symbol: string, tf: string): Position | undefined {
-    for (const p of this.open.values()) if (p.scannerId === scannerId && p.symbol === symbol && p.tf === tf) return p;
+    for (const p of this.open.values())
+      if (p.scannerId === scannerId && p.symbol === symbol && p.tf === tf) return p;
     return undefined;
   }
   private findPending(scannerId: string, symbol: string, tf: string): PendingEntry | undefined {
-    for (const p of this.pending.values()) if (p.scannerId === scannerId && p.symbol === symbol && p.tf === tf) return p;
+    for (const p of this.pending.values())
+      if (p.scannerId === scannerId && p.symbol === symbol && p.tf === tf) return p;
     return undefined;
   }
 
@@ -655,7 +1385,13 @@ export class PaperEngine extends EventEmitter {
     // decision 170: margin sizing reads neither riskPerTradePct nor maxLeverage (5× and 20× sit under it), so the drawdown
     // multiplier scales the margin posted per trade; the leverage tiers and the liquidation rule are unchanged
     const marginPerTrade = cfg.marginPerTrade === undefined ? undefined : cfg.marginPerTrade * mult;
-    return { ...cfg, riskPerTradePct: cfg.riskPerTradePct * mult, maxLeverage, minLeverage: Math.min(maxLeverage, Math.max(1, cfg.minLeverage * mult)), marginPerTrade };
+    return {
+      ...cfg,
+      riskPerTradePct: cfg.riskPerTradePct * mult,
+      maxLeverage,
+      minLeverage: Math.min(maxLeverage, Math.max(1, cfg.minLeverage * mult)),
+      marginPerTrade,
+    };
   }
 
   /** Seconds between the close of the signal's bar and `at` (negative while the bar is still forming). */
@@ -665,190 +1401,477 @@ export class PaperEngine extends EventEmitter {
     return (at - (ev.barTime + tfSec * 1000)) / 1000;
   }
 
-  private reclaimRule(cell: {scannerId:string;symbol:string;tf:string}): ReclaimTrial | undefined {
-    return this.paper.reclaimTrials?.find(r=>r.enabled && r.scannerId===cell.scannerId && r.symbol===cell.symbol && r.tf===cell.tf);
+  private reclaimRule(cell: { scannerId: string; symbol: string; tf: string }): ReclaimTrial | undefined {
+    return this.paper.reclaimTrials?.find(
+      (r) => r.enabled && r.scannerId === cell.scannerId && r.symbol === cell.symbol && r.tf === cell.tf,
+    );
   }
-  private auditReclaim(pe:PendingEntry,event:string,at:number,reason?:string) {
-    if(pe.features?.reclaim_trial)recordReclaimEvent(this.db,pe,pe.reclaim?.ruleKey??pe.reclaimRuleKey??JSON.stringify(this.reclaimRule(pe))??'unknown',event,at,reason);
+  private auditReclaim(pe: PendingEntry, event: string, at: number, reason?: string) {
+    if (pe.features?.reclaim_trial)
+      recordReclaimEvent(
+        this.db,
+        pe,
+        pe.reclaim?.ruleKey ?? pe.reclaimRuleKey ?? JSON.stringify(this.reclaimRule(pe)) ?? 'unknown',
+        event,
+        at,
+        reason,
+      );
   }
-  private reclaimAvailable(cell: {scannerId:string;symbol:string;tf:string}, key?: string): boolean {
-    const c=this.cfgRef(), rule=this.reclaimRule(cell), sc=c.scanners[cell.scannerId];
-    return this.book===0 && c.execution.mode==='paper' && (this.limitEntryAllowed?.()??true) && !!rule
-      && (!key || key===JSON.stringify(rule)) && !!sc?.enabled && !!sc.pairs?.some(p=>p.symbol===cell.symbol&&p.tf===cell.tf);
+  private reclaimAvailable(cell: { scannerId: string; symbol: string; tf: string }, key?: string): boolean {
+    const c = this.cfgRef(),
+      rule = this.reclaimRule(cell),
+      sc = c.scanners[cell.scannerId];
+    return (
+      this.book === 0 &&
+      c.execution.mode === 'paper' &&
+      (this.limitEntryAllowed?.() ?? true) &&
+      !!rule &&
+      (!key || key === JSON.stringify(rule)) &&
+      !!sc?.enabled &&
+      !!sc.pairs?.some((p) => p.symbol === cell.symbol && p.tf === cell.tf)
+    );
   }
-  private reclaimCount(cell: {scannerId:string;symbol:string;tf:string}, at: number) {
-    const key=`paper.reclaim.${cell.scannerId}|${cell.symbol}|${cell.tf}`, day=Math.floor(at/86_400_000);
-    const saved=this.db.kvGet<{day:number;entries:number}>(key);
-    return {key,day,entries:saved?.day===day?saved.entries:0};
+  private reclaimCount(cell: { scannerId: string; symbol: string; tf: string }, at: number) {
+    const key = `paper.reclaim.${cell.scannerId}|${cell.symbol}|${cell.tf}`,
+      day = Math.floor(at / 86_400_000);
+    const saved = this.db.kvGet<{ day: number; entries: number }>(key);
+    return { key, day, entries: saved?.day === day ? saved.entries : 0 };
   }
   /** Record a blocked observation, never an order or a synthetic training trade. */
-  recordGatedEntry(ev:ScanEvent,ctx:EntryContext,reason:string,stage:GateStage='execution',book=this.book) {
-    if(ctx.executionPlan||ev.kind!=='entry'||!ev.side||![0,2].includes(book))return;
-    const policy=ctx.policy??this.policyForCell(ctx);
-    saveTradePolicy(this.db,policy);
-    const source=this.sourceCodeFor?.(ctx.scannerId);
-    if(source&&sourceHash(source)===policy.sourceHash)this.db.run('INSERT OR IGNORE INTO scanner_source_versions(hash,source) VALUES(?,?)',policy.sourceHash,source);
-    const fee=this.configFor({...ctx,policy});
-    recordGatedSignal(this.db,{...ctx,at:this.now(),book,event:ev,stage,reason,policyId:policy.id,sourceHash:policy.sourceHash,
-      snapshot:{policyId:policy.id,strategyId:policy.strategyId,signalAt:ctx.at,reference:ctx.refPrice,atr:ctx.atr??null,
-        signalBar:ctx.signalBar??null,market:ctx.market,quote:this.quotes?.markState?.(ctx.symbol)??null,
-        features:ctx.features??null,mlProb:ctx.mlProb??null,sizeScale:ctx.sizeScale??1,
-        fees:{takerPct:fee.feeRatePct,makerPct:fee.makerFeeRatePct,taxPct:fee.feeTaxPct},
-        offerEligibility:offerStatus(fee)}});
+  recordGatedEntry(
+    ev: ScanEvent,
+    ctx: EntryContext,
+    reason: string,
+    stage: GateStage = 'execution',
+    book = this.book,
+  ) {
+    if (ctx.executionPlan || ev.kind !== 'entry' || !ev.side || ![0, 2].includes(book)) return;
+    const policy = ctx.policy ?? this.policyForCell(ctx);
+    saveTradePolicy(this.db, policy);
+    const source = this.sourceCodeFor?.(ctx.scannerId);
+    if (source && sourceHash(source) === policy.sourceHash)
+      this.db.run(
+        'INSERT OR IGNORE INTO scanner_source_versions(hash,source) VALUES(?,?)',
+        policy.sourceHash,
+        source,
+      );
+    const fee = this.configFor({ ...ctx, policy });
+    recordGatedSignal(this.db, {
+      ...ctx,
+      at: this.now(),
+      book,
+      event: ev,
+      stage,
+      reason,
+      policyId: policy.id,
+      sourceHash: policy.sourceHash,
+      snapshot: {
+        policyId: policy.id,
+        strategyId: policy.strategyId,
+        signalAt: ctx.at,
+        reference: ctx.refPrice,
+        atr: ctx.atr ?? null,
+        signalBar: ctx.signalBar ?? null,
+        market: ctx.market,
+        quote: this.quotes?.markState?.(ctx.symbol) ?? null,
+        features: ctx.features ?? null,
+        mlProb: ctx.mlProb ?? null,
+        sizeScale: ctx.sizeScale ?? 1,
+        fees: { takerPct: fee.feeRatePct, makerPct: fee.makerFeeRatePct, taxPct: fee.feeTaxPct },
+        offerEligibility: offerStatus(fee),
+      },
+    });
   }
 
   onEntry(ev: ScanEvent, ctx: EntryContext): EntryDecision {
-    if(sourceReader(ctx.executionPlan?.sourceScannerId??ctx.scannerId)&&(!ctx.executionPlan||this.book!==2||this.cfgRef().execution.mode!=='paper'||this.executionIntent||!this.causalExits))return {action:'rejected',reason:'updated native profile requires tested causal shadow execution'};
-    if(ctx.scannerId===SOL_MAKER_FILTER_OFF&&!ctx.executionPlan)return {action:'rejected',reason:'SOL trend-filter variant requires an isolated research plan'};
-    if(ctx.scannerId===BASKET_SCANNER&&!ctx.executionPlan?.basket)return {action:'rejected',reason:'basket scanner requires an isolated execution plan'};
-    if(ctx.executionPlan?.basket){
-      if(this.book!==2||this.cfgRef().execution.mode!=='paper'||this.executionIntent||!this.causalExits||ctx.executionPlan.sourceScannerId!==BASKET_SCANNER||ev.side!=='long'||ev.label!==BASKET_MARKER||ctx.executionPlan.paper.limitEntry?.enabled)return {action:'rejected',reason:'basket requires its paper-only shadow adapter and market entries'};
-      if(!this.decisionActive)return this.commitDecision(()=>this.onEntry(ev,ctx));
-      const held=this.findOpen(ctx.scannerId,ctx.symbol,ctx.tf),ms=(TF_SECONDS[ctx.tf]??0)*1000;
-      if(!ms||!Number.isFinite(ev.barTime)||ev.barTime+ms>ctx.at)return {action:'rejected',reason:'basket requires a closed source bar'};
-      if(held&&this.exitExecution.active(held.id))return {action:'rejected',reason:'basket: exit already requested'};
-      const refuse=basketRefusal(held,ctx.refPrice,ev.barTime);if(refuse)return {action:'rejected',reason:refuse};
-      if(!held){
-        const last=this.db.get<any>("SELECT exit_at,exit_reason FROM positions WHERE json_extract(fills,'$.executionPlan.id')=? AND bt=2 AND status='closed' ORDER BY exit_at DESC LIMIT 1",ctx.executionPlan.id);
-        if(last&&ev.barTime/ms-Math.floor(last.exit_at/ms)<= (last.exit_reason==='tp1'?0:3))return {action:'rejected',reason:'basket: author cooldown after confirmed close'};
+    if (
+      sourceReader(ctx.executionPlan?.sourceScannerId ?? ctx.scannerId) &&
+      (!ctx.executionPlan ||
+        this.book !== 2 ||
+        this.cfgRef().execution.mode !== 'paper' ||
+        this.executionIntent ||
+        !this.causalExits)
+    )
+      return { action: 'rejected', reason: 'updated native profile requires tested causal shadow execution' };
+    if (ctx.scannerId === SOL_MAKER_FILTER_OFF && !ctx.executionPlan)
+      return { action: 'rejected', reason: 'SOL trend-filter variant requires an isolated research plan' };
+    if (ctx.scannerId === BASKET_SCANNER && !ctx.executionPlan?.basket)
+      return { action: 'rejected', reason: 'basket scanner requires an isolated execution plan' };
+    if (ctx.executionPlan?.basket) {
+      if (
+        this.book !== 2 ||
+        this.cfgRef().execution.mode !== 'paper' ||
+        this.executionIntent ||
+        !this.causalExits ||
+        ctx.executionPlan.sourceScannerId !== BASKET_SCANNER ||
+        ev.side !== 'long' ||
+        ev.label !== BASKET_MARKER ||
+        ctx.executionPlan.paper.limitEntry?.enabled
+      )
+        return {
+          action: 'rejected',
+          reason: 'basket requires its paper-only shadow adapter and market entries',
+        };
+      if (!this.decisionActive) return this.commitDecision(() => this.onEntry(ev, ctx));
+      const held = this.findOpen(ctx.scannerId, ctx.symbol, ctx.tf),
+        ms = (TF_SECONDS[ctx.tf] ?? 0) * 1000;
+      if (!ms || !Number.isFinite(ev.barTime) || ev.barTime + ms > ctx.at)
+        return { action: 'rejected', reason: 'basket requires a closed source bar' };
+      if (held && this.exitExecution.active(held.id))
+        return { action: 'rejected', reason: 'basket: exit already requested' };
+      const refuse = basketRefusal(held, ctx.refPrice, ev.barTime);
+      if (refuse) return { action: 'rejected', reason: refuse };
+      if (!held) {
+        const last = this.db.get<any>(
+          "SELECT exit_at,exit_reason FROM positions WHERE json_extract(fills,'$.executionPlan.id')=? AND bt=2 AND status='closed' ORDER BY exit_at DESC LIMIT 1",
+          ctx.executionPlan.id,
+        );
+        if (last && ev.barTime / ms - Math.floor(last.exit_at / ms) <= (last.exit_reason === 'tp1' ? 0 : 3))
+          return { action: 'rejected', reason: 'basket: author cooldown after confirmed close' };
       }
-      ctx={...ctx,features:{...ctx.features,basket_signal_bar:ev.barTime,...(held?{basket_parent:held.id}:{})}};
+      ctx = {
+        ...ctx,
+        features: {
+          ...ctx.features,
+          basket_signal_bar: ev.barTime,
+          ...(held ? { basket_parent: held.id } : {}),
+        },
+      };
     }
-    if (!this.planEnabled(ctx.executionPlan)) return {action:"rejected",reason:"research plan disabled or wrong book"};
-    if(ctx.executionPlan?.setupLifecycle&&!this.setupLifecycle(ctx))return {action:'rejected',reason:'setup lifecycle requires the causal paper shadow adapter and pinned source'};
-    if(ctx.executionPlan?.setupLifecycle){
-      if(!Number.isFinite(ev.barTime)||ev.barTime<=0||!(ctx.tf in TF_SECONDS)||ev.barTime+TF_SECONDS[ctx.tf]*1000>ctx.at)return {action:'rejected',reason:'setup lifecycle requires a confirmed source bar'};
-      if(ctx.executionPlan.sourceScannerId===PRECISION_NATIVE&&ev.authorEntryAt!==ev.barTime+TF_SECONDS[ctx.tf]*1000)return {action:'rejected',reason:'Precision entry requires its source trade identity'};
-      ctx={...ctx,features:{...ctx.features,setup_source_bar:ev.barTime,...(ev.authorEntryAt!==undefined?{setup_author_entry_at:ev.authorEntryAt}:{})}};
+    if (!this.planEnabled(ctx.executionPlan))
+      return { action: 'rejected', reason: 'research plan disabled or wrong book' };
+    if (ctx.executionPlan?.setupLifecycle && !this.setupLifecycle(ctx))
+      return {
+        action: 'rejected',
+        reason: 'setup lifecycle requires the causal paper shadow adapter and pinned source',
+      };
+    if (ctx.executionPlan?.setupLifecycle) {
+      if (
+        !Number.isFinite(ev.barTime) ||
+        ev.barTime <= 0 ||
+        !(ctx.tf in TF_SECONDS) ||
+        ev.barTime + TF_SECONDS[ctx.tf] * 1000 > ctx.at
+      )
+        return { action: 'rejected', reason: 'setup lifecycle requires a confirmed source bar' };
+      if (
+        ctx.executionPlan.sourceScannerId === PRECISION_NATIVE &&
+        ev.authorEntryAt !== ev.barTime + TF_SECONDS[ctx.tf] * 1000
+      )
+        return { action: 'rejected', reason: 'Precision entry requires its source trade identity' };
+      ctx = {
+        ...ctx,
+        features: {
+          ...ctx.features,
+          setup_source_bar: ev.barTime,
+          ...(ev.authorEntryAt !== undefined ? { setup_author_entry_at: ev.authorEntryAt } : {}),
+        },
+      };
     }
-    if(!ctx.executionPlan&&!ctx.policy)ctx={...ctx,policy:this.policyForCell(ctx)};
-    if(ctx.policy){saveTradePolicy(this.db,ctx.policy);const source=this.sourceCodeFor?.(ctx.scannerId);
-      if(source&&ctx.policy.sourceHash)this.db.run('INSERT OR IGNORE INTO scanner_source_versions(hash,source) VALUES(?,?)',ctx.policy.sourceHash,source);}
-    const feeConfig=this.configFor(ctx);
+    if (!ctx.executionPlan && !ctx.policy) ctx = { ...ctx, policy: this.policyForCell(ctx) };
+    if (ctx.policy) {
+      saveTradePolicy(this.db, ctx.policy);
+      const source = this.sourceCodeFor?.(ctx.scannerId);
+      if (source && ctx.policy.sourceHash)
+        this.db.run(
+          'INSERT OR IGNORE INTO scanner_source_versions(hash,source) VALUES(?,?)',
+          ctx.policy.sourceHash,
+          source,
+        );
+    }
+    const feeConfig = this.configFor(ctx);
     const protection = ctx.executionPlan ? undefined : ctx.policy?.reading.entryProtection;
-    const auditConfig = configFingerprint(this.cfgRef(),ctx.scannerId,ctx.tf,{source:this.sourceHashFor?.(ctx.scannerId)??null,book:this.book,plan:ctx.executionPlan});
-    this.db.run('INSERT OR IGNORE INTO config_fingerprints(fp,parts,first_at) VALUES(?,?,?)',auditConfig.fp,JSON.stringify(auditConfig.parts),this.now());
-    const write = (stage: string, reason: string | null, positionId: number | null = null) => this.db.run(
-      'INSERT INTO decision_trace(at,book,signal_id,position_id,scanner_id,symbol,tf,stage,reason,snapshot) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      this.now(),this.book,ctx.signalId,positionId,ctx.scannerId,ctx.symbol,ctx.tf,stage,reason,
-      JSON.stringify({version:3,entryOrigin:ctx.entryOrigin?{version:1,source:ctx.entryOrigin,sizeScale:ctx.sizeScale??1}:null,policyId:ctx.policy?.id??null,strategyId:ctx.policy?.strategyId??null,executionPlan:ctx.executionPlan ? {id:ctx.executionPlan.id,revision:ctx.executionPlan.revision,signature:ctx.executionPlan.signature} : null,configFp:auditConfig.fp,signalAt:ctx.at,reference:ctx.refPrice,side:ev.side,atr:ctx.atr??null,
-        scannerStop:ev.sl??null,scannerTargets:ev.tp??[],entryProtection:protection??'inherit',quote:this.quotes?.markState?.(ctx.symbol)??null,
-        market:ctx.market,sizeScale:ctx.sizeScale??1,feeRatePct:feeConfig.feeRatePct,
-        makerFeeRatePct:feeConfig.makerFeeRatePct,feeTaxPct:feeConfig.feeTaxPct,
-        minRiskFeeRatio:this.paper.minRiskFeeRatio,maxStopLossPct:this.entryPaper(ctx).maxStopLossPct,signalBar:ctx.signalBar??null,offerConfigured:!!this.paper.scalperOffer?.enabled,
-        offerEligibility:offerStatus(this.paper),sourceHash:this.sourceHashFor?.(ctx.scannerId)??null}));
-    write('received',null);
+    const auditConfig = configFingerprint(this.cfgRef(), ctx.scannerId, ctx.tf, {
+      source: this.sourceHashFor?.(ctx.scannerId) ?? null,
+      book: this.book,
+      plan: ctx.executionPlan,
+    });
+    this.db.run(
+      'INSERT OR IGNORE INTO config_fingerprints(fp,parts,first_at) VALUES(?,?,?)',
+      auditConfig.fp,
+      JSON.stringify(auditConfig.parts),
+      this.now(),
+    );
+    const write = (stage: string, reason: string | null, positionId: number | null = null) =>
+      this.db.run(
+        'INSERT INTO decision_trace(at,book,signal_id,position_id,scanner_id,symbol,tf,stage,reason,snapshot) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        this.now(),
+        this.book,
+        ctx.signalId,
+        positionId,
+        ctx.scannerId,
+        ctx.symbol,
+        ctx.tf,
+        stage,
+        reason,
+        JSON.stringify({
+          version: 3,
+          entryOrigin: ctx.entryOrigin
+            ? { version: 1, source: ctx.entryOrigin, sizeScale: ctx.sizeScale ?? 1 }
+            : null,
+          policyId: ctx.policy?.id ?? null,
+          strategyId: ctx.policy?.strategyId ?? null,
+          executionPlan: ctx.executionPlan
+            ? {
+                id: ctx.executionPlan.id,
+                revision: ctx.executionPlan.revision,
+                signature: ctx.executionPlan.signature,
+              }
+            : null,
+          configFp: auditConfig.fp,
+          signalAt: ctx.at,
+          reference: ctx.refPrice,
+          side: ev.side,
+          atr: ctx.atr ?? null,
+          scannerStop: ev.sl ?? null,
+          scannerTargets: ev.tp ?? [],
+          entryProtection: protection ?? 'inherit',
+          quote: this.quotes?.markState?.(ctx.symbol) ?? null,
+          market: ctx.market,
+          sizeScale: ctx.sizeScale ?? 1,
+          feeRatePct: feeConfig.feeRatePct,
+          makerFeeRatePct: feeConfig.makerFeeRatePct,
+          feeTaxPct: feeConfig.feeTaxPct,
+          minRiskFeeRatio: this.paper.minRiskFeeRatio,
+          maxStopLossPct: this.entryPaper(ctx).maxStopLossPct,
+          signalBar: ctx.signalBar ?? null,
+          offerConfigured: !!this.paper.scalperOffer?.enabled,
+          offerEligibility: offerStatus(this.paper),
+          sourceHash: this.sourceHashFor?.(ctx.scannerId) ?? null,
+        }),
+      );
+    write('received', null);
     try {
-      const decision = this.decideEntry(protectEntry(ev,protection),ctx);
-      write(decision.action,decision.reason??null,decision.position?.id??decision.pendingId??null);
-      if(decision.action==='rejected'||decision.action==='ignored')this.recordGatedEntry(ev,ctx,decision.reason??decision.action);
+      const decision = this.decideEntry(protectEntry(ev, protection), ctx);
+      write(decision.action, decision.reason ?? null, decision.position?.id ?? decision.pendingId ?? null);
+      if (decision.action === 'rejected' || decision.action === 'ignored')
+        this.recordGatedEntry(ev, ctx, decision.reason ?? decision.action);
       return decision;
     } catch (error) {
-      write('error','entry processing failed; inspect service log');
+      write('error', 'entry processing failed; inspect service log');
       throw error;
     }
   }
 
   private decideEntry(ev: ScanEvent, ctx: EntryContext): EntryDecision {
-    if (this.book===0 && this.paper.reclaimTrials?.some(r=>!r.enabled&&r.minSignalBarAtr===undefined&&r.scannerId===ctx.scannerId&&r.symbol===ctx.symbol&&r.tf===ctx.tf)) return {action:'rejected',reason:'reclaim trial disabled'};
-    const rule=this.book===0?this.reclaimRule(ctx):undefined;
-    if (!rule) return this.executeEntry(ev,ctx);
-    const refuse=(reason:string):ReturnType<PaperEngine['onEntry']>=>{recordReclaimEvent(this.db,ctx,JSON.stringify(rule),'refused',ctx.at,reason);return {action:'rejected',reason};};
+    if (
+      this.book === 0 &&
+      this.paper.reclaimTrials?.some(
+        (r) =>
+          !r.enabled &&
+          r.minSignalBarAtr === undefined &&
+          r.scannerId === ctx.scannerId &&
+          r.symbol === ctx.symbol &&
+          r.tf === ctx.tf,
+      )
+    )
+      return { action: 'rejected', reason: 'reclaim trial disabled' };
+    const rule = this.book === 0 ? this.reclaimRule(ctx) : undefined;
+    if (!rule) return this.executeEntry(ev, ctx);
+    const refuse = (reason: string): ReturnType<PaperEngine['onEntry']> => {
+      recordReclaimEvent(this.db, ctx, JSON.stringify(rule), 'refused', ctx.at, reason);
+      return { action: 'rejected', reason };
+    };
     if (!this.reclaimAvailable(ctx)) return refuse('reclaim trial requires an allocated paper-only cell');
-    if (rule.minSignalBarAtr!==undefined) {
-      const ratio=expansionRatio(ctx.signalBar,ev.barTime,ctx.atr);
-      if(ratio===null || ctx.at<ev.barTime+(TF_SECONDS[ctx.tf]??0)*1000) return refuse('selective reclaim requires the completed signal candle and ATR');
+    if (rule.minSignalBarAtr !== undefined) {
+      const ratio = expansionRatio(ctx.signalBar, ev.barTime, ctx.atr);
+      if (ratio === null || ctx.at < ev.barTime + (TF_SECONDS[ctx.tf] ?? 0) * 1000)
+        return refuse('selective reclaim requires the completed signal candle and ATR');
       // Reversals retain the ordinary admission/close order, matching limitWhenFlatOnly in replay.
-      if(this.findOpen(ctx.scannerId,ctx.symbol,ctx.tf))return this.executeEntry(ev,ctx);
-      const prior=this.findPending(ctx.scannerId,ctx.symbol,ctx.tf);
-      if(prior?.features?.reclaim_trial)this.cancelPending(prior.id,'reclaim setup replaced by fresh signal');
-      if(ratio<=rule.minSignalBarAtr) {
-        recordReclaimEvent(this.db,ctx,JSON.stringify(rule),'ordinary',ctx.at,`signal range ${ratio.toFixed(2)} ATR; ordinary entry policy`);
-        return this.executeEntry(ev,ctx);
+      if (this.findOpen(ctx.scannerId, ctx.symbol, ctx.tf)) return this.executeEntry(ev, ctx);
+      const prior = this.findPending(ctx.scannerId, ctx.symbol, ctx.tf);
+      if (prior?.features?.reclaim_trial)
+        this.cancelPending(prior.id, 'reclaim setup replaced by fresh signal');
+      if (ratio <= rule.minSignalBarAtr) {
+        recordReclaimEvent(
+          this.db,
+          ctx,
+          JSON.stringify(rule),
+          'ordinary',
+          ctx.at,
+          `signal range ${ratio.toFixed(2)} ATR; ordinary entry policy`,
+        );
+        return this.executeEntry(ev, ctx);
       }
       // The research reference is the source candle close; current quotes still enforce passivity.
-      ctx={...ctx,refPrice:ctx.signalBar!.close};
+      ctx = { ...ctx, refPrice: ctx.signalBar!.close };
     }
-    if (this.findOpen(ctx.scannerId,ctx.symbol,ctx.tf)) return {action:'ignored',reason:'reclaim trial already holds a position'};
-    const previous=this.findPending(ctx.scannerId,ctx.symbol,ctx.tf);
-    if (previous) this.cancelPending(previous.id,'reclaim setup replaced by fresh signal');
-    if (this.paper.maxOpenPositions>0 && this.occupiedSlots()>=this.paper.maxOpenPositions) return refuse('max open positions');
-    const age=PaperEngine.signalAgeSec(ev,ctx.tf,ctx.at);
-    if (this.paper.maxSignalAgeSec>0 && age>this.paper.maxSignalAgeSec) return refuse('stale reclaim signal');
-    if (!(ctx.atr && ctx.atr>0)) return refuse('reclaim setup needs ATR');
-    if (this.reclaimCount(ctx,ctx.at).entries>=rule.maxDailyEntries) return refuse('reclaim trial daily order limit');
-    const cfg=this.configFor(ctx);
-    const levels=resolveLevels({side:ev.side!,price:ctx.refPrice,sl:ev.sl,tp:ev.tp,atr:ctx.atr},cfg,ctx.market.tickSize);
+    if (this.findOpen(ctx.scannerId, ctx.symbol, ctx.tf))
+      return { action: 'ignored', reason: 'reclaim trial already holds a position' };
+    const previous = this.findPending(ctx.scannerId, ctx.symbol, ctx.tf);
+    if (previous) this.cancelPending(previous.id, 'reclaim setup replaced by fresh signal');
+    if (this.paper.maxOpenPositions > 0 && this.occupiedSlots() >= this.paper.maxOpenPositions)
+      return refuse('max open positions');
+    const age = PaperEngine.signalAgeSec(ev, ctx.tf, ctx.at);
+    if (this.paper.maxSignalAgeSec > 0 && age > this.paper.maxSignalAgeSec)
+      return refuse('stale reclaim signal');
+    if (!(ctx.atr && ctx.atr > 0)) return refuse('reclaim setup needs ATR');
+    if (this.reclaimCount(ctx, ctx.at).entries >= rule.maxDailyEntries)
+      return refuse('reclaim trial daily order limit');
+    const cfg = this.configFor(ctx);
+    const levels = resolveLevels(
+      { side: ev.side!, price: ctx.refPrice, sl: ev.sl, tp: ev.tp, atr: ctx.atr },
+      cfg,
+      ctx.market.tickSize,
+    );
     if ('error' in levels) return refuse(levels.error);
-    if (cfg.skipScriptStops && levels.source!=='atr-fallback') return refuse("the scanner's own stop: reclaim trial uses ATR stops");
-    const block=this.entryBlock?.(ctx.symbol,ctx.at)??this.alignmentBlock(ctx,ev.side!,ctx.at)
-      ??this.risk?.gate({...ctx,side:ev.side!,price:ctx.refPrice,sl:levels.sl}).reject;
+    if (cfg.skipScriptStops && levels.source !== 'atr-fallback')
+      return refuse("the scanner's own stop: reclaim trial uses ATR stops");
+    const block =
+      this.entryBlock?.(ctx.symbol, ctx.at) ??
+      this.alignmentBlock(ctx, ev.side!, ctx.at) ??
+      this.risk?.gate({ ...ctx, side: ev.side!, price: ctx.refPrice, sl: levels.sl }).reject;
     if (block) return refuse(block);
-    const state=createReclaim({side:ev.side!,at:ctx.at,reference:ctx.refPrice,atr:ctx.atr,stop:levels.sl,tick:ctx.market.tickSize},rule);
-    const id=this.nextId(), ruleKey=JSON.stringify(rule);
-    const pe:PendingEntry={id,...ctx,observation:entryObservation(ev,ctx),side:ev.side!,signalPrice:ctx.refPrice,levels,dueAt:ctx.at,mlProb:ctx.mlProb??null,leverageMult:1,
-      features:{...ctx.features,reclaim_trial:1},sizeScale:Math.min(ctx.sizeScale??1,rule.sizeScale),reclaim:{state,event:ev,context:ctx,ruleKey,checkpoint:{version:1,at:ctx.at}}};
-    this.pending.set(id,pe);
-    this.auditReclaim(pe,'setup',ctx.at);
-    this.db.run("UPDATE positions SET scanner_id=?,scanner_name=?,symbol=?,tf=?,side=?,entry_price=?,entry_at=?,signal_id=?,fills=? WHERE id=?",ctx.scannerId,ctx.scannerName,ctx.symbol,ctx.tf,ev.side,ctx.refPrice,ctx.at,ctx.signalId,JSON.stringify({reclaimSetup:pe}),id);
-    return {action:'pending',reason:'reclaim trial: waiting for completed 1m pullback and reclaim',pendingId:id};
+    const state = createReclaim(
+      {
+        side: ev.side!,
+        at: ctx.at,
+        reference: ctx.refPrice,
+        atr: ctx.atr,
+        stop: levels.sl,
+        tick: ctx.market.tickSize,
+      },
+      rule,
+    );
+    const id = this.nextId(),
+      ruleKey = JSON.stringify(rule);
+    const pe: PendingEntry = {
+      id,
+      ...ctx,
+      observation: entryObservation(ev, ctx),
+      side: ev.side!,
+      signalPrice: ctx.refPrice,
+      levels,
+      dueAt: ctx.at,
+      mlProb: ctx.mlProb ?? null,
+      leverageMult: 1,
+      features: { ...ctx.features, reclaim_trial: 1 },
+      sizeScale: Math.min(ctx.sizeScale ?? 1, rule.sizeScale),
+      reclaim: { state, event: ev, context: ctx, ruleKey, checkpoint: { version: 1, at: ctx.at } },
+    };
+    this.pending.set(id, pe);
+    this.auditReclaim(pe, 'setup', ctx.at);
+    this.db.run(
+      'UPDATE positions SET scanner_id=?,scanner_name=?,symbol=?,tf=?,side=?,entry_price=?,entry_at=?,signal_id=?,fills=? WHERE id=?',
+      ctx.scannerId,
+      ctx.scannerName,
+      ctx.symbol,
+      ctx.tf,
+      ev.side,
+      ctx.refPrice,
+      ctx.at,
+      ctx.signalId,
+      JSON.stringify({ reclaimSetup: pe }),
+      id,
+    );
+    return {
+      action: 'pending',
+      reason: 'reclaim trial: waiting for completed 1m pullback and reclaim',
+      pendingId: id,
+    };
   }
   /** Only closed live minutes may advance a setup; tape/partial candles only fill its later order. */
-  onClosedMinute(symbol: string, bar: Bar, at=this.now(), historical=false): void {
-    if (historical || at<bar.time+60_000 || at>bar.time+90_000) return;
+  onClosedMinute(symbol: string, bar: Bar, at = this.now(), historical = false): void {
+    if (historical || at < bar.time + 60_000 || at > bar.time + 90_000) return;
     if (!this.decisionActive) {
-      if (![...this.pending.values()].some(pe=>pe.symbol===symbol && pe.reclaim)) return;
+      if (![...this.pending.values()].some((pe) => pe.symbol === symbol && pe.reclaim)) return;
       // Confirmation, setup replacement, order budget and audit form one transition.
       // A failed write must not advance the in-memory minute or consume the setup.
-      try { this.commitDecision(()=>this.onClosedMinute(symbol,bar,at,historical)); }
-      catch(e) { log.error(`reclaim minute for ${symbol} rolled back: ${String(e)}`); }
+      try {
+        this.commitDecision(() => this.onClosedMinute(symbol, bar, at, historical));
+      } catch (e) {
+        log.error(`reclaim minute for ${symbol} rolled back: ${String(e)}`);
+      }
       return;
     }
     for (const pe of [...this.pending.values()]) {
-      if (pe.symbol!==symbol || !pe.reclaim) continue;
-      if (!this.reclaimAvailable(pe,pe.reclaim.ruleKey)) {this.cancelPending(pe.id,'reclaim trial disabled or changed');continue;}
-      const r=pe.reclaim, before=r.state.phase, previousMinute=r.state.last?.time;
-      const through=this.configFor(pe).limitFill==='through';
-      if(r.recovery){
-        // Even a recently closed candle cannot place an order if it closed offline.
-        if(bar.time+60_000<=r.recovery.startedAt || bar.time<nextReclaimMinute(r.state))continue;
-        if(!pe.policy || pe.policy.strategyId!==this.policyForCell(pe).strategyId){this.cancelPending(pe.id,'reclaim policy changed during restart');continue;}
-        const history=this.reclaimHistory?.(symbol,nextReclaimMinute(r.state),bar.time-60_000);
-        if(history===null)continue; // Original setup deadline remains in housekeeping.
-        const recovered=recoverReclaim(r.state,r.checkpoint!, (TF_SECONDS[pe.tf]??0)*1000,bar.time,history??[],through);
-        if('reject'in recovered){this.cancelPending(pe.id,recovered.reject);continue;}
-        r.state=recovered.state;delete r.recovery;
-        this.auditReclaim(pe,'recovered',at,`${recovered.minutes} completed minutes checked; no historical order or fill`);
+      if (pe.symbol !== symbol || !pe.reclaim) continue;
+      if (!this.reclaimAvailable(pe, pe.reclaim.ruleKey)) {
+        this.cancelPending(pe.id, 'reclaim trial disabled or changed');
+        continue;
       }
-      const step=advanceReclaim(r.state,bar,at,through);
-      if(before==='pullback'&&r.state.phase==='reclaim')this.auditReclaim(pe,'pullback',at);
-      if (step.kind==='cancelled') {this.cancelPending(pe.id,`reclaim ${step.reason}`);continue;}
-      if (step.kind!=='placed') {
-        if(r.state.last?.time!==previousMinute){
-          r.checkpoint={version:1,at};
-          this.db.run('UPDATE positions SET fills=? WHERE id=?',JSON.stringify({reclaimSetup:pe}),pe.id);
+      const r = pe.reclaim,
+        before = r.state.phase,
+        previousMinute = r.state.last?.time;
+      const through = this.configFor(pe).limitFill === 'through';
+      if (r.recovery) {
+        // Even a recently closed candle cannot place an order if it closed offline.
+        if (bar.time + 60_000 <= r.recovery.startedAt || bar.time < nextReclaimMinute(r.state)) continue;
+        if (!pe.policy || pe.policy.strategyId !== this.policyForCell(pe).strategyId) {
+          this.cancelPending(pe.id, 'reclaim policy changed during restart');
+          continue;
+        }
+        const history = this.reclaimHistory?.(symbol, nextReclaimMinute(r.state), bar.time - 60_000);
+        if (history === null) continue; // Original setup deadline remains in housekeeping.
+        const recovered = recoverReclaim(
+          r.state,
+          r.checkpoint!,
+          (TF_SECONDS[pe.tf] ?? 0) * 1000,
+          bar.time,
+          history ?? [],
+          through,
+        );
+        if ('reject' in recovered) {
+          this.cancelPending(pe.id, recovered.reject);
+          continue;
+        }
+        r.state = recovered.state;
+        delete r.recovery;
+        this.auditReclaim(
+          pe,
+          'recovered',
+          at,
+          `${recovered.minutes} completed minutes checked; no historical order or fill`,
+        );
+      }
+      const step = advanceReclaim(r.state, bar, at, through);
+      if (before === 'pullback' && r.state.phase === 'reclaim') this.auditReclaim(pe, 'pullback', at);
+      if (step.kind === 'cancelled') {
+        this.cancelPending(pe.id, `reclaim ${step.reason}`);
+        continue;
+      }
+      if (step.kind !== 'placed') {
+        if (r.state.last?.time !== previousMinute) {
+          r.checkpoint = { version: 1, at };
+          this.db.run('UPDATE positions SET fills=? WHERE id=?', JSON.stringify({ reclaimSetup: pe }), pe.id);
         }
         continue;
       }
-      this.auditReclaim(pe,'confirmed',at);
-      const rule=this.reclaimRule(pe)!, count=this.reclaimCount(pe,at);
-      if (count.entries>=rule.maxDailyEntries) {this.cancelPending(pe.id,'reclaim trial daily order limit');continue;}
+      this.auditReclaim(pe, 'confirmed', at);
+      const rule = this.reclaimRule(pe)!,
+        count = this.reclaimCount(pe, at);
+      if (count.entries >= rule.maxDailyEntries) {
+        this.cancelPending(pe.id, 'reclaim trial daily order limit');
+        continue;
+      }
       // The unfilled setup is replaced synchronously by an ordinary audited limit.
-      this.pending.delete(pe.id);this.db.run('DELETE FROM positions WHERE id=?',pe.id);
-      const d=this.executeEntry(r.event,{...r.context,at,features:pe.features,sizeScale:pe.sizeScale},
-        {price:r.state.limit!,expiresAt:at+rule.orderMinutes*60_000,ruleKey:r.ruleKey});
-      if (d.action==='pending') this.db.kvSet(count.key,{day:count.day,entries:count.entries+1});
-      this.auditReclaim({...pe,id:d.pendingId??pe.id},d.action==='pending'?'ordered':'refused',at,d.reason);
-      if (pe.signalId) this.db.updateSignalAction(pe.signalId,`${d.action}:${d.reason??''}`,null);
+      this.pending.delete(pe.id);
+      this.db.run('DELETE FROM positions WHERE id=?', pe.id);
+      const d = this.executeEntry(
+        r.event,
+        { ...r.context, at, features: pe.features, sizeScale: pe.sizeScale },
+        { price: r.state.limit!, expiresAt: at + rule.orderMinutes * 60_000, ruleKey: r.ruleKey },
+      );
+      if (d.action === 'pending') this.db.kvSet(count.key, { day: count.day, entries: count.entries + 1 });
+      this.auditReclaim(
+        { ...pe, id: d.pendingId ?? pe.id },
+        d.action === 'pending' ? 'ordered' : 'refused',
+        at,
+        d.reason,
+      );
+      if (pe.signalId) this.db.updateSignalAction(pe.signalId, `${d.action}:${d.reason ?? ''}`, null);
     }
   }
   private executeEntry(ev: ScanEvent, ctx: EntryContext, planned?: PlannedReclaim): EntryDecision {
     // the market's and the scanner's own rules, so a stop width they ask for is used at entry and
     // then carried on the position for the rest of the trade (decision 43)
     const cfg = this.configFor(ctx);
-    const alignment=this.alignmentBlock(ctx,ev.side!,ctx.at);
-    if(alignment)return {action:'rejected',reason:alignment};
-    if (ctx.sizeScale !== undefined && !(Number.isFinite(ctx.sizeScale) && ctx.sizeScale > 0 && ctx.sizeScale <= 1)) return {action:'rejected',reason:'invalid entry size scale'};
+    const alignment = this.alignmentBlock(ctx, ev.side!, ctx.at);
+    if (alignment) return { action: 'rejected', reason: alignment };
+    if (
+      ctx.sizeScale !== undefined &&
+      !(Number.isFinite(ctx.sizeScale) && ctx.sizeScale > 0 && ctx.sizeScale <= 1)
+    )
+      return { action: 'rejected', reason: 'invalid entry size scale' };
     const exchangeBlock = this.entryBlock?.(ctx.symbol, ctx.at);
     if (exchangeBlock) return { action: 'rejected', reason: exchangeBlock };
     // A signal acted on long after its bar closed could not have been taken at these prices
@@ -856,130 +1879,484 @@ export class PaperEngine extends EventEmitter {
     const maxAge = cfg.maxSignalAgeSec ?? 0;
     if (maxAge > 0 && !planned) {
       const age = PaperEngine.signalAgeSec(ev, ctx.tf, ctx.at);
-      if (age > maxAge) return { action: 'rejected', reason: `stale signal: bar closed ${age.toFixed(0)}s ago (max ${maxAge}s)` };
+      if (age > maxAge)
+        return {
+          action: 'rejected',
+          reason: `stale signal: bar closed ${age.toFixed(0)}s ago (max ${maxAge}s)`,
+        };
     }
     const existing = this.findOpen(ctx.scannerId, ctx.symbol, ctx.tf);
-    if (planned && existing) return {action:'ignored',reason:'reclaim trial already holds a position'};
+    if (planned && existing) return { action: 'ignored', reason: 'reclaim trial already holds a position' };
     // Reversal policy (decision 77): the replacement must pass every admission check — price, levels, fees,
     // risk gate, size, exposure — with the existing position counted as gone; only then is the existing
     // position closed. A replacement that cannot be admitted leaves the position as it was.
     let replacing: Position | undefined;
-    const independentClose=!!existing&&this.independentClose(existing);
-    const awaitingNativeClose = independentClose || !!existing && this.book===2 && ctx.executionPlan?.nativeReentryVersion===1 &&
-      this.partial(existing) && this.partialExits.closing(existing);
+    const independentClose = !!existing && this.independentClose(existing);
+    const awaitingNativeClose =
+      independentClose ||
+      (!!existing &&
+        this.book === 2 &&
+        ctx.executionPlan?.nativeReentryVersion === 1 &&
+        this.partial(existing) &&
+        this.partialExits.closing(existing));
     if (existing) {
-      if (existing.side === ev.side && !ctx.executionPlan?.basket && !awaitingNativeClose) return { action: 'ignored', reason: 'already in position' };
+      if (existing.side === ev.side && !ctx.executionPlan?.basket && !awaitingNativeClose)
+        return { action: 'ignored', reason: 'already in position' };
       if (!ctx.executionPlan?.basket) {
         if (existing.side !== ev.side && !independentClose) {
-          if (!cfg.allowReversal) return { action: 'ignored', reason: 'opposite signal while in position (reversal disabled)' };
+          if (!cfg.allowReversal)
+            return { action: 'ignored', reason: 'opposite signal while in position (reversal disabled)' };
           const markNow = this.marks.get(existing.symbol) ?? ctx.refPrice;
           if (!reversalAllowed(existing, markNow, cfg)) {
-            return { action: 'ignored', reason: `reversal held: position at ${openR(existing, markNow).toFixed(2)}R, below the ${cfg.reversalMinR}R needed to bank it` };
+            return {
+              action: 'ignored',
+              reason: `reversal held: position at ${openR(existing, markNow).toFixed(2)}R, below the ${cfg.reversalMinR}R needed to bank it`,
+            };
           }
         }
         replacing = existing;
       }
     }
-    const refused = (reason: string): EntryDecision => ({ action: 'rejected', reason: awaitingNativeClose ?
-      `${independentClose?'replacement refused; independent close retained':'native re-entry refused; existing close retained'}: ${reason}` : replacing ? `reversal refused, position kept: ${reason}` : reason });
+    const refused = (reason: string): EntryDecision => ({
+      action: 'rejected',
+      reason: awaitingNativeClose
+        ? `${independentClose ? 'replacement refused; independent close retained' : 'native re-entry refused; existing close retained'}: ${reason}`
+        : replacing
+          ? `reversal refused, position kept: ${reason}`
+          : reason,
+    });
     let closed: Position | undefined;
-    if (this.findPending(ctx.scannerId, ctx.symbol, ctx.tf)) return { action: 'ignored', reason: 'entry already pending' };
-    const positionCap=this.positionCap(cfg);
-    if (positionCap>0 && this.occupiedSlots() - (replacing ? 1 : 0) >= positionCap) return refused(`max open positions (${positionCap})`);
+    if (this.findPending(ctx.scannerId, ctx.symbol, ctx.tf))
+      return { action: 'ignored', reason: 'entry already pending' };
+    const positionCap = this.positionCap(cfg);
+    if (positionCap > 0 && this.occupiedSlots() - (replacing ? 1 : 0) >= positionCap)
+      return refused(`max open positions (${positionCap})`);
     // A market entry pays the spread: buy at the ask, sell at the bid when a fresh quote exists.
     // The script's own price is only a reference and is often minutes old by the time we act.
-    const le = planned?{enabled:true,tfs:[ctx.tf],books:['account'] as Array<'account'|'shadow'>,atr:0,bars:(planned.expiresAt-ctx.at)/((TF_SECONDS[ctx.tf]??1)*1000),atrByTf:undefined}:cfg.limitEntry, tfMs = (TF_SECONDS[ctx.tf] ?? 0) * 1000;
-    if(le?.enabled&&!replacing&&le.tfs.includes(ctx.tf)&&le.books.includes(this.book===0?'account':'shadow')&&this.limitEntryAllowed?.()===false)return refused('execution adapter cannot honor resting maker entry; market substitution disabled');
-    const willRestLimit = !!(le?.enabled && !replacing && le.tfs.includes(ctx.tf) && le.books.includes(this.book === 0 ? 'account' : 'shadow') && (ctx.atr ?? 0) > 0 && tfMs > 0 && (this.limitEntryAllowed?.() ?? true));
+    const le = planned
+        ? {
+            enabled: true,
+            tfs: [ctx.tf],
+            books: ['account'] as Array<'account' | 'shadow'>,
+            atr: 0,
+            bars: (planned.expiresAt - ctx.at) / ((TF_SECONDS[ctx.tf] ?? 1) * 1000),
+            atrByTf: undefined,
+          }
+        : cfg.limitEntry,
+      tfMs = (TF_SECONDS[ctx.tf] ?? 0) * 1000;
+    if (
+      le?.enabled &&
+      !replacing &&
+      le.tfs.includes(ctx.tf) &&
+      le.books.includes(this.book === 0 ? 'account' : 'shadow') &&
+      this.limitEntryAllowed?.() === false
+    )
+      return refused('execution adapter cannot honor resting maker entry; market substitution disabled');
+    const willRestLimit = !!(
+      le?.enabled &&
+      !replacing &&
+      le.tfs.includes(ctx.tf) &&
+      le.books.includes(this.book === 0 ? 'account' : 'shadow') &&
+      (ctx.atr ?? 0) > 0 &&
+      tfMs > 0 &&
+      (this.limitEntryAllowed?.() ?? true)
+    );
     const reference = ev.price && ev.price > 0 ? ev.price : ctx.refPrice;
     const quoted = this.entryPrice(ctx.symbol, ev.side === 'long' ? 'buy' : 'sell', reference, cfg, ctx.at);
     if ('reject' in quoted) return refused(`unpriceable: ${quoted.reject}`);
     // Admit a resting order at its intended price, not at a market price it will never pay.
-    const quoteAnchor = willRestLimit && !planned && quoteMakerCell(cfg,ctx);
-    if(quoteAnchor && !quoted.quoted)return refused('unpriceable: quote-anchored maker entry requires a fresh executable quote');
-    const limitReference=quoteAnchor?quoted.price:reference;
+    const quoteAnchor = willRestLimit && !planned && quoteMakerCell(cfg, ctx);
+    if (quoteAnchor && !quoted.quoted)
+      return refused('unpriceable: quote-anchored maker entry requires a fresh executable quote');
+    const limitReference = quoteAnchor ? quoted.price : reference;
     const limitOffset = le?.atrByTf?.[ctx.tf] ?? le?.atr ?? 0;
     let limitPrice: number | undefined;
     if (willRestLimit) {
       const tick = ctx.market.tickSize;
       if (!(tick > 0)) return refused('maker entry requires a positive tick size');
-      limitPrice = passiveMakerPrice(ev.side!,planned?.price??limitReference,planned?0:limitOffset,ctx.atr!,tick,quoted.quoted?quoted.price:undefined);
+      limitPrice = passiveMakerPrice(
+        ev.side!,
+        planned?.price ?? limitReference,
+        planned ? 0 : limitOffset,
+        ctx.atr!,
+        tick,
+        quoted.quoted ? quoted.price : undefined,
+      );
       if (!(limitPrice > 0 && Number.isFinite(limitPrice))) return refused('invalid maker entry price');
     }
     let price = limitPrice ?? quoted.price;
     const entryContext: FillContext = { ref: reference, source: quoted.quoted ? 'quote' : 'slippage' };
-    const geometry=ctx.executionPlan?.basket?basketLevels(price,ctx.market.tickSize,existing):{sl:ev.sl,tp:ev.tp};
-    const nativeError=nativeGeometryError(ctx.executionPlan?.sourceScannerId??ctx.scannerId,ev.side!,price,geometry.sl,geometry.tp);
-    if(nativeError)return refused(nativeError);
-    const levels = resolveLevels({ side: ev.side!, price, ...geometry, atr: ctx.atr }, cfg, ctx.market.tickSize);
+    const geometry = ctx.executionPlan?.basket
+      ? basketLevels(price, ctx.market.tickSize, existing)
+      : { sl: ev.sl, tp: ev.tp };
+    const nativeError = nativeGeometryError(
+      ctx.executionPlan?.sourceScannerId ?? ctx.scannerId,
+      ev.side!,
+      price,
+      geometry.sl,
+      geometry.tp,
+    );
+    if (nativeError) return refused(nativeError);
+    const levels = resolveLevels(
+      { side: ev.side!, price, ...geometry, atr: ctx.atr },
+      cfg,
+      ctx.market.tickSize,
+    );
     if ('error' in levels) return refused(levels.error);
-    const roundedNativeError=nativeGeometryError(ctx.executionPlan?.sourceScannerId??ctx.scannerId,ev.side!,price,levels.sl,levels.tp);
-    if(roundedNativeError)return refused(roundedNativeError);
+    const roundedNativeError = nativeGeometryError(
+      ctx.executionPlan?.sourceScannerId ?? ctx.scannerId,
+      ev.side!,
+      price,
+      levels.sl,
+      levels.tp,
+    );
+    if (roundedNativeError) return refused(roundedNativeError);
     // decision 146: a stop the scanner placed itself (source script or mixed) loses in both books and both halves of
     // decision 145's sample; the account takes only entries on the engine's own ATR stop. The shadow book keeps them.
     const nativeAllowed = !ctx.executionPlan && ctx.policy?.reading.entryProtection === 'native';
-    if ((this.book === 0 || ctx.executionPlan?.requireAtrStop) && cfg.skipScriptStops && !nativeAllowed && levels.source !== 'atr-fallback') return refused("the scanner's own stop: the account takes only the ATR stop (decision 146)");
-    const feeErr = checkRiskVsFees(price, levels.sl, cfg, ctx.symbol, this.spreadPct(ctx.symbol, cfg, ctx.at), { maker: willRestLimit });
+    if (
+      (this.book === 0 || ctx.executionPlan?.requireAtrStop) &&
+      cfg.skipScriptStops &&
+      !nativeAllowed &&
+      levels.source !== 'atr-fallback'
+    )
+      return refused("the scanner's own stop: the account takes only the ATR stop (decision 146)");
+    const feeErr = checkRiskVsFees(
+      price,
+      levels.sl,
+      cfg,
+      ctx.symbol,
+      this.spreadPct(ctx.symbol, cfg, ctx.at),
+      { maker: willRestLimit },
+    );
     if (feeErr) return refused(feeErr);
     // portfolio risk layer: kill switches, position caps, cooldowns, regime filter, drawdown scaling
     let leverageMult = 1;
     if (this.risk) {
-      const g = this.risk.gate({ scannerId: ctx.scannerId, symbol: ctx.symbol, tf: ctx.tf, side: ev.side!, price, sl: levels.sl, atr: ctx.atr, at: ctx.at, replacing: replacing?.id });
+      const g = this.risk.gate({
+        scannerId: ctx.scannerId,
+        symbol: ctx.symbol,
+        tf: ctx.tf,
+        side: ev.side!,
+        price,
+        sl: levels.sl,
+        atr: ctx.atr,
+        at: ctx.at,
+        replacing: replacing?.id,
+      });
       if (g.reject) return refused(`risk ${g.reject}`);
       leverageMult = g.leverageMult;
     }
-    let size = this.size(price, levels.sl, ctx.market, ev.score ?? ctx.scoreOverride, leverageMult, replacing?.id, { scannerId: ctx.scannerId, symbol: ctx.symbol, tf: ctx.tf, at: ctx.at, policy:ctx.policy, executionPlan:ctx.executionPlan }, { maker: willRestLimit, quoted: !willRestLimit && quoted.quoted }, ctx.sizeScale);
+    let size = this.size(
+      price,
+      levels.sl,
+      ctx.market,
+      ev.score ?? ctx.scoreOverride,
+      leverageMult,
+      replacing?.id,
+      {
+        scannerId: ctx.scannerId,
+        symbol: ctx.symbol,
+        tf: ctx.tf,
+        at: ctx.at,
+        policy: ctx.policy,
+        executionPlan: ctx.executionPlan,
+      },
+      { maker: willRestLimit, quoted: !willRestLimit && quoted.quoted },
+      ctx.sizeScale,
+    );
     if (size.qty < 1) return refused(size.reason ?? 'size');
-    if(!willRestLimit&&this.cfgRef().execution.mode==='paper'&&(this.limitEntryAllowed?.()??true)&&(this.book===0||!!ctx.executionPlan||!!this.entryMarketQuantity)&&this.executableEntryDepth(ctx.symbol,ev.side!,size.qty,(cfg.latencyMs>0||cfg.fillSource==='tape')?undefined:ctx.at,{...ctx,price,sl:levels.sl,score:ev.score??ctx.scoreOverride})!==undefined){
-      const plan=depthPlan(size,price,ev.side!,n=>this.executableEntryDepth(ctx.symbol,ev.side!,n,(cfg.latencyMs>0||cfg.fillSource==='tape')?undefined:ctx.at,{...ctx,price,sl:levels.sl,score:ev.score??ctx.scoreOverride})!,p=>this.size(p,levels.sl,ctx.market,ev.score??ctx.scoreOverride,leverageMult,replacing?.id,{scannerId:ctx.scannerId,symbol:ctx.symbol,tf:ctx.tf,at:ctx.at,policy:ctx.policy,executionPlan:ctx.executionPlan},{quoted:true},ctx.sizeScale));
-      if('reject'in plan)return refused(plan.reject);
-      price=plan.price;size=plan.size;quoted.quoted=true;entryContext.source='depth';entryContext.depth=plan.depth;
-      if(levels.tp.some(tp=>ev.side==='long'?price>=tp:price<=tp))return refused('depth price moved past target');
-      const valid=resolveLevels({side:ev.side!,price,sl:levels.sl,tp:levels.tp},cfg,ctx.market.tickSize);
-      if('error'in valid)return refused(`depth price moved past levels (${valid.error})`);
-      const g=this.risk?.gate({scannerId:ctx.scannerId,symbol:ctx.symbol,tf:ctx.tf,side:ev.side!,price,sl:levels.sl,atr:ctx.atr,at:ctx.at,replacing:replacing?.id});
-      if(g?.reject)return refused(`risk ${g.reject}`);
+    if (
+      !willRestLimit &&
+      this.cfgRef().execution.mode === 'paper' &&
+      (this.limitEntryAllowed?.() ?? true) &&
+      (this.book === 0 || !!ctx.executionPlan || !!this.entryMarketQuantity) &&
+      this.executableEntryDepth(
+        ctx.symbol,
+        ev.side!,
+        size.qty,
+        cfg.latencyMs > 0 || cfg.fillSource === 'tape' ? undefined : ctx.at,
+        { ...ctx, price, sl: levels.sl, score: ev.score ?? ctx.scoreOverride },
+      ) !== undefined
+    ) {
+      const plan = depthPlan(
+        size,
+        price,
+        ev.side!,
+        (n) =>
+          this.executableEntryDepth(
+            ctx.symbol,
+            ev.side!,
+            n,
+            cfg.latencyMs > 0 || cfg.fillSource === 'tape' ? undefined : ctx.at,
+            { ...ctx, price, sl: levels.sl, score: ev.score ?? ctx.scoreOverride },
+          )!,
+        (p) =>
+          this.size(
+            p,
+            levels.sl,
+            ctx.market,
+            ev.score ?? ctx.scoreOverride,
+            leverageMult,
+            replacing?.id,
+            {
+              scannerId: ctx.scannerId,
+              symbol: ctx.symbol,
+              tf: ctx.tf,
+              at: ctx.at,
+              policy: ctx.policy,
+              executionPlan: ctx.executionPlan,
+            },
+            { quoted: true },
+            ctx.sizeScale,
+          ),
+      );
+      if ('reject' in plan) return refused(plan.reject);
+      price = plan.price;
+      size = plan.size;
+      quoted.quoted = true;
+      entryContext.source = 'depth';
+      entryContext.depth = plan.depth;
+      if (levels.tp.some((tp) => (ev.side === 'long' ? price >= tp : price <= tp)))
+        return refused('depth price moved past target');
+      const valid = resolveLevels(
+        { side: ev.side!, price, sl: levels.sl, tp: levels.tp },
+        cfg,
+        ctx.market.tickSize,
+      );
+      if ('error' in valid) return refused(`depth price moved past levels (${valid.error})`);
+      const g = this.risk?.gate({
+        scannerId: ctx.scannerId,
+        symbol: ctx.symbol,
+        tf: ctx.tf,
+        side: ev.side!,
+        price,
+        sl: levels.sl,
+        atr: ctx.atr,
+        at: ctx.at,
+        replacing: replacing?.id,
+      });
+      if (g?.reject) return refused(`risk ${g.reject}`);
     }
-    const depthBlock=this.depthRefusal(ctx.symbol,size.qty,ctx.market.contractValue,price,levels.sl,cfg,ctx.at,willRestLimit,{...ctx,score:ev.score??ctx.scoreOverride},entryContext);
-    if(depthBlock)return refused(depthBlock);
-    const fundingBlock = this.fundingEntryBlock?.(ctx.symbol, ev.side!, ctx.tf, size.qty * ctx.market.contractValue * price, size.riskAmount, ctx.at);
+    const depthBlock = this.depthRefusal(
+      ctx.symbol,
+      size.qty,
+      ctx.market.contractValue,
+      price,
+      levels.sl,
+      cfg,
+      ctx.at,
+      willRestLimit,
+      { ...ctx, score: ev.score ?? ctx.scoreOverride },
+      entryContext,
+    );
+    if (depthBlock) return refused(depthBlock);
+    const fundingBlock = this.fundingEntryBlock?.(
+      ctx.symbol,
+      ev.side!,
+      ctx.tf,
+      size.qty * ctx.market.contractValue * price,
+      size.riskAmount,
+      ctx.at,
+    );
     if (fundingBlock) return refused(fundingBlock);
     if (this.risk) {
-      const x = this.risk.exposureCheck({ symbol: ctx.symbol, side: ev.side!, tf: ctx.tf, notional: size.qty * ctx.market.contractValue * price, replacing: replacing?.id });
+      const x = this.risk.exposureCheck({
+        symbol: ctx.symbol,
+        side: ev.side!,
+        tf: ctx.tf,
+        notional: size.qty * ctx.market.contractValue * price,
+        replacing: replacing?.id,
+      });
       if (x) return refused(`risk ${x}`);
     }
-    const deferReversal = Boolean(replacing) && (awaitingNativeClose || this.causal(replacing!) || cfg.fillSource === 'tape' || (cfg.latencyMs ?? 0) > 0);
+    const deferReversal =
+      Boolean(replacing) &&
+      (awaitingNativeClose ||
+        this.causal(replacing!) ||
+        cfg.fillSource === 'tape' ||
+        (cfg.latencyMs ?? 0) > 0);
     if (replacing && !deferReversal) {
       const ref = ev.price && ev.price > 0 ? ev.price : ctx.refPrice;
-      const exitQuote = this.marketPrice(replacing.symbol, replacing.side === 'long' ? 'sell' : 'buy', ref, cfg, ctx.at);
-      if (!this.applyFills(replacing, [fillExit(replacing, exitQuote.price, replacing.qtyOpen, 'reversal', ctx.at, this.configFor(replacing), exitQuote.source === 'quote' ? 'quoted' : true)], { ref, source: exitQuote.source })) return refused('the position to be replaced could not be closed (write failed)');
+      const exitQuote = this.marketPrice(
+        replacing.symbol,
+        replacing.side === 'long' ? 'sell' : 'buy',
+        ref,
+        cfg,
+        ctx.at,
+      );
+      if (
+        !this.applyFills(
+          replacing,
+          [
+            fillExit(
+              replacing,
+              exitQuote.price,
+              replacing.qtyOpen,
+              'reversal',
+              ctx.at,
+              this.configFor(replacing),
+              exitQuote.source === 'quote' ? 'quoted' : true,
+            ),
+          ],
+          { ref, source: exitQuote.source },
+        )
+      )
+        return refused('the position to be replaced could not be closed (write failed)');
       closed = replacing;
     }
     // decision 185: on the timeframes named, the entry rests as a maker limit back from the signal price
     if (willRestLimit && le) {
       const off = limitOffset;
       const id = this.nextId();
-      const pe: PendingEntry = { id, observation:entryObservation(ev,ctx), policy:ctx.policy, reservation:this.reservation(size,price,ctx.market.contractValue), executionPlan:ctx.executionPlan, scannerId: ctx.scannerId, scannerName: ctx.scannerName, symbol: ctx.symbol, tf: ctx.tf, side: ev.side!, signalPrice: reference, levels, market: ctx.market, at: ctx.at, dueAt: ctx.at+Math.max(0,cfg.latencyMs??0), signalId: ctx.signalId, features: ctx.features, mlProb: ctx.mlProb ?? null, score: ev.score ?? ctx.scoreOverride, leverageMult, sizeScale: ctx.sizeScale,
-        reclaimRuleKey:planned?.ruleKey,limit: { price: limitPrice!, expiresAt: planned?.expiresAt ?? ctx.at + le.bars * tfMs, atr: ctx.atr!, sl: ev.sl, tp: ev.tp, bars: le.bars, ...(quoteAnchor?{quoteAnchor:quoted.price}:{}) } };
+      const pe: PendingEntry = {
+        id,
+        observation: entryObservation(ev, ctx),
+        policy: ctx.policy,
+        reservation: this.reservation(size, price, ctx.market.contractValue),
+        executionPlan: ctx.executionPlan,
+        scannerId: ctx.scannerId,
+        scannerName: ctx.scannerName,
+        symbol: ctx.symbol,
+        tf: ctx.tf,
+        side: ev.side!,
+        signalPrice: reference,
+        levels,
+        market: ctx.market,
+        at: ctx.at,
+        dueAt: ctx.at + Math.max(0, cfg.latencyMs ?? 0),
+        signalId: ctx.signalId,
+        features: ctx.features,
+        mlProb: ctx.mlProb ?? null,
+        score: ev.score ?? ctx.scoreOverride,
+        leverageMult,
+        sizeScale: ctx.sizeScale,
+        reclaimRuleKey: planned?.ruleKey,
+        limit: {
+          price: limitPrice!,
+          expiresAt: planned?.expiresAt ?? ctx.at + le.bars * tfMs,
+          atr: ctx.atr!,
+          sl: ev.sl,
+          tp: ev.tp,
+          bars: le.bars,
+          ...(quoteAnchor ? { quoteAnchor: quoted.price } : {}),
+        },
+      };
       this.pending.set(id, pe);
-      this.emit('pending', { type: 'placed', entry: pe });   // decision 190: the tape audit registers the order at once
-      this.db.run("UPDATE positions SET scanner_id=?, scanner_name=?, symbol=?, tf=?, side=?, entry_price=?, entry_at=?, signal_id=?, fills=? WHERE id=?", pe.scannerId, pe.scannerName, pe.symbol, pe.tf, pe.side, limitPrice, pe.at, pe.signalId, JSON.stringify({ limitEntry: pe }), id);
-      this.logInfo(`${this.book ? 'INCUBATOR ' : ''}LIMIT ${pe.side.toUpperCase()} ${pe.symbol} ${pe.tf} @ ${limitPrice} (${off} ATR back from ${quoteAnchor?'quote ':'signal '}${limitReference}), rests ${le.bars} bars [${ctx.scannerId}]`);
-      return { action: 'pending', reason: planned ? `reclaim trial: maker limit at ${limitPrice}, expires in ${Math.round((planned.expiresAt-ctx.at)/60_000)} minutes` : `resting limit at ${limitPrice}, ${off} ATR back${quoteAnchor?' from executable quote':''}, for ${le.bars} ${ctx.tf} bars`, pendingId: id, closed };
+      this.emit('pending', { type: 'placed', entry: pe }); // decision 190: the tape audit registers the order at once
+      this.db.run(
+        'UPDATE positions SET scanner_id=?, scanner_name=?, symbol=?, tf=?, side=?, entry_price=?, entry_at=?, signal_id=?, fills=? WHERE id=?',
+        pe.scannerId,
+        pe.scannerName,
+        pe.symbol,
+        pe.tf,
+        pe.side,
+        limitPrice,
+        pe.at,
+        pe.signalId,
+        JSON.stringify({ limitEntry: pe }),
+        id,
+      );
+      this.logInfo(
+        `${this.book ? 'INCUBATOR ' : ''}LIMIT ${pe.side.toUpperCase()} ${pe.symbol} ${pe.tf} @ ${limitPrice} (${off} ATR back from ${quoteAnchor ? 'quote ' : 'signal '}${limitReference}), rests ${le.bars} bars [${ctx.scannerId}]`,
+      );
+      return {
+        action: 'pending',
+        reason: planned
+          ? `reclaim trial: maker limit at ${limitPrice}, expires in ${Math.round((planned.expiresAt - ctx.at) / 60_000)} minutes`
+          : `resting limit at ${limitPrice}, ${off} ATR back${quoteAnchor ? ' from executable quote' : ''}, for ${le.bars} ${ctx.tf} bars`,
+        pendingId: id,
+        closed,
+      };
     }
     if (awaitingNativeClose || deferReversal || cfg.fillSource === 'tape' || (cfg.latencyMs ?? 0) > 0) {
       // latency model (decision 75: every mode): the order reaches the book latencyMs after the signal and fills at the
       // first price after that — a tape print, or in candles mode the next 1m candle update, or the mark once the feed is quiet
       const id = this.nextId();
-      const pe: PendingEntry = { id, observation:entryObservation(ev,ctx), policy:ctx.policy, reservation:this.reservation(size,price,ctx.market.contractValue), executionPlan:ctx.executionPlan, scannerId: ctx.scannerId, scannerName: ctx.scannerName, symbol: ctx.symbol, tf: ctx.tf, side: ev.side!, signalPrice: price, levels, market: ctx.market, at: ctx.at, dueAt: ctx.at + (cfg.latencyMs ?? 0), signalId: ctx.signalId, features: ctx.features, mlProb: ctx.mlProb ?? null, score: ev.score ?? ctx.scoreOverride, leverageMult, sizeScale: ctx.sizeScale,
-        ...(deferReversal ? { replacingId: replacing!.id } : {}),...(awaitingNativeClose?{awaitingNativeClose:true}:{}) };
+      const pe: PendingEntry = {
+        id,
+        observation: entryObservation(ev, ctx),
+        policy: ctx.policy,
+        reservation: this.reservation(size, price, ctx.market.contractValue),
+        executionPlan: ctx.executionPlan,
+        scannerId: ctx.scannerId,
+        scannerName: ctx.scannerName,
+        symbol: ctx.symbol,
+        tf: ctx.tf,
+        side: ev.side!,
+        signalPrice: price,
+        levels,
+        market: ctx.market,
+        at: ctx.at,
+        dueAt: ctx.at + (cfg.latencyMs ?? 0),
+        signalId: ctx.signalId,
+        features: ctx.features,
+        mlProb: ctx.mlProb ?? null,
+        score: ev.score ?? ctx.scoreOverride,
+        leverageMult,
+        sizeScale: ctx.sizeScale,
+        ...(deferReversal ? { replacingId: replacing!.id } : {}),
+        ...(awaitingNativeClose ? { awaitingNativeClose: true } : {}),
+      };
       this.pending.set(id, pe);
-      this.db.run("UPDATE positions SET scanner_id=?, scanner_name=?, symbol=?, tf=?, side=?, entry_price=?, entry_at=?, signal_id=?, fills=? WHERE id=?", pe.scannerId, pe.scannerName, pe.symbol, pe.tf, pe.side, price, pe.at, pe.signalId, JSON.stringify({ pending: { dueAt: pe.dueAt, levels }, pendingEntry:pe }), id);
-      this.logInfo(`PENDING ${pe.side.toUpperCase()} ${pe.symbol} @~${price.toFixed(2)} fills at first price after +${cfg.latencyMs ?? 0}ms [${ctx.scannerId}]`);
-      return { action: 'pending', reason: awaitingNativeClose ? 'awaiting native close and a fresh entry fill' :
-        cfg.fillSource === 'tape' ? 'awaiting tape fill' : 'awaiting fill after the latency window', pendingId: id, closed };
+      this.db.run(
+        'UPDATE positions SET scanner_id=?, scanner_name=?, symbol=?, tf=?, side=?, entry_price=?, entry_at=?, signal_id=?, fills=? WHERE id=?',
+        pe.scannerId,
+        pe.scannerName,
+        pe.symbol,
+        pe.tf,
+        pe.side,
+        price,
+        pe.at,
+        pe.signalId,
+        JSON.stringify({ pending: { dueAt: pe.dueAt, levels }, pendingEntry: pe }),
+        id,
+      );
+      this.logInfo(
+        `PENDING ${pe.side.toUpperCase()} ${pe.symbol} @~${price.toFixed(2)} fills at first price after +${cfg.latencyMs ?? 0}ms [${ctx.scannerId}]`,
+      );
+      return {
+        action: 'pending',
+        reason: awaitingNativeClose
+          ? 'awaiting native close and a fresh entry fill'
+          : cfg.fillSource === 'tape'
+            ? 'awaiting tape fill'
+            : 'awaiting fill after the latency window',
+        pendingId: id,
+        closed,
+      };
     }
-    const pos = this.openAt(this.nextId(), { market:ctx.market, policy:ctx.policy, executionPlan:ctx.executionPlan, scannerId: ctx.scannerId, scannerName: ctx.scannerName, symbol: ctx.symbol, tf: ctx.tf, side: ev.side!, qty: size.qty, contractValue: ctx.market.contractValue, maintenanceMarginPct: ctx.market.maintenanceMarginPct, entryPrice: price, at: ctx.at, sl: levels.sl, tp: levels.tp, riskAmount: size.riskAmount, levelsSource: levels.source, signalId: ctx.signalId, leverage: size.leverage, marginLeverage: size.marginLeverage, features: ctx.features, mlProb: ctx.mlProb ?? null, quoted: quoted.quoted, scannerTag: ctx.scannerId }, cfg, entryContext);
+    const pos = this.openAt(
+      this.nextId(),
+      {
+        market: ctx.market,
+        policy: ctx.policy,
+        executionPlan: ctx.executionPlan,
+        scannerId: ctx.scannerId,
+        scannerName: ctx.scannerName,
+        symbol: ctx.symbol,
+        tf: ctx.tf,
+        side: ev.side!,
+        qty: size.qty,
+        contractValue: ctx.market.contractValue,
+        maintenanceMarginPct: ctx.market.maintenanceMarginPct,
+        entryPrice: price,
+        at: ctx.at,
+        sl: levels.sl,
+        tp: levels.tp,
+        riskAmount: size.riskAmount,
+        levelsSource: levels.source,
+        signalId: ctx.signalId,
+        leverage: size.leverage,
+        marginLeverage: size.marginLeverage,
+        features: ctx.features,
+        mlProb: ctx.mlProb ?? null,
+        quoted: quoted.quoted,
+        scannerTag: ctx.scannerId,
+      },
+      cfg,
+      entryContext,
+    );
     return { action: closed ? 'reversed' : 'opened', position: pos, closed };
   }
 
@@ -987,294 +2364,906 @@ export class PaperEngine extends EventEmitter {
    * Decision 144: the leverage the cell's shadow record asks for under margin sizing. The record is the scanner's last
    * closed shadow trades on the same market and timeframe, net of fees, closed before `at`.
    */
-  cellLeverage(cell: { scannerId: string; symbol: string; tf: string; at: number; policy?:TradePolicy }, cfg: PaperConfig): { leverage: number; avgR: number | null; n: number } {
-    const m = cfg.marginLeverage ?? { base: 5, strong: 20, weak: 5, strongAboveR: 0.05, weakBelowR: -0.05, minTrades: 5, lookback: 30 };
-    const policy=cell.policy??this.policyForCell(cell);
-    const rows=qualifiedEvidence(this.db,cell,policy,{at:cell.at,limit:m.lookback});
-    return recordLeverage(rows.map(x => x.r), m);
+  cellLeverage(
+    cell: { scannerId: string; symbol: string; tf: string; at: number; policy?: TradePolicy },
+    cfg: PaperConfig,
+  ): { leverage: number; avgR: number | null; n: number } {
+    const m = cfg.marginLeverage ?? {
+      base: 5,
+      strong: 20,
+      weak: 5,
+      strongAboveR: 0.05,
+      weakBelowR: -0.05,
+      minTrades: 5,
+      lookback: 30,
+    };
+    const policy = cell.policy ?? this.policyForCell(cell);
+    const rows = qualifiedEvidence(this.db, cell, policy, { at: cell.at, limit: m.lookback });
+    return recordLeverage(
+      rows.map((x) => x.r),
+      m,
+    );
   }
 
   /** Deployable single-entry size for shadow liquidity checks, independent of occupied account slots. */
-  previewDepthQuantity(req:{symbol:string;tf:string;scannerId:string;price:number;sl:number;market:MarketInfo;score?:number;at:number;maker?:boolean}):number {
-    const cfg=this.scaledCfg(this.risk?.leverageMult?.()??1,this.policyForCell(req).sizing);
-    const equity=this.equity();
-    const wantedLeverage=cfg.sizingMode==='margin'?this.cellLeverage(req,cfg).leverage:undefined;
-    return sizeContracts(req.price,req.sl,{equity,availableMargin:equity,contractValue:req.market.contractValue,tickSize:req.market.tickSize,maintenanceMarginPct:req.market.maintenanceMarginPct,maxLeverage:req.market.maxLeverage,cfg,wantedLeverage,entryExecution:{maker:req.maker}},0,req.score).qty;
+  previewDepthQuantity(req: {
+    symbol: string;
+    tf: string;
+    scannerId: string;
+    price: number;
+    sl: number;
+    market: MarketInfo;
+    score?: number;
+    at: number;
+    maker?: boolean;
+  }): number {
+    const cfg = this.scaledCfg(this.risk?.leverageMult?.() ?? 1, this.policyForCell(req).sizing);
+    const equity = this.equity();
+    const wantedLeverage = cfg.sizingMode === 'margin' ? this.cellLeverage(req, cfg).leverage : undefined;
+    return sizeContracts(
+      req.price,
+      req.sl,
+      {
+        equity,
+        availableMargin: equity,
+        contractValue: req.market.contractValue,
+        tickSize: req.market.tickSize,
+        maintenanceMarginPct: req.market.maintenanceMarginPct,
+        maxLeverage: req.market.maxLeverage,
+        cfg,
+        wantedLeverage,
+        entryExecution: { maker: req.maker },
+      },
+      0,
+      req.score,
+    ).qty;
   }
 
-  private size(price: number, sl: number, market: MarketInfo, score: number | undefined, leverageMult: number, replacing?: number, cell?: { scannerId: string; symbol: string; tf: string; at: number; policy?:TradePolicy; executionPlan?:ExecutionPlanSnapshot }, entryExecution?: EntryExecution, sizeScale = 1) {
-    const cfg = this.scaledCfg(leverageMult,cell?.policy?.sizing ?? cell?.executionPlan?.paper ?? (cell?this.entryPaper(cell):this.paper));
-    if(cell?.executionPlan?.basket){
-      const held=this.findOpen(cell.scannerId,cell.symbol,cell.tf);
-      const error=basketRefusal(held,price,Infinity);
-      const sl=basketLevels(price,market.tickSize,held).sl;
-      const budget=basketSizing(cfg,cell.executionPlan.referenceEquity,sl,held);
-      if(error||!budget||(held&&this.exitExecution.active(held.id)))return {qty:0,riskAmount:0,leverage:0,marginLeverage:0,reason:error??'basket: aggregate risk or margin budget exhausted'};
-      if(cell.executionPlan.basketAccountingVersion===2)return sizeBasketEntry(price,sl,{equity:cell.executionPlan.referenceEquity,availableMargin:cell.executionPlan.referenceEquity,contractValue:market.contractValue,tickSize:market.tickSize,maintenanceMarginPct:market.maintenanceMarginPct,maxLeverage:market.maxLeverage,cfg,wantedLeverage:cfg.marginLeverage?.base,entryExecution},held);
-      return sizeContracts(price,sl,{equity:cell.executionPlan.referenceEquity,availableMargin:cell.executionPlan.referenceEquity,contractValue:market.contractValue,tickSize:market.tickSize,maintenanceMarginPct:market.maintenanceMarginPct,maxLeverage:market.maxLeverage,cfg:budget,wantedLeverage:cfg.marginLeverage?.base,entryExecution},0,score);
+  private size(
+    price: number,
+    sl: number,
+    market: MarketInfo,
+    score: number | undefined,
+    leverageMult: number,
+    replacing?: number,
+    cell?: {
+      scannerId: string;
+      symbol: string;
+      tf: string;
+      at: number;
+      policy?: TradePolicy;
+      executionPlan?: ExecutionPlanSnapshot;
+    },
+    entryExecution?: EntryExecution,
+    sizeScale = 1,
+  ) {
+    const cfg = this.scaledCfg(
+      leverageMult,
+      cell?.policy?.sizing ?? cell?.executionPlan?.paper ?? (cell ? this.entryPaper(cell) : this.paper),
+    );
+    if (cell?.executionPlan?.basket) {
+      const held = this.findOpen(cell.scannerId, cell.symbol, cell.tf);
+      const error = basketRefusal(held, price, Infinity);
+      const sl = basketLevels(price, market.tickSize, held).sl;
+      const budget = basketSizing(cfg, cell.executionPlan.referenceEquity, sl, held);
+      if (error || !budget || (held && this.exitExecution.active(held.id)))
+        return {
+          qty: 0,
+          riskAmount: 0,
+          leverage: 0,
+          marginLeverage: 0,
+          reason: error ?? 'basket: aggregate risk or margin budget exhausted',
+        };
+      if (cell.executionPlan.basketAccountingVersion === 2)
+        return sizeBasketEntry(
+          price,
+          sl,
+          {
+            equity: cell.executionPlan.referenceEquity,
+            availableMargin: cell.executionPlan.referenceEquity,
+            contractValue: market.contractValue,
+            tickSize: market.tickSize,
+            maintenanceMarginPct: market.maintenanceMarginPct,
+            maxLeverage: market.maxLeverage,
+            cfg,
+            wantedLeverage: cfg.marginLeverage?.base,
+            entryExecution,
+          },
+          held,
+        );
+      return sizeContracts(
+        price,
+        sl,
+        {
+          equity: cell.executionPlan.referenceEquity,
+          availableMargin: cell.executionPlan.referenceEquity,
+          contractValue: market.contractValue,
+          tickSize: market.tickSize,
+          maintenanceMarginPct: market.maintenanceMarginPct,
+          maxLeverage: market.maxLeverage,
+          cfg: budget,
+          wantedLeverage: cfg.marginLeverage?.base,
+          entryExecution,
+        },
+        0,
+        score,
+      );
     }
-    if(cell?.executionPlan) return sizeContracts(price,sl,{equity:cell.executionPlan.referenceEquity,availableMargin:cell.executionPlan.referenceEquity,contractValue:market.contractValue,tickSize:market.tickSize,maintenanceMarginPct:market.maintenanceMarginPct,maxLeverage:market.maxLeverage,cfg,wantedLeverage:cfg.marginLeverage?.base,entryExecution},0,score);
-    const wantedLeverage = cfg.sizingMode === 'margin' && cell ? this.cellLeverage(cell, cfg).leverage : undefined;
+    if (cell?.executionPlan)
+      return sizeContracts(
+        price,
+        sl,
+        {
+          equity: cell.executionPlan.referenceEquity,
+          availableMargin: cell.executionPlan.referenceEquity,
+          contractValue: market.contractValue,
+          tickSize: market.tickSize,
+          maintenanceMarginPct: market.maintenanceMarginPct,
+          maxLeverage: market.maxLeverage,
+          cfg,
+          wantedLeverage: cfg.marginLeverage?.base,
+          entryExecution,
+        },
+        0,
+        score,
+      );
+    const wantedLeverage =
+      cfg.sizingMode === 'margin' && cell ? this.cellLeverage(cell, cfg).leverage : undefined;
     // Shadow cells are independent experiments with a fixed reference purse. Summing their
     // synthetic positions lets one market consume another's margin/leverage ceiling and
     // starves both new entries and deferred fills. Only the account shares portfolio capital.
-    const others = this.book === 2 ? [] : [...this.open.values()].filter(p => p.id !== replacing);
-    const reservations=this.book===0?[...this.pending.values()].filter(p=>p.replacingId!==replacing || replacing===undefined).map(p=>p.reservation).filter((r):r is NonNullable<PendingEntry["reservation"]>=>!!r):[];
-    const openNotional = others.reduce((a, p) => a + notionalOf(p), 0)+reservations.reduce((a,r)=>a+r.notional,0);
-    const reservedMargin = others.reduce((a, p) => a + notionalOf(p) / (p.marginLeverage || p.leverage || cfg.maxLeverage), 0)+reservations.reduce((a,r)=>a+r.margin,0);
+    const others = this.book === 2 ? [] : [...this.open.values()].filter((p) => p.id !== replacing);
+    const reservations =
+      this.book === 0
+        ? [...this.pending.values()]
+            .filter((p) => p.replacingId !== replacing || replacing === undefined)
+            .map((p) => p.reservation)
+            .filter((r): r is NonNullable<PendingEntry['reservation']> => !!r)
+        : [];
+    const openNotional =
+      others.reduce((a, p) => a + notionalOf(p), 0) + reservations.reduce((a, r) => a + r.notional, 0);
+    const reservedMargin =
+      others.reduce((a, p) => a + notionalOf(p) / (p.marginLeverage || p.leverage || cfg.maxLeverage), 0) +
+      reservations.reduce((a, r) => a + r.margin, 0);
     const wallet = this.book === 0 ? this.initialEquity + this.realizedPnl() : this.initialEquity;
-    return sizeContracts(price, sl, { equity: this.equity(), availableMargin: wallet - reservedMargin, contractValue: market.contractValue, tickSize: market.tickSize, maintenanceMarginPct: market.maintenanceMarginPct, maxLeverage: market.maxLeverage, cfg, wantedLeverage, entryExecution, sizeScale }, openNotional, score);
+    return sizeContracts(
+      price,
+      sl,
+      {
+        equity: this.equity(),
+        availableMargin: wallet - reservedMargin,
+        contractValue: market.contractValue,
+        tickSize: market.tickSize,
+        maintenanceMarginPct: market.maintenanceMarginPct,
+        maxLeverage: market.maxLeverage,
+        cfg,
+        wantedLeverage,
+        entryExecution,
+        sizeScale,
+      },
+      openNotional,
+      score,
+    );
   }
 
-  private capReserved(pe:PendingEntry,size:ReturnType<typeof sizeContracts>) {
-    if(!pe.reservation||size.qty<=pe.reservation.qty)return size;
-    const ratio=pe.reservation.qty/size.qty;return {...size,qty:pe.reservation.qty,riskAmount:size.riskAmount*ratio,leverage:size.leverage*ratio};
+  private capReserved(pe: PendingEntry, size: ReturnType<typeof sizeContracts>) {
+    if (!pe.reservation || size.qty <= pe.reservation.qty) return size;
+    const ratio = pe.reservation.qty / size.qty;
+    return {
+      ...size,
+      qty: pe.reservation.qty,
+      riskAmount: size.riskAmount * ratio,
+      leverage: size.leverage * ratio,
+    };
   }
-  private reservation(size:ReturnType<typeof sizeContracts>,price:number,cv:number):NonNullable<PendingEntry['reservation']> {
-    const notional=size.qty*price*cv;return {qty:size.qty,notional,margin:notional/(size.marginLeverage||size.leverage||1),riskAmount:size.riskAmount};
+  private reservation(
+    size: ReturnType<typeof sizeContracts>,
+    price: number,
+    cv: number,
+  ): NonNullable<PendingEntry['reservation']> {
+    const notional = size.qty * price * cv;
+    return {
+      qty: size.qty,
+      notional,
+      margin: notional / (size.marginLeverage || size.leverage || 1),
+      riskAmount: size.riskAmount,
+    };
   }
 
-  private openAt(id: number, p: Omit<Parameters<typeof openPosition>[0], 'id' | 'cfg' | 'bt' | 'lastPriceBar'> & { market:MarketInfo; scannerTag: string; policy?:TradePolicy; executionPlan?: ExecutionPlanSnapshot }, cfg: PaperConfig, context: FillContext,marketQty?:number): Position {
+  private openAt(
+    id: number,
+    p: Omit<Parameters<typeof openPosition>[0], 'id' | 'cfg' | 'bt' | 'lastPriceBar'> & {
+      market: MarketInfo;
+      scannerTag: string;
+      policy?: TradePolicy;
+      executionPlan?: ExecutionPlanSnapshot;
+    },
+    cfg: PaperConfig,
+    context: FillContext,
+    marketQty?: number,
+  ): Position {
     // `quoted` entries already crossed the real spread; openPosition adds depth impact only
     const pos = openPosition({ ...p, id, cfg, bt: false, lastPriceBar: this.priceBars.get(p.symbol) });
-    if(p.executionPlan?.basket){
-      const held=this.findOpen(p.scannerId,p.symbol,p.tf);
-      const refused=basketRefusal(held,pos.entryPrice,p.features!.basket_signal_bar);
-      if(refused)throw Error(refused);
-      pos.fills[0].planEventId=p.features?.plan_event_id;
-      if(held)return this.addBasket(held,pos,p.market,p.features!.basket_signal_bar,context);
-      pos.basket={version:1,entries:1,lastEntry:pos.entryPrice,lowestEntry:pos.entryPrice,marginUsed:pos.entryPrice*pos.qty*pos.contractValue/pos.marginLeverage!,lastSignalBar:p.features!.basket_signal_bar};
-      const geometry=basketLevels(pos.entryPrice,p.market.tickSize);pos.sl=pos.slOriginal=geometry.sl;pos.tp=geometry.tp;pos.legs=[pos.qty];pos.tpHit=[false];
-      pos.riskAmount=(pos.entryPrice-pos.sl)*pos.qty*pos.contractValue;
-      if(p.executionPlan.basketAccountingVersion===2){
-        pos.riskAmount=basketStopRisk(cfg,pos.sl,pos.qty,pos.contractValue,pos.entryPrice*pos.qty*pos.contractValue,pos.fees);
-        if(pos.riskAmount>p.executionPlan.referenceEquity*cfg.maxStopLossPct!/100+1e-8||pos.basket.marginUsed>50+1e-8)throw Error('basket fill exceeds aggregate cost or margin budget');
+    if (p.executionPlan?.basket) {
+      const held = this.findOpen(p.scannerId, p.symbol, p.tf);
+      const refused = basketRefusal(held, pos.entryPrice, p.features!.basket_signal_bar);
+      if (refused) throw Error(refused);
+      pos.fills[0].planEventId = p.features?.plan_event_id;
+      if (held) return this.addBasket(held, pos, p.market, p.features!.basket_signal_bar, context);
+      pos.basket = {
+        version: 1,
+        entries: 1,
+        lastEntry: pos.entryPrice,
+        lowestEntry: pos.entryPrice,
+        marginUsed: (pos.entryPrice * pos.qty * pos.contractValue) / pos.marginLeverage!,
+        lastSignalBar: p.features!.basket_signal_bar,
+      };
+      const geometry = basketLevels(pos.entryPrice, p.market.tickSize);
+      pos.sl = pos.slOriginal = geometry.sl;
+      pos.tp = geometry.tp;
+      pos.legs = [pos.qty];
+      pos.tpHit = [false];
+      pos.riskAmount = (pos.entryPrice - pos.sl) * pos.qty * pos.contractValue;
+      if (p.executionPlan.basketAccountingVersion === 2) {
+        pos.riskAmount = basketStopRisk(
+          cfg,
+          pos.sl,
+          pos.qty,
+          pos.contractValue,
+          pos.entryPrice * pos.qty * pos.contractValue,
+          pos.fees,
+        );
+        if (
+          pos.riskAmount > (p.executionPlan.referenceEquity * cfg.maxStopLossPct!) / 100 + 1e-8 ||
+          pos.basket.marginUsed > 50 + 1e-8
+        )
+          throw Error('basket fill exceeds aggregate cost or margin budget');
       }
     }
-    pos.executionPlan = p.executionPlan;pos.policy=p.policy;
+    pos.executionPlan = p.executionPlan;
+    pos.policy = p.policy;
     try {
-      const f = configFingerprint(this.cfgRef(), pos.scannerId, pos.tf, { source: this.sourceHashFor?.(pos.scannerId) ?? null, book: this.book, plan:p.executionPlan });
+      const f = configFingerprint(this.cfgRef(), pos.scannerId, pos.tf, {
+        source: this.sourceHashFor?.(pos.scannerId) ?? null,
+        book: this.book,
+        plan: p.executionPlan,
+      });
       pos.configFp = f.fp;
       // decision 190: the full settings behind a fingerprint, kept once, so a hash can always be explained
-      if (!this.fpSeen.has(f.fp)) { this.fpSeen.add(f.fp); this.db.run('INSERT OR IGNORE INTO config_fingerprints(fp, parts, first_at) VALUES (?,?,?)', f.fp, JSON.stringify(f.parts), this.now()); }
-    } catch { /* a trade without a fingerprint is still a trade */ }
+      if (!this.fpSeen.has(f.fp)) {
+        this.fpSeen.add(f.fp);
+        this.db.run(
+          'INSERT OR IGNORE INTO config_fingerprints(fp, parts, first_at) VALUES (?,?,?)',
+          f.fp,
+          JSON.stringify(f.parts),
+          this.now(),
+        );
+      }
+    } catch {
+      /* a trade without a fingerprint is still a trade */
+    }
     // the position, its entry fill and the signal's outcome commit together; events go out only after the commit
     // (decision 77: a crash between the writes used to leave a position without its order, or a signal pointing nowhere)
     this.db.transaction(() => {
-      if(this.causal(pos))this.exitExecution.register(pos,marketQty??(pos.executionPlan?pos.qty:this.exitQuantity?.(pos,p.market)??pos.qty));
+      if (this.causal(pos))
+        this.exitExecution.register(
+          pos,
+          marketQty ?? (pos.executionPlan ? pos.qty : (this.exitQuantity?.(pos, p.market) ?? pos.qty)),
+        );
       this.persistFill(pos, pos.fills[0], context);
-      if(pos.basket)this.recordBasketEntry(pos,pos.fills[0],context);
+      if (pos.basket) this.recordBasketEntry(pos, pos.fills[0], context);
       this.persist(pos);
-      this.consumeEntryDepth(pos,context);
-      recordFillBudget(this.db,pos,this.book,cfg);
-      recordEntryExecution(this.db, pos, this.book, cfg, context.source, this.quotes?.markState?.(pos.symbol));
-      recordEntryFillEvidence(this.db,pos,this.book,context.source,context.ref,context);
-      if(pos.features?.reclaim_trial)recordReclaimEvent(this.db,pos,JSON.stringify(this.reclaimRule(pos)),'filled',pos.entryAt);
+      this.consumeEntryDepth(pos, context);
+      recordFillBudget(this.db, pos, this.book, cfg);
+      recordEntryExecution(
+        this.db,
+        pos,
+        this.book,
+        cfg,
+        context.source,
+        this.quotes?.markState?.(pos.symbol),
+      );
+      recordEntryFillEvidence(this.db, pos, this.book, context.source, context.ref, context);
+      if (pos.features?.reclaim_trial)
+        recordReclaimEvent(this.db, pos, JSON.stringify(this.reclaimRule(pos)), 'filled', pos.entryAt);
       if (pos.signalId) this.db.updateSignalAction(pos.signalId, 'opened', pos.id);
     });
     this.open.set(id, pos);
-    this.emit('order', orderOf(pos, pos.fills[0]));   // the fill precedes the open position (executor: entry before bracket)
+    this.emit('order', orderOf(pos, pos.fills[0])); // the fill precedes the open position (executor: entry before bracket)
     this.emit('position', { type: 'opened', position: pos });
     this.recordEquity(true);
-    this.logInfo(`${this.book ? 'INCUBATOR ' : ''}OPEN ${pos.side.toUpperCase()} ${pos.symbol} x${pos.qty} @ ${pos.entryPrice.toFixed(2)} ${pos.leverage.toFixed(1)}x sl ${pos.sl} tp ${pos.tp.join('/')} liq ${pos.liqPrice?.toFixed(1) ?? '-'} [${p.scannerTag}]`);
+    this.logInfo(
+      `${this.book ? 'INCUBATOR ' : ''}OPEN ${pos.side.toUpperCase()} ${pos.symbol} x${pos.qty} @ ${pos.entryPrice.toFixed(2)} ${pos.leverage.toFixed(1)}x sl ${pos.sl} tp ${pos.tp.join('/')} liq ${pos.liqPrice?.toFixed(1) ?? '-'} [${p.scannerTag}]`,
+    );
     return pos;
   }
 
-  private recordBasketEntry(pos:Position,fill:Fill,context:FillContext){
-    const cfg=this.configFor(pos);
+  private recordBasketEntry(pos: Position, fill: Fill, context: FillContext) {
+    const cfg = this.configFor(pos);
     // The first-entry diagnostic tables remain immutable. Every leg has its own
     // order-keyed evidence here, not a later quote or the basket's average price.
-    const audit=entryFillAudit(pos,fill,cfg,context.source,context.ref,context,this.quotes?.markState?.(pos.symbol));
-    this.db.run('INSERT INTO paper_basket_entries VALUES(?,?,?,?,?,?,?,?,?)',pos.id,pos.basket!.entries,fill.at,fill.qty,fill.price,fill.fee,pos.basket!.lastSignalBar,fill.planEventId??null,JSON.stringify({...context,audit,budget:fillBudget(pos,cfg)}));
+    const audit = entryFillAudit(
+      pos,
+      fill,
+      cfg,
+      context.source,
+      context.ref,
+      context,
+      this.quotes?.markState?.(pos.symbol),
+    );
+    this.db.run(
+      'INSERT INTO paper_basket_entries VALUES(?,?,?,?,?,?,?,?,?)',
+      pos.id,
+      pos.basket!.entries,
+      fill.at,
+      fill.qty,
+      fill.price,
+      fill.fee,
+      pos.basket!.lastSignalBar,
+      fill.planEventId ?? null,
+      JSON.stringify({ ...context, audit, budget: fillBudget(pos, cfg) }),
+    );
   }
-  private addBasket(held:Position,leg:Position,market:MarketInfo,bar:number,context:FillContext):Position {
-    if(!this.decisionActive||!held.basket||!this.partial(held))throw Error('basket addition requires atomic shadow execution');
-    const fill=leg.fills[0],cfg=this.configFor(held),qty=held.qty+leg.qty;
-    const price=(held.entryPrice*held.qty+leg.entryPrice*leg.qty)/qty;
-    const sl=basketLevels(leg.entryPrice,market.tickSize,held).sl;
+  private addBasket(
+    held: Position,
+    leg: Position,
+    market: MarketInfo,
+    bar: number,
+    context: FillContext,
+  ): Position {
+    if (!this.decisionActive || !held.basket || !this.partial(held))
+      throw Error('basket addition requires atomic shadow execution');
+    const fill = leg.fills[0],
+      cfg = this.configFor(held),
+      qty = held.qty + leg.qty;
+    const price = (held.entryPrice * held.qty + leg.entryPrice * leg.qty) / qty;
+    const sl = basketLevels(leg.entryPrice, market.tickSize, held).sl;
     // Recheck at the actual fill price; never repair an over-budget fill by booking it first.
-    const budget=basketSizing(cfg,held.executionPlan!.referenceEquity,sl,held);
-    const stopFill=slip(sl,'sell',cfg,sl*leg.qty*leg.contractValue);
-    const loss=(leg.entryPrice-stopFill)*leg.qty*leg.contractValue+fill.fee+feeFor(stopFill,leg.qty,leg.contractValue,cfg);
-    if(!budget||loss>held.executionPlan!.referenceEquity*budget.maxStopLossPct!/100+1e-8||leg.entryPrice*leg.qty*leg.contractValue/leg.marginLeverage!>budget.marginPerTrade!+1e-8)throw Error('basket fill exceeds reserved margin');
-    const aggregateRisk=basketStopRisk(cfg,sl,qty,held.contractValue,price*qty*held.contractValue,held.fees+fill.fee,held.realizedPnl);
-    if(held.executionPlan!.basketAccountingVersion===2&&aggregateRisk>held.executionPlan!.referenceEquity*cfg.maxStopLossPct!/100+1e-8)throw Error('basket fill exceeds aggregate stop cost budget');
-    held.basket={...held.basket,entries:held.basket.entries+1,lastEntry:leg.entryPrice,lowestEntry:Math.min(held.basket.lowestEntry,leg.entryPrice),marginUsed:held.basket.marginUsed+leg.entryPrice*leg.qty*leg.contractValue/leg.marginLeverage!,lastSignalBar:bar};
-    held.qty=held.qtyOpen=qty;held.entryPrice=price;held.sl=held.slOriginal=sl;
-    held.tp=[roundTick(price*1.04,market.tickSize)];held.legs=[qty];held.tpHit=[false];
-    held.marginLeverage=price*qty*held.contractValue/held.basket.marginUsed;
-    held.leverage=price*qty*held.contractValue/held.executionPlan!.referenceEquity;
-    held.liqPrice=liquidationPrice('long',price,held.marginLeverage,cfg,held.maintenanceMarginPct);
-    held.riskAmount=(price-sl)*qty*held.contractValue;held.fees+=fill.fee;held.fills.push(fill);
-    if(held.executionPlan!.basketAccountingVersion===2)held.riskAmount=aggregateRisk;
+    const budget = basketSizing(cfg, held.executionPlan!.referenceEquity, sl, held);
+    const stopFill = slip(sl, 'sell', cfg, sl * leg.qty * leg.contractValue);
+    const loss =
+      (leg.entryPrice - stopFill) * leg.qty * leg.contractValue +
+      fill.fee +
+      feeFor(stopFill, leg.qty, leg.contractValue, cfg);
+    if (
+      !budget ||
+      loss > (held.executionPlan!.referenceEquity * budget.maxStopLossPct!) / 100 + 1e-8 ||
+      (leg.entryPrice * leg.qty * leg.contractValue) / leg.marginLeverage! > budget.marginPerTrade! + 1e-8
+    )
+      throw Error('basket fill exceeds reserved margin');
+    const aggregateRisk = basketStopRisk(
+      cfg,
+      sl,
+      qty,
+      held.contractValue,
+      price * qty * held.contractValue,
+      held.fees + fill.fee,
+      held.realizedPnl,
+    );
+    if (
+      held.executionPlan!.basketAccountingVersion === 2 &&
+      aggregateRisk > (held.executionPlan!.referenceEquity * cfg.maxStopLossPct!) / 100 + 1e-8
+    )
+      throw Error('basket fill exceeds aggregate stop cost budget');
+    held.basket = {
+      ...held.basket,
+      entries: held.basket.entries + 1,
+      lastEntry: leg.entryPrice,
+      lowestEntry: Math.min(held.basket.lowestEntry, leg.entryPrice),
+      marginUsed:
+        held.basket.marginUsed + (leg.entryPrice * leg.qty * leg.contractValue) / leg.marginLeverage!,
+      lastSignalBar: bar,
+    };
+    held.qty = held.qtyOpen = qty;
+    held.entryPrice = price;
+    held.sl = held.slOriginal = sl;
+    held.tp = [roundTick(price * 1.04, market.tickSize)];
+    held.legs = [qty];
+    held.tpHit = [false];
+    held.marginLeverage = (price * qty * held.contractValue) / held.basket.marginUsed;
+    held.leverage = (price * qty * held.contractValue) / held.executionPlan!.referenceEquity;
+    held.liqPrice = liquidationPrice('long', price, held.marginLeverage, cfg, held.maintenanceMarginPct);
+    held.riskAmount = (price - sl) * qty * held.contractValue;
+    held.fees += fill.fee;
+    held.fills.push(fill);
+    if (held.executionPlan!.basketAccountingVersion === 2) held.riskAmount = aggregateRisk;
     // Excursions before a cost-basis change cannot be reinterpreted under the new risk distance.
-    held.peakR=0;held.worstR=0;held.peakAt=fill.at;held.worstAt=fill.at;this.peakSeen.set(held.id,0);
-    this.db.run("DELETE FROM positions WHERE id=? AND status='pending' AND bt=2",leg.id);
-    this.db.run('UPDATE paper_execution_positions SET market_qty=?,desired_stop=NULL,ack_at=NULL,queued_stop=NULL,queued_ack_at=NULL,stop_active_at=? WHERE position_id=? AND book=2',qty,fill.at,held.id);
-    this.db.run('INSERT OR REPLACE INTO paper_stop_amendments VALUES(?,?,?)',held.id,fill.at,sl);
-    this.persistFill(held,fill,context);this.recordBasketEntry(held,fill,context);this.persist(held);
-    recordFillBudget(this.db,held,this.book,cfg,'basket-add');
-    this.emit('order',orderOf(held,fill));this.emit('position',{type:'updated',position:held});
-    this.recordPath(held,leg.entryPrice,fill.at,'basket add','confirmed addition; shared bracket recalculated');
+    held.peakR = 0;
+    held.worstR = 0;
+    held.peakAt = fill.at;
+    held.worstAt = fill.at;
+    this.peakSeen.set(held.id, 0);
+    this.db.run("DELETE FROM positions WHERE id=? AND status='pending' AND bt=2", leg.id);
+    this.db.run(
+      'UPDATE paper_execution_positions SET market_qty=?,desired_stop=NULL,ack_at=NULL,queued_stop=NULL,queued_ack_at=NULL,stop_active_at=? WHERE position_id=? AND book=2',
+      qty,
+      fill.at,
+      held.id,
+    );
+    this.db.run('INSERT OR REPLACE INTO paper_stop_amendments VALUES(?,?,?)', held.id, fill.at, sl);
+    this.persistFill(held, fill, context);
+    this.recordBasketEntry(held, fill, context);
+    this.persist(held);
+    recordFillBudget(this.db, held, this.book, cfg, 'basket-add');
+    this.emit('order', orderOf(held, fill));
+    this.emit('position', { type: 'updated', position: held });
+    this.recordPath(
+      held,
+      leg.entryPrice,
+      fill.at,
+      'basket add',
+      'confirmed addition; shared bracket recalculated',
+    );
     return held;
   }
 
-  private partialMakerModel(pe:PendingEntry){return tickDepthMaker(pe.executionPlan?.makerFill)||(this.causalExits&&this.cfgRef().execution.mode==='paper'&&!this.executionIntent&&(this.makerTape(pe)||this.configFor(pe).fillSource==='tape'));}
-  makerFillBook?: (symbol:string,at:number,model?:ExecutionPlanSnapshot['makerFill'])=>ExitBook|null;
-  needsMakerBook(symbol:string,at:number,model:ExecutionPlanSnapshot['makerFill']):boolean {
-    for(const pe of this.pending.values())if(pe.symbol===symbol&&pe.executionPlan?.makerFill===model&&pe.limit&&!pe.makerArrival&&at>=pe.dueAt&&at<pe.limit.expiresAt)return true;
+  private partialMakerModel(pe: PendingEntry) {
+    return (
+      tickDepthMaker(pe.executionPlan?.makerFill) ||
+      (this.causalExits &&
+        this.cfgRef().execution.mode === 'paper' &&
+        !this.executionIntent &&
+        (this.makerTape(pe) || this.configFor(pe).fillSource === 'tape'))
+    );
+  }
+  makerFillBook?: (symbol: string, at: number, model?: ExecutionPlanSnapshot['makerFill']) => ExitBook | null;
+  needsMakerBook(symbol: string, at: number, model: ExecutionPlanSnapshot['makerFill']): boolean {
+    for (const pe of this.pending.values())
+      if (
+        pe.symbol === symbol &&
+        pe.executionPlan?.makerFill === model &&
+        pe.limit &&
+        !pe.makerArrival &&
+        at >= pe.dueAt &&
+        at < pe.limit.expiresAt
+      )
+        return true;
     return false;
   }
-  private makerTape(pe:PendingEntry,cfg=this.configFor(pe)){
-    if(this.cfgRef().execution.mode!=='paper'||this.executionIntent)return false;
-    if(pe.executionPlan?.makerFill)return this.book===2&&tickDepthMaker(pe.executionPlan.makerFill);
-    return !!cfg.makerTapeCells?.length&&makerTapeCell(cfg,pe);
+  private makerTape(pe: PendingEntry, cfg = this.configFor(pe)) {
+    if (this.cfgRef().execution.mode !== 'paper' || this.executionIntent) return false;
+    if (pe.executionPlan?.makerFill) return this.book === 2 && tickDepthMaker(pe.executionPlan.makerFill);
+    return !!cfg.makerTapeCells?.length && makerTapeCell(cfg, pe);
   }
   /** A post-only arrival is acknowledged only from a fresh book after configured latency. */
-  observeMakerBook(symbol:string,book:ExitBook|null,at=this.now(),model?:ExecutionPlanSnapshot['makerFill']){
+  observeMakerBook(
+    symbol: string,
+    book: ExitBook | null,
+    at = this.now(),
+    model?: ExecutionPlanSnapshot['makerFill'],
+  ) {
     // Rollback restores the map; iterate a snapshot so a failed write cannot loop forever.
-    for(const pe of [...this.pending.values()]){
-      if(model!==undefined&&pe.executionPlan?.makerFill!==model)continue;
-      if(pe.symbol!==symbol||!tickDepthMaker(pe.executionPlan?.makerFill)||!this.makerTape(pe)||pe.makerArrival||!pe.limit||at<pe.dueAt||at>=pe.limit.expiresAt||!book||book.receivedAt<pe.dueAt)continue;
-      const depth=makerDepthEvidence(book,at,1,pe.market.contractValue);if(!depth)continue;
-      const passive=pe.side==='long'?pe.limit.price<Math.min(...depth.asks.map(l=>l.price)):pe.limit.price>Math.max(...depth.bids.map(l=>l.price));
-      if(!passive){this.cancelPending(pe.id,'post-only maker would cross at observed arrival');continue;}
-      try{this.commitDecision(()=>{pe.makerArrival={at,depth};this.db.run("UPDATE positions SET fills=? WHERE id=? AND status='pending'",JSON.stringify({limitEntry:pe}),pe.id);});}
-      catch(error){log.error(`maker arrival #${pe.id} rolled back: ${String(error)}`);}
+    for (const pe of [...this.pending.values()]) {
+      if (model !== undefined && pe.executionPlan?.makerFill !== model) continue;
+      if (
+        pe.symbol !== symbol ||
+        !tickDepthMaker(pe.executionPlan?.makerFill) ||
+        !this.makerTape(pe) ||
+        pe.makerArrival ||
+        !pe.limit ||
+        at < pe.dueAt ||
+        at >= pe.limit.expiresAt ||
+        !book ||
+        book.receivedAt < pe.dueAt
+      )
+        continue;
+      const depth = makerDepthEvidence(book, at, 1, pe.market.contractValue);
+      if (!depth) continue;
+      const passive =
+        pe.side === 'long'
+          ? pe.limit.price < Math.min(...depth.asks.map((l) => l.price))
+          : pe.limit.price > Math.max(...depth.bids.map((l) => l.price));
+      if (!passive) {
+        this.cancelPending(pe.id, 'post-only maker would cross at observed arrival');
+        continue;
+      }
+      try {
+        this.commitDecision(() => {
+          pe.makerArrival = { at, depth };
+          this.db.run(
+            "UPDATE positions SET fills=? WHERE id=? AND status='pending'",
+            JSON.stringify({ limitEntry: pe }),
+            pe.id,
+          );
+        });
+      } catch (error) {
+        log.error(`maker arrival #${pe.id} rolled back: ${String(error)}`);
+      }
     }
   }
 
   /** Decision 185: whether prices between `low` and `high` filled a resting limit (through it, or touching it, per `limitFill`). */
   private limitTouched(pe: PendingEntry, low: number, high: number): boolean {
-    const L = pe.limit!.price, through = (this.configFor(pe).limitFill ?? 'through') === 'through';
-    return pe.side === 'long' ? (through ? low < L : low <= L) : (through ? high > L : high >= L);
+    const L = pe.limit!.price,
+      through = (this.configFor(pe).limitFill ?? 'through') === 'through';
+    return pe.side === 'long' ? (through ? low < L : low <= L) : through ? high > L : high >= L;
   }
 
   /** Decision 185: fill a resting limit at its own price as a maker; levels from the fill, every gate asked again. */
-  private fillLimit(pe: PendingEntry, at: number, eventAt:number, observation:LimitFillObservation['trigger'],printId?:string|number): Position | null {
-    if(tickDepthMaker(pe.executionPlan?.makerFill)&&(!this.makerTape(pe)||!this.causalExits)){this.cancelPending(pe.id,'partial maker model unavailable outside paper tape execution');return null;}
-    const partial=this.partialMakerModel(pe)&&observation.kind==='trade',strict=tickDepthMaker(pe.executionPlan?.makerFill),held=this.open.get(pe.id);
-    const key=observation.kind==='trade'?makerPrintKey(eventAt,observation.price,observation.qty,printId):'';
-    const available=partial&&observation.kind==='trade'?this.partialMaker.available(pe.id,pe.symbol,key,observation.qty):0;
-    if(partial&&(!available||observation.kind!=='trade'||(strict&&(!pe.makerArrival||eventAt<pe.makerArrival.at))))return null;
+  private fillLimit(
+    pe: PendingEntry,
+    at: number,
+    eventAt: number,
+    observation: LimitFillObservation['trigger'],
+    printId?: string | number,
+  ): Position | null {
+    if (tickDepthMaker(pe.executionPlan?.makerFill) && (!this.makerTape(pe) || !this.causalExits)) {
+      this.cancelPending(pe.id, 'partial maker model unavailable outside paper tape execution');
+      return null;
+    }
+    const partial = this.partialMakerModel(pe) && observation.kind === 'trade',
+      strict = tickDepthMaker(pe.executionPlan?.makerFill),
+      held = this.open.get(pe.id);
+    const key =
+      observation.kind === 'trade' ? makerPrintKey(eventAt, observation.price, observation.qty, printId) : '';
+    const available =
+      partial && observation.kind === 'trade'
+        ? this.partialMaker.available(pe.id, pe.symbol, key, observation.qty)
+        : 0;
+    if (
+      partial &&
+      (!available ||
+        observation.kind !== 'trade' ||
+        (strict && (!pe.makerArrival || eventAt < pe.makerArrival.at)))
+    )
+      return null;
     this.pending.delete(pe.id);
     // the scanner's and the market's own stop and exit rules, as at entry (decision 190: the global ones were used)
-    const cfg = this.configFor(pe), L = pe.limit!;
+    const cfg = this.configFor(pe),
+      L = pe.limit!;
     const cancel = (reason: string) => {
-      if(held&&pe.makerPartial){this.pending.set(pe.id,pe);this.cancelPending(pe.id,reason);return null;}
-      this.auditReclaim(pe,'cancelled',at,reason);
+      if (held && pe.makerPartial) {
+        this.pending.set(pe.id, pe);
+        this.cancelPending(pe.id, reason);
+        return null;
+      }
+      this.auditReclaim(pe, 'cancelled', at, reason);
       this.db.run('DELETE FROM positions WHERE id=?', pe.id);
       if (pe.signalId) this.db.updateSignalAction(pe.signalId, `rejected:${reason}`, null);
       this.logInfo(`LIMIT ${pe.symbol} cancelled: ${reason} [${pe.scannerId}]`);
       this.emit('pending', { type: 'cancelled', id: pe.id, reason });
       return null;
     };
-    if (pe.features?.copy_pilot && (!this.cfgRef().incubator.mirror?.enabled || !this.cfgRef().incubator.mirror?.pilot || this.cfgRef().execution.mode !== 'paper')) return cancel('copy pilot disabled');
-    if (pe.features?.reclaim_trial && !this.reclaimAvailable(pe,pe.reclaimRuleKey)) return cancel('reclaim trial disabled or changed');
-    if(!this.planEnabled(pe.executionPlan))return cancel("research plan disabled");
-    if(pe.executionPlan?.basket){
-      const held=this.findOpen(pe.scannerId,pe.symbol,pe.tf);
-      if(this.cfgRef().execution.mode!=='paper'||this.book!==2||this.executionIntent||!this.causalExits||pe.features?.basket_parent!==undefined&&held?.id!==pe.features.basket_parent)return cancel('basket: parent closed or paper adapter unavailable');
-      if(held&&this.exitExecution.active(held.id))return cancel('basket: exit already requested');
+    if (
+      pe.features?.copy_pilot &&
+      (!this.cfgRef().incubator.mirror?.enabled ||
+        !this.cfgRef().incubator.mirror?.pilot ||
+        this.cfgRef().execution.mode !== 'paper')
+    )
+      return cancel('copy pilot disabled');
+    if (pe.features?.reclaim_trial && !this.reclaimAvailable(pe, pe.reclaimRuleKey))
+      return cancel('reclaim trial disabled or changed');
+    if (!this.planEnabled(pe.executionPlan)) return cancel('research plan disabled');
+    if (pe.executionPlan?.basket) {
+      const held = this.findOpen(pe.scannerId, pe.symbol, pe.tf);
+      if (
+        this.cfgRef().execution.mode !== 'paper' ||
+        this.book !== 2 ||
+        this.executionIntent ||
+        !this.causalExits ||
+        (pe.features?.basket_parent !== undefined && held?.id !== pe.features.basket_parent)
+      )
+        return cancel('basket: parent closed or paper adapter unavailable');
+      if (held && this.exitExecution.active(held.id)) return cancel('basket: exit already requested');
     }
-    if(pe.limit&&this.limitEntryAllowed?.()===false)return cancel("execution adapter cannot honor resting maker entry");
-    const alignment=this.alignmentBlock(pe,pe.side,at);
-    if(alignment)return cancel(alignment);
+    if (pe.limit && this.limitEntryAllowed?.() === false)
+      return cancel('execution adapter cannot honor resting maker entry');
+    const alignment = this.alignmentBlock(pe, pe.side, at);
+    if (alignment) return cancel(alignment);
     // decision 190: expiry is part of the fill, judged on the exchange's event time; a message that arrives more than
     // LIMIT_LATE_MS after its event is too late to act on, whatever the scheduler did in between
-    if (eventAt >= L.expiresAt) return cancel(`no fill: the limit lapsed at ${new Date(L.expiresAt).toISOString()} before price came back to ${L.price}`);
-    if (at - eventAt > LIMIT_LATE_MS) return cancel(`no fill: the price update arrived ${Math.round((at - eventAt) / 1000)}s after its event`);
+    if (eventAt >= L.expiresAt)
+      return cancel(
+        `no fill: the limit lapsed at ${new Date(L.expiresAt).toISOString()} before price came back to ${L.price}`,
+      );
+    if (at - eventAt > LIMIT_LATE_MS)
+      return cancel(
+        `no fill: the price update arrived ${Math.round((at - eventAt) / 1000)}s after its event`,
+      );
     const exchangeBlock = this.entryBlock?.(pe.symbol, at);
     if (exchangeBlock) {
-      if (transientTradingBlock(exchangeBlock)) { this.pending.set(pe.id, pe); return null; }
+      if (transientTradingBlock(exchangeBlock)) {
+        this.pending.set(pe.id, pe);
+        return null;
+      }
       return cancel(exchangeBlock);
     }
-    if(this.makerTape(pe)){
-      const quote=this.entryPrice(pe.symbol,pe.side==='long'?'buy':'sell',L.price,cfg,at);
-      if('reject'in quote)return cancel(`unpriceable maker observation: ${quote.reject}`);
+    if (this.makerTape(pe)) {
+      const quote = this.entryPrice(pe.symbol, pe.side === 'long' ? 'buy' : 'sell', L.price, cfg, at);
+      if ('reject' in quote) return cancel(`unpriceable maker observation: ${quote.reject}`);
     }
-    const levels = resolveLevels({ side: pe.side, price: L.price, sl: L.sl, tp: L.tp, atr: L.atr }, cfg, pe.market.tickSize);
+    const levels = resolveLevels(
+      { side: pe.side, price: L.price, sl: L.sl, tp: L.tp, atr: L.atr },
+      cfg,
+      pe.market.tickSize,
+    );
     if ('error' in levels) return cancel(`limit filled past its levels (${levels.error})`);
     // a maker entry crosses no spread; the exit still pays it, as checkRiskVsFees counts
-    const feeErr = checkRiskVsFees(L.price, levels.sl, cfg, pe.symbol, this.spreadPct(pe.symbol, cfg, at), { maker: true });
+    const feeErr = checkRiskVsFees(L.price, levels.sl, cfg, pe.symbol, this.spreadPct(pe.symbol, cfg, at), {
+      maker: true,
+    });
     if (feeErr) return cancel(feeErr);
-    const positionCap=this.positionCap(cfg);
-    if (positionCap>0 && this.open.size-(held?1:0) >= positionCap) return cancel(`max open positions (${positionCap})`);
+    const positionCap = this.positionCap(cfg);
+    if (positionCap > 0 && this.open.size - (held ? 1 : 0) >= positionCap)
+      return cancel(`max open positions (${positionCap})`);
     let leverageMult = pe.leverageMult;
     if (this.risk) {
-      const g = this.risk.gate({ scannerId: pe.scannerId, symbol: pe.symbol, tf: pe.tf, side: pe.side, price: L.price, sl: levels.sl, at,replacing:held?.id });
+      const g = this.risk.gate({
+        scannerId: pe.scannerId,
+        symbol: pe.symbol,
+        tf: pe.tf,
+        side: pe.side,
+        price: L.price,
+        sl: levels.sl,
+        at,
+        replacing: held?.id,
+      });
       if (g.reject) return cancel(`risk ${g.reject}`);
       leverageMult = g.leverageMult;
     }
-    let size = this.size(L.price, levels.sl, pe.market, pe.score, leverageMult, held?.id, { scannerId: pe.scannerId, symbol: pe.symbol, tf: pe.tf, at, policy:pe.policy, executionPlan:pe.executionPlan }, { maker: true }, pe.sizeScale);
-    if(held){const qty=Math.max(0,size.qty-held.qty),ratio=qty/(size.qty||1);size={...size,qty,riskAmount:size.riskAmount*ratio,leverage:size.leverage*ratio};}
-    size=this.capReserved(pe,size);
-    if (size.qty < 1) return cancel(size.reason ?? 'size');
-    const evidence:EntryFillEvidence={};
-    let makerDepth:ReturnType<typeof makerDepthEvidence>=null;
-    if(strict){
-      const depth=makerDepthEvidence(this.makerFillBook?.(pe.symbol,at,pe.executionPlan?.makerFill)??null,at,size.qty,pe.market.contractValue);
-      if(!depth){this.pending.set(pe.id,pe);return null;}
-      makerDepth=depth;
-      evidence.admissionDepth=depth;
+    let size = this.size(
+      L.price,
+      levels.sl,
+      pe.market,
+      pe.score,
+      leverageMult,
+      held?.id,
+      {
+        scannerId: pe.scannerId,
+        symbol: pe.symbol,
+        tf: pe.tf,
+        at,
+        policy: pe.policy,
+        executionPlan: pe.executionPlan,
+      },
+      { maker: true },
+      pe.sizeScale,
+    );
+    if (held) {
+      const qty = Math.max(0, size.qty - held.qty),
+        ratio = qty / (size.qty || 1);
+      size = { ...size, qty, riskAmount: size.riskAmount * ratio, leverage: size.leverage * ratio };
     }
-    const depthBlock=this.depthRefusal(pe.symbol,size.qty,pe.market.contractValue,L.price,levels.sl,cfg,at,true,pe,evidence);
-    if(depthBlock)return this.waitForEntryDepth(pe,depthBlock,at)?null:cancel(depthBlock);
-    const fundingBlock = this.fundingEntryBlock?.(pe.symbol, pe.side, pe.tf, size.qty * pe.market.contractValue * L.price, size.riskAmount, at);
+    size = this.capReserved(pe, size);
+    if (size.qty < 1) return cancel(size.reason ?? 'size');
+    const evidence: EntryFillEvidence = {};
+    let makerDepth: ReturnType<typeof makerDepthEvidence> = null;
+    if (strict) {
+      const depth = makerDepthEvidence(
+        this.makerFillBook?.(pe.symbol, at, pe.executionPlan?.makerFill) ?? null,
+        at,
+        size.qty,
+        pe.market.contractValue,
+      );
+      if (!depth) {
+        this.pending.set(pe.id, pe);
+        return null;
+      }
+      makerDepth = depth;
+      evidence.admissionDepth = depth;
+    }
+    const depthBlock = this.depthRefusal(
+      pe.symbol,
+      size.qty,
+      pe.market.contractValue,
+      L.price,
+      levels.sl,
+      cfg,
+      at,
+      true,
+      pe,
+      evidence,
+    );
+    if (depthBlock) return this.waitForEntryDepth(pe, depthBlock, at) ? null : cancel(depthBlock);
+    const fundingBlock = this.fundingEntryBlock?.(
+      pe.symbol,
+      pe.side,
+      pe.tf,
+      size.qty * pe.market.contractValue * L.price,
+      size.riskAmount,
+      at,
+    );
     if (fundingBlock) return cancel(fundingBlock);
     if (this.risk) {
-      const x = this.risk.exposureCheck({ symbol: pe.symbol, side: pe.side, tf: pe.tf, notional: size.qty * pe.market.contractValue * L.price });
+      const x = this.risk.exposureCheck({
+        symbol: pe.symbol,
+        side: pe.side,
+        tf: pe.tf,
+        notional: size.qty * pe.market.contractValue * L.price,
+      });
       if (x) return cancel(`risk ${x}`);
     }
-    const context:FillContext={...evidence,ref:L.price,source:strict?'limit-tick-depth-model':observation.kind==='trade'?'limit-tape-model':'limit-candle-model',limit:{placedAt:pe.at,expiresAt:L.expiresAt,eventAt,observedAt:at,trigger:observation,...(strict?{model:pe.executionPlan!.makerFill!,arrivalAt:pe.makerArrival!.at,arrivalDepth:pe.makerArrival!.depth,fillDepth:makerDepth!}:{})}};
-    let slice:{qty:number;marketQty:number}|null=null;
-    if(partial){
-      if(held&&(held.qtyOpen!==held.qty||this.exitExecution.active(held.id)))return cancel('exit already started');
-      if(!pe.makerPartial){
-        const marketQty=pe.executionPlan?size.qty:this.book===0?size.qty:evidence.admissionDepth?.checkedQty;
+    const context: FillContext = {
+      ...evidence,
+      ref: L.price,
+      source: strict
+        ? 'limit-tick-depth-model'
+        : observation.kind === 'trade'
+          ? 'limit-tape-model'
+          : 'limit-candle-model',
+      limit: {
+        placedAt: pe.at,
+        expiresAt: L.expiresAt,
+        eventAt,
+        observedAt: at,
+        trigger: observation,
+        ...(strict
+          ? {
+              model: pe.executionPlan!.makerFill!,
+              arrivalAt: pe.makerArrival!.at,
+              arrivalDepth: pe.makerArrival!.depth,
+              fillDepth: makerDepth!,
+            }
+          : {}),
+      },
+    };
+    let slice: { qty: number; marketQty: number } | null = null;
+    if (partial) {
+      if (held && (held.qtyOpen !== held.qty || this.exitExecution.active(held.id)))
+        return cancel('exit already started');
+      if (!pe.makerPartial) {
+        const marketQty = pe.executionPlan
+          ? size.qty
+          : this.book === 0
+            ? size.qty
+            : evidence.admissionDepth?.checkedQty;
         // Shadow quantities are virtual. Only a contemporaneous account-sized depth check
         // establishes their executable scale; never use research purse size as market volume.
-        if(!Number.isSafeInteger(marketQty)||!marketQty||marketQty<=0)return cancel('missing executable maker quantity');
-        if(!Number.isSafeInteger(size.qty)||marketQty>size.qty)return cancel('invalid virtual maker quantity or executable scale');
-        pe.makerPartial={targetQty:size.qty,targetMarketQty:marketQty,filledQty:0,filledMarketQty:0,riskAmount:size.riskAmount,leverage:size.leverage,marginLeverage:size.marginLeverage};
+        if (!Number.isSafeInteger(marketQty) || !marketQty || marketQty <= 0)
+          return cancel('missing executable maker quantity');
+        if (!Number.isSafeInteger(size.qty) || marketQty > size.qty)
+          return cancel('invalid virtual maker quantity or executable scale');
+        pe.makerPartial = {
+          targetQty: size.qty,
+          targetMarketQty: marketQty,
+          filledQty: 0,
+          filledMarketQty: 0,
+          riskAmount: size.riskAmount,
+          leverage: size.leverage,
+          marginLeverage: size.marginLeverage,
+        };
       }
-      const plan=pe.makerPartial;
-      slice=makerSlice(plan,available);
-      if(!slice){this.pending.set(pe.id,pe);return null;}
+      const plan = pe.makerPartial;
+      slice = makerSlice(plan, available);
+      if (!slice) {
+        this.pending.set(pe.id, pe);
+        return null;
+      }
       // A later risk/capital cut cannot be bypassed by the original reservation.
-      if(slice.qty>size.qty)return cancel('remaining maker quantity exceeds current risk or capital allowance');
-      size={...size,qty:slice.qty,riskAmount:plan.riskAmount*slice.qty/plan.targetQty,leverage:plan.leverage*slice.qty/plan.targetQty,marginLeverage:plan.marginLeverage};
+      if (slice.qty > size.qty)
+        return cancel('remaining maker quantity exceeds current risk or capital allowance');
+      size = {
+        ...size,
+        qty: slice.qty,
+        riskAmount: (plan.riskAmount * slice.qty) / plan.targetQty,
+        leverage: (plan.leverage * slice.qty) / plan.targetQty,
+        marginLeverage: plan.marginLeverage,
+      };
     }
-    let pos:Position;
-    if(held&&slice){
-      const plan=pe.makerPartial!,fee=feeFor(L.price,size.qty,held.contractValue,cfg,true);
-      const f:Fill={at,price:L.price,qty:size.qty,reason:'entry',fee,pnl:0,liquidity:'maker',feeWaived:false,feeGross:fee,feeDiscount:0};
-      held.qty+=size.qty;held.qtyOpen+=size.qty;held.riskAmount+=size.riskAmount;held.leverage+=size.leverage;held.fees+=fee;held.fills.push(f);
-      held.legs=splitLegs(held.qty,cfg.tpSplit,held.tp.length);
-      this.persistFill(held,f,context);this.persist(held);
-      if(this.exitExecution.state(held.id))this.db.run('UPDATE paper_execution_positions SET market_qty=? WHERE position_id=?',plan.filledMarketQty+slice.marketQty,held.id);
-      const notional=held.qty*held.contractValue*held.entryPrice;
-      this.db.run('UPDATE entry_execution SET notional=?,entry_fee=?,expected_exit_fee=? WHERE position_id=?',notional,held.fills.filter(x=>x.reason==='entry').reduce((s,x)=>s+x.fee,0),notional*commissionRatePct(cfg)/100,held.id);
-      this.emit('order',orderOf(held,f));this.emit('position',{type:'updated',position:held});pos=held;
-    }else pos=this.openAt(pe.id, { market:pe.market, policy:pe.policy, executionPlan:pe.executionPlan, scannerId: pe.scannerId, maker: true, scannerName: pe.scannerName, symbol: pe.symbol, tf: pe.tf, side: pe.side, qty: size.qty, contractValue: pe.market.contractValue, maintenanceMarginPct: pe.market.maintenanceMarginPct, entryPrice: L.price, at, ...(slice?{openedAt:eventAt}:{}), sl: levels.sl, tp: levels.tp, riskAmount: size.riskAmount, levelsSource: levels.source, signalId: pe.signalId, leverage: size.leverage, marginLeverage: size.marginLeverage, features: pe.features, mlProb: pe.mlProb, scannerTag: `${pe.scannerId} limit +${Math.round((at - pe.at) / 60_000)}m` }, cfg, context,slice?.marketQty);
-    if(slice){
-      const plan=pe.makerPartial!;
-      plan.filledQty+=slice.qty;plan.filledMarketQty+=slice.marketQty;
-      const remaining=plan.targetQty-plan.filledQty;
-      pe.reservation=this.reservation({...size,qty:remaining,riskAmount:plan.riskAmount*remaining/plan.targetQty,leverage:plan.leverage*remaining/plan.targetQty},L.price,pe.market.contractValue);
-      if(remaining)this.pending.set(pe.id,pe);
-      this.partialMaker.save(pe.id,pe,remaining?'partial':'filled',at);
-      this.partialMaker.consume(pe.id,pe.symbol,key,slice.marketQty,at);
-      this.db.run('INSERT INTO paper_maker_reports(order_id,position_id,book,at,market_qty,qty,print_key,evidence) VALUES(?,?,?,?,?,?,?,?)',pos.fills.at(-1)!.orderId!,pos.id,this.book,at,slice.marketQty,slice.qty,key,JSON.stringify(context));
+    let pos: Position;
+    if (held && slice) {
+      const plan = pe.makerPartial!,
+        fee = feeFor(L.price, size.qty, held.contractValue, cfg, true);
+      const f: Fill = {
+        at,
+        price: L.price,
+        qty: size.qty,
+        reason: 'entry',
+        fee,
+        pnl: 0,
+        liquidity: 'maker',
+        feeWaived: false,
+        feeGross: fee,
+        feeDiscount: 0,
+      };
+      held.qty += size.qty;
+      held.qtyOpen += size.qty;
+      held.riskAmount += size.riskAmount;
+      held.leverage += size.leverage;
+      held.fees += fee;
+      held.fills.push(f);
+      held.legs = splitLegs(held.qty, cfg.tpSplit, held.tp.length);
+      this.persistFill(held, f, context);
+      this.persist(held);
+      if (this.exitExecution.state(held.id))
+        this.db.run(
+          'UPDATE paper_execution_positions SET market_qty=? WHERE position_id=?',
+          plan.filledMarketQty + slice.marketQty,
+          held.id,
+        );
+      const notional = held.qty * held.contractValue * held.entryPrice;
+      this.db.run(
+        'UPDATE entry_execution SET notional=?,entry_fee=?,expected_exit_fee=? WHERE position_id=?',
+        notional,
+        held.fills.filter((x) => x.reason === 'entry').reduce((s, x) => s + x.fee, 0),
+        (notional * commissionRatePct(cfg)) / 100,
+        held.id,
+      );
+      this.emit('order', orderOf(held, f));
+      this.emit('position', { type: 'updated', position: held });
+      pos = held;
+    } else
+      pos = this.openAt(
+        pe.id,
+        {
+          market: pe.market,
+          policy: pe.policy,
+          executionPlan: pe.executionPlan,
+          scannerId: pe.scannerId,
+          maker: true,
+          scannerName: pe.scannerName,
+          symbol: pe.symbol,
+          tf: pe.tf,
+          side: pe.side,
+          qty: size.qty,
+          contractValue: pe.market.contractValue,
+          maintenanceMarginPct: pe.market.maintenanceMarginPct,
+          entryPrice: L.price,
+          at,
+          ...(slice ? { openedAt: eventAt } : {}),
+          sl: levels.sl,
+          tp: levels.tp,
+          riskAmount: size.riskAmount,
+          levelsSource: levels.source,
+          signalId: pe.signalId,
+          leverage: size.leverage,
+          marginLeverage: size.marginLeverage,
+          features: pe.features,
+          mlProb: pe.mlProb,
+          scannerTag: `${pe.scannerId} limit +${Math.round((at - pe.at) / 60_000)}m`,
+        },
+        cfg,
+        context,
+        slice?.marketQty,
+      );
+    if (slice) {
+      const plan = pe.makerPartial!;
+      plan.filledQty += slice.qty;
+      plan.filledMarketQty += slice.marketQty;
+      const remaining = plan.targetQty - plan.filledQty;
+      pe.reservation = this.reservation(
+        {
+          ...size,
+          qty: remaining,
+          riskAmount: (plan.riskAmount * remaining) / plan.targetQty,
+          leverage: (plan.leverage * remaining) / plan.targetQty,
+        },
+        L.price,
+        pe.market.contractValue,
+      );
+      if (remaining) this.pending.set(pe.id, pe);
+      this.partialMaker.save(pe.id, pe, remaining ? 'partial' : 'filled', at);
+      this.partialMaker.consume(pe.id, pe.symbol, key, slice.marketQty, at);
+      this.db.run(
+        'INSERT INTO paper_maker_reports(order_id,position_id,book,at,market_qty,qty,print_key,evidence) VALUES(?,?,?,?,?,?,?,?)',
+        pos.fills.at(-1)!.orderId!,
+        pos.id,
+        this.book,
+        at,
+        slice.marketQty,
+        slice.qty,
+        key,
+        JSON.stringify(context),
+      );
     }
     return pos;
   }
 
   /** Fill a pending entry at `price` (first print after the latency window, or the 1m close when the tape is silent). */
-  private fillPending(pe: PendingEntry, priceIn: number, at: number, source: 'tape' | 'candle', receivedAt = this.now()): Position | null {
+  private fillPending(
+    pe: PendingEntry,
+    priceIn: number,
+    at: number,
+    source: 'tape' | 'candle',
+    receivedAt = this.now(),
+  ): Position | null {
     if (!this.decisionActive) {
-      try { return this.commitDecision(()=>this.fillPending(pe,priceIn,at,source,receivedAt)); }
-      catch(e) { log.error(`pending ${source} fill for #${pe.id} ${pe.symbol} rolled back: ${String(e)}`); return null; }
+      try {
+        return this.commitDecision(() => this.fillPending(pe, priceIn, at, source, receivedAt));
+      } catch (e) {
+        log.error(`pending ${source} fill for #${pe.id} ${pe.symbol} rolled back: ${String(e)}`);
+        return null;
+      }
     }
     let price = priceIn;
     this.pending.delete(pe.id);
@@ -1286,28 +3275,47 @@ export class PaperEngine extends EventEmitter {
       this.emit('pending', { type: 'cancelled', id: pe.id, reason });
       return null;
     };
-    if(!this.planEnabled(pe.executionPlan))return cancel("research plan disabled");
-    if(pe.executionPlan?.basket){
-      const held=this.findOpen(pe.scannerId,pe.symbol,pe.tf);
-      if(this.cfgRef().execution.mode!=='paper'||this.book!==2||this.executionIntent||!this.causalExits||pe.features?.basket_parent!==undefined&&held?.id!==pe.features.basket_parent)return cancel('basket: parent closed or paper adapter unavailable');
-      if(held&&this.exitExecution.active(held.id))return cancel('basket: exit already requested');
+    if (!this.planEnabled(pe.executionPlan)) return cancel('research plan disabled');
+    if (pe.executionPlan?.basket) {
+      const held = this.findOpen(pe.scannerId, pe.symbol, pe.tf);
+      if (
+        this.cfgRef().execution.mode !== 'paper' ||
+        this.book !== 2 ||
+        this.executionIntent ||
+        !this.causalExits ||
+        (pe.features?.basket_parent !== undefined && held?.id !== pe.features.basket_parent)
+      )
+        return cancel('basket: parent closed or paper adapter unavailable');
+      if (held && this.exitExecution.active(held.id)) return cancel('basket: exit already requested');
     }
-    if(pe.limit&&this.limitEntryAllowed?.()===false)return cancel("execution adapter cannot honor resting maker entry");
-    const alignment=this.alignmentBlock(pe,pe.side,receivedAt);
-    if(alignment)return cancel(alignment);
-    if (pe.features?.copy_pilot && (!this.cfgRef().incubator.mirror?.enabled || !this.cfgRef().incubator.mirror?.pilot || this.cfgRef().execution.mode !== 'paper')) return cancel('copy pilot disabled');
+    if (pe.limit && this.limitEntryAllowed?.() === false)
+      return cancel('execution adapter cannot honor resting maker entry');
+    const alignment = this.alignmentBlock(pe, pe.side, receivedAt);
+    if (alignment) return cancel(alignment);
+    if (
+      pe.features?.copy_pilot &&
+      (!this.cfgRef().incubator.mirror?.enabled ||
+        !this.cfgRef().incubator.mirror?.pilot ||
+        this.cfgRef().execution.mode !== 'paper')
+    )
+      return cancel('copy pilot disabled');
     // expiry belongs in the fill path, not only in housekeeping: a print can arrive past the
     // deadline before the next housekeeping tick and would otherwise still be filled
-    if (receivedAt > pe.dueAt + PENDING_EXPIRY_MS) return cancel(`no fill within ${PENDING_EXPIRY_MS / 1000}s of the latency window`);
+    if (receivedAt > pe.dueAt + PENDING_EXPIRY_MS)
+      return cancel(`no fill within ${PENDING_EXPIRY_MS / 1000}s of the latency window`);
     // The author has issued an independent close. Do not cancel the fresh entry merely
     // because that close is partial, and do not sell the residual a second time.
     // Price, fees, risk and exposure are all rechecked below after actual closure.
-    if(pe.awaitingNativeClose && pe.replacingId!==undefined && this.open.has(pe.replacingId)){
-      this.pending.set(pe.id,pe);return null;
+    if (pe.awaitingNativeClose && pe.replacingId !== undefined && this.open.has(pe.replacingId)) {
+      this.pending.set(pe.id, pe);
+      return null;
     }
     const exchangeBlock = this.entryBlock?.(pe.symbol, receivedAt);
     if (exchangeBlock) {
-      if (transientTradingBlock(exchangeBlock)) { this.pending.set(pe.id, pe); return null; }
+      if (transientTradingBlock(exchangeBlock)) {
+        this.pending.set(pe.id, pe);
+        return null;
+      }
       return cancel(exchangeBlock);
     }
     // A tape print wakes the order; it is not an executable market quote. Every deferred market
@@ -1318,87 +3326,275 @@ export class PaperEngine extends EventEmitter {
       const q = this.entryPrice(pe.symbol, pe.side === 'long' ? 'buy' : 'sell', price, cfg, receivedAt);
       if ('reject' in q) return cancel(`unpriceable: ${q.reject}`);
       context.source = q.quoted ? 'quote' : 'slippage';
-      price = q.price; quoted = q.quoted;
+      price = q.price;
+      quoted = q.quoted;
     }
     // the signal's levels are absolute; the fill price must still sit on the right side of them
-    const geometry=pe.executionPlan?.basket?basketLevels(price,pe.market.tickSize,this.findOpen(pe.scannerId,pe.symbol,pe.tf)):{sl:pe.levels.sl,tp:pe.levels.tp};
-    const nativeError=nativeGeometryError(pe.executionPlan?.sourceScannerId??pe.scannerId,pe.side,price,geometry.sl,geometry.tp);
-    if(nativeError)return cancel(nativeError);
+    const geometry = pe.executionPlan?.basket
+      ? basketLevels(price, pe.market.tickSize, this.findOpen(pe.scannerId, pe.symbol, pe.tf))
+      : { sl: pe.levels.sl, tp: pe.levels.tp };
+    const nativeError = nativeGeometryError(
+      pe.executionPlan?.sourceScannerId ?? pe.scannerId,
+      pe.side,
+      price,
+      geometry.sl,
+      geometry.tp,
+    );
+    if (nativeError) return cancel(nativeError);
     const levels = resolveLevels({ side: pe.side, price, ...geometry }, cfg, pe.market.tickSize);
     if ('error' in levels) return cancel(`price moved past levels before fill (${levels.error})`);
-    const roundedNativeError=nativeGeometryError(pe.executionPlan?.sourceScannerId??pe.scannerId,pe.side,price,levels.sl,levels.tp);
-    if(roundedNativeError)return cancel(roundedNativeError);
-    const feeErr = checkRiskVsFees(price, levels.sl, cfg, pe.symbol, this.spreadPct(pe.symbol, cfg, receivedAt));
+    const roundedNativeError = nativeGeometryError(
+      pe.executionPlan?.sourceScannerId ?? pe.scannerId,
+      pe.side,
+      price,
+      levels.sl,
+      levels.tp,
+    );
+    if (roundedNativeError) return cancel(roundedNativeError);
+    const feeErr = checkRiskVsFees(
+      price,
+      levels.sl,
+      cfg,
+      pe.symbol,
+      this.spreadPct(pe.symbol, cfg, receivedAt),
+    );
     if (feeErr) return cancel(feeErr);
     // decision 186: a reversal's held position is still open; it is closed only if this entry fills
     const held = pe.replacingId !== undefined ? this.open.get(pe.replacingId) : undefined;
-    const positionCap=this.positionCap(cfg);
-    if (positionCap>0 && this.open.size - (held ? 1 : 0) >= positionCap) return cancel(`max open positions (${positionCap})`);
+    const positionCap = this.positionCap(cfg);
+    if (positionCap > 0 && this.open.size - (held ? 1 : 0) >= positionCap)
+      return cancel(`max open positions (${positionCap})`);
     // the portfolio risk layer was consulted when the entry was queued; the book can have
     // halted, hit a cap or changed the drawdown scaling since, so ask it again at fill time
     let leverageMult = pe.leverageMult;
     if (this.risk) {
-      const g = this.risk.gate({ scannerId: pe.scannerId, symbol: pe.symbol, tf: pe.tf, side: pe.side, price, sl: levels.sl, at: receivedAt, replacing: held?.id });
+      const g = this.risk.gate({
+        scannerId: pe.scannerId,
+        symbol: pe.symbol,
+        tf: pe.tf,
+        side: pe.side,
+        price,
+        sl: levels.sl,
+        at: receivedAt,
+        replacing: held?.id,
+      });
       if (g.reject) return cancel(`risk ${g.reject}`);
       leverageMult = g.leverageMult;
     }
-    let size = this.size(price, levels.sl, pe.market, pe.score, leverageMult, held?.id, { scannerId: pe.scannerId, symbol: pe.symbol, tf: pe.tf, at: receivedAt, policy:pe.policy, executionPlan:pe.executionPlan }, { quoted }, pe.sizeScale);
+    let size = this.size(
+      price,
+      levels.sl,
+      pe.market,
+      pe.score,
+      leverageMult,
+      held?.id,
+      {
+        scannerId: pe.scannerId,
+        symbol: pe.symbol,
+        tf: pe.tf,
+        at: receivedAt,
+        policy: pe.policy,
+        executionPlan: pe.executionPlan,
+      },
+      { quoted },
+      pe.sizeScale,
+    );
     if (size.qty < 1) return cancel(size.reason ?? 'size');
-    size=this.capReserved(pe,size);
-    if(this.cfgRef().execution.mode==='paper'&&(this.limitEntryAllowed?.()??true)&&(this.book===0||!!pe.executionPlan||!!this.entryMarketQuantity)&&this.executableEntryDepth(pe.symbol,pe.side,size.qty,pe.dueAt,{...pe,price,sl:levels.sl,at:receivedAt})!==undefined){
-      const plan=depthPlan(size,price,pe.side,n=>this.executableEntryDepth(pe.symbol,pe.side,n,pe.dueAt,{...pe,price,sl:levels.sl,at:receivedAt})!,p=>this.size(p,levels.sl,pe.market,pe.score,leverageMult,held?.id,{scannerId:pe.scannerId,symbol:pe.symbol,tf:pe.tf,at:receivedAt,policy:pe.policy,executionPlan:pe.executionPlan},{quoted:true},pe.sizeScale));
-      if('reject'in plan)return this.waitForEntryDepth(pe,plan.reject,receivedAt)?null:cancel(plan.reject);
-      price=plan.price;size=plan.size;quoted=true;context.source='depth';context.depth=plan.depth;
-      if(levels.tp.some(tp=>pe.side==='long'?price>=tp:price<=tp))return cancel('depth price moved past target');
-      const valid=resolveLevels({side:pe.side,price,sl:levels.sl,tp:levels.tp},cfg,pe.market.tickSize);
-      if('error'in valid)return cancel(`depth price moved past levels (${valid.error})`);
-      const g=this.risk?.gate({scannerId:pe.scannerId,symbol:pe.symbol,tf:pe.tf,side:pe.side,price,sl:levels.sl,at:receivedAt,replacing:held?.id});
-      if(g?.reject)return cancel(`risk ${g.reject}`);
+    size = this.capReserved(pe, size);
+    if (
+      this.cfgRef().execution.mode === 'paper' &&
+      (this.limitEntryAllowed?.() ?? true) &&
+      (this.book === 0 || !!pe.executionPlan || !!this.entryMarketQuantity) &&
+      this.executableEntryDepth(pe.symbol, pe.side, size.qty, pe.dueAt, {
+        ...pe,
+        price,
+        sl: levels.sl,
+        at: receivedAt,
+      }) !== undefined
+    ) {
+      const plan = depthPlan(
+        size,
+        price,
+        pe.side,
+        (n) =>
+          this.executableEntryDepth(pe.symbol, pe.side, n, pe.dueAt, {
+            ...pe,
+            price,
+            sl: levels.sl,
+            at: receivedAt,
+          })!,
+        (p) =>
+          this.size(
+            p,
+            levels.sl,
+            pe.market,
+            pe.score,
+            leverageMult,
+            held?.id,
+            {
+              scannerId: pe.scannerId,
+              symbol: pe.symbol,
+              tf: pe.tf,
+              at: receivedAt,
+              policy: pe.policy,
+              executionPlan: pe.executionPlan,
+            },
+            { quoted: true },
+            pe.sizeScale,
+          ),
+      );
+      if ('reject' in plan)
+        return this.waitForEntryDepth(pe, plan.reject, receivedAt) ? null : cancel(plan.reject);
+      price = plan.price;
+      size = plan.size;
+      quoted = true;
+      context.source = 'depth';
+      context.depth = plan.depth;
+      if (levels.tp.some((tp) => (pe.side === 'long' ? price >= tp : price <= tp)))
+        return cancel('depth price moved past target');
+      const valid = resolveLevels(
+        { side: pe.side, price, sl: levels.sl, tp: levels.tp },
+        cfg,
+        pe.market.tickSize,
+      );
+      if ('error' in valid) return cancel(`depth price moved past levels (${valid.error})`);
+      const g = this.risk?.gate({
+        scannerId: pe.scannerId,
+        symbol: pe.symbol,
+        tf: pe.tf,
+        side: pe.side,
+        price,
+        sl: levels.sl,
+        at: receivedAt,
+        replacing: held?.id,
+      });
+      if (g?.reject) return cancel(`risk ${g.reject}`);
     }
-    size=this.capReserved(pe,size);
-    const depthBlock=this.depthRefusal(pe.symbol,size.qty,pe.market.contractValue,price,levels.sl,cfg,receivedAt,false,pe,context);
-    if(depthBlock)return this.waitForEntryDepth(pe,depthBlock,receivedAt)?null:cancel(depthBlock);
-    const fundingBlock = this.fundingEntryBlock?.(pe.symbol, pe.side, pe.tf, size.qty * pe.market.contractValue * price, size.riskAmount, receivedAt);
+    size = this.capReserved(pe, size);
+    const depthBlock = this.depthRefusal(
+      pe.symbol,
+      size.qty,
+      pe.market.contractValue,
+      price,
+      levels.sl,
+      cfg,
+      receivedAt,
+      false,
+      pe,
+      context,
+    );
+    if (depthBlock) return this.waitForEntryDepth(pe, depthBlock, receivedAt) ? null : cancel(depthBlock);
+    const fundingBlock = this.fundingEntryBlock?.(
+      pe.symbol,
+      pe.side,
+      pe.tf,
+      size.qty * pe.market.contractValue * price,
+      size.riskAmount,
+      receivedAt,
+    );
     if (fundingBlock) return cancel(fundingBlock);
     if (this.risk) {
-      const x = this.risk.exposureCheck({ symbol: pe.symbol, side: pe.side, tf: pe.tf, notional: size.qty * pe.market.contractValue * price, replacing: held?.id });
+      const x = this.risk.exposureCheck({
+        symbol: pe.symbol,
+        side: pe.side,
+        tf: pe.tf,
+        notional: size.qty * pe.market.contractValue * price,
+        replacing: held?.id,
+      });
       if (x) return cancel(`risk ${x}`);
     }
     if (held && held.status === 'open') {
-      const exitQuote = this.marketPrice(held.symbol, held.side === 'long' ? 'sell' : 'buy', priceIn, cfg, receivedAt);
-      if (!this.applyFills(held, [fillExit(held, exitQuote.price, held.qtyOpen, 'reversal', receivedAt, this.configFor(held), exitQuote.source === 'quote' ? 'quoted' : true)], { ref: priceIn, source: exitQuote.source })) {
+      const exitQuote = this.marketPrice(
+        held.symbol,
+        held.side === 'long' ? 'sell' : 'buy',
+        priceIn,
+        cfg,
+        receivedAt,
+      );
+      if (
+        !this.applyFills(
+          held,
+          [
+            fillExit(
+              held,
+              exitQuote.price,
+              held.qtyOpen,
+              'reversal',
+              receivedAt,
+              this.configFor(held),
+              exitQuote.source === 'quote' ? 'quoted' : true,
+            ),
+          ],
+          { ref: priceIn, source: exitQuote.source },
+        )
+      ) {
         // A durable causal exit request is not a failed close. Keep the
         // replacement queued; its original deadline and every fill-time
         // price/fee/risk check remain in force. No margin is freed before the exit report.
-        if(this.causal(held)&&this.exitExecution.active(held.id)){
-          pe.awaitingNativeClose=true;
-          this.pending.set(pe.id,pe);return null;
+        if (this.causal(held) && this.exitExecution.active(held.id)) {
+          pe.awaitingNativeClose = true;
+          this.pending.set(pe.id, pe);
+          return null;
         }
         return cancel('reversal: the held position could not be closed');
       }
     }
-    const pos = this.openAt(pe.id, { market:pe.market, policy:pe.policy, executionPlan:pe.executionPlan, scannerId: pe.scannerId, quoted, scannerName: pe.scannerName, symbol: pe.symbol, tf: pe.tf, side: pe.side, qty: size.qty, contractValue: pe.market.contractValue, maintenanceMarginPct: pe.market.maintenanceMarginPct, entryPrice: price, at: receivedAt, sl: levels.sl, tp: levels.tp, riskAmount: size.riskAmount, levelsSource: pe.levels.source, signalId: pe.signalId, leverage: size.leverage, marginLeverage: size.marginLeverage, features: pe.features, mlProb: pe.mlProb, scannerTag: `${pe.scannerId} ${source} +${at - pe.at}ms` }, cfg, context);
+    const pos = this.openAt(
+      pe.id,
+      {
+        market: pe.market,
+        policy: pe.policy,
+        executionPlan: pe.executionPlan,
+        scannerId: pe.scannerId,
+        quoted,
+        scannerName: pe.scannerName,
+        symbol: pe.symbol,
+        tf: pe.tf,
+        side: pe.side,
+        qty: size.qty,
+        contractValue: pe.market.contractValue,
+        maintenanceMarginPct: pe.market.maintenanceMarginPct,
+        entryPrice: price,
+        at: receivedAt,
+        sl: levels.sl,
+        tp: levels.tp,
+        riskAmount: size.riskAmount,
+        levelsSource: pe.levels.source,
+        signalId: pe.signalId,
+        leverage: size.leverage,
+        marginLeverage: size.marginLeverage,
+        features: pe.features,
+        mlProb: pe.mlProb,
+        scannerTag: `${pe.scannerId} ${source} +${at - pe.at}ms`,
+      },
+      cfg,
+      context,
+    );
     return pos;
   }
 
-  private recordPendingGate(pe:PendingEntry,reason:string) {
-    const observation=pe.observation??pe.reclaim;
-    if(!observation)return; // Legacy orders did not retain their source event; do not invent it.
-    this.recordGatedEntry(observation.event,{...pe,...observation.context,policy:pe.policy,
-      exitMode:pe.policy?.exitMode??'both'},reason,'pending');
+  private recordPendingGate(pe: PendingEntry, reason: string) {
+    const observation = pe.observation ?? pe.reclaim;
+    if (!observation) return; // Legacy orders did not retain their source event; do not invent it.
+    this.recordGatedEntry(
+      observation.event,
+      { ...pe, ...observation.context, policy: pe.policy, exitMode: pe.policy?.exitMode ?? 'both' },
+      reason,
+      'pending',
+    );
   }
 
   /** Cancel a pending entry (manual or expiry). */
   cancelPending(id: number, reason = 'cancelled'): boolean {
     const pe = this.pending.get(id);
     if (!pe) return false;
-    if (!this.decisionActive) return this.commitDecision(()=>this.cancelPending(id,reason));
-    if(!pe.makerPartial)this.recordPendingGate(pe,reason);
-    this.auditReclaim(pe,'cancelled',this.now(),reason);
+    if (!this.decisionActive) return this.commitDecision(() => this.cancelPending(id, reason));
+    if (!pe.makerPartial) this.recordPendingGate(pe, reason);
+    this.auditReclaim(pe, 'cancelled', this.now(), reason);
     this.pending.delete(id);
-    if(pe.makerPartial&&this.open.has(id)){
-      this.partialMaker.save(id,pe,'cancelled',this.now(),reason);
-    }else{
+    if (pe.makerPartial && this.open.has(id)) {
+      this.partialMaker.save(id, pe, 'cancelled', this.now(), reason);
+    } else {
       this.db.run('DELETE FROM positions WHERE id=?', id);
       if (pe.signalId) this.db.updateSignalAction(pe.signalId, `rejected:${reason}`, null);
     }
@@ -1410,75 +3606,134 @@ export class PaperEngine extends EventEmitter {
   housekeeping(now = this.now()): void {
     // Durable research close receipts retry outside entry transactions. A retry
     // requests a present-time exit; it cannot synthesize an offline execution.
-    if(!this.decisionActive)this.emit('housekeeping',now);
+    if (!this.decisionActive) this.emit('housekeeping', now);
     for (const pe of [...this.pending.values()]) {
-      if(tickDepthMaker(pe.executionPlan?.makerFill)&&(!this.makerTape(pe)||!this.causalExits)){this.cancelPending(pe.id,'partial maker model unavailable outside paper tape execution');continue;}
-      if (pe.features?.reclaim_trial && !this.reclaimAvailable(pe,pe.reclaim?.ruleKey??pe.reclaimRuleKey)) {this.cancelPending(pe.id,'reclaim trial disabled or changed');continue;}
+      if (tickDepthMaker(pe.executionPlan?.makerFill) && (!this.makerTape(pe) || !this.causalExits)) {
+        this.cancelPending(pe.id, 'partial maker model unavailable outside paper tape execution');
+        continue;
+      }
+      if (
+        pe.features?.reclaim_trial &&
+        !this.reclaimAvailable(pe, pe.reclaim?.ruleKey ?? pe.reclaimRuleKey)
+      ) {
+        this.cancelPending(pe.id, 'reclaim trial disabled or changed');
+        continue;
+      }
       if (pe.reclaim) {
-        if (now>=pe.reclaim.state.at+pe.reclaim.state.options.setupMinutes*60_000+30_000) this.cancelPending(pe.id,'reclaim setup expired');
+        if (now >= pe.reclaim.state.at + pe.reclaim.state.options.setupMinutes * 60_000 + 30_000)
+          this.cancelPending(pe.id, 'reclaim setup expired');
         continue;
       }
       if (pe.limit ? now >= pe.limit.expiresAt : now > pe.dueAt + PENDING_EXPIRY_MS) {
-        this.cancelPending(pe.id, pe.makerPartial ? 'unfilled maker remainder expired' : pe.limit ? `no fill: price did not come back to ${pe.limit.price} within ${pe.limit.bars} ${pe.tf} bars` : `no fill within ${PENDING_EXPIRY_MS / 1000}s of the latency window`);
+        this.cancelPending(
+          pe.id,
+          pe.makerPartial
+            ? 'unfilled maker remainder expired'
+            : pe.limit
+              ? `no fill: price did not come back to ${pe.limit.price} within ${pe.limit.bars} ${pe.tf} bars`
+              : `no fill within ${PENDING_EXPIRY_MS / 1000}s of the latency window`,
+        );
         continue;
       }
       const exchangeBlock = this.entryBlock?.(pe.symbol, now);
-      if (exchangeBlock) { if (!transientTradingBlock(exchangeBlock)) this.cancelPending(pe.id, exchangeBlock); continue; }
+      if (exchangeBlock) {
+        if (!transientTradingBlock(exchangeBlock)) this.cancelPending(pe.id, exchangeBlock);
+        continue;
+      }
       if (pe.limit) continue;
       // candles mode: the window has closed and no candle update has come for the symbol — fill at the mark
-      if (this.configFor(pe).fillSource !== 'tape' && now >= pe.dueAt + QUIET_FILL_MS) { const m = this.marks.get(pe.symbol); if (m && m > 0) this.fillPending(pe, m, now, 'candle', now); }
+      if (this.configFor(pe).fillSource !== 'tape' && now >= pe.dueAt + QUIET_FILL_MS) {
+        const m = this.marks.get(pe.symbol);
+        if (m && m > 0) this.fillPending(pe, m, now, 'candle', now);
+      }
     }
   }
 
   // ---- phase 2: tape, mark price, funding ----
 
   /** One print from the tape. Fills due pending entries, then checks liquidation (on mark), stop and resting targets. */
-  onTrade(symbol: string, price: number, qty: number, time: number, observedAt = this.now(), tradeId?:string): void {
+  onTrade(
+    symbol: string,
+    price: number,
+    qty: number,
+    time: number,
+    observedAt = this.now(),
+    tradeId?: string,
+  ): void {
     // Reject before marks, tape liveness, pending orders or stops can change.
     // A delayed packet is history, even if it is the first print after a restart.
-    if (!isExecutableTrade({price,qty,timeMs:time},observedAt)) return;
-    const reordered=time < (this.lastTradeTime.get(symbol) ?? -Infinity);
-    if(!reordered){
+    if (!isExecutableTrade({ price, qty, timeMs: time }, observedAt)) return;
+    const reordered = time < (this.lastTradeTime.get(symbol) ?? -Infinity);
+    if (!reordered) {
       this.lastTradeTime.set(symbol, time);
       this.lastTradeAt.set(symbol, observedAt);
       this.marks.set(symbol, price);
     }
     const filled = new Set<number>();
     for (const pe of [...this.pending.values()]) {
-      const cfg=this.configFor(pe),makerTape=!!pe.limit&&this.makerTape(pe,cfg);
+      const cfg = this.configFor(pe),
+        makerTape = !!pe.limit && this.makerTape(pe, cfg);
       // V2 matches fresh public executions in receipt order. A slightly reordered
       // print can fill a resting order but cannot rewind marks, trails or tape age.
       // V1 and every account policy retain their original monotonic semantics.
-      if(reordered&&pe.executionPlan?.makerFill!=='tick-depth-v2')continue;
-      if ((cfg.fillSource !== 'tape'&&!makerTape) || pe.reclaim || pe.symbol !== symbol || time < pe.dueAt) continue;
-      if(pe.depthObservedFrom!==undefined&&time<=pe.depthObservedFrom)continue;
-      if(pe.limit&&pe.makerObservedFrom!==undefined&&time<=pe.makerObservedFrom)continue;
-      if(makerTape&&!freshMakerPrint(qty,time,observedAt,Math.max(pe.at,pe.makerObservedFrom??pe.at),pe.limit!.expiresAt,cfg.quoteMaxAgeMs))continue;
-      if (pe.limit?.quoteAnchor!==undefined && !tradedVolume(qty)) continue;
+      if (reordered && pe.executionPlan?.makerFill !== 'tick-depth-v2') continue;
+      if ((cfg.fillSource !== 'tape' && !makerTape) || pe.reclaim || pe.symbol !== symbol || time < pe.dueAt)
+        continue;
+      if (pe.depthObservedFrom !== undefined && time <= pe.depthObservedFrom) continue;
+      if (pe.limit && pe.makerObservedFrom !== undefined && time <= pe.makerObservedFrom) continue;
+      if (
+        makerTape &&
+        !freshMakerPrint(
+          qty,
+          time,
+          observedAt,
+          Math.max(pe.at, pe.makerObservedFrom ?? pe.at),
+          pe.limit!.expiresAt,
+          cfg.quoteMaxAgeMs,
+        )
+      )
+        continue;
+      if (pe.limit?.quoteAnchor !== undefined && !tradedVolume(qty)) continue;
       if (pe.limit && !(time >= pe.at && this.limitTouched(pe, price, price))) continue;
-      const held=pe.makerPartial?this.open.get(pe.id):undefined;
-      if(held){
-        if(this.causal(held)&&!reordered)this.causalPrice(held,price,observedAt,qty,time,tradeId);
-        const stop=held.sl!==null&&(held.side==='long'?price<=held.sl:price>=held.sl);
-        const target=held.tp.some((tp,i)=>!held.tpHit[i]&&held.legs[i]>0&&(held.side==='long'?price>=tp:price<=tp));
+      const held = pe.makerPartial ? this.open.get(pe.id) : undefined;
+      if (held) {
+        if (this.causal(held) && !reordered) this.causalPrice(held, price, observedAt, qty, time, tradeId);
+        const stop = held.sl !== null && (held.side === 'long' ? price <= held.sl : price >= held.sl);
+        const target = held.tp.some(
+          (tp, i) => !held.tpHit[i] && held.legs[i] > 0 && (held.side === 'long' ? price >= tp : price <= tp),
+        );
         // If a causal exit transaction failed, leave its restored remainder intact
         // for retry, but never add exposure on this adverse observation.
-        if(this.causal(held)&&(stop||target)&&this.pending.has(pe.id))continue;
-        if(!this.pending.has(pe.id)||stop||target||held.qtyOpen!==held.qty||this.exitExecution.active(pe.id)){
-          if(this.pending.has(pe.id))this.cancelPending(pe.id,'exit reached: cancel maker remainder');continue;
+        if (this.causal(held) && (stop || target) && this.pending.has(pe.id)) continue;
+        if (
+          !this.pending.has(pe.id) ||
+          stop ||
+          target ||
+          held.qtyOpen !== held.qty ||
+          this.exitExecution.active(pe.id)
+        ) {
+          if (this.pending.has(pe.id)) this.cancelPending(pe.id, 'exit reached: cancel maker remainder');
+          continue;
         }
       }
       const fill = () => {
         if (pe.limit) {
-          const pos = this.fillLimit(pe, observedAt, time,{kind:'trade',price,qty},tradeId);
+          const pos = this.fillLimit(pe, observedAt, time, { kind: 'trade', price, qty }, tradeId);
           if (pos) {
             // A gap can cross both the resting entry and its stop. Do not give the
             // new position a free recovery until the next print. Only adverse stops
             // are evaluated here; this print cannot earn a same-fill target/trail.
             if (pos.sl !== null && (pos.side === 'long' ? price <= pos.sl : price >= pos.sl)) {
               const cfg = this.configFor(pos);
-              const exits = applyTrade(pos, {time: observedAt, price, qty}, cfg, this.markPrices.get(symbol)?.price);
-              if (exits.length && this.applyFills(pos, exits)) for (const f of exits) this.recordPath(pos, f.price, observedAt, f.reason, 'entry print crossed stop (tape)');
+              const exits = applyTrade(
+                pos,
+                { time: observedAt, price, qty },
+                cfg,
+                this.markPrices.get(symbol)?.price,
+              );
+              if (exits.length && this.applyFills(pos, exits))
+                for (const f of exits)
+                  this.recordPath(pos, f.price, observedAt, f.reason, 'entry print crossed stop (tape)');
             }
           }
           return pos;
@@ -1488,24 +3743,47 @@ export class PaperEngine extends EventEmitter {
       // Tape entries need the same entry + adverse-stop atomicity as candle fills.
       // Publish fill events only after success; a failure keeps the order available
       // for a fresh observation without replaying a partially committed callback.
-      if (this.decisionActive) { const pos=fill(); if(pos)filled.add(pos.id); }
-      else try { const pos=this.commitDecision(fill); if(pos)filled.add(pos.id); }
-      catch(e) { log.error(`tape fill for #${pe.id} ${symbol} rolled back: ${String(e)}`); }
+      if (this.decisionActive) {
+        const pos = fill();
+        if (pos) filled.add(pos.id);
+      } else
+        try {
+          const pos = this.commitDecision(fill);
+          if (pos) filled.add(pos.id);
+        } catch (e) {
+          log.error(`tape fill for #${pe.id} ${symbol} rolled back: ${String(e)}`);
+        }
     }
-    if(reordered)return;
+    if (reordered) return;
     const mark = this.markPrices.get(symbol)?.price;
     for (const pos of [...this.open.values()]) {
-      if(pos.symbol===symbol&&this.causal(pos)&&!filled.has(pos.id)&&time>=pos.entryAt){this.causalPrice(pos,price,observedAt,qty,time,tradeId);continue;}
-      if (this.configFor(pos).fillSource !== 'tape' || pos.symbol !== symbol || filled.has(pos.id) || time < pos.entryAt) continue;
-      const slBefore = pos.sl, offBefore = pos.trailOff;
+      if (pos.symbol === symbol && this.causal(pos) && !filled.has(pos.id) && time >= pos.entryAt) {
+        this.causalPrice(pos, price, observedAt, qty, time, tradeId);
+        continue;
+      }
+      if (
+        this.configFor(pos).fillSource !== 'tape' ||
+        pos.symbol !== symbol ||
+        filled.has(pos.id) ||
+        time < pos.entryAt
+      )
+        continue;
+      const slBefore = pos.sl,
+        offBefore = pos.trailOff;
       const atr = (this.configFor(pos).trailAtrMult ?? 0) > 0 ? this.atrFor?.(pos.symbol, pos.tf) : undefined;
       const fills = applyTrade(pos, { time, price, qty }, this.configFor(pos), mark, atr);
-      const maxHold=pos.executionPlan?.maxHoldMinutes;
-      if(pos.status==="open" && maxHold && time-pos.entryAt>=maxHold*60_000)fills.push(fillExit(pos,price,pos.qtyOpen,"plan_time",time,this.configFor(pos),true));
+      const maxHold = pos.executionPlan?.maxHoldMinutes;
+      if (pos.status === 'open' && maxHold && time - pos.entryAt >= maxHold * 60_000)
+        fills.push(fillExit(pos, price, pos.qtyOpen, 'plan_time', time, this.configFor(pos), true));
       const committed = fills.length ? this.applyFills(pos, fills) : true;
-      if (!fills.length && (pos.sl !== slBefore || pos.trailOff !== offBefore)) { this.persist(pos); this.emit('position', { type: 'updated', position: pos }); }
-      if (committed) for (const f of fills) this.recordPath(pos, f.price, time, f.reason, `${f.qty} at ${f.price} (tape)`);
-      if (pos.status === 'open') this.recordPath(pos, price, time, pos.sl !== slBefore ? 'stop moved' : undefined);
+      if (!fills.length && (pos.sl !== slBefore || pos.trailOff !== offBefore)) {
+        this.persist(pos);
+        this.emit('position', { type: 'updated', position: pos });
+      }
+      if (committed)
+        for (const f of fills) this.recordPath(pos, f.price, time, f.reason, `${f.qty} at ${f.price} (tape)`);
+      if (pos.status === 'open')
+        this.recordPath(pos, price, time, pos.sl !== slBefore ? 'stop moved' : undefined);
     }
     this.recordEquity(false);
   }
@@ -1517,9 +3795,14 @@ export class PaperEngine extends EventEmitter {
     if (prev && at < prev.at) return;
     this.markPrices.set(symbol, { price, at });
     for (const pos of [...this.open.values()]) {
-      if(pos.symbol===symbol&&this.causal(pos)){
-        const probe=structuredClone(pos),fills=applyMark(probe,price,at,this.configFor(pos));
-        if(fills.length){const request=()=>this.requestExit(pos,'liquidation',pos.qtyOpen,price,this.now());if(this.decisionActive)request();else this.commitDecision(request);}
+      if (pos.symbol === symbol && this.causal(pos)) {
+        const probe = structuredClone(pos),
+          fills = applyMark(probe, price, at, this.configFor(pos));
+        if (fills.length) {
+          const request = () => this.requestExit(pos, 'liquidation', pos.qtyOpen, price, this.now());
+          if (this.decisionActive) request();
+          else this.commitDecision(request);
+        }
         continue;
       }
       if (pos.symbol !== symbol || this.configFor(pos).fillSource !== 'tape') continue;
@@ -1539,92 +3822,213 @@ export class PaperEngine extends EventEmitter {
       this.applyFills(pos, [fill]);
       n++;
     }
-    if (n) { this.logInfo(`FUNDING ${symbol} ${ratePct}% charged to ${n} position(s)`); this.recordEquity(true); }
+    if (n) {
+      this.logInfo(`FUNDING ${symbol} ${ratePct}% charged to ${n} position(s)`);
+      this.recordEquity(true);
+    }
     return n;
   }
 
   /** Late funding is an accounting correction, never another trade-close/executor event. */
-  reconcileFunding(symbol:string,rate:number,mark:number,at:number): number {
-    let n=0;
-    const rows=this.db.all<any>(`SELECT * FROM positions WHERE bt=? AND symbol=? AND status IN ('open','closed') AND entry_at<=? AND (exit_at IS NULL OR exit_at>?)`,this.book,symbol,at,at);
-    for(const row of rows){
-      const pos=this.readPosition(row);if(!(this.configFor(pos).fundingCharges??true))continue;
-      const fill=applyFundingSettlement(pos,rate,mark,at);
-      if(!fill)continue;
-      this.db.transaction(()=>{this.persistFill(pos,fill);this.persist(pos);});
-      if(this.open.has(pos.id))Object.assign(this.open.get(pos.id)!,pos);
+  reconcileFunding(symbol: string, rate: number, mark: number, at: number): number {
+    let n = 0;
+    const rows = this.db.all<any>(
+      `SELECT * FROM positions WHERE bt=? AND symbol=? AND status IN ('open','closed') AND entry_at<=? AND (exit_at IS NULL OR exit_at>?)`,
+      this.book,
+      symbol,
+      at,
+      at,
+    );
+    for (const row of rows) {
+      const pos = this.readPosition(row);
+      if (!(this.configFor(pos).fundingCharges ?? true)) continue;
+      const fill = applyFundingSettlement(pos, rate, mark, at);
+      if (!fill) continue;
+      this.db.transaction(() => {
+        this.persistFill(pos, fill);
+        this.persist(pos);
+      });
+      if (this.open.has(pos.id)) Object.assign(this.open.get(pos.id)!, pos);
       // Funding on held exposure does not change the closed journal. Re-reading
       // every closed position (and its frozen policy) for each market at a funding
       // boundary stalls the shared feed/exit loop. Late closed-trade accounting
       // updates only that cached row; a cold cache still loads normally.
-      if(pos.status==='closed')this.refreshClosedPosition(pos.id);
+      if (pos.status === 'closed') this.refreshClosedPosition(pos.id);
       n++;
     }
-    if(n){this.recordEquity(true);this.emit('stats',this.stats());this.emit('accounting',{at:this.now(),reason:'funding',symbol,settledAt:at});}
+    if (n) {
+      this.recordEquity(true);
+      this.emit('stats', this.stats());
+      this.emit('accounting', { at: this.now(), reason: 'funding', symbol, settledAt: at });
+    }
     return n;
   }
 
-  onScriptExit(scannerId: string, symbol: string, tf: string, exitType: ExitType, price: number | undefined, at: number, exitMode: ExitMode, side?: Side, targets?:{positionId:number|null;pendingIds:number[]}, event?:SetupExitEvent): Position | undefined {
-    const bound=this.findOpen(scannerId,symbol,tf);
-    const pending=[...this.pending.values()].filter(pe=>pe.scannerId===scannerId&&pe.symbol===symbol&&pe.tf===tf);
-    const lifecycle=!!bound&&this.setupLifecycle(bound)||pending.some(pe=>this.setupLifecycle(pe));
-    if(lifecycle){
-      if(!Number.isFinite(at)||bound&&at<bound.entryAt)return undefined;
-      if(!event||!Number.isFinite(event.barTime)||event.barTime<=0||!(tf in TF_SECONDS)||event.barTime+TF_SECONDS[tf]*1000>at)return undefined;
+  onScriptExit(
+    scannerId: string,
+    symbol: string,
+    tf: string,
+    exitType: ExitType,
+    price: number | undefined,
+    at: number,
+    exitMode: ExitMode,
+    side?: Side,
+    targets?: { positionId: number | null; pendingIds: number[] },
+    event?: SetupExitEvent,
+  ): Position | undefined {
+    const bound = this.findOpen(scannerId, symbol, tf);
+    const pending = [...this.pending.values()].filter(
+      (pe) => pe.scannerId === scannerId && pe.symbol === symbol && pe.tf === tf,
+    );
+    const lifecycle =
+      (!!bound && this.setupLifecycle(bound)) || pending.some((pe) => this.setupLifecycle(pe));
+    if (lifecycle) {
+      if (!Number.isFinite(at) || (bound && at < bound.entryAt)) return undefined;
+      if (
+        !event ||
+        !Number.isFinite(event.barTime) ||
+        event.barTime <= 0 ||
+        !(tf in TF_SECONDS) ||
+        event.barTime + TF_SECONDS[tf] * 1000 > at
+      )
+        return undefined;
       // Cancellations, close intent and receipt either all commit or all roll back.
-      if(!this.decisionActive)return this.commitDecision(()=>this.onScriptExit(scannerId,symbol,tf,exitType,price,at,exitMode,side,targets,event));
+      if (!this.decisionActive)
+        return this.commitDecision(() =>
+          this.onScriptExit(scannerId, symbol, tf, exitType, price, at, exitMode, side, targets, event),
+        );
     }
-    exitMode=bound?.policy?.exitMode??exitMode;
+    exitMode = bound?.policy?.exitMode ?? exitMode;
     // Level-only scanners ignore script exits for both pending setups and held positions.
     if (exitMode === 'levels') return undefined;
-    if(bound&&this.setupLifecycle(bound)&&!invalidatesSetup(exitType)&&
-      (!event||!Number.isFinite(bound.features?.setup_source_bar)||event.barTime<=bound.features!.setup_source_bar))return undefined;
-    if(lifecycle&&invalidatesSetup(exitType)){
-      const matching=pending.filter(pe=>this.setupLifecycle(pe)&&(!targets||targets.pendingIds.includes(pe.id))&&
-        (!side||pe.side===side)&&(pe.features?.setup_author_entry_at===undefined||pe.features.setup_author_entry_at===event?.authorEntryAt)&&at>=pe.at&&!!event&&!!pe.observation&&event.barTime>pe.observation.event.barTime);
+    if (
+      bound &&
+      this.setupLifecycle(bound) &&
+      !invalidatesSetup(exitType) &&
+      (!event ||
+        !Number.isFinite(bound.features?.setup_source_bar) ||
+        event.barTime <= bound.features!.setup_source_bar)
+    )
+      return undefined;
+    if (lifecycle && invalidatesSetup(exitType)) {
+      const matching = pending.filter(
+        (pe) =>
+          this.setupLifecycle(pe) &&
+          (!targets || targets.pendingIds.includes(pe.id)) &&
+          (!side || pe.side === side) &&
+          (pe.features?.setup_author_entry_at === undefined ||
+            pe.features.setup_author_entry_at === event?.authorEntryAt) &&
+          at >= pe.at &&
+          !!event &&
+          !!pe.observation &&
+          event.barTime > pe.observation.event.barTime,
+      );
       // Events from the entry bar were evaluated before this paper trade existed.
       // They close the previous author trade, never the later paper entry on that bar.
-      const held=bound&&this.setupLifecycle(bound)&&(!targets||targets.positionId===bound.id)&&(!side||side===bound.side)&&(bound.features?.setup_author_entry_at===undefined||bound.features.setup_author_entry_at===event?.authorEntryAt)&&
-        !!event&&Number.isFinite(bound.features?.setup_source_bar)&&event.barTime>bound.features!.setup_source_bar?bound:undefined;
-      if(!held&&!matching.length)return undefined;
-      if(!claimSetupExit(this.db,{book:this.book,scannerId,symbol,tf,at,exitType,side,event,positionId:held?.id??null,pendingIds:matching.map(pe=>pe.id)}))return undefined;
-      for(const pe of matching)this.cancelPending(pe.id,`confirmed script ${exitType}: setup invalidated`);
+      const held =
+        bound &&
+        this.setupLifecycle(bound) &&
+        (!targets || targets.positionId === bound.id) &&
+        (!side || side === bound.side) &&
+        (bound.features?.setup_author_entry_at === undefined ||
+          bound.features.setup_author_entry_at === event?.authorEntryAt) &&
+        !!event &&
+        Number.isFinite(bound.features?.setup_source_bar) &&
+        event.barTime > bound.features!.setup_source_bar
+          ? bound
+          : undefined;
+      if (!held && !matching.length) return undefined;
+      if (
+        !claimSetupExit(this.db, {
+          book: this.book,
+          scannerId,
+          symbol,
+          tf,
+          at,
+          exitType,
+          side,
+          event,
+          positionId: held?.id ?? null,
+          pendingIds: matching.map((pe) => pe.id),
+        })
+      )
+        return undefined;
+      for (const pe of matching) this.cancelPending(pe.id, `confirmed script ${exitType}: setup invalidated`);
       // A stale old-position notification must not fall through and close the bound trade.
-      if(!held)return undefined;
+      if (!held) return undefined;
     }
     if (exitType === 'stop_update') {
-      if(bound?.features?.setup_author_entry_at!==undefined&&bound.features.setup_author_entry_at!==event?.authorEntryAt)return undefined;
-      if (!bound || (targets && bound.id !== targets.positionId) || (side && side !== bound.side) ||
-          typeof price !== 'number' || !(price > 0) || !Number.isFinite(price) || !Number.isFinite(at) || at < bound.entryAt) return undefined;
+      if (
+        bound?.features?.setup_author_entry_at !== undefined &&
+        bound.features.setup_author_entry_at !== event?.authorEntryAt
+      )
+        return undefined;
+      if (
+        !bound ||
+        (targets && bound.id !== targets.positionId) ||
+        (side && side !== bound.side) ||
+        typeof price !== 'number' ||
+        !(price > 0) ||
+        !Number.isFinite(price) ||
+        !Number.isFinite(at) ||
+        at < bound.entryAt
+      )
+        return undefined;
       // A stop notification neither cancels an unfilled setup nor books a close.
-      if (this.exitExecution.state(bound.id)) this.exitExecution.amend(bound,price,at,this.configFor(bound).latencyMs);
-      else applyScriptExit(bound,exitType,price,at,this.configFor(bound),exitMode,bound.entryPrice);
+      if (this.exitExecution.state(bound.id))
+        this.exitExecution.amend(bound, price, at, this.configFor(bound).latencyMs);
+      else applyScriptExit(bound, exitType, price, at, this.configFor(bound), exitMode, bound.entryPrice);
       this.persist(bound);
-      this.emit('position',{type:'updated',position:bound});
+      this.emit('position', { type: 'updated', position: bound });
       return bound;
     }
-    for (const pe of [...this.pending.values()]) if ((!targets||targets.pendingIds.includes(pe.id)) && pe.features?.reclaim_trial && pe.scannerId===scannerId && pe.symbol===symbol && pe.tf===tf && (!side||pe.side===side)) this.cancelPending(pe.id,'script cancelled reclaim');
+    for (const pe of [...this.pending.values()])
+      if (
+        (!targets || targets.pendingIds.includes(pe.id)) &&
+        pe.features?.reclaim_trial &&
+        pe.scannerId === scannerId &&
+        pe.symbol === symbol &&
+        pe.tf === tf &&
+        (!side || pe.side === side)
+      )
+        this.cancelPending(pe.id, 'script cancelled reclaim');
     const pos = this.findOpen(scannerId, symbol, tf);
     if (!pos) return undefined;
-    if(targets&&pos.id!==targets.positionId)return undefined;
+    if (targets && pos.id !== targets.positionId) return undefined;
     if (side && pos.side !== side) return undefined;
     // A script notification is a market instruction received now, including TP labels.
     // Resting targets are filled independently by the tape/candle path; a label cannot backdate one.
     const fallback = this.marks.get(symbol) ?? pos.lastPriceBar?.close ?? pos.entryPrice;
     const cfg = this.configFor(pos);
-    if(this.partial(pos)){
-      if(!Number.isFinite(at)||at<pos.entryAt)return undefined;
-      const run=()=>{
-        const m=exitType.match(/^tp([123])$/);
-        if(m)this.partialExits.targets(pos,Number(m[1])-1,at,fallback);
-        else this.partialExits.full(pos,exitType==='sl'?'sl':exitType==='be'?'be':exitType==='flip'?'script_flip':'script_exit',at,fallback);
-        this.partialExits.drain(pos,cfg.latencyMs);
+    if (this.partial(pos)) {
+      if (!Number.isFinite(at) || at < pos.entryAt) return undefined;
+      const run = () => {
+        const m = exitType.match(/^tp([123])$/);
+        if (m) this.partialExits.targets(pos, Number(m[1]) - 1, at, fallback);
+        else
+          this.partialExits.full(
+            pos,
+            exitType === 'sl'
+              ? 'sl'
+              : exitType === 'be'
+                ? 'be'
+                : exitType === 'flip'
+                  ? 'script_flip'
+                  : 'script_exit',
+            at,
+            fallback,
+          );
+        this.partialExits.drain(pos, cfg.latencyMs);
       };
-      if(this.decisionActive)run();else this.commitDecision(run,pos);
+      if (this.decisionActive) run();
+      else this.commitDecision(run, pos);
       return pos;
     }
     const quote = this.marketPrice(symbol, pos.side === 'long' ? 'sell' : 'buy', fallback, cfg, at);
-    const fills = applyScriptExit(pos, exitType, undefined, at, cfg, exitMode, fallback, { marketPrice: quote.price, quoted: quote.source === 'quote' });
+    const fills = applyScriptExit(pos, exitType, undefined, at, cfg, exitMode, fallback, {
+      marketPrice: quote.price,
+      quoted: quote.source === 'quote',
+    });
     if (fills.length) this.applyFills(pos, fills, { ref: fallback, source: quote.source });
     return pos;
   }
@@ -1636,17 +4040,23 @@ export class PaperEngine extends EventEmitter {
    */
   private causalCandle(p: Position, bar: PriceBar, at: number): void {
     const run = () => {
-      if (this.exitExecution.active(p.id)) { this.causalPrice(p, bar.close, at); return; }
+      if (this.exitExecution.active(p.id)) {
+        this.causalPrice(p, bar.close, at);
+        return;
+      }
       const ack = this.exitExecution.acknowledge(p, at);
       const activeStop = p.sl;
       const offBefore = p.trailOff;
       const cfg = this.configFor(p);
       const atr = (cfg.trailAtrMult ?? 0) > 0 ? this.atrFor?.(p.symbol, p.tf) : undefined;
       const long = p.side === 'long';
-      const anchor = bar.open !== undefined && Number.isFinite(bar.open) && bar.open > 0 ? bar.open : bar.close;
+      const anchor =
+        bar.open !== undefined && Number.isFinite(bar.open) && bar.open > 0 ? bar.open : bar.close;
       // Adverse extreme plus the close, so a target beyond the close cannot fill from the wick.
       const stopBar: PriceBar = {
-        time: at, open: bar.open, close: bar.close,
+        time: at,
+        open: bar.open,
+        close: bar.close,
         high: long ? Math.max(anchor, bar.close) : bar.high,
         low: long ? bar.low : Math.min(anchor, bar.close),
       };
@@ -1656,28 +4066,46 @@ export class PaperEngine extends EventEmitter {
       const stopHit = stopLevel !== null && (long ? stopBar.low <= stopLevel : stopBar.high >= stopLevel);
       if (stopHit && stopLevel !== null) {
         // A candle is not a print through a resting limit, so a target wick is not a fill.
-        this.requestExit(p, stopReason({...p, sl:stopLevel}), p.qtyOpen, stopMarketReference(p.side, stopLevel, stopBar.open), at);
+        this.requestExit(
+          p,
+          stopReason({ ...p, sl: stopLevel }),
+          p.qtyOpen,
+          stopMarketReference(p.side, stopLevel, stopBar.open),
+          at,
+        );
         if (ack) this.persist(p);
         return;
       }
       const trail = structuredClone(p);
       trailStop(trail, long ? bar.high : bar.low, cfg, atr, at);
-      p.peakR = trail.peakR; p.peakAt = trail.peakAt;
-      p.trailOff = trail.trailOff; p.trailArmedAt = trail.trailArmedAt;
-      p.trailPeakR = trail.trailPeakR; p.trailPeakAt = trail.trailPeakAt;
+      p.peakR = trail.peakR;
+      p.peakAt = trail.peakAt;
+      p.trailOff = trail.trailOff;
+      p.trailArmedAt = trail.trailArmedAt;
+      p.trailPeakR = trail.trailPeakR;
+      p.trailPeakAt = trail.trailPeakAt;
       const desired = trail.sl;
       p.sl = activeStop;
       if (p.breakEven && activeStop !== p.entryPrice) p.breakEven = false;
       this.exitExecution.amend(p, desired, at, cfg.latencyMs);
       if (ack || desired !== activeStop || p.trailOff !== offBefore) this.persist(p);
-      this.recordPath(p, bar.close, at, ack ? 'stop acknowledged' : desired !== activeStop ? 'stop requested' : undefined);
+      this.recordPath(
+        p,
+        bar.close,
+        at,
+        ack ? 'stop acknowledged' : desired !== activeStop ? 'stop requested' : undefined,
+      );
       // Keep liquidation and all close/time-based protections on the same path as fresh ticks.
       // qty=0 cannot manufacture resting target fills or activate tick-only research rules.
       this.causalPrice(p, bar.close, at);
     };
     if (this.decisionActive) run();
-    else try { this.commitDecision(run, p); }
-    catch (e) { log.error(`paper candle #${p.id} rolled back: ${String(e)}`); }
+    else
+      try {
+        this.commitDecision(run, p);
+      } catch (e) {
+        log.error(`paper candle #${p.id} rolled back: ${String(e)}`);
+      }
   }
 
   /**
@@ -1696,32 +4124,55 @@ export class PaperEngine extends EventEmitter {
     const barClosedAt = bar.time + 60_000;
     const historical = opts.historical === true || observedAt > barClosedAt + 60_000;
     const eventAt = historical ? Math.min(observedAt, barClosedAt) : observedAt;
-    if (!historical && !this.tapeActive(symbol,observedAt)) this.marks.set(symbol, bar.close);
+    if (!historical && !this.tapeActive(symbol, observedAt)) this.marks.set(symbol, bar.close);
     if (!historical) {
       // tape mode: the candle is the fallback while the tape is silent; candles mode: the candle update is the price
       for (const pe of [...this.pending.values()]) {
-        if (pe.reclaim || pe.symbol !== symbol || (this.configFor(pe).fillSource === 'tape' && this.tapeActive(symbol,observedAt,this.configFor(pe)))) continue;
+        if (
+          pe.reclaim ||
+          pe.symbol !== symbol ||
+          (this.configFor(pe).fillSource === 'tape' &&
+            this.tapeActive(symbol, observedAt, this.configFor(pe)))
+        )
+          continue;
         // decision 185: a resting limit fills on a minute that traded through its price. Decision 189: only a minute that
         // began after the order was placed — the placing minute's low may have printed before the order existed, and the
         // tape audit showed limits filled that no trade after placement ever reached (thin coins, where this fallback runs)
         if (pe.limit) {
-          if(this.makerTape(pe))continue; // Tape policy cannot infer a fill from historical/partial candle extrema.
+          if (this.makerTape(pe)) continue; // Tape policy cannot infer a fill from historical/partial candle extrema.
           // A partial candle observed before expiry is usable; an OHLC range spanning
           // the deadline cannot prove that the touch happened while the order rested.
-          if ((pe.limit.quoteAnchor===undefined || tradedVolume(bar.volume)) && bar.time >= Math.max(pe.dueAt,pe.makerObservedFrom??pe.at) && (pe.depthObservedFrom===undefined||bar.time>pe.depthObservedFrom) && bar.time < pe.limit.expiresAt && Math.min(observedAt, barClosedAt) <= pe.limit.expiresAt && this.limitTouched(pe, bar.low, bar.high)) {
+          if (
+            (pe.limit.quoteAnchor === undefined || tradedVolume(bar.volume)) &&
+            bar.time >= Math.max(pe.dueAt, pe.makerObservedFrom ?? pe.at) &&
+            (pe.depthObservedFrom === undefined || bar.time > pe.depthObservedFrom) &&
+            bar.time < pe.limit.expiresAt &&
+            Math.min(observedAt, barClosedAt) <= pe.limit.expiresAt &&
+            this.limitTouched(pe, bar.low, bar.high)
+          ) {
             const fill = () => {
-              const pos = this.fillLimit(pe, observedAt, bar.time,{kind:'candle',...bar});
+              const pos = this.fillLimit(pe, observedAt, bar.time, { kind: 'candle', ...bar });
               if (pos) {
                 const stop = restingEntryStop(pos, bar, this.configFor(pos), observedAt);
-                if (stop && this.applyFills(pos, [stop], { source: 'candle-model' })) this.recordPath(pos, stop.price, observedAt, stop.reason, 'resting entry minute crossed stop (candle)');
+                if (stop && this.applyFills(pos, [stop], { source: 'candle-model' }))
+                  this.recordPath(
+                    pos,
+                    stop.price,
+                    observedAt,
+                    stop.reason,
+                    'resting entry minute crossed stop (candle)',
+                  );
               }
             };
             // Entry and its already-observed stop must commit together. Otherwise a
             // failed stop write leaves an entry whose saved baseline erases that low.
             if (this.decisionActive) fill();
             else {
-              try { this.commitDecision(fill); }
-              catch (e) { log.error(`resting candle fill for #${pe.id} ${symbol} rolled back: ${String(e)}`); }
+              try {
+                this.commitDecision(fill);
+              } catch (e) {
+                log.error(`resting candle fill for #${pe.id} ${symbol} rolled back: ${String(e)}`);
+              }
             }
           }
           continue;
@@ -1732,33 +4183,66 @@ export class PaperEngine extends EventEmitter {
     this.housekeeping(observedAt);
     for (const pos of [...this.open.values()]) {
       if (pos.symbol !== symbol) continue;
-      if(this.causal(pos)){
+      if (this.causal(pos)) {
         // Recovery candles cannot submit a past client order or retrospectively move a stop.
-        if(!historical&&observedAt>=pos.entryAt&&!this.tapeActive(symbol,observedAt)){
+        if (!historical && observedAt >= pos.entryAt && !this.tapeActive(symbol, observedAt)) {
           // The entry minute's low may have printed before the fill. Later minutes are entirely
           // after entry: a wick through the stop must fill, and the favourable extreme must trail.
-          const lastEntryAt = pos.fills.reduce((at,f)=>f.reason==='entry'?Math.max(at,f.at):at,pos.entryAt);
+          const lastEntryAt = pos.fills.reduce(
+            (at, f) => (f.reason === 'entry' ? Math.max(at, f.at) : at),
+            pos.entryAt,
+          );
           const entryMinute = Math.floor(lastEntryAt / 60_000) * 60_000;
-          if ((pos.executionPlan?.executionVersion ?? pos.policy?.sim ?? 0) >= CAUSAL_CANDLE_VERSION && bar.time > entryMinute) this.causalCandle(pos, bar, observedAt);
+          if (
+            (pos.executionPlan?.executionVersion ?? pos.policy?.sim ?? 0) >= CAUSAL_CANDLE_VERSION &&
+            bar.time > entryMinute
+          )
+            this.causalCandle(pos, bar, observedAt);
           else this.causalPrice(pos, bar.close, observedAt);
         }
-        const st=this.configFor(pos).structureTrail;
-        if(!historical&&pos.status==='open'&&!this.exitExecution.active(pos.id)&&st?.enabled&&st.books.includes(this.book===0?'account':'shadow')){
-          const level=this.structureFor?.(pos.symbol,pos.tf);if(level){const probe=structuredClone(pos);modelTrail(probe,bar,{level});this.exitExecution.amend(pos,probe.sl,observedAt,this.configFor(pos).latencyMs);}
+        const st = this.configFor(pos).structureTrail;
+        if (
+          !historical &&
+          pos.status === 'open' &&
+          !this.exitExecution.active(pos.id) &&
+          st?.enabled &&
+          st.books.includes(this.book === 0 ? 'account' : 'shadow')
+        ) {
+          const level = this.structureFor?.(pos.symbol, pos.tf);
+          if (level) {
+            const probe = structuredClone(pos);
+            modelTrail(probe, bar, { level });
+            this.exitExecution.amend(pos, probe.sl, observedAt, this.configFor(pos).latencyMs);
+          }
         }
         continue;
       }
       const previous = pos.lastPriceBar;
       const pcfg = this.configFor(pos);
-      if(pcfg.fillSource==='tape' && this.tapeActive(symbol,observedAt,pcfg)){if(observedAt>=pos.entryAt)pos.lastPriceBar={...bar};continue;}
+      if (pcfg.fillSource === 'tape' && this.tapeActive(symbol, observedAt, pcfg)) {
+        if (observedAt >= pos.entryAt) pos.lastPriceBar = { ...bar };
+        continue;
+      }
       const slBefore = pos.sl;
-      const fills = applyLiveBar(pos, bar, pcfg, eventAt, (pcfg.trailAtrMult ?? 0) > 0 ? this.atrFor?.(pos.symbol, pos.tf) : undefined);
-      const maxHold=pos.executionPlan?.maxHoldMinutes;
-      if(!historical && pos.status==="open" && maxHold && eventAt-pos.entryAt>=maxHold*60_000)fills.push(fillExit(pos,bar.close,pos.qtyOpen,"plan_time",eventAt,pcfg,true));
+      const fills = applyLiveBar(
+        pos,
+        bar,
+        pcfg,
+        eventAt,
+        (pcfg.trailAtrMult ?? 0) > 0 ? this.atrFor?.(pos.symbol, pos.tf) : undefined,
+      );
+      const maxHold = pos.executionPlan?.maxHoldMinutes;
+      if (!historical && pos.status === 'open' && maxHold && eventAt - pos.entryAt >= maxHold * 60_000)
+        fills.push(fillExit(pos, bar.close, pos.qtyOpen, 'plan_time', eventAt, pcfg, true));
       if (fills.length) this.applyFills(pos, fills, { source: 'candle-model' });
       // decision 178: the structure stop of the last closed bar of the position's timeframe, over the trail, from the next minute on
       const st = pcfg.structureTrail;
-      if (pos.status === 'open' && st?.enabled && this.structureFor && st.books.includes(this.book === 0 ? 'account' : 'shadow')) {
+      if (
+        pos.status === 'open' &&
+        st?.enabled &&
+        this.structureFor &&
+        st.books.includes(this.book === 0 ? 'account' : 'shadow')
+      ) {
         const level = this.structureFor(pos.symbol, pos.tf);
         if (level) modelTrail(pos, bar, { level });
       }
@@ -1775,10 +4259,15 @@ export class PaperEngine extends EventEmitter {
         if (sf) this.applyFills(pos, [sf]);
       }
       if (pos.status === 'open' && pcfg.trendExit?.enabled && !historical) {
-        const f = trendExit(pos, this.trendFor?.(pos.symbol, pos.tf, pcfg.trendExit?.emaLen), bar.close, eventAt, pcfg);
+        const f = trendExit(
+          pos,
+          this.trendFor?.(pos.symbol, pos.tf, pcfg.trendExit?.emaLen),
+          bar.close,
+          eventAt,
+          pcfg,
+        );
         if (f) this.applyFills(pos, [f]);
-      }
-      else if (pos.lastPriceBar !== previous) this.persist(pos);
+      } else if (pos.lastPriceBar !== previous) this.persist(pos);
     }
     this.recordEquity(false);
   }
@@ -1789,29 +4278,60 @@ export class PaperEngine extends EventEmitter {
   // exchange made on its own (a resting stop that triggered on mark price).
 
   /** Restate the entry from the exchange fill. A fill of zero contracts voids the position: the exchange never held it. */
-  adoptEntryFill(id: number, f: { price: number | null; qty: number; fee: number | null; at?: number }): Position | undefined {
+  adoptEntryFill(
+    id: number,
+    f: { price: number | null; qty: number; fee: number | null; at?: number },
+  ): Position | undefined {
     const pos = this.open.get(id);
     if (!pos) return undefined;
-    if (!(f.qty > 0)) { this.voidPosition(id, 'exchange-unfilled'); return undefined; }
+    if (!(f.qty > 0)) {
+      this.voidPosition(id, 'exchange-unfilled');
+      return undefined;
+    }
     const entry = pos.fills[0];
-    if (pos.qtyOpen !== pos.qty) { log.error(`adoptEntryFill #${id}: position already partly exited; entry not restated`); return pos; }
-    const before=structuredClone(pos);
+    if (pos.qtyOpen !== pos.qty) {
+      log.error(`adoptEntryFill #${id}: position already partly exited; entry not restated`);
+      return pos;
+    }
+    const before = structuredClone(pos);
     const price = f.price ?? entry.price;
     const cfg = this.configFor(pos);
-    const fee = f.fee ?? (f.qty === pos.qty ? entry.fee : entry.fee * f.qty / pos.qty);
-    pos.entryPrice = price; pos.qty = f.qty; pos.qtyOpen = f.qty;
+    const fee = f.fee ?? (f.qty === pos.qty ? entry.fee : (entry.fee * f.qty) / pos.qty);
+    pos.entryPrice = price;
+    pos.qty = f.qty;
+    pos.qtyOpen = f.qty;
     pos.legs = splitLegs(f.qty, cfg.tpSplit, pos.tp.length);
     pos.fees += fee - entry.fee;
     Object.assign(entry, { price, qty: f.qty, fee, ...(f.at ? { at: f.at } : {}) });
     if (pos.sl !== null) pos.riskAmount = Math.abs(price - pos.sl) * f.qty * pos.contractValue;
-    pos.liqPrice = liquidationPrice(pos.side, price, pos.marginLeverage ?? pos.leverage ?? 0, cfg, pos.maintenanceMarginPct);
-    try {this.db.transaction(()=>{
-      this.db.run("UPDATE orders SET price=?, qty=?, fee=?, price_source='exchange' WHERE id=(SELECT id FROM orders WHERE position_id=? AND reason='entry' AND bt=? ORDER BY id ASC LIMIT 1)", price, f.qty, fee, pos.id,this.book);
-      this.persist(pos);
-    });}catch(e){Object.assign(pos,before);throw e;}
+    pos.liqPrice = liquidationPrice(
+      pos.side,
+      price,
+      pos.marginLeverage ?? pos.leverage ?? 0,
+      cfg,
+      pos.maintenanceMarginPct,
+    );
+    try {
+      this.db.transaction(() => {
+        this.db.run(
+          "UPDATE orders SET price=?, qty=?, fee=?, price_source='exchange' WHERE id=(SELECT id FROM orders WHERE position_id=? AND reason='entry' AND bt=? ORDER BY id ASC LIMIT 1)",
+          price,
+          f.qty,
+          fee,
+          pos.id,
+          this.book,
+        );
+        this.persist(pos);
+      });
+    } catch (e) {
+      Object.assign(pos, before);
+      throw e;
+    }
     this.emit('position', { type: 'updated', position: pos });
     this.recordEquity(true);
-    this.logInfo(`ENTRY RESTATED #${pos.id} ${pos.symbol}: ${f.qty} @ ${price} fee ${fee.toFixed(4)} (exchange)`);
+    this.logInfo(
+      `ENTRY RESTATED #${pos.id} ${pos.symbol}: ${f.qty} @ ${price} fee ${fee.toFixed(4)} (exchange)`,
+    );
     return pos;
   }
 
@@ -1826,7 +4346,8 @@ export class PaperEngine extends EventEmitter {
       this.db.run('DELETE FROM positions WHERE id=?', id);
       if (pos.signalId) this.db.updateSignalAction(pos.signalId, `rejected:${reason}`, null);
     });
-    this.lastPathAt.delete(id); this.peakSeen.delete(id);
+    this.lastPathAt.delete(id);
+    this.peakSeen.delete(id);
     this.emit('position', { type: 'voided', position: pos, reason });
     this.recordEquity(true);
     log.warn(`VOID #${id} ${pos.symbol} ${pos.side} x${pos.qty}: ${reason}`);
@@ -1834,14 +4355,20 @@ export class PaperEngine extends EventEmitter {
   }
 
   /** Book an exit the exchange made that the simulator has not seen (its resting stop or target filled). */
-  adoptExitFill(id: number, f: { price: number; qty: number; fee: number | null; reason: string; at: number }): Position | undefined {
+  adoptExitFill(
+    id: number,
+    f: { price: number; qty: number; fee: number | null; reason: string; at: number },
+  ): Position | undefined {
     const pos = this.open.get(id);
     if (!pos || !(f.qty > 0)) return undefined;
     const cfg = this.configFor(pos);
     const leg = Number(f.reason.match(/^tp(\d)$/)?.[1] ?? 0);
     if (leg > 0 && pos.tpHit[leg - 1] !== undefined) pos.tpHit[leg - 1] = true;
     const fill = fillExit(pos, f.price, f.qty, f.reason, f.at, cfg, false);
-    if (f.fee !== null) { pos.fees += f.fee - fill.fee; fill.fee = f.fee; }
+    if (f.fee !== null) {
+      pos.fees += f.fee - fill.fee;
+      fill.fee = f.fee;
+    }
     this.applyFills(pos, [fill], { source: 'exchange' });
     this.recordPath(pos, f.price, f.at, f.reason, `${f.qty} at ${f.price} (exchange)`);
     this.logInfo(`EXIT ADOPTED #${pos.id} ${pos.symbol} ${f.reason} ${f.qty} @ ${f.price} (exchange)`);
@@ -1849,61 +4376,122 @@ export class PaperEngine extends EventEmitter {
   }
 
   /** Restate the price and fee of a fill the simulator already booked (its last fill with this reason) from the exchange's. */
-  restateFill(id: number, reason: string, f: { price: number | null; fee: number | null }): Position | undefined {
-    const order=this.db.get<{id:number}>('SELECT id FROM orders WHERE position_id=? AND reason=? AND bt=? ORDER BY id DESC LIMIT 1',id,reason,this.book);
-    return order ? this.restateOrderFill(order.id,f) : this.position(id);
+  restateFill(
+    id: number,
+    reason: string,
+    f: { price: number | null; fee: number | null },
+  ): Position | undefined {
+    const order = this.db.get<{ id: number }>(
+      'SELECT id FROM orders WHERE position_id=? AND reason=? AND bt=? ORDER BY id DESC LIMIT 1',
+      id,
+      reason,
+      this.book,
+    );
+    return order ? this.restateOrderFill(order.id, f) : this.position(id);
   }
 
   /** Exact journal identity prevents a retry from restating a different exit with the same reason. */
-  restateOrderFill(orderId:number, f:{price:number|null;fee:number|null}, commit?:()=>unknown):Position|undefined {
-    const order=this.db.get<any>('SELECT * FROM orders WHERE id=? AND bt=?',orderId,this.book);
-    if(!order)return undefined;
+  restateOrderFill(
+    orderId: number,
+    f: { price: number | null; fee: number | null },
+    commit?: () => unknown,
+  ): Position | undefined {
+    const order = this.db.get<any>('SELECT * FROM orders WHERE id=? AND bt=?', orderId, this.book);
+    if (!order) return undefined;
     const pos = this.open.get(order.position_id) ?? this.position(order.position_id);
     if (!pos) return undefined;
-    const ids=this.db.all<{id:number}>('SELECT id FROM orders WHERE position_id=? AND bt=? ORDER BY id',pos.id,this.book);
-    const fill=pos.fills.find(x=>x.orderId===orderId) ?? pos.fills[ids.findIndex(x=>x.id===orderId)];
-    if(!fill || fill.reason!==order.reason || fill.qty!==order.qty || fill.reason==='funding')throw new Error('journal fill identity mismatch');
-    const reason=fill.reason;
-    const price = f.price ?? fill.price, fee = f.fee ?? fill.fee;
-    if(!(price>0) || !Number.isFinite(price) || !Number.isFinite(fee))throw new Error('invalid exchange cash accounting');
-    const before=structuredClone(pos);
-    try { this.db.transaction(()=>{
-      if(reason==='entry') {
-        pos.entryPrice=price;
-        if(pos.slOriginal!==null)pos.riskAmount=Math.abs(price-pos.slOriginal)*pos.qty*pos.contractValue;
-        pos.liqPrice=liquidationPrice(pos.side,price,pos.marginLeverage??pos.leverage??0,this.configFor(pos),pos.maintenanceMarginPct);
-        // Late entry prices affect every already booked exit; funding remains a separate cashflow.
-        for(const x of pos.fills.filter(x=>x.reason!=='entry' && x.reason!=='funding')) {
-          const pnl=pnlOf(pos,x.price,x.qty);pos.realizedPnl+=pnl-x.pnl;x.pnl=pnl;
+    const ids = this.db.all<{ id: number }>(
+      'SELECT id FROM orders WHERE position_id=? AND bt=? ORDER BY id',
+      pos.id,
+      this.book,
+    );
+    const fill =
+      pos.fills.find((x) => x.orderId === orderId) ?? pos.fills[ids.findIndex((x) => x.id === orderId)];
+    if (!fill || fill.reason !== order.reason || fill.qty !== order.qty || fill.reason === 'funding')
+      throw new Error('journal fill identity mismatch');
+    const reason = fill.reason;
+    const price = f.price ?? fill.price,
+      fee = f.fee ?? fill.fee;
+    if (!(price > 0) || !Number.isFinite(price) || !Number.isFinite(fee))
+      throw new Error('invalid exchange cash accounting');
+    const before = structuredClone(pos);
+    try {
+      this.db.transaction(() => {
+        if (reason === 'entry') {
+          pos.entryPrice = price;
+          if (pos.slOriginal !== null)
+            pos.riskAmount = Math.abs(price - pos.slOriginal) * pos.qty * pos.contractValue;
+          pos.liqPrice = liquidationPrice(
+            pos.side,
+            price,
+            pos.marginLeverage ?? pos.leverage ?? 0,
+            this.configFor(pos),
+            pos.maintenanceMarginPct,
+          );
+          // Late entry prices affect every already booked exit; funding remains a separate cashflow.
+          for (const x of pos.fills.filter((x) => x.reason !== 'entry' && x.reason !== 'funding')) {
+            const pnl = pnlOf(pos, x.price, x.qty);
+            pos.realizedPnl += pnl - x.pnl;
+            x.pnl = pnl;
+          }
         }
-      }
-      const pnl = reason === 'entry' ? 0 : pnlOf(pos, price, fill.qty);
-      pos.realizedPnl += pnl - fill.pnl; pos.fees += fee - fill.fee;
-      Object.assign(fill, { orderId,price,fee,pnl });
-      // Actual cash commission alone cannot prove a waiver or voucher use. Drop modeled attribution.
-      delete fill.feeGross;delete fill.feeDiscount;delete fill.feeWaived;
-      if (pos.status === 'closed' && pos.fills.at(-1) === fill) pos.exitPrice = price;
-      this.db.run("UPDATE orders SET price=?, fee=?, price_source='exchange' WHERE id=? AND bt=?", price, fee, orderId,this.book);
-      this.persist(pos);commit?.();
-    }); } catch(e) {Object.assign(pos,before);this.closedCache=null;throw e;}
-    if (pos.status === 'closed') { this.refreshClosedPosition(pos.id); this.emit('stats', this.stats()); }
-    else this.emit('position', { type: 'updated', position: pos });
+        const pnl = reason === 'entry' ? 0 : pnlOf(pos, price, fill.qty);
+        pos.realizedPnl += pnl - fill.pnl;
+        pos.fees += fee - fill.fee;
+        Object.assign(fill, { orderId, price, fee, pnl });
+        // Actual cash commission alone cannot prove a waiver or voucher use. Drop modeled attribution.
+        delete fill.feeGross;
+        delete fill.feeDiscount;
+        delete fill.feeWaived;
+        if (pos.status === 'closed' && pos.fills.at(-1) === fill) pos.exitPrice = price;
+        this.db.run(
+          "UPDATE orders SET price=?, fee=?, price_source='exchange' WHERE id=? AND bt=?",
+          price,
+          fee,
+          orderId,
+          this.book,
+        );
+        this.persist(pos);
+        commit?.();
+      });
+    } catch (e) {
+      Object.assign(pos, before);
+      this.closedCache = null;
+      throw e;
+    }
+    if (pos.status === 'closed') {
+      this.refreshClosedPosition(pos.id);
+      this.emit('stats', this.stats());
+    } else this.emit('position', { type: 'updated', position: pos });
     this.recordEquity(true);
-    this.logInfo(`FILL RESTATED #${pos.id} ${pos.symbol} ${reason}: ${fill.qty} @ ${price} fee ${fee.toFixed(4)} (exchange)`);
+    this.logInfo(
+      `FILL RESTATED #${pos.id} ${pos.symbol} ${reason}: ${fill.qty} @ ${price} fee ${fee.toFixed(4)} (exchange)`,
+    );
     return pos;
   }
 
   closeForFunding(id: number, at: number): boolean {
-    const pos=this.open.get(id); if (!pos) return false;
-    const cfg=this.configFor(pos);
-    if(this.causal(pos)){
-      const request=()=>this.requestExit(pos,'funding-avoid',pos.qtyOpen,this.mark(pos.symbol)??pos.entryPrice,at);
-      if(this.decisionActive)request();else this.commitDecision(request);
+    const pos = this.open.get(id);
+    if (!pos) return false;
+    const cfg = this.configFor(pos);
+    if (this.causal(pos)) {
+      const request = () =>
+        this.requestExit(pos, 'funding-avoid', pos.qtyOpen, this.mark(pos.symbol) ?? pos.entryPrice, at);
+      if (this.decisionActive) request();
+      else this.commitDecision(request);
       return true; // accepted; margin stays reserved until the report, while the funding re-entry block starts now
     }
-    const px=this.quotes?.executable(pos.symbol,pos.side==='long'?'sell':'buy',cfg.quoteMaxAgeMs,at);
-    if (!(px && px>0)) return false;
-    return this.applyFills(pos,[fillExit(pos,px,pos.qtyOpen,'funding-avoid',at,cfg,'quoted')],{ref:px,source:'quote'});
+    const px = this.quotes?.executable(
+      pos.symbol,
+      pos.side === 'long' ? 'sell' : 'buy',
+      cfg.quoteMaxAgeMs,
+      at,
+    );
+    if (!(px && px > 0)) return false;
+    return this.applyFills(pos, [fillExit(pos, px, pos.qtyOpen, 'funding-avoid', at, cfg, 'quoted')], {
+      ref: px,
+      source: 'quote',
+    });
   }
 
   closeManual(id: number, reason = 'manual', at = this.now()): Position | undefined {
@@ -1917,7 +4505,8 @@ export class PaperEngine extends EventEmitter {
   /** Close every open position that belongs to one scanner (used when a scanner is removed/disabled). */
   closeScanner(scannerId: string, reason = 'removed'): number {
     let n = 0;
-    for (const p of [...this.open.values()]) if (p.scannerId === scannerId && this.closeManual(p.id, reason)) n++;
+    for (const p of [...this.open.values()])
+      if (p.scannerId === scannerId && this.closeManual(p.id, reason)) n++;
     return n;
   }
 
@@ -1938,18 +4527,34 @@ export class PaperEngine extends EventEmitter {
     this.db.transaction(() => {
       this.db.run(`UPDATE positions SET bt=? WHERE bt=${this.book}`, archive);
       this.db.run(`UPDATE orders SET bt=? WHERE bt=${this.book}`, archive);
-      this.db.run('UPDATE paper_exit_intents SET status=?,last_error=?,updated_at=? WHERE book=? AND status IN (?,?)','cancelled','book reset',this.now(),this.book,'waiting','partial');
-      this.db.run("UPDATE paper_maker_orders SET status='cancelled',reason='book reset',updated_at=? WHERE book=? AND status='partial'",this.now(),this.book);
+      this.db.run(
+        'UPDATE paper_exit_intents SET status=?,last_error=?,updated_at=? WHERE book=? AND status IN (?,?)',
+        'cancelled',
+        'book reset',
+        this.now(),
+        this.book,
+        'waiting',
+        'partial',
+      );
+      this.db.run(
+        "UPDATE paper_maker_orders SET status='cancelled',reason='book reset',updated_at=? WHERE book=? AND status='partial'",
+        this.now(),
+        this.book,
+      );
       if (this.book === 0) {
         this.db.run('DELETE FROM equity');
         this.db.run("UPDATE signals SET action='reset', position_id=NULL WHERE position_id IS NOT NULL");
       }
     });
-    this.open.clear(); this.pending.clear(); this.closedCache = null;
+    this.open.clear();
+    this.pending.clear();
+    this.closedCache = null;
     this.db.kvSet(`${this.kvPrefix}.initialEquity`, this.paper.initialEquity);
     this.db.kvSet(`${this.kvPrefix}.resetAt`, this.now());
-    this.peak = this.paper.initialEquity; this.maxDd = 0;
-    this.db.kvSet('paper.peakEquity', this.peak); this.db.kvSet('paper.maxDrawdownPct', 0);
+    this.peak = this.paper.initialEquity;
+    this.maxDd = 0;
+    this.db.kvSet('paper.peakEquity', this.peak);
+    this.db.kvSet('paper.maxDrawdownPct', 0);
     this.recordEquity(true);
     this.emit('stats', this.stats());
     log.warn('paper account reset');
@@ -1963,40 +4568,72 @@ export class PaperEngine extends EventEmitter {
     const g = computeStats(closed, initial);
     const byScanner: Record<string, TradeStats & { open: number; unrealized: number }> = {};
     const bySymbol: Record<string, { trades: number; pnl: number }> = {};
-    const grouped=new Map<string,{closed:Position[];open:number;unrealized:number}>();
-    const group=(id:string)=>{
-      let row=grouped.get(id);
-      if(!row){row={closed:[],open:0,unrealized:0};grouped.set(id,row);}
+    const grouped = new Map<string, { closed: Position[]; open: number; unrealized: number }>();
+    const group = (id: string) => {
+      let row = grouped.get(id);
+      if (!row) {
+        row = { closed: [], open: 0, unrealized: 0 };
+        grouped.set(id, row);
+      }
       return row;
     };
-    for(const p of closed)group(p.scannerId).closed.push(p);
-    for(const p of this.open.values()){
-      const row=group(p.scannerId);row.open++;row.unrealized+=unrealized(p,this.marks.get(p.symbol)??p.entryPrice);
+    for (const p of closed) group(p.scannerId).closed.push(p);
+    for (const p of this.open.values()) {
+      const row = group(p.scannerId);
+      row.open++;
+      row.unrealized += unrealized(p, this.marks.get(p.symbol) ?? p.entryPrice);
     }
-    for (const [id,row] of grouped) {
+    for (const [id, row] of grouped) {
       const s = computeStats(row.closed, initial) as any;
       s.open = row.open;
       s.unrealized = row.unrealized;
       byScanner[id] = s;
     }
-    for (const p of closed) { const b = bySymbol[p.symbol] ?? (bySymbol[p.symbol] = { trades: 0, pnl: 0 }); b.trades++; b.pnl += p.realizedPnl - p.fees; }
+    for (const p of closed) {
+      const b = bySymbol[p.symbol] ?? (bySymbol[p.symbol] = { trades: 0, pnl: 0 });
+      b.trades++;
+      b.pnl += p.realizedPnl - p.fees;
+    }
     // closed = the journal (what the Trades page sums); open = every open position's banked legs, fees and mark.
     // equity = initial + closedPnl + openPnl, so no figure on the Overview can disagree with another.
     const open = [...this.open.values()];
     const closedPnl = closed.reduce((a, p) => a + p.realizedPnl - p.fees, 0);
-    const openPnl = open.reduce((a, p) => a + p.realizedPnl - p.fees + unrealized(p, this.marks.get(p.symbol) ?? p.entryPrice), 0);
+    const openPnl = open.reduce(
+      (a, p) => a + p.realizedPnl - p.fees + unrealized(p, this.marks.get(p.symbol) ?? p.entryPrice),
+      0,
+    );
     return {
-      equity: this.equity(), initialEquity: initial, closedPnl, closedFees: g.fees, openPnl, openFees: open.reduce((a, p) => a + p.fees, 0),
-      peakEquity: this.peakEquity(), drawdownPct: this.drawdownPct(), maxDrawdownPct: this.maxDrawdownPct(),
-      openPositions: this.open.size, pendingEntries: this.pending.size, trades: g.trades, wins: g.wins, losses: g.losses, winRatePct: g.winRatePct, profitFactor: fin(g.profitFactor),
-      avgR: g.avgR, expectancy: g.expectancy, byScanner: mapFin(byScanner), bySymbol,
+      equity: this.equity(),
+      initialEquity: initial,
+      closedPnl,
+      closedFees: g.fees,
+      openPnl,
+      openFees: open.reduce((a, p) => a + p.fees, 0),
+      peakEquity: this.peakEquity(),
+      drawdownPct: this.drawdownPct(),
+      maxDrawdownPct: this.maxDrawdownPct(),
+      openPositions: this.open.size,
+      pendingEntries: this.pending.size,
+      trades: g.trades,
+      wins: g.wins,
+      losses: g.losses,
+      winRatePct: g.winRatePct,
+      profitFactor: fin(g.profitFactor),
+      avgR: g.avgR,
+      expectancy: g.expectancy,
+      byScanner: mapFin(byScanner),
+      bySymbol,
     };
   }
 
   /** Closed positions grouped by scanner, so a full scanner list does not rescan the array per scanner. */
   closedByScanner(): Map<string, Position[]> {
     const m = new Map<string, Position[]>();
-    for (const p of this.closedPositions()) { const l = m.get(p.scannerId); if (l) l.push(p); else m.set(p.scannerId, [p]); }
+    for (const p of this.closedPositions()) {
+      const l = m.get(p.scannerId);
+      if (l) l.push(p);
+      else m.set(p.scannerId, [p]);
+    }
     return m;
   }
 
@@ -2012,30 +4649,43 @@ export class PaperEngine extends EventEmitter {
       const s: any = computeStats(pre.closed.get(id) ?? [], this.initialEquity);
       s.profitFactor = fin(s.profitFactor);
       s.open = pre.open.get(id) ?? 0;
-      s.pnlPct = this.initialEquity ? s.pnl / this.initialEquity * 100 : 0;
+      s.pnlPct = this.initialEquity ? (s.pnl / this.initialEquity) * 100 : 0;
       return s;
     }
-    const closed = this.closedPositions().filter(p => p.scannerId === id);
+    const closed = this.closedPositions().filter((p) => p.scannerId === id);
     const s: any = computeStats(closed, this.initialEquity);
     s.profitFactor = fin(s.profitFactor);
-    s.open = [...this.open.values()].filter(p => p.scannerId === id).length;
-    s.pnlPct = this.initialEquity ? s.pnl / this.initialEquity * 100 : 0;
+    s.open = [...this.open.values()].filter((p) => p.scannerId === id).length;
+    s.pnlPct = this.initialEquity ? (s.pnl / this.initialEquity) * 100 : 0;
     return s;
   }
 
   equityCurve(scannerId: string | null, limit = 2000) {
-    if (!scannerId) return this.db.all<any>('SELECT at, equity, realized, unrealized FROM equity WHERE scanner_id IS NULL ORDER BY at DESC LIMIT ?', limit).reverse();
+    if (!scannerId)
+      return this.db
+        .all<any>(
+          'SELECT at, equity, realized, unrealized FROM equity WHERE scanner_id IS NULL ORDER BY at DESC LIMIT ?',
+          limit,
+        )
+        .reverse();
     // per-scanner curve derived from closed trades
-    const closed = this.closedPositions().filter(p => p.scannerId === scannerId);
-    let eq = 0; const out = [{ at: closed[0]?.entryAt ?? this.now(), equity: 0, realized: 0, unrealized: 0 }];
-    for (const p of closed) { eq += p.realizedPnl - p.fees; out.push({ at: p.exitAt!, equity: eq, realized: eq, unrealized: 0 }); }
+    const closed = this.closedPositions().filter((p) => p.scannerId === scannerId);
+    let eq = 0;
+    const out = [{ at: closed[0]?.entryAt ?? this.now(), equity: 0, realized: 0, unrealized: 0 }];
+    for (const p of closed) {
+      eq += p.realizedPnl - p.fees;
+      out.push({ at: p.exitAt!, equity: eq, realized: eq, unrealized: 0 });
+    }
     return out.slice(-limit);
   }
 
   // ---- persistence ----
 
   private nextId(): number {
-    const r = this.db.run("INSERT INTO positions(status, scanner_id, scanner_name, symbol, tf, side, qty, qty_open, contract_value, entry_price, entry_at, bt) VALUES ('pending','','','','','long',0,0,0,0,0,?)", this.book);
+    const r = this.db.run(
+      "INSERT INTO positions(status, scanner_id, scanner_name, symbol, tf, side, qty, qty_open, contract_value, entry_price, entry_at, bt) VALUES ('pending','','','','','long',0,0,0,0,0,?)",
+      this.book,
+    );
     return Number(r.lastInsertRowid);
   }
 
@@ -2062,31 +4712,116 @@ export class PaperEngine extends EventEmitter {
     // the trail raises peakR itself from intra-bar highs, so the timestamp is taken from whenever the
     // magnitude last increased — the bar on which the peak was observed, not a separate estimate
     p.peakR = Math.max(p.peakR ?? -Infinity, r);
-    if ((p.peakR ?? -Infinity) > (this.peakSeen.get(p.id) ?? -Infinity)) { this.peakSeen.set(p.id, p.peakR!); p.peakAt = at; moved = true; }
-    if (r < (p.worstR ?? Infinity)) { p.worstR = r; p.worstAt = at; moved = true; }
+    if ((p.peakR ?? -Infinity) > (this.peakSeen.get(p.id) ?? -Infinity)) {
+      this.peakSeen.set(p.id, p.peakR!);
+      p.peakAt = at;
+      moved = true;
+    }
+    if (r < (p.worstR ?? Infinity)) {
+      p.worstR = r;
+      p.worstAt = at;
+      moved = true;
+    }
     // written straight away: a fill persists the position before this runs, and a closed trade is
     // never persisted again, so waiting for the next persist would lose the peak of the last bar
     if (moved) {
-      this.db.run('UPDATE positions SET peak_r=?, peak_at=?, worst_r=?, worst_at=? WHERE id=?', p.peakR ?? null, p.peakAt ?? null, p.worstR ?? null, p.worstAt ?? null, p.id);
-      if(p.status==='closed')this.refreshClosedPosition(p.id);
+      this.db.run(
+        'UPDATE positions SET peak_r=?, peak_at=?, worst_r=?, worst_at=? WHERE id=?',
+        p.peakR ?? null,
+        p.peakAt ?? null,
+        p.worstR ?? null,
+        p.worstAt ?? null,
+        p.id,
+      );
+      if (p.status === 'closed') this.refreshClosedPosition(p.id);
     }
     const last = this.lastPathAt.get(p.id) ?? 0;
     if (!event && at - last < this.pathEveryMs) return;
     this.lastPathAt.set(p.id, at);
-    this.db.run('INSERT INTO position_path(position_id, at, price, r, sl, event, note) VALUES (?,?,?,?,?,?,?)',
-      p.id, at, price, r, p.sl ?? null, event ?? null, note ?? null);
-    if (p.status !== 'open') { this.lastPathAt.delete(p.id); this.peakSeen.delete(p.id); }
+    this.db.run(
+      'INSERT INTO position_path(position_id, at, price, r, sl, event, note) VALUES (?,?,?,?,?,?,?)',
+      p.id,
+      at,
+      price,
+      r,
+      p.sl ?? null,
+      event ?? null,
+      note ?? null,
+    );
+    if (p.status !== 'open') {
+      this.lastPathAt.delete(p.id);
+      this.peakSeen.delete(p.id);
+    }
   }
 
   private persist(p: Position) {
-    if(p.policy){saveTradePolicy(this.db,p.policy);this.db.run('UPDATE positions SET policy_id=?,policy_adopted_at=? WHERE id=?',p.policy.id,p.policy.adoptedAt??null,p.id);}
+    if (p.policy) {
+      saveTradePolicy(this.db, p.policy);
+      this.db.run(
+        'UPDATE positions SET policy_id=?,policy_adopted_at=? WHERE id=?',
+        p.policy.id,
+        p.policy.adoptedAt ?? null,
+        p.id,
+      );
+    }
     this.db.run(
       `UPDATE positions SET status=?, scanner_id=?, scanner_name=?, symbol=?, tf=?, side=?, qty=?, qty_open=?, contract_value=?, entry_price=?, entry_at=?, sl=?, sl_original=?, tp=?, tp_hit=?, break_even=?,
        realized_pnl=?, fees=?, risk_amount=?, levels_source=?, exit_at=?, exit_price=?, exit_reason=?, signal_id=?, fills=?, bt=? WHERE id=?`,
-      p.status, p.scannerId, p.scannerName, p.symbol, p.tf, p.side, p.qty, p.qtyOpen, p.contractValue, p.entryPrice, p.entryAt, p.sl, p.slOriginal, JSON.stringify(p.tp), JSON.stringify(p.tpHit), p.breakEven ? 1 : 0,
-      p.realizedPnl, p.fees, p.riskAmount, p.levelsSource, p.exitAt, p.exitPrice, p.exitReason, p.signalId, JSON.stringify({ openedAt:p.openedAt, executionPlan:p.executionPlan, basket:p.basket, fills: p.fills, legs: p.legs, leverage: p.leverage, marginLeverage: p.marginLeverage, maintenanceMarginPct: p.maintenanceMarginPct, liqPrice: p.liqPrice, features: p.features, mlProb: p.mlProb, lastPriceBar: p.lastPriceBar, peakR: p.peakR, trailOff: p.trailOff, trailArmedAt: p.trailArmedAt, trailPeakR: p.trailPeakR, trailPeakAt: p.trailPeakAt }), this.book, p.id,
+      p.status,
+      p.scannerId,
+      p.scannerName,
+      p.symbol,
+      p.tf,
+      p.side,
+      p.qty,
+      p.qtyOpen,
+      p.contractValue,
+      p.entryPrice,
+      p.entryAt,
+      p.sl,
+      p.slOriginal,
+      JSON.stringify(p.tp),
+      JSON.stringify(p.tpHit),
+      p.breakEven ? 1 : 0,
+      p.realizedPnl,
+      p.fees,
+      p.riskAmount,
+      p.levelsSource,
+      p.exitAt,
+      p.exitPrice,
+      p.exitReason,
+      p.signalId,
+      JSON.stringify({
+        openedAt: p.openedAt,
+        executionPlan: p.executionPlan,
+        basket: p.basket,
+        fills: p.fills,
+        legs: p.legs,
+        leverage: p.leverage,
+        marginLeverage: p.marginLeverage,
+        maintenanceMarginPct: p.maintenanceMarginPct,
+        liqPrice: p.liqPrice,
+        features: p.features,
+        mlProb: p.mlProb,
+        lastPriceBar: p.lastPriceBar,
+        peakR: p.peakR,
+        trailOff: p.trailOff,
+        trailArmedAt: p.trailArmedAt,
+        trailPeakR: p.trailPeakR,
+        trailPeakAt: p.trailPeakAt,
+      }),
+      this.book,
+      p.id,
     );
-    this.db.run('UPDATE positions SET peak_r=?, peak_at=?, worst_r=?, worst_at=?, config_fp=COALESCE(?, config_fp) WHERE id=?', p.peakR ?? null, p.peakAt ?? null, p.worstR ?? null, p.worstAt ?? null, p.configFp ?? null, p.id);
+    this.db.run(
+      'UPDATE positions SET peak_r=?, peak_at=?, worst_r=?, worst_at=?, config_fp=COALESCE(?, config_fp) WHERE id=?',
+      p.peakR ?? null,
+      p.peakAt ?? null,
+      p.worstR ?? null,
+      p.worstAt ?? null,
+      p.configFp ?? null,
+      p.id,
+    );
   }
 
   private persistFill(p: Position, f: Fill, ctx: FillContext = {}) {
@@ -2095,33 +4830,59 @@ export class PaperEngine extends EventEmitter {
     const q = f.reason === 'funding' ? undefined : this.quotes?.markState?.(p.symbol);
     const saved = this.db.run(
       'INSERT INTO orders(at, position_id, scanner_id, symbol, side, qty, price, fee, reason, bt, ref_price, bid, ask, quote_at, price_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      f.at, p.id, p.scannerId, p.symbol, side, f.qty, f.price, f.fee, f.reason, this.book,
-      ctx.ref ?? null, q?.bestBid ?? null, q?.bestAsk ?? null, q?.quoteAt ?? null, ctx.source ?? null,
+      f.at,
+      p.id,
+      p.scannerId,
+      p.symbol,
+      side,
+      f.qty,
+      f.price,
+      f.fee,
+      f.reason,
+      this.book,
+      ctx.ref ?? null,
+      q?.bestBid ?? null,
+      q?.bestAsk ?? null,
+      q?.quoteAt ?? null,
+      ctx.source ?? null,
     );
-    f.orderId=Number(saved.lastInsertRowid);
+    f.orderId = Number(saved.lastInsertRowid);
     this.executionIntent?.(Number(saved.lastInsertRowid), orderOf(p, f));
   }
 
   private applyFills(pos: Position, fills: Fill[], context: FillContext = {}): boolean {
-    if(!this.settlingExit&&this.causal(pos)&&fills.some(f=>f.qty>0&&f.liquidity!=='maker')){
+    if (!this.settlingExit && this.causal(pos) && fills.some((f) => f.qty > 0 && f.liquidity !== 'maker')) {
       // Legacy decision helpers mutate before returning. Restore confirmed accounting,
       // then journal the intent; no fee, close event or free margin exists before a report.
-      const f=fills.find(f=>f.qty>0&&f.liquidity!=='maker')!;
-      const row=this.db.get<any>('SELECT * FROM positions WHERE id=? AND bt=?',pos.id,this.book);
-      if(!row)throw Error('missing position for exit intent');
-      const fresh=this.readPosition(row);for(const k of Object.keys(pos))delete (pos as any)[k];Object.assign(pos,fresh);this.open.set(pos.id,pos);
-      const run=()=>this.requestExit(pos,f.reason,Math.min(f.qty,pos.qtyOpen),context.ref??this.mark(pos.symbol)??f.price,this.now());
-      if(this.decisionActive)run();else this.commitDecision(run);
+      const f = fills.find((f) => f.qty > 0 && f.liquidity !== 'maker')!;
+      const row = this.db.get<any>('SELECT * FROM positions WHERE id=? AND bt=?', pos.id, this.book);
+      if (!row) throw Error('missing position for exit intent');
+      const fresh = this.readPosition(row);
+      for (const k of Object.keys(pos)) delete (pos as any)[k];
+      Object.assign(pos, fresh);
+      this.open.set(pos.id, pos);
+      const run = () =>
+        this.requestExit(
+          pos,
+          f.reason,
+          Math.min(f.qty, pos.qtyOpen),
+          context.ref ?? this.mark(pos.symbol) ?? f.price,
+          this.now(),
+        );
+      if (this.decisionActive) run();
+      else this.commitDecision(run);
       return false;
     }
     // Funding changes cash only; it must not cancel a still-resting entry remainder.
-    const exitsExposure=fills.some(f=>f.qty>0&&f.reason!=='entry'&&f.reason!=='funding');
+    const exitsExposure = fills.some((f) => f.qty > 0 && f.reason !== 'entry' && f.reason !== 'funding');
     // every fill and the position's new state commit together; the order events follow the commit
     try {
       this.db.transaction(() => {
-        const pe=this.pending.get(pos.id);
-        if(exitsExposure&&pe?.makerPartial)this.partialMaker.save(pe.id,pe,'cancelled',this.now(),'exit filled: cancel maker remainder');
-        for (const f of fills) this.persistFill(pos, f, context); this.persist(pos);
+        const pe = this.pending.get(pos.id);
+        if (exitsExposure && pe?.makerPartial)
+          this.partialMaker.save(pe.id, pe, 'cancelled', this.now(), 'exit filled: cancel maker remainder');
+        for (const f of fills) this.persistFill(pos, f, context);
+        this.persist(pos);
       });
     } catch (e: any) {
       // The write rolled back, so the database still holds the position as it was. The object the callers
@@ -2132,20 +4893,28 @@ export class PaperEngine extends EventEmitter {
         const fresh = rowToPosition(row);
         for (const k of Object.keys(pos)) delete (pos as any)[k];
         Object.assign(pos, fresh);
-        if (pos.status === 'open') this.open.set(pos.id, pos); else this.open.delete(pos.id);
+        if (pos.status === 'open') this.open.set(pos.id, pos);
+        else this.open.delete(pos.id);
       }
-      log.error(`fills for #${pos.id} ${pos.symbol} were not persisted and were undone in memory: ${e?.message ?? e}`);
-      if(this.decisionActive)throw e;
+      log.error(
+        `fills for #${pos.id} ${pos.symbol} were not persisted and were undone in memory: ${e?.message ?? e}`,
+      );
+      if (this.decisionActive) throw e;
       return false;
     }
-    if(exitsExposure&&this.pending.get(pos.id)?.makerPartial){this.pending.delete(pos.id);this.emit('pending',{type:'cancelled',id:pos.id,reason:'exit filled: cancel maker remainder'});}
+    if (exitsExposure && this.pending.get(pos.id)?.makerPartial) {
+      this.pending.delete(pos.id);
+      this.emit('pending', { type: 'cancelled', id: pos.id, reason: 'exit filled: cancel maker remainder' });
+    }
     for (const f of fills) this.emit('order', orderOf(pos, f));
     if (pos.status === 'closed') {
       this.open.delete(pos.id);
       this.refreshClosedPosition(pos.id);
       this.emit('position', { type: 'closed', position: pos });
       this.emit('trade', tradeOf(pos));
-      this.logInfo(`${this.book ? 'INCUBATOR ' : ''}CLOSE ${pos.side.toUpperCase()} ${pos.symbol} x${pos.qty} ${pos.exitReason} pnl ${(pos.realizedPnl - pos.fees).toFixed(2)} [${pos.scannerId}]`);
+      this.logInfo(
+        `${this.book ? 'INCUBATOR ' : ''}CLOSE ${pos.side.toUpperCase()} ${pos.symbol} x${pos.qty} ${pos.exitReason} pnl ${(pos.realizedPnl - pos.fees).toFixed(2)} [${pos.scannerId}]`,
+      );
       this.recordEquity(true);
       this.emit('stats', this.stats());
     } else {
@@ -2160,115 +4929,320 @@ export class PaperEngine extends EventEmitter {
     const now = this.now();
     const eq = this.equity();
     if (!force && (now - this.lastEquityPoint < 60_000 || Math.abs(eq - this.lastEquityValue) < 1e-9)) return;
-    this.lastEquityPoint = now; this.lastEquityValue = eq;
-    this.db.run('INSERT INTO equity(at, scanner_id, equity, realized, unrealized) VALUES (?,?,?,?,?)', now, null, eq, this.realizedPnl(), this.unrealizedPnl());
+    this.lastEquityPoint = now;
+    this.lastEquityValue = eq;
+    this.db.run(
+      'INSERT INTO equity(at, scanner_id, equity, realized, unrealized) VALUES (?,?,?,?,?)',
+      now,
+      null,
+      eq,
+      this.realizedPnl(),
+      this.unrealizedPnl(),
+    );
   }
 
   orders(limit = 200) {
-    const rows = this.db.all<any>(`SELECT o.id, o.at, o.position_id positionId, o.scanner_id scannerId, o.symbol, o.side, o.qty, o.price, o.fee, o.reason, o.price_source priceSource, a.state accountingState,a.confirmed_qty confirmedQty,a.expected_qty expectedQty, p.fills positionFills FROM orders o LEFT JOIN positions p ON p.id=o.position_id LEFT JOIN execution_accounting a ON a.source_order_id=o.id WHERE o.bt=${this.book} ORDER BY o.at DESC, o.id DESC LIMIT ?`, limit);
-    return rows.map(({positionFills,...o}) => ({...o, liquidity:(safe(positionFills,{fills:[]}).fills as Fill[]).find(f=>f.orderId===o.id)?.liquidity??null, pnl: o.reason === 'funding' ? (safe(positionFills, {fills:[]}).fills as Fill[]).find(f=>f.reason==='funding' && f.at===o.at)?.pnl ?? null : null}));
+    const rows = this.db.all<any>(
+      `SELECT o.id, o.at, o.position_id positionId, o.scanner_id scannerId, o.symbol, o.side, o.qty, o.price, o.fee, o.reason, o.price_source priceSource, a.state accountingState,a.confirmed_qty confirmedQty,a.expected_qty expectedQty, p.fills positionFills FROM orders o LEFT JOIN positions p ON p.id=o.position_id LEFT JOIN execution_accounting a ON a.source_order_id=o.id WHERE o.bt=${this.book} ORDER BY o.at DESC, o.id DESC LIMIT ?`,
+      limit,
+    );
+    return rows.map(({ positionFills, ...o }) => ({
+      ...o,
+      liquidity:
+        (safe(positionFills, { fills: [] }).fills as Fill[]).find((f) => f.orderId === o.id)?.liquidity ??
+        null,
+      pnl:
+        o.reason === 'funding'
+          ? ((safe(positionFills, { fills: [] }).fills as Fill[]).find(
+              (f) => f.reason === 'funding' && f.at === o.at,
+            )?.pnl ?? null)
+          : null,
+    }));
   }
 
   trades(opts: TradeFilter & { limit?: number } = {}) {
     return this.journalTrades(this.filterClosed(opts).slice(0, opts.limit ?? 200));
   }
 
-  private journalTrades(positions:Position[]) {
-    const pending=new Set(this.db.all<{id:number}>("SELECT DISTINCT position_id id FROM execution_accounting WHERE state!='complete'").map(r=>r.id));
-    return positions.map(p=>({...tradeOf(p),accountingPending:pending.has(p.id)}));
+  private journalTrades(positions: Position[]) {
+    const pending = new Set(
+      this.db
+        .all<{ id: number }>(
+          "SELECT DISTINCT position_id id FROM execution_accounting WHERE state!='complete'",
+        )
+        .map((r) => r.id),
+    );
+    return positions.map((p) => ({ ...tradeOf(p), accountingPending: pending.has(p.id) }));
   }
 
   /** Decision 190: one page of the journal, every filter applied before paging, with the count and totals of all matches. */
   tradesPage(opts: TradeFilter & { limit?: number; offset?: number } = {}) {
     const all = this.filterClosed(opts);
-    const limit = Math.max(1, Math.min(2000, opts.limit ?? 300)), offset = Math.max(0, opts.offset ?? 0);
+    const limit = Math.max(1, Math.min(2000, opts.limit ?? 300)),
+      offset = Math.max(0, opts.offset ?? 0);
     const trades = this.journalTrades(all.slice(offset, offset + limit));
-    const pending=new Set(this.db.all<{id:number}>("SELECT DISTINCT position_id id FROM execution_accounting WHERE state!='complete'").map(r=>r.id));
-    let pnl = 0, fees = 0;
-    for (const p of all) { const t = tradeOf(p); pnl += t.pnl; fees += t.fees ?? 0; }
-    return { total: all.length, offset, limit, pnl, fees, accountingPending:all.filter(p=>pending.has(p.id)).length, from: all.length ? all[all.length - 1].exitAt : null, to: all.length ? all[0].exitAt : null, trades };
+    const pending = new Set(
+      this.db
+        .all<{ id: number }>(
+          "SELECT DISTINCT position_id id FROM execution_accounting WHERE state!='complete'",
+        )
+        .map((r) => r.id),
+    );
+    let pnl = 0,
+      fees = 0;
+    for (const p of all) {
+      const t = tradeOf(p);
+      pnl += t.pnl;
+      fees += t.fees ?? 0;
+    }
+    return {
+      total: all.length,
+      offset,
+      limit,
+      pnl,
+      fees,
+      accountingPending: all.filter((p) => pending.has(p.id)).length,
+      from: all.length ? all[all.length - 1].exitAt : null,
+      to: all.length ? all[0].exitAt : null,
+      trades,
+    };
   }
 
   /** Closed positions matching the filter, newest first. */
   private filterClosed(o: TradeFilter): Position[] {
     let list = this.closedPositions();
-    if (o.scanner) list = list.filter(p => p.scannerId === o.scanner);
-    if (o.symbol) list = list.filter(p => p.symbol === o.symbol);
-    if (o.group || o.sector) list = list.filter(p => matchesClass(classOf(p.symbol), o.group, o.sector));
-    if (o.reason) list = list.filter(p => p.exitReason === o.reason);
-    if (o.tf) list = list.filter(p => p.tf === o.tf);
-    if (o.side) list = list.filter(p => p.side === o.side);
-    if (o.from) list = list.filter(p => (p.exitAt ?? 0) >= o.from!);
-    if (o.to) list = list.filter(p => (p.exitAt ?? 0) < o.to!);
+    if (o.scanner) list = list.filter((p) => p.scannerId === o.scanner);
+    if (o.symbol) list = list.filter((p) => p.symbol === o.symbol);
+    if (o.group || o.sector) list = list.filter((p) => matchesClass(classOf(p.symbol), o.group, o.sector));
+    if (o.reason) list = list.filter((p) => p.exitReason === o.reason);
+    if (o.tf) list = list.filter((p) => p.tf === o.tf);
+    if (o.side) list = list.filter((p) => p.side === o.side);
+    if (o.from) list = list.filter((p) => (p.exitAt ?? 0) >= o.from!);
+    if (o.to) list = list.filter((p) => (p.exitAt ?? 0) < o.to!);
     return list.slice().reverse();
   }
 }
 
-function fin(v: number | null): number | null { return v === null || !Number.isFinite(v) ? (v === Infinity ? 999 : null) : v; }
-function mapFin<T extends Record<string, any>>(o: T): T { for (const k of Object.keys(o)) o[k].profitFactor = fin(o[k].profitFactor); return o; }
+function fin(v: number | null): number | null {
+  return v === null || !Number.isFinite(v) ? (v === Infinity ? 999 : null) : v;
+}
+function mapFin<T extends Record<string, any>>(o: T): T {
+  for (const k of Object.keys(o)) o[k].profitFactor = fin(o[k].profitFactor);
+  return o;
+}
 
-export interface TradeFilter { scanner?: string; symbol?: string; reason?: string; tf?: string; side?: string; from?: number; to?: number; group?: string; sector?: string }
+export interface TradeFilter {
+  scanner?: string;
+  symbol?: string;
+  reason?: string;
+  tf?: string;
+  side?: string;
+  from?: number;
+  to?: number;
+  group?: string;
+  sector?: string;
+}
 
 export function rowToPosition(r: any): Position {
   const extra = safe(r.fills, { fills: [], legs: [] });
   return {
-    executionPlan:extra.executionPlan, basket:extra.basket, id: r.id, status: r.status, scannerId: r.scanner_id, scannerName: r.scanner_name, symbol: r.symbol, tf: r.tf, side: r.side, qty: r.qty, qtyOpen: r.qty_open,
-    contractValue: r.contract_value, entryPrice: r.entry_price, entryAt: r.entry_at, openedAt: extra.openedAt ?? r.entry_at, sl: r.sl, slOriginal: r.sl_original, tp: safe(r.tp, []), tpHit: safe(r.tp_hit, []),
-    legs: extra.legs ?? [], leverage: extra.leverage ?? 0, marginLeverage: extra.marginLeverage ?? extra.leverage ?? 0, maintenanceMarginPct: extra.maintenanceMarginPct ?? undefined, liqPrice: extra.liqPrice ?? null, features: extra.features, mlProb: extra.mlProb ?? null, lastPriceBar: extra.lastPriceBar, peakR: r.peak_r ?? extra.peakR ?? undefined, peakAt: r.peak_at ?? undefined, worstR: r.worst_r ?? undefined, worstAt: r.worst_at ?? undefined, trailOff: extra.trailOff, trailArmedAt: extra.trailArmedAt, trailPeakR: extra.trailPeakR, trailPeakAt: extra.trailPeakAt, breakEven: Boolean(r.break_even), realizedPnl: r.realized_pnl, fees: r.fees, riskAmount: r.risk_amount, levelsSource: r.levels_source ?? 'script',
-    exitAt: r.exit_at, exitPrice: r.exit_price, exitReason: r.exit_reason, signalId: r.signal_id, fills: extra.fills ?? [], bt: Boolean(r.bt),
+    executionPlan: extra.executionPlan,
+    basket: extra.basket,
+    id: r.id,
+    status: r.status,
+    scannerId: r.scanner_id,
+    scannerName: r.scanner_name,
+    symbol: r.symbol,
+    tf: r.tf,
+    side: r.side,
+    qty: r.qty,
+    qtyOpen: r.qty_open,
+    contractValue: r.contract_value,
+    entryPrice: r.entry_price,
+    entryAt: r.entry_at,
+    openedAt: extra.openedAt ?? r.entry_at,
+    sl: r.sl,
+    slOriginal: r.sl_original,
+    tp: safe(r.tp, []),
+    tpHit: safe(r.tp_hit, []),
+    legs: extra.legs ?? [],
+    leverage: extra.leverage ?? 0,
+    marginLeverage: extra.marginLeverage ?? extra.leverage ?? 0,
+    maintenanceMarginPct: extra.maintenanceMarginPct ?? undefined,
+    liqPrice: extra.liqPrice ?? null,
+    features: extra.features,
+    mlProb: extra.mlProb ?? null,
+    lastPriceBar: extra.lastPriceBar,
+    peakR: r.peak_r ?? extra.peakR ?? undefined,
+    peakAt: r.peak_at ?? undefined,
+    worstR: r.worst_r ?? undefined,
+    worstAt: r.worst_at ?? undefined,
+    trailOff: extra.trailOff,
+    trailArmedAt: extra.trailArmedAt,
+    trailPeakR: extra.trailPeakR,
+    trailPeakAt: extra.trailPeakAt,
+    breakEven: Boolean(r.break_even),
+    realizedPnl: r.realized_pnl,
+    fees: r.fees,
+    riskAmount: r.risk_amount,
+    levelsSource: r.levels_source ?? 'script',
+    exitAt: r.exit_at,
+    exitPrice: r.exit_price,
+    exitReason: r.exit_reason,
+    signalId: r.signal_id,
+    fills: extra.fills ?? [],
+    bt: Boolean(r.bt),
     configFp: r.config_fp ?? undefined,
   };
 }
-function safe(s: string, d: any) { try { return JSON.parse(s); } catch { return d; } }
+function safe(s: string, d: any) {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return d;
+  }
+}
 
 /**
  * `mark` is the last traded price the engine values the position at; `exchangeMark` is Delta's own
  * mark price, the reference an exchange liquidates against. They are different numbers and the UI
  * must not present one as the other.
  */
-export function positionView(p: Position, mark?: number, exchangeMark?: number | null, cfg?: PaperConfig, now = Date.now()) {
+export function positionView(
+  p: Position,
+  mark?: number,
+  exchangeMark?: number | null,
+  cfg?: PaperConfig,
+  now = Date.now(),
+) {
   const m = mark ?? p.entryPrice;
   return {
-    policyId:p.policy?.id??null,strategyId:p.policy?.strategyId??null,policyAdoptedAt:p.policy?.adoptedAt??null,
-    basket:p.basket,id: p.id, scannerId: p.scannerId, scannerName: p.scannerName, symbol: p.symbol, tf: p.tf, side: p.side, qty: p.qty, qtyOpen: p.qtyOpen, contractValue: p.contractValue,
-    entryPrice: p.entryPrice, entryAt: p.entryAt, sl: p.sl, slOriginal: p.slOriginal, tp: p.tp, tpHit: p.tpHit, breakEven: p.breakEven, markPrice: m,
+    policyId: p.policy?.id ?? null,
+    strategyId: p.policy?.strategyId ?? null,
+    policyAdoptedAt: p.policy?.adoptedAt ?? null,
+    basket: p.basket,
+    id: p.id,
+    scannerId: p.scannerId,
+    scannerName: p.scannerName,
+    symbol: p.symbol,
+    tf: p.tf,
+    side: p.side,
+    qty: p.qty,
+    qtyOpen: p.qtyOpen,
+    contractValue: p.contractValue,
+    entryPrice: p.entryPrice,
+    entryAt: p.entryAt,
+    sl: p.sl,
+    slOriginal: p.slOriginal,
+    tp: p.tp,
+    tpHit: p.tpHit,
+    breakEven: p.breakEven,
+    markPrice: m,
     // contracts allocated to each target: a zero leg can never fill, so the UI must not imply it will
-    legs: p.legs, peakR: p.peakR ?? null,
-    unrealizedPnl: unrealized(p, m), realizedPnl: p.realizedPnl, fees: p.fees, riskAmount: p.riskAmount, rMultiple: p.riskAmount ? (p.realizedPnl - p.fees + unrealized(p, m)) / p.riskAmount : null,
-    levelsSource: p.levelsSource, leverage: p.leverage, marginLeverage: p.marginLeverage, maintenanceMarginPct: p.maintenanceMarginPct ?? null, liqPrice: p.liqPrice, signalId: p.signalId, status: p.status,
-    notional: p.qtyOpen * p.contractValue * m, notionalEntry: p.qty * p.contractValue * p.entryPrice, mlProb: p.mlProb ?? null,
+    legs: p.legs,
+    peakR: p.peakR ?? null,
+    unrealizedPnl: unrealized(p, m),
+    realizedPnl: p.realizedPnl,
+    fees: p.fees,
+    riskAmount: p.riskAmount,
+    rMultiple: p.riskAmount ? (p.realizedPnl - p.fees + unrealized(p, m)) / p.riskAmount : null,
+    levelsSource: p.levelsSource,
+    leverage: p.leverage,
+    marginLeverage: p.marginLeverage,
+    maintenanceMarginPct: p.maintenanceMarginPct ?? null,
+    liqPrice: p.liqPrice,
+    signalId: p.signalId,
+    status: p.status,
+    notional: p.qtyOpen * p.contractValue * m,
+    notionalEntry: p.qty * p.contractValue * p.entryPrice,
+    mlProb: p.mlProb ?? null,
     margin: (p.marginLeverage ?? p.leverage) > 0 ? notionalOf(p) / (p.marginLeverage ?? p.leverage) : null,
     exchangeMark: exchangeMark ?? null,
-    protection: cfg ? {
-      floorAtR: cfg.floorAtR ?? 0, floorKeepR: cfg.floorKeepR ?? 0,
-      trailAfterR: cfg.trailAfterR ?? 0, trailAtrMult: cfg.trailAtrMult ?? 0,
-      trailDistanceR: cfg.trailDistanceR || 1,
-      keepPct: 100 - giveBackPct((p.trailArmedAt !== undefined ? p.trailPeakR : p.peakR) ?? 0, cfg, Math.max(0, now - ((p.trailArmedAt !== undefined ? p.trailPeakAt : p.peakAt) ?? now)) / 60_000),
-      trailGiveBackPct: cfg.trailGiveBackPct ?? 0, trailSteps: cfg.trailSteps ?? [],
-      trailStall: cfg.trailStall ?? null, peakR: (p.trailArmedAt !== undefined ? p.trailPeakR : p.peakR) ?? 0,
-    } : null,
-    funding: p.fills.filter(f => f.reason === 'funding').reduce((n,f)=>n+f.pnl,0),
-    grossTradingPnl: p.realizedPnl - p.fills.filter(f => f.reason === 'funding').reduce((n,f)=>n+f.pnl,0),
+    protection: cfg
+      ? {
+          floorAtR: cfg.floorAtR ?? 0,
+          floorKeepR: cfg.floorKeepR ?? 0,
+          trailAfterR: cfg.trailAfterR ?? 0,
+          trailAtrMult: cfg.trailAtrMult ?? 0,
+          trailDistanceR: cfg.trailDistanceR || 1,
+          keepPct:
+            100 -
+            giveBackPct(
+              (p.trailArmedAt !== undefined ? p.trailPeakR : p.peakR) ?? 0,
+              cfg,
+              Math.max(0, now - ((p.trailArmedAt !== undefined ? p.trailPeakAt : p.peakAt) ?? now)) / 60_000,
+            ),
+          trailGiveBackPct: cfg.trailGiveBackPct ?? 0,
+          trailSteps: cfg.trailSteps ?? [],
+          trailStall: cfg.trailStall ?? null,
+          peakR: (p.trailArmedAt !== undefined ? p.trailPeakR : p.peakR) ?? 0,
+        }
+      : null,
+    funding: p.fills.filter((f) => f.reason === 'funding').reduce((n, f) => n + f.pnl, 0),
+    grossTradingPnl:
+      p.realizedPnl - p.fills.filter((f) => f.reason === 'funding').reduce((n, f) => n + f.pnl, 0),
   };
 }
 
 export function tradeOf(p: Position) {
   const net = p.realizedPnl - p.fees;
   return {
-    funding: p.fills.filter(f => f.reason === 'funding').reduce((n,f)=>n+f.pnl,0), grossTradingPnl: p.realizedPnl - p.fills.filter(f => f.reason === 'funding').reduce((n,f)=>n+f.pnl,0),
-    basket:p.basket,id: p.id, positionId: p.id, scannerId: p.scannerId, scannerName: p.scannerName, symbol: p.symbol, tf: p.tf, side: p.side, qty: p.qty, entryPrice: p.entryPrice,
-    exitPrice: p.exitPrice, entryAt: p.entryAt, exitAt: p.exitAt, pnl: net, pnlPct: p.entryPrice ? net / (p.entryPrice * p.qty * p.contractValue) * 100 : 0, fees: p.fees,
-    rMultiple: rMultiple(p), exitReason: p.exitReason, levelsSource: p.levelsSource, leverage: p.leverage, mlProb: p.mlProb ?? null, features: p.features, sl: p.slOriginal, tp: p.tp, tpHit: p.tpHit, fills: p.fills, signalId: p.signalId,
-    peakR: p.peakR ?? null, worstR: p.worstR ?? null, peakAt: p.peakAt ?? null, riskAmount: p.riskAmount, configFp: p.configFp ?? null,
+    funding: p.fills.filter((f) => f.reason === 'funding').reduce((n, f) => n + f.pnl, 0),
+    grossTradingPnl:
+      p.realizedPnl - p.fills.filter((f) => f.reason === 'funding').reduce((n, f) => n + f.pnl, 0),
+    basket: p.basket,
+    id: p.id,
+    positionId: p.id,
+    scannerId: p.scannerId,
+    scannerName: p.scannerName,
+    symbol: p.symbol,
+    tf: p.tf,
+    side: p.side,
+    qty: p.qty,
+    entryPrice: p.entryPrice,
+    exitPrice: p.exitPrice,
+    entryAt: p.entryAt,
+    exitAt: p.exitAt,
+    pnl: net,
+    pnlPct: p.entryPrice ? (net / (p.entryPrice * p.qty * p.contractValue)) * 100 : 0,
+    fees: p.fees,
+    rMultiple: rMultiple(p),
+    exitReason: p.exitReason,
+    levelsSource: p.levelsSource,
+    leverage: p.leverage,
+    mlProb: p.mlProb ?? null,
+    features: p.features,
+    sl: p.slOriginal,
+    tp: p.tp,
+    tpHit: p.tpHit,
+    fills: p.fills,
+    signalId: p.signalId,
+    peakR: p.peakR ?? null,
+    worstR: p.worstR ?? null,
+    peakAt: p.peakAt ?? null,
+    riskAmount: p.riskAmount,
+    configFp: p.configFp ?? null,
   };
 }
 
 /** Order side of a fill: entries trade with the position, exits against it; a funding charge is `pay` or `receive`. */
 export function fillSide(p: Position, f: Fill): 'buy' | 'sell' | 'pay' | 'receive' {
   if (f.reason === 'funding') return f.pnl < 0 ? 'pay' : 'receive';
-  return f.reason === 'entry' ? (p.side === 'long' ? 'buy' : 'sell') : (p.side === 'long' ? 'sell' : 'buy');
+  return f.reason === 'entry' ? (p.side === 'long' ? 'buy' : 'sell') : p.side === 'long' ? 'sell' : 'buy';
 }
 
 export function orderOf(p: Position, f: Fill) {
-  return { ...(f.planEventId?{planEventId:f.planEventId}:{}),at: f.at, positionId: p.id, scannerId: p.scannerId, symbol: p.symbol, side: fillSide(p, f), qty: f.qty, price: f.price, fee: f.fee, reason: f.reason, pnl: f.pnl };
+  return {
+    ...(f.planEventId ? { planEventId: f.planEventId } : {}),
+    at: f.at,
+    positionId: p.id,
+    scannerId: p.scannerId,
+    symbol: p.symbol,
+    side: fillSide(p, f),
+    qty: f.qty,
+    price: f.price,
+    fee: f.fee,
+    reason: f.reason,
+    pnl: f.pnl,
+  };
 }

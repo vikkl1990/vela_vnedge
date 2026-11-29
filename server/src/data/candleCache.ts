@@ -20,7 +20,15 @@ import type { Bar } from './candleStore.ts';
 
 const log = logger.scoped('candlecache');
 
-export interface CandleRestLike { candles(symbol: string, resolution: string, startSec: number, endSec: number, maxBars?: number): Promise<DeltaCandle[]> }
+export interface CandleRestLike {
+  candles(
+    symbol: string,
+    resolution: string,
+    startSec: number,
+    endSec: number,
+    maxBars?: number,
+  ): Promise<DeltaCandle[]>;
+}
 
 export interface CandleCacheOptions {
   chunkBars?: number;
@@ -30,12 +38,20 @@ export interface CandleCacheOptions {
 }
 
 export interface CacheProgress {
-  symbol: string; tf: string;
+  symbol: string;
+  tf: string;
   status: 'idle' | 'fetching' | 'done' | 'error';
-  bars: number; from: number | null; to: number | null;
+  bars: number;
+  from: number | null;
+  to: number | null;
   /** Fetch progress of the current/last request. */
-  chunks: number; fetched: number; requestedFrom: number | null; requestedTo: number | null;
-  startedAt: number | null; finishedAt: number | null; error: string | null;
+  chunks: number;
+  fetched: number;
+  requestedFrom: number | null;
+  requestedTo: number | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+  error: string | null;
 }
 
 export type HistoryRange = number | { from: number; to?: number };
@@ -56,7 +72,8 @@ export class CandleCache {
   requests = 0;
 
   constructor(db: Db, rest: CandleRestLike, opts: CandleCacheOptions = {}) {
-    this.db = db; this.rest = rest;
+    this.db = db;
+    this.rest = rest;
     this.chunkBars = Math.max(100, Math.min(4000, opts.chunkBars ?? 4000));
     this.delayMs = Math.max(0, opts.delayMs ?? 250);
     this.concurrency = Math.max(1, opts.concurrency ?? 2);
@@ -67,27 +84,50 @@ export class CandleCache {
     );`);
   }
 
-  static key(symbol: string, tf: string) { return `${symbol}:${tf}`; }
+  static key(symbol: string, tf: string) {
+    return `${symbol}:${tf}`;
+  }
 
   /** Stored coverage for a series (times in ms). */
   coverage(symbol: string, tf: string): { bars: number; from: number | null; to: number | null } {
-    const r = this.db.get<{ n: number; mn: number | null; mx: number | null }>('SELECT COUNT(*) n, MIN(time) mn, MAX(time) mx FROM candles WHERE symbol=? AND tf=?', symbol, tf);
+    const r = this.db.get<{ n: number; mn: number | null; mx: number | null }>(
+      'SELECT COUNT(*) n, MIN(time) mn, MAX(time) mx FROM candles WHERE symbol=? AND tf=?',
+      symbol,
+      tf,
+    );
     return { bars: r?.n ?? 0, from: r?.mn ?? null, to: r?.mx ?? null };
   }
 
   /** Every series held in the cache with its coverage and fetch state. */
   status(): CacheProgress[] {
-    const rows = this.db.all<{ symbol: string; tf: string; n: number; mn: number; mx: number }>('SELECT symbol, tf, COUNT(*) n, MIN(time) mn, MAX(time) mx FROM candles GROUP BY symbol, tf ORDER BY symbol, tf');
+    const rows = this.db.all<{ symbol: string; tf: string; n: number; mn: number; mx: number }>(
+      'SELECT symbol, tf, COUNT(*) n, MIN(time) mn, MAX(time) mx FROM candles GROUP BY symbol, tf ORDER BY symbol, tf',
+    );
     const out = new Map<string, CacheProgress>();
-    for (const r of rows) out.set(CandleCache.key(r.symbol, r.tf), { ...this.blankProgress(r.symbol, r.tf), bars: r.n, from: r.mn, to: r.mx });
-    for (const [k, p] of this.progress) { const cov = out.get(k); out.set(k, { ...p, bars: cov?.bars ?? p.bars, from: cov?.from ?? p.from, to: cov?.to ?? p.to }); }
+    for (const r of rows)
+      out.set(CandleCache.key(r.symbol, r.tf), {
+        ...this.blankProgress(r.symbol, r.tf),
+        bars: r.n,
+        from: r.mn,
+        to: r.mx,
+      });
+    for (const [k, p] of this.progress) {
+      const cov = out.get(k);
+      out.set(k, { ...p, bars: cov?.bars ?? p.bars, from: cov?.from ?? p.from, to: cov?.to ?? p.to });
+    }
     return [...out.values()];
   }
 
   /** Bars stored for [from, to] (ms, inclusive), ascending. Serves only what is cached. */
   read(symbol: string, tf: string, from: number, to: number, limit?: number): Bar[] {
-    const rows = this.db.all<any>('SELECT time, o, h, l, c, v FROM candles WHERE symbol=? AND tf=? AND time>=? AND time<=? ORDER BY time ASC', symbol, tf, from, to);
-    const bars = rows.map(r => ({ time: r.time, open: r.o, high: r.h, low: r.l, close: r.c, volume: r.v }));
+    const rows = this.db.all<any>(
+      'SELECT time, o, h, l, c, v FROM candles WHERE symbol=? AND tf=? AND time>=? AND time<=? ORDER BY time ASC',
+      symbol,
+      tf,
+      from,
+      to,
+    );
+    const bars = rows.map((r) => ({ time: r.time, open: r.o, high: r.h, low: r.l, close: r.c, volume: r.v }));
     return limit !== undefined && bars.length > limit ? bars.slice(-limit) : bars;
   }
 
@@ -101,7 +141,8 @@ export class CandleCache {
     const tfMs = secs * 1000;
     const lastClosed = Math.floor(this.now() / tfMs) * tfMs - tfMs;
     const to = Math.min(lastClosed, typeof range === 'number' ? lastClosed : (range.to ?? lastClosed));
-    const from = typeof range === 'number' ? to - (Math.max(1, range) - 1) * tfMs : Math.floor(range.from / tfMs) * tfMs;
+    const from =
+      typeof range === 'number' ? to - (Math.max(1, range) - 1) * tfMs : Math.floor(range.from / tfMs) * tfMs;
     if (from > to) return [];
     await this.ensure(symbol, tf, from, to);
     const bars = this.read(symbol, tf, from, to);
@@ -112,18 +153,38 @@ export class CandleCache {
   ensure(symbol: string, tf: string, from: number, to: number): Promise<void> {
     const prev = this.chains.get(symbol) ?? Promise.resolve();
     const next = prev.catch(() => undefined).then(() => this.fill(symbol, tf, from, to));
-    this.chains.set(symbol, next.catch(() => undefined));
+    this.chains.set(
+      symbol,
+      next.catch(() => undefined),
+    );
     return next;
   }
 
   private blankProgress(symbol: string, tf: string): CacheProgress {
-    return { symbol, tf, status: 'idle', bars: 0, from: null, to: null, chunks: 0, fetched: 0, requestedFrom: null, requestedTo: null, startedAt: null, finishedAt: null, error: null };
+    return {
+      symbol,
+      tf,
+      status: 'idle',
+      bars: 0,
+      from: null,
+      to: null,
+      chunks: 0,
+      fetched: 0,
+      requestedFrom: null,
+      requestedTo: null,
+      startedAt: null,
+      finishedAt: null,
+      error: null,
+    };
   }
 
   private prog(symbol: string, tf: string): CacheProgress {
     const k = CandleCache.key(symbol, tf);
     let p = this.progress.get(k);
-    if (!p) { p = this.blankProgress(symbol, tf); this.progress.set(k, p); }
+    if (!p) {
+      p = this.blankProgress(symbol, tf);
+      this.progress.set(k, p);
+    }
     return p;
   }
 
@@ -141,24 +202,41 @@ export class CandleCache {
     const wanted = ranges.filter(([a, b]) => b >= a && !(floor !== undefined && b < floor));
     if (!wanted.length) return;
     const p = this.prog(symbol, tf);
-    p.status = 'fetching'; p.error = null; p.startedAt = this.now(); p.finishedAt = null; p.chunks = 0; p.fetched = 0; p.requestedFrom = from; p.requestedTo = to;
+    p.status = 'fetching';
+    p.error = null;
+    p.startedAt = this.now();
+    p.finishedAt = null;
+    p.chunks = 0;
+    p.fetched = 0;
+    p.requestedFrom = from;
+    p.requestedTo = to;
     await this.acquire();
     try {
       for (const [a, b] of wanted) await this.fetchRange(symbol, tf, Math.max(a, floor ?? -Infinity), b, p);
       p.status = 'done';
     } catch (e: any) {
-      p.status = 'error'; p.error = String(e?.message ?? e);
+      p.status = 'error';
+      p.error = String(e?.message ?? e);
       log.warn(`fetch ${symbol} ${tf} failed: ${p.error}`);
       throw e;
     } finally {
       p.finishedAt = this.now();
-      const c = this.coverage(symbol, tf); p.bars = c.bars; p.from = c.from; p.to = c.to;
+      const c = this.coverage(symbol, tf);
+      p.bars = c.bars;
+      p.from = c.from;
+      p.to = c.to;
       this.release();
     }
   }
 
   /** Page backwards from `to` to `from` (ms) in chunkBars-sized windows, storing as we go. */
-  private async fetchRange(symbol: string, tf: string, from: number, to: number, p: CacheProgress): Promise<void> {
+  private async fetchRange(
+    symbol: string,
+    tf: string,
+    from: number,
+    to: number,
+    p: CacheProgress,
+  ): Promise<void> {
     const secs = TF_SECONDS[tf];
     const tfMs = secs * 1000;
     const startSec = Math.floor(from / 1000);
@@ -171,16 +249,22 @@ export class CandleCache {
       if (chunk > 0 && this.delayMs) await sleep(this.delayMs);
       this.requests++;
       const list = await this.rest.candles(symbol, tf, chunkStart, endSec, this.chunkBars + 10);
-      chunk++; p.chunks = chunk;
-      const bars = list.filter(c => c.time * 1000 >= from && c.time * 1000 <= to && c.time <= nowSec);
-      if (bars.length) { this.store(symbol, tf, bars); p.fetched += bars.length; }
-      log.debug(`${symbol} ${tf} chunk ${chunk}: ${bars.length} bars (${new Date(chunkStart * 1000).toISOString().slice(0, 16)} → ${new Date(endSec * 1000).toISOString().slice(0, 16)})`);
+      chunk++;
+      p.chunks = chunk;
+      const bars = list.filter((c) => c.time * 1000 >= from && c.time * 1000 <= to && c.time <= nowSec);
+      if (bars.length) {
+        this.store(symbol, tf, bars);
+        p.fetched += bars.length;
+      }
+      log.debug(
+        `${symbol} ${tf} chunk ${chunk}: ${bars.length} bars (${new Date(chunkStart * 1000).toISOString().slice(0, 16)} → ${new Date(endSec * 1000).toISOString().slice(0, 16)})`,
+      );
       if (!list.length) {
         // nothing in this window: the exchange has no older data → remember the floor so it is not asked again
         this.db.kvSet(`candlecache.floor:${symbol}:${tf}`, (endSec + 1) * 1000);
         break;
       }
-      const oldest = Math.min(...list.map(c => c.time));
+      const oldest = Math.min(...list.map((c) => c.time));
       if (oldest <= chunkStart || chunkStart <= startSec) {
         if (chunkStart <= startSec) break;
         endSec = chunkStart - 1;
@@ -193,15 +277,33 @@ export class CandleCache {
   }
 
   private store(symbol: string, tf: string, list: DeltaCandle[]) {
-    const stmt = this.db.db.prepare('INSERT OR REPLACE INTO candles(symbol, tf, time, o, h, l, c, v) VALUES (?,?,?,?,?,?,?,?)');
-    this.db.transaction(() => { for (const c of list) stmt.run(symbol, tf, c.time * 1000, c.open, c.high, c.low, c.close, c.volume); });
+    const stmt = this.db.db.prepare(
+      'INSERT OR REPLACE INTO candles(symbol, tf, time, o, h, l, c, v) VALUES (?,?,?,?,?,?,?,?)',
+    );
+    this.db.transaction(() => {
+      for (const c of list) stmt.run(symbol, tf, c.time * 1000, c.open, c.high, c.low, c.close, c.volume);
+    });
   }
 
   private acquire(): Promise<void> {
-    if (this.active < this.concurrency) { this.active++; return Promise.resolve(); }
-    return new Promise(resolve => this.waiters.push(() => { this.active++; resolve(); }));
+    if (this.active < this.concurrency) {
+      this.active++;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) =>
+      this.waiters.push(() => {
+        this.active++;
+        resolve();
+      }),
+    );
   }
-  private release() { this.active--; const w = this.waiters.shift(); if (w) w(); }
+  private release() {
+    this.active--;
+    const w = this.waiters.shift();
+    if (w) w();
+  }
 }
 
-function sleep(ms: number) { return new Promise(r => setTimeout(r, ms)); }
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}

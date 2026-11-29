@@ -7,10 +7,10 @@ test('execution startup hydrates both journals before arming any live loop', () 
   const calls: string[] = [];
   const app = {
     executionLoopsStarted: false,
-    paper: {closedPositions: () => calls.push('paper')},
-    shadow: {closedPositions: () => calls.push('shadow')},
+    paper: { closedPositions: () => calls.push('paper') },
+    shadow: { closedPositions: () => calls.push('shadow') },
     executionLoops: [() => calls.push('execution')],
-    tradeMonitor: {start: () => calls.push('monitor')},
+    tradeMonitor: { start: () => calls.push('monitor') },
   };
   App.prototype.startExecutionLoops.call(app as unknown as App);
   App.prototype.startExecutionLoops.call(app as unknown as App);
@@ -21,10 +21,22 @@ test('journal load failure leaves execution unarmed and propagates startup failu
   let armed = 0;
   const app = {
     executionLoopsStarted: false,
-    paper: {closedPositions: () => []},
-    shadow: {closedPositions: () => {throw new Error('journal unavailable');}},
-    executionLoops: [() => {armed++;}],
-    tradeMonitor: {start: () => {armed++;}},
+    paper: { closedPositions: () => [] },
+    shadow: {
+      closedPositions: () => {
+        throw new Error('journal unavailable');
+      },
+    },
+    executionLoops: [
+      () => {
+        armed++;
+      },
+    ],
+    tradeMonitor: {
+      start: () => {
+        armed++;
+      },
+    },
   };
   assert.throws(() => App.prototype.startExecutionLoops.call(app as unknown as App), /journal unavailable/);
   assert.equal(app.executionLoopsStarted, false);

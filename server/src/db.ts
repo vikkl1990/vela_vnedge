@@ -4,9 +4,27 @@ import path from 'node:path';
 import { DATA_DIR } from './config.ts';
 
 export interface SignalRow {
-  id: number; at: number; barTime: number; scannerId: string; scannerName: string; symbol: string; tf: string;
-  kind: string; side: string | null; price: number | null; sl: number | null; tp: number[]; score: number | null;
-  label: string; message: string; summary: string; source: string; levelsSource: string | null; action: string; positionId: number | null; mlProb?: number | null;
+  id: number;
+  at: number;
+  barTime: number;
+  scannerId: string;
+  scannerName: string;
+  symbol: string;
+  tf: string;
+  kind: string;
+  side: string | null;
+  price: number | null;
+  sl: number | null;
+  tp: number[];
+  score: number | null;
+  label: string;
+  message: string;
+  summary: string;
+  source: string;
+  levelsSource: string | null;
+  action: string;
+  positionId: number | null;
+  mlProb?: number | null;
 }
 
 /** Columns added after the first release; SQLite has no IF NOT EXISTS for these. */
@@ -19,11 +37,21 @@ const ADDED_COLUMNS: Array<[string, string]> = [
   ['positions', 'policy_adopted_at INTEGER'],
   ['positions', 'evidence_scope TEXT'],
   ['scanner_runs', 'funnel TEXT'],
-  ['orders', 'ref_price REAL'], ['orders', 'bid REAL'], ['orders', 'ask REAL'],
-  ['orders', 'quote_at INTEGER'], ['orders', 'price_source TEXT'],
+  ['orders', 'ref_price REAL'],
+  ['orders', 'bid REAL'],
+  ['orders', 'ask REAL'],
+  ['orders', 'quote_at INTEGER'],
+  ['orders', 'price_source TEXT'],
   // how far a trade actually travelled, so a closed trade can be judged without replaying candles
-  ['positions', 'peak_r REAL'], ['positions', 'peak_at INTEGER'], ['positions', 'worst_r REAL'], ['positions', 'worst_at INTEGER'],
-  ['script_profile', 'signature TEXT'], ['script_profile', 'bars INTEGER'], ['script_profile', 'window_start INTEGER'], ['script_profile', 'window_end INTEGER'], ['script_profile', 'origin TEXT'],
+  ['positions', 'peak_r REAL'],
+  ['positions', 'peak_at INTEGER'],
+  ['positions', 'worst_r REAL'],
+  ['positions', 'worst_at INTEGER'],
+  ['script_profile', 'signature TEXT'],
+  ['script_profile', 'bars INTEGER'],
+  ['script_profile', 'window_start INTEGER'],
+  ['script_profile', 'window_end INTEGER'],
+  ['script_profile', 'origin TEXT'],
 ];
 
 const SCHEMA = `
@@ -230,7 +258,13 @@ CREATE TABLE IF NOT EXISTS position_path (
 CREATE INDEX IF NOT EXISTS idx_position_path ON position_path(position_id, at);
 `;
 
-export interface BackupResult { file: string; bytes: number; at: number; ms: number; pruned: string[] }
+export interface BackupResult {
+  file: string;
+  bytes: number;
+  at: number;
+  ms: number;
+  pruned: string[];
+}
 
 export class Db {
   readonly db: DatabaseSync;
@@ -243,24 +277,35 @@ export class Db {
   constructor(file = path.join(DATA_DIR, 'vnedge.db')) {
     this.file = file;
     if (file !== ':memory:') {
-      fs.mkdirSync(path.dirname(file), { recursive: true, mode:0o700 });
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
       // SQLite creates sidecars with the database's permissions. Protect the
       // database before enabling WAL, including CLI use outside systemd.
-      const fd=fs.openSync(file,fs.constants.O_CREAT|fs.constants.O_RDWR|fs.constants.O_NOFOLLOW,0o600);
-      try { fs.fchmodSync(fd,0o600); } finally { fs.closeSync(fd); }
+      const fd = fs.openSync(
+        file,
+        fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW,
+        0o600,
+      );
+      try {
+        fs.fchmodSync(fd, 0o600);
+      } finally {
+        fs.closeSync(fd);
+      }
     }
     this.db = new DatabaseSync(file);
     // busy_timeout: the incubator's daily job writes from its own process while the bot runs
-    this.db.exec('PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+    this.db.exec(
+      'PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;',
+    );
     this.db.exec(SCHEMA);
     // additive migrations
     const cols = this.db.prepare('PRAGMA table_info(signals)').all() as Array<{ name: string }>;
-    if (!cols.some(c => c.name === 'summary')) this.db.exec("ALTER TABLE signals ADD COLUMN summary TEXT NOT NULL DEFAULT ''");
-    if (!cols.some(c => c.name === 'ml_prob')) this.db.exec('ALTER TABLE signals ADD COLUMN ml_prob REAL');
+    if (!cols.some((c) => c.name === 'summary'))
+      this.db.exec("ALTER TABLE signals ADD COLUMN summary TEXT NOT NULL DEFAULT ''");
+    if (!cols.some((c) => c.name === 'ml_prob')) this.db.exec('ALTER TABLE signals ADD COLUMN ml_prob REAL');
     for (const [table, decl] of ADDED_COLUMNS) {
       const name = decl.split(' ')[0];
       const existing = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-      if (!existing.some(c => c.name === name)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${decl}`);
+      if (!existing.some((c) => c.name === name)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${decl}`);
     }
     // Freeze reporting membership when an order receives its cell identity. Moving a cell
     // between tracker/shadow/live must not rewrite history. Legacy membership is inferred
@@ -282,36 +327,81 @@ export class Db {
       BEGIN UPDATE positions SET evidence_scope=${scope('NEW')} WHERE id=NEW.id; END;`);
   }
 
-  run(sql: string, ...params: any[]) { try { return this.db.prepare(sql).run(...params); } catch (e) { this.noteError(e); throw e; } }
-  all<T = any>(sql: string, ...params: any[]): T[] { try { return this.db.prepare(sql).all(...params) as T[]; } catch (e) { this.noteError(e); throw e; } }
-  get<T = any>(sql: string, ...params: any[]): T | undefined { try { return this.db.prepare(sql).get(...params) as T | undefined; } catch (e) { this.noteError(e); throw e; } }
+  run(sql: string, ...params: any[]) {
+    try {
+      return this.db.prepare(sql).run(...params);
+    } catch (e) {
+      this.noteError(e);
+      throw e;
+    }
+  }
+  all<T = any>(sql: string, ...params: any[]): T[] {
+    try {
+      return this.db.prepare(sql).all(...params) as T[];
+    } catch (e) {
+      this.noteError(e);
+      throw e;
+    }
+  }
+  get<T = any>(sql: string, ...params: any[]): T | undefined {
+    try {
+      return this.db.prepare(sql).get(...params) as T | undefined;
+    } catch (e) {
+      this.noteError(e);
+      throw e;
+    }
+  }
   private transactionDepth = 0;
   private commitCallbacks: Array<Array<() => void>> = [];
-  get inTransaction(): boolean { return this.transactionDepth > 0; }
+  get inTransaction(): boolean {
+    return this.transactionDepth > 0;
+  }
   /** Observers must never see a fill that its enclosing decision can still roll back. */
   afterCommit(fn: () => void): void {
     if (this.inTransaction) this.commitCallbacks.at(-1)!.push(fn);
     else fn();
   }
   transaction<T>(fn: () => T): T {
-    const depth=this.transactionDepth++, savepoint=`nested_${depth}`;
-    const callbacks: Array<() => void> = []; this.commitCallbacks.push(callbacks);
+    const depth = this.transactionDepth++,
+      savepoint = `nested_${depth}`;
+    const callbacks: Array<() => void> = [];
+    this.commitCallbacks.push(callbacks);
     let committed = false;
     try {
       // Reserve the writer before the decision reads its snapshot. A deferred BEGIN
       // can read successfully while another process writes, then fail immediately
       // on its read-to-write upgrade despite busy_timeout. Wait here, before any
       // callback mutates engine state; never replay a callback with side effects.
-      try { this.db.exec(depth ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE'); }
-      catch(e) { this.noteError(e); throw e; }
-      try { const r=fn();this.db.exec(depth ? `RELEASE ${savepoint}` : 'COMMIT');committed=true;return r; }
-      catch(e){this.db.exec(depth ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : 'ROLLBACK');this.noteError(e);throw e;}
+      try {
+        this.db.exec(depth ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE');
+      } catch (e) {
+        this.noteError(e);
+        throw e;
+      }
+      try {
+        const r = fn();
+        this.db.exec(depth ? `RELEASE ${savepoint}` : 'COMMIT');
+        committed = true;
+        return r;
+      } catch (e) {
+        this.db.exec(depth ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : 'ROLLBACK');
+        this.noteError(e);
+        throw e;
+      }
     } finally {
-      this.transactionDepth--; this.commitCallbacks.pop();
+      this.transactionDepth--;
+      this.commitCallbacks.pop();
       if (committed) {
         if (depth) this.commitCallbacks.at(-1)!.push(...callbacks);
         // A listener failure cannot turn an already committed transaction into a retry.
-        else for (const fn of callbacks) { try { fn(); } catch (e) { this.noteError(e); } }
+        else
+          for (const fn of callbacks) {
+            try {
+              fn();
+            } catch (e) {
+              this.noteError(e);
+            }
+          }
       }
     }
   }
@@ -319,7 +409,8 @@ export class Db {
   private noteError(e: unknown) {
     const msg = String((e as any)?.message ?? e);
     if (/UNIQUE constraint/i.test(msg)) return; // expected: signal de-duplication
-    this.errors++; this.lastError = { at: Date.now(), message: msg.slice(0, 300) };
+    this.errors++;
+    this.lastError = { at: Date.now(), message: msg.slice(0, 300) };
   }
 
   // ---- maintenance (Phase 4 ops) ----
@@ -328,14 +419,25 @@ export class Db {
   sizeBytes(): number {
     if (this.file === ':memory:') return 0;
     let n = 0;
-    for (const f of [this.file, this.file + '-wal']) { try { n += fs.statSync(f).size; } catch { /* missing */ } }
+    for (const f of [this.file, this.file + '-wal']) {
+      try {
+        n += fs.statSync(f).size;
+      } catch {
+        /* missing */
+      }
+    }
     return n;
   }
 
   /** `PRAGMA quick_check`: 'ok' or the first problem reported by SQLite. */
   integrityCheck(): string {
-    try { const r = this.db.prepare('PRAGMA quick_check').get() as any; return String(r?.quick_check ?? r?.integrity_check ?? 'ok'); }
-    catch (e: any) { this.noteError(e); return String(e?.message ?? e); }
+    try {
+      const r = this.db.prepare('PRAGMA quick_check').get() as any;
+      return String(r?.quick_check ?? r?.integrity_check ?? 'ok');
+    } catch (e: any) {
+      this.noteError(e);
+      return String(e?.message ?? e);
+    }
   }
 
   /**
@@ -343,16 +445,24 @@ export class Db {
    * then deletes snapshots in `dir` older than `keepDays`. Names: `vnedge-YYYYMMDD-HHMMSS.db`.
    */
   backup(dir: string, keepDays: number, now = Date.now()): BackupResult {
-    fs.mkdirSync(dir, { recursive: true, mode:0o700 });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const stamp = new Date(now).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
     const file = path.join(dir, `vnedge-${stamp}.db`);
     const t0 = Date.now();
-    try { fs.rmSync(file, { force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(file, { force: true });
+    } catch {
+      /* ignore */
+    }
     // An empty, private destination is accepted by VACUUM INTO and prevents a
     // readable snapshot even if an operator's shell has umask 022.
-    fs.closeSync(fs.openSync(file,'wx',0o600));
-    try { this.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`); }
-    catch (e) { this.noteError(e); throw e; }
+    fs.closeSync(fs.openSync(file, 'wx', 0o600));
+    try {
+      this.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    } catch (e) {
+      this.noteError(e);
+      throw e;
+    }
     const bytes = fs.statSync(file).size;
     const pruned = Db.pruneBackups(dir, keepDays, now, file);
     return { file, bytes, at: now, ms: Date.now() - t0, pruned };
@@ -363,12 +473,23 @@ export class Db {
     const out: string[] = [];
     const cutoff = now - keepDays * 86_400_000;
     let entries: string[] = [];
-    try { entries = fs.readdirSync(dir); } catch { return out; }
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      return out;
+    }
     for (const name of entries) {
       if (!/^vnedge-\d{8}-\d{6}\.db$/.test(name)) continue;
       const full = path.join(dir, name);
       if (keep && path.resolve(full) === path.resolve(keep)) continue;
-      try { if (fs.statSync(full).mtimeMs < cutoff) { fs.rmSync(full, { force: true }); out.push(full); } } catch { /* ignore */ }
+      try {
+        if (fs.statSync(full).mtimeMs < cutoff) {
+          fs.rmSync(full, { force: true });
+          out.push(full);
+        }
+      } catch {
+        /* ignore */
+      }
     }
     return out;
   }
@@ -376,12 +497,32 @@ export class Db {
   /** List snapshots in `dir`, newest first. */
   static listBackups(dir: string): Array<{ file: string; bytes: number; at: number }> {
     let entries: string[] = [];
-    try { entries = fs.readdirSync(dir); } catch { return []; }
-    return entries.filter(n => /^vnedge-\d{8}-\d{6}\.db$/.test(n)).map(n => { const full = path.join(dir, n); const st = fs.statSync(full); return { file: full, bytes: st.size, at: st.mtimeMs }; }).sort((a, b) => b.at - a.at);
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      return [];
+    }
+    return entries
+      .filter((n) => /^vnedge-\d{8}-\d{6}\.db$/.test(n))
+      .map((n) => {
+        const full = path.join(dir, n);
+        const st = fs.statSync(full);
+        return { file: full, bytes: st.size, at: st.mtimeMs };
+      })
+      .sort((a, b) => b.at - a.at);
   }
 
-  kvGet<T = any>(k: string): T | undefined { const r = this.get<{ v: string }>('SELECT v FROM kv WHERE k = ?', k); return r ? JSON.parse(r.v) : undefined; }
-  kvSet(k: string, v: unknown) { this.run('INSERT INTO kv(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, JSON.stringify(v)); }
+  kvGet<T = any>(k: string): T | undefined {
+    const r = this.get<{ v: string }>('SELECT v FROM kv WHERE k = ?', k);
+    return r ? JSON.parse(r.v) : undefined;
+  }
+  kvSet(k: string, v: unknown) {
+    this.run(
+      'INSERT INTO kv(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
+      k,
+      JSON.stringify(v),
+    );
+  }
 
   // ---- signals ----
   insertSignal(s: Omit<SignalRow, 'id'>): number | null {
@@ -389,7 +530,25 @@ export class Db {
       const r = this.run(
         `INSERT INTO signals(at, bar_time, scanner_id, scanner_name, symbol, tf, kind, side, price, sl, tp, score, label, message, summary, source, levels_source, action, position_id)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        s.at, s.barTime, s.scannerId, s.scannerName, s.symbol, s.tf, s.kind, s.side, s.price, s.sl, JSON.stringify(s.tp), s.score, s.label, s.message, s.summary, s.source, s.levelsSource, s.action, s.positionId,
+        s.at,
+        s.barTime,
+        s.scannerId,
+        s.scannerName,
+        s.symbol,
+        s.tf,
+        s.kind,
+        s.side,
+        s.price,
+        s.sl,
+        JSON.stringify(s.tp),
+        s.score,
+        s.label,
+        s.message,
+        s.summary,
+        s.source,
+        s.levelsSource,
+        s.action,
+        s.positionId,
       );
       return Number(r.lastInsertRowid);
     } catch (e: any) {
@@ -397,37 +556,117 @@ export class Db {
       throw e;
     }
   }
-  signalExists(scannerId: string, symbol: string, tf: string, barTime: number, kind: string, side: string | null, label: string): boolean {
-    return Boolean(this.get('SELECT 1 FROM signals WHERE scanner_id=? AND symbol=? AND tf=? AND bar_time=? AND kind=? AND side IS ? AND label=?', scannerId, symbol, tf, barTime, kind, side, label));
+  signalExists(
+    scannerId: string,
+    symbol: string,
+    tf: string,
+    barTime: number,
+    kind: string,
+    side: string | null,
+    label: string,
+  ): boolean {
+    return Boolean(
+      this.get(
+        'SELECT 1 FROM signals WHERE scanner_id=? AND symbol=? AND tf=? AND bar_time=? AND kind=? AND side IS ? AND label=?',
+        scannerId,
+        symbol,
+        tf,
+        barTime,
+        kind,
+        side,
+        label,
+      ),
+    );
   }
-  updateSignalAction(id: number, action: string, positionId: number | null) { this.run('UPDATE signals SET action=?, position_id=? WHERE id=?', action, positionId, id); }
-  signals(opts: { limit?: number; scanner?: string; symbol?: string; tf?: string; positionId?: number; kind?: string; side?: string; since?: number } = {}): SignalRow[] {
-    const where: string[] = []; const params: any[] = [];
-    if (opts.scanner) { where.push('scanner_id = ?'); params.push(opts.scanner); }
-    if (opts.symbol) { where.push('symbol = ?'); params.push(opts.symbol); }
-    if (opts.tf) { where.push('tf = ?'); params.push(opts.tf); }
-    if (opts.positionId !== undefined) { where.push('position_id = ?'); params.push(opts.positionId); }
-    if (opts.kind) { where.push('kind = ?'); params.push(opts.kind); }
-    if (opts.side) { where.push('side = ?'); params.push(opts.side); }
-    if (opts.since) { where.push('at >= ?'); params.push(opts.since); }
+  updateSignalAction(id: number, action: string, positionId: number | null) {
+    this.run('UPDATE signals SET action=?, position_id=? WHERE id=?', action, positionId, id);
+  }
+  signals(
+    opts: {
+      limit?: number;
+      scanner?: string;
+      symbol?: string;
+      tf?: string;
+      positionId?: number;
+      kind?: string;
+      side?: string;
+      since?: number;
+    } = {},
+  ): SignalRow[] {
+    const where: string[] = [];
+    const params: any[] = [];
+    if (opts.scanner) {
+      where.push('scanner_id = ?');
+      params.push(opts.scanner);
+    }
+    if (opts.symbol) {
+      where.push('symbol = ?');
+      params.push(opts.symbol);
+    }
+    if (opts.tf) {
+      where.push('tf = ?');
+      params.push(opts.tf);
+    }
+    if (opts.positionId !== undefined) {
+      where.push('position_id = ?');
+      params.push(opts.positionId);
+    }
+    if (opts.kind) {
+      where.push('kind = ?');
+      params.push(opts.kind);
+    }
+    if (opts.side) {
+      where.push('side = ?');
+      params.push(opts.side);
+    }
+    if (opts.since) {
+      where.push('at >= ?');
+      params.push(opts.since);
+    }
     const sql = `SELECT * FROM signals ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY at DESC, id DESC LIMIT ?`;
     params.push(Math.min(opts.limit ?? 200, 2000));
     return this.all<any>(sql, ...params).map(rowToSignal);
   }
-  signalById(id: number): SignalRow | undefined { const r = this.get<any>('SELECT * FROM signals WHERE id=?', id); return r ? rowToSignal(r) : undefined; }
-  countSignals(scannerId: string): number { return this.get<{ n: number }>('SELECT COUNT(*) n FROM signals WHERE scanner_id=?', scannerId)?.n ?? 0; }
+  signalById(id: number): SignalRow | undefined {
+    const r = this.get<any>('SELECT * FROM signals WHERE id=?', id);
+    return r ? rowToSignal(r) : undefined;
+  }
+  countSignals(scannerId: string): number {
+    return this.get<{ n: number }>('SELECT COUNT(*) n FROM signals WHERE scanner_id=?', scannerId)?.n ?? 0;
+  }
   /** Signal counts for every scanner in one query; building the scanner list one at a time was O(n) round trips. */
   countSignalsByScanner(): Map<string, number> {
     const m = new Map<string, number>();
-    for (const r of this.all<{ scanner_id: string; n: number }>('SELECT scanner_id, COUNT(*) n FROM signals GROUP BY scanner_id')) m.set(r.scanner_id, r.n);
+    for (const r of this.all<{ scanner_id: string; n: number }>(
+      'SELECT scanner_id, COUNT(*) n FROM signals GROUP BY scanner_id',
+    ))
+      m.set(r.scanner_id, r.n);
     return m;
   }
 }
 
 export function rowToSignal(r: any): SignalRow {
   return {
-    id: r.id, at: r.at, barTime: r.bar_time, scannerId: r.scanner_id, scannerName: r.scanner_name, symbol: r.symbol, tf: r.tf, kind: r.kind, side: r.side,
-    price: r.price, sl: r.sl, tp: JSON.parse(r.tp || '[]'), score: r.score, label: r.label, message: r.message, summary: r.summary ?? '', source: r.source, levelsSource: r.levels_source,
-    action: r.action, positionId: r.position_id, mlProb: r.ml_prob ?? null,
+    id: r.id,
+    at: r.at,
+    barTime: r.bar_time,
+    scannerId: r.scanner_id,
+    scannerName: r.scanner_name,
+    symbol: r.symbol,
+    tf: r.tf,
+    kind: r.kind,
+    side: r.side,
+    price: r.price,
+    sl: r.sl,
+    tp: JSON.parse(r.tp || '[]'),
+    score: r.score,
+    label: r.label,
+    message: r.message,
+    summary: r.summary ?? '',
+    source: r.source,
+    levelsSource: r.levels_source,
+    action: r.action,
+    positionId: r.position_id,
+    mlProb: r.ml_prob ?? null,
   };
 }

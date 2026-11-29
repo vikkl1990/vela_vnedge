@@ -1,6 +1,6 @@
 /** Opt-in research semantics. An entry/opposite marker is never itself an invalidation. */
-import type {ExitType, ScanEvent} from '../scanners/extractor.ts';
-import type {Db} from '../db.ts';
+import type { ExitType, ScanEvent } from '../scanners/extractor.ts';
+import type { Db } from '../db.ts';
 
 export const SETUP_LIFECYCLE = 'confirmed-exit-v1' as const;
 
@@ -19,15 +19,35 @@ export function initSetupLifecycle(db: Db): void {
 }
 
 /** Called inside the same decision transaction as cancellations and the close request. */
-export function claimSetupExit(db: Db, input: {
-  book: number; scannerId: string; symbol: string; tf: string; at: number;
-  exitType: ExitType; side?: string; event?: SetupExitEvent;
-  positionId: number | null; pendingIds: number[];
-}): boolean {
+export function claimSetupExit(
+  db: Db,
+  input: {
+    book: number;
+    scannerId: string;
+    symbol: string;
+    tf: string;
+    at: number;
+    exitType: ExitType;
+    side?: string;
+    event?: SetupExitEvent;
+    positionId: number | null;
+    pendingIds: number[];
+  },
+): boolean {
   const key = input.event
     ? [input.event.barTime, input.event.source, input.event.label, input.exitType, input.side ?? null]
     : [input.at, input.exitType, input.side ?? null];
-  return db.run('INSERT OR IGNORE INTO paper_setup_exits VALUES(?,?,?,?,?,?,?,?)',
-    input.book, input.scannerId, input.symbol, input.tf, JSON.stringify(key), input.at,
-    input.positionId, JSON.stringify(input.pendingIds)).changes > 0;
+  return (
+    db.run(
+      'INSERT OR IGNORE INTO paper_setup_exits VALUES(?,?,?,?,?,?,?,?)',
+      input.book,
+      input.scannerId,
+      input.symbol,
+      input.tf,
+      JSON.stringify(key),
+      input.at,
+      input.positionId,
+      JSON.stringify(input.pendingIds),
+    ).changes > 0
+  );
 }

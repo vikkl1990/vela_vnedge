@@ -24,22 +24,50 @@ test('splitArgs respects strings and nesting', () => {
 
 test('parseInputs extracts name, title, type, default, bounds and options', () => {
   const d = parseInputs(SRC);
-  const by = Object.fromEntries(d.map(x => [x.name, x]));
-  assert.deepEqual(d.map(x => x.name), ['len', 'mult', 'useFilter', 'mode', 'src', 'htf', 'x', 'col', 'Inline_threshold']);
-  assert.equal(by.len.type, 'int'); assert.equal(by.len.default, 14); assert.equal(by.len.min, 1); assert.equal(by.len.max, 200); assert.equal(by.len.step, 1); assert.equal(by.len.title, 'Length'); assert.equal(by.len.tooltip, 'Lookback, bars'); assert.equal(by.len.line, 4);
-  assert.equal(by.mult.type, 'float'); assert.equal(by.mult.default, 2.5); assert.equal(by.mult.min, 0.5); assert.equal(by.mult.group, 'Risk'); assert.equal(by.mult.title, 'ATR Mult');
-  assert.equal(by.useFilter.type, 'bool'); assert.equal(by.useFilter.default, true);
-  assert.equal(by.mode.type, 'string'); assert.deepEqual(by.mode.options, ['Fast', 'Slow', 'Off']);
-  assert.equal(by.src.type, 'source'); assert.equal(by.src.default, 'close');
-  assert.equal(by.htf.type, 'timeframe'); assert.equal(by.htf.default, '60'); assert.equal(by.htf.title, 'HTF');
-  assert.equal(by.x.type, 'int'); assert.equal(by.x.default, 5);
-  assert.equal(by.col.type, 'color'); assert.equal(by.col.default, 'color.red');
-  assert.equal(by.Inline_threshold.title, 'Inline threshold'); assert.equal(by.Inline_threshold.default, 3);
+  const by = Object.fromEntries(d.map((x) => [x.name, x]));
+  assert.deepEqual(
+    d.map((x) => x.name),
+    ['len', 'mult', 'useFilter', 'mode', 'src', 'htf', 'x', 'col', 'Inline_threshold'],
+  );
+  assert.equal(by.len.type, 'int');
+  assert.equal(by.len.default, 14);
+  assert.equal(by.len.min, 1);
+  assert.equal(by.len.max, 200);
+  assert.equal(by.len.step, 1);
+  assert.equal(by.len.title, 'Length');
+  assert.equal(by.len.tooltip, 'Lookback, bars');
+  assert.equal(by.len.line, 4);
+  assert.equal(by.mult.type, 'float');
+  assert.equal(by.mult.default, 2.5);
+  assert.equal(by.mult.min, 0.5);
+  assert.equal(by.mult.group, 'Risk');
+  assert.equal(by.mult.title, 'ATR Mult');
+  assert.equal(by.useFilter.type, 'bool');
+  assert.equal(by.useFilter.default, true);
+  assert.equal(by.mode.type, 'string');
+  assert.deepEqual(by.mode.options, ['Fast', 'Slow', 'Off']);
+  assert.equal(by.src.type, 'source');
+  assert.equal(by.src.default, 'close');
+  assert.equal(by.htf.type, 'timeframe');
+  assert.equal(by.htf.default, '60');
+  assert.equal(by.htf.title, 'HTF');
+  assert.equal(by.x.type, 'int');
+  assert.equal(by.x.default, 5);
+  assert.equal(by.col.type, 'color');
+  assert.equal(by.col.default, 'color.red');
+  assert.equal(by.Inline_threshold.title, 'Inline threshold');
+  assert.equal(by.Inline_threshold.default, 3);
 });
 
 test('validateInputOverrides accepts names or titles, coerces, and rejects out-of-range/unknown values', () => {
   const d = parseInputs(SRC);
-  const ok = validateInputOverrides(d, { len: '21', 'ATR Mult': 3, useFilter: 'false', mode: 'Slow', 'Use filter': true });
+  const ok = validateInputOverrides(d, {
+    len: '21',
+    'ATR Mult': 3,
+    useFilter: 'false',
+    mode: 'Slow',
+    'Use filter': true,
+  });
   assert.deepEqual(ok.errors, []);
   assert.deepEqual(ok.values, { len: 21, mult: 3, useFilter: true, mode: 'Slow' });
   const bad = validateInputOverrides(d, { len: 500, mult: 'x', mode: 'Turbo', nope: 1, useFilter: 'yes' });

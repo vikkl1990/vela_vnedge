@@ -12,7 +12,14 @@
  */
 import type { Db } from '../db.ts';
 
-export interface HealthRow { scannerId: string; fails: number; lastAt: number; lastError: string; reason: string | null; quarantined: boolean }
+export interface HealthRow {
+  scannerId: string;
+  fails: number;
+  lastAt: number;
+  lastError: string;
+  reason: string | null;
+  quarantined: boolean;
+}
 
 /** Failures that will repeat on every run, with the reason to record. */
 const PERMANENT: Array<[RegExp, string]> = [
@@ -35,7 +42,10 @@ export class ScriptHealth {
   private db: Db;
   private threshold: number;
   private cache: Set<string> | null = null;
-  constructor(db: Db, threshold = 2) { this.db = db; this.threshold = threshold; }
+  constructor(db: Db, threshold = 2) {
+    this.db = db;
+    this.threshold = threshold;
+  }
 
   /** Timeouts per script in the trailing day; three quarantine it (decision 78). */
   private timeouts = new Map<string, number[]>();
@@ -47,14 +57,20 @@ export class ScriptHealth {
    * worker for 90 s each time and never produces a signal in time. Quarantined like a permanent failure.
    */
   recordTimeout(scannerId: string, error: string, at = Date.now()): boolean {
-    const l = (this.timeouts.get(scannerId) ?? []).filter(t => at - t < ScriptHealth.TIMEOUT_WINDOW_MS);
-    l.push(at); this.timeouts.set(scannerId, l);
+    const l = (this.timeouts.get(scannerId) ?? []).filter((t) => at - t < ScriptHealth.TIMEOUT_WINDOW_MS);
+    l.push(at);
+    this.timeouts.set(scannerId, l);
     if (l.length < ScriptHealth.TIMEOUT_STRIKES) return false;
     const cur = this.db.get<any>('SELECT quarantined FROM script_health WHERE scanner_id=?', scannerId);
     this.db.run(
       `INSERT INTO script_health(scanner_id, fails, last_at, last_error, reason, quarantined) VALUES (?,?,?,?,?,1)
        ON CONFLICT(scanner_id) DO UPDATE SET fails=excluded.fails, last_at=excluded.last_at, last_error=excluded.last_error, reason=excluded.reason, quarantined=1`,
-      scannerId, l.length, at, String(error).slice(0, 300), `timed out ${l.length}× in 24 h`);
+      scannerId,
+      l.length,
+      at,
+      String(error).slice(0, 300),
+      `timed out ${l.length}× in 24 h`,
+    );
     this.cache = null;
     return !cur?.quarantined;
   }
@@ -66,13 +82,22 @@ export class ScriptHealth {
     if (error && /^memory:/.test(error)) return this.quarantine(scannerId, error, at);
     const reason = permanentReason(error);
     if (!reason) return false;
-    const cur = this.db.get<any>('SELECT fails, quarantined FROM script_health WHERE scanner_id=?', scannerId);
+    const cur = this.db.get<any>(
+      'SELECT fails, quarantined FROM script_health WHERE scanner_id=?',
+      scannerId,
+    );
     const fails = (cur?.fails ?? 0) + 1;
     const quarantined = fails >= this.threshold ? 1 : 0;
     this.db.run(
       `INSERT INTO script_health(scanner_id, fails, last_at, last_error, reason, quarantined) VALUES (?,?,?,?,?,?)
        ON CONFLICT(scanner_id) DO UPDATE SET fails=excluded.fails, last_at=excluded.last_at, last_error=excluded.last_error, reason=excluded.reason, quarantined=excluded.quarantined`,
-      scannerId, fails, at, String(error).slice(0, 300), reason, quarantined);
+      scannerId,
+      fails,
+      at,
+      String(error).slice(0, 300),
+      reason,
+      quarantined,
+    );
     this.cache = null;
     return !cur?.quarantined && quarantined === 1;
   }
@@ -83,7 +108,12 @@ export class ScriptHealth {
     this.db.run(
       `INSERT INTO script_health(scanner_id, fails, last_at, last_error, reason, quarantined) VALUES (?,?,?,?,?,1)
        ON CONFLICT(scanner_id) DO UPDATE SET last_at=excluded.last_at, last_error=excluded.last_error, reason=excluded.reason, quarantined=1`,
-      scannerId, cur?.fails ?? 0, at, reason.slice(0, 300), reason.slice(0, 120));
+      scannerId,
+      cur?.fails ?? 0,
+      at,
+      reason.slice(0, 300),
+      reason.slice(0, 120),
+    );
     this.cache = null;
     return !cur?.quarantined;
   }
@@ -91,22 +121,49 @@ export class ScriptHealth {
   /** A run that worked clears the record: the script is healthy whatever happened before. */
   clear(scannerId: string): void {
     // a failure record clears; a verdict the runtime established (repaints, repeated timeouts) survives a run that happened to work
-    if (this.db.run("DELETE FROM script_health WHERE scanner_id=? AND NOT (reason LIKE 'repaints%' OR reason LIKE 'timed out%' OR reason LIKE 'memory:%')", scannerId).changes) this.cache = null;
+    if (
+      this.db.run(
+        "DELETE FROM script_health WHERE scanner_id=? AND NOT (reason LIKE 'repaints%' OR reason LIKE 'timed out%' OR reason LIKE 'memory:%')",
+        scannerId,
+      ).changes
+    )
+      this.cache = null;
   }
 
   quarantined(): Set<string> {
-    return this.cache ??= new Set(this.db.all<{ scanner_id: string }>('SELECT scanner_id FROM script_health WHERE quarantined=1').map(r => r.scanner_id));
+    return (this.cache ??= new Set(
+      this.db
+        .all<{ scanner_id: string }>('SELECT scanner_id FROM script_health WHERE quarantined=1')
+        .map((r) => r.scanner_id),
+    ));
   }
-  isQuarantined(scannerId: string): boolean { return this.quarantined().has(scannerId); }
+  isQuarantined(scannerId: string): boolean {
+    return this.quarantined().has(scannerId);
+  }
   /** This script's failure record, or null when it has never failed permanently. */
   row(scannerId: string): HealthRow | null {
     const r = this.db.get<any>('SELECT * FROM script_health WHERE scanner_id=?', scannerId);
-    return r ? { scannerId: r.scanner_id, fails: r.fails, lastAt: r.last_at, lastError: r.last_error, reason: r.reason ?? null, quarantined: Boolean(r.quarantined) } : null;
+    return r
+      ? {
+          scannerId: r.scanner_id,
+          fails: r.fails,
+          lastAt: r.last_at,
+          lastError: r.last_error,
+          reason: r.reason ?? null,
+          quarantined: Boolean(r.quarantined),
+        }
+      : null;
   }
 
   list(): HealthRow[] {
-    return this.db.all<any>('SELECT * FROM script_health ORDER BY quarantined DESC, fails DESC')
-      .map(r => ({ scannerId: r.scanner_id, fails: r.fails, lastAt: r.last_at, lastError: r.last_error, reason: r.reason, quarantined: !!r.quarantined }));
+    return this.db.all<any>('SELECT * FROM script_health ORDER BY quarantined DESC, fails DESC').map((r) => ({
+      scannerId: r.scanner_id,
+      fails: r.fails,
+      lastAt: r.last_at,
+      lastError: r.last_error,
+      reason: r.reason,
+      quarantined: !!r.quarantined,
+    }));
   }
   /**
    * Quarantines that a runtime change can lift (decision 108): a timeout, a hang, a runtime gap, a memory
@@ -114,15 +171,23 @@ export class ScriptHealth {
    * the same way tomorrow. A script already retried once stays where it is.
    */
   static retryable(reason: string | null | undefined): boolean {
-    return !!reason && !/\(retried /.test(reason) && /timed out|never finishes|runtime gap|^memory:/i.test(reason);
+    return (
+      !!reason && !/\(retried /.test(reason) && /timed out|never finishes|runtime gap|^memory:/i.test(reason)
+    );
   }
   /** Quarantined scripts whose verdict is retryable and at least `minAgeMs` old, oldest first. */
   dueForRetry(minAgeMs: number, now = Date.now()): HealthRow[] {
-    return this.list().filter(r => r.quarantined && ScriptHealth.retryable(r.reason) && now - r.lastAt >= minAgeMs).sort((a, b) => a.lastAt - b.lastAt);
+    return this.list()
+      .filter((r) => r.quarantined && ScriptHealth.retryable(r.reason) && now - r.lastAt >= minAgeMs)
+      .sort((a, b) => a.lastAt - b.lastAt);
   }
   /** The retry failed again: the verdict is marked so no night retries it twice. */
   markRetried(scannerId: string, at = Date.now()): void {
-    this.db.run("UPDATE script_health SET reason = substr(reason, 1, 100) || ' (retried ' || ? || ')' WHERE scanner_id=? AND quarantined=1 AND reason NOT LIKE '%(retried %'", new Date(at).toISOString().slice(0, 10), scannerId);
+    this.db.run(
+      "UPDATE script_health SET reason = substr(reason, 1, 100) || ' (retried ' || ? || ')' WHERE scanner_id=? AND quarantined=1 AND reason NOT LIKE '%(retried %'",
+      new Date(at).toISOString().slice(0, 10),
+      scannerId,
+    );
     this.cache = null;
   }
   /** Release one script whatever the verdict was: the operator has looked and decided. */

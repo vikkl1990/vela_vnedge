@@ -12,10 +12,12 @@ export function paperPositionViews(a: App) {
     ...entryOrigin(row?.fills, row?.receipt),
   });
   return {
-    one(p: Position) { return view(p, a.db.get<Row>(`${select} AND p.id=?`, p.id)); },
+    one(p: Position) {
+      return view(p, a.db.get<Row>(`${select} AND p.id=?`, p.id));
+    },
     all() {
-      const rows = new Map(a.db.all<Row>(`${select} AND p.status='open'`).map(row => [row.id, row]));
-      return a.paper.openPositions().map(p => view(p, rows.get(p.id)));
+      const rows = new Map(a.db.all<Row>(`${select} AND p.status='open'`).map((row) => [row.id, row]));
+      return a.paper.openPositions().map((p) => view(p, rows.get(p.id)));
     },
   };
 }

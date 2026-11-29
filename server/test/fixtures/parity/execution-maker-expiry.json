@@ -1,0 +1,487 @@
+{
+  "sha256": "71204cfdc4f2dc8171e9d46169cf59c680f1ef1d79ca95dba4494f3db3108a3d",
+  "value": {
+    "config": {
+      "alerts": {
+        "dailySummaryHourUtc": 0,
+        "drawdownPct": 10,
+        "maxPerHour": 30,
+        "onTrade": false,
+        "repeatMinutes": 60,
+        "telegram": {
+          "botToken": "",
+          "chatId": ""
+        }
+      },
+      "autoTune": {
+        "enabled": false,
+        "intervalHours": 6,
+        "minProfitFactor": 1.2,
+        "minTrades": 30,
+        "oos": {
+          "enabled": false,
+          "minPositiveWeeks": 2,
+          "minProfitFactor": 1.1,
+          "minTrades": 10
+        },
+        "tuneTimeframes": false
+      },
+      "execution": {
+        "allowProduction": false,
+        "bracket": true,
+        "confirmSec": 15,
+        "mode": "paper",
+        "reconcileSec": 60,
+        "sweepSec": 10
+      },
+      "historyBars": 1000,
+      "incubator": {
+        "admit": {
+          "cohortMarkets": {
+            "1h": 8,
+            "4h": 12,
+            "default": 5
+          },
+          "minCohortMarkets": 3,
+          "reserve": [
+            {
+              "markets": [
+                "BTCUSD",
+                "ETHUSD",
+                "SOLUSD",
+                "XRPUSD"
+              ],
+              "slots": 80,
+              "tfs": [
+                "4h"
+              ]
+            },
+            {
+              "slots": 200,
+              "tfs": [
+                "4h"
+              ]
+            }
+          ],
+          "rotation": {
+            "cooldownDays": 3,
+            "enabled": false,
+            "idleDaysByTf": {
+              "15m": 7,
+              "1h": 14,
+              "4h": 28
+            },
+            "maxPerDay": 12
+          }
+        },
+        "agents": {
+          "budgetMinutes": 15,
+          "enabled": false,
+          "marketsPerJob": 3,
+          "maxJobsPerDay": 24,
+          "refreshDays": 7,
+          "scannersPerJob": 4
+        },
+        "cooldownDays": 30,
+        "demote": {
+          "costStarvedDays": 14,
+          "costStarvedRefusals": 5,
+          "marketOutDays": 3,
+          "maxPfR": 0.9,
+          "minTrades": 30,
+          "silentDays": 14,
+          "silentDaysByTf": {
+            "1h": 30,
+            "4h": 60
+          },
+          "window": 50
+        },
+        "enabled": true,
+        "gate": {
+          "failPfR": 1,
+          "maxDays": 45,
+          "maxDaysByTf": {
+            "1h": 60,
+            "4h": 90
+          },
+          "maxOverlapPct": 50,
+          "minAvgR": 0.1,
+          "minDays": 14,
+          "minDaysByTf": {},
+          "minMarketTrades": 3,
+          "minPfR": 1.2,
+          "minPositiveMarketsPct": 50,
+          "minPositiveWeeksPct": 60,
+          "minT": 2,
+          "minTrades": 30,
+          "minTradesByTf": {},
+          "minTurnoverUsd": 5000000,
+          "minWeeks": 3,
+          "multipleTesting": {
+            "alpha": 0.05,
+            "enabled": false
+          },
+          "pool": "cohort",
+          "staleDays": 21,
+          "staleDaysByTf": {
+            "1h": 30,
+            "4h": 45
+          }
+        },
+        "maxContractRiskShare": 0.5,
+        "maxShadow": 100,
+        "minTurnoverUsd": 1000000,
+        "mirror": {
+          "enabled": false,
+          "minNetR": 0,
+          "minTrades": 5,
+          "minTurnoverUsd": 2000000
+        },
+        "promote": {
+          "auto": false,
+          "countLimitsEnabled": true,
+          "maxFleet": 20,
+          "maxPerMarket": 2,
+          "maxPerScanner": 6,
+          "maxPerWeek": 2,
+          "reviewMinutes": 15
+        },
+        "screen": {
+          "bars": 4000,
+          "holdoutShare": 0.3,
+          "minHoldoutTrades": 8,
+          "minProfitFactor": 1.2,
+          "minTrades": 20,
+          "minWindowsUp": 5,
+          "quietFilterTfs": [
+            "5m",
+            "15m"
+          ],
+          "requireBothHalves": true,
+          "requireHoldout": true,
+          "retryPerNight": 20,
+          "slices": 7,
+          "stressBps": 10
+        },
+        "tf": "15m",
+        "tfs": [
+          "15m",
+          "1h",
+          "4h"
+        ],
+        "universeTop": 40
+      },
+      "ml": {
+        "minProb": 0,
+        "useAsScore": false
+      },
+      "ops": {
+        "backupHourUtc": 2,
+        "backupKeepDays": 14,
+        "diskLowMb": 500,
+        "driftWarnMs": 2000,
+        "logMaxBytes": 10485760,
+        "logMaxFiles": 5,
+        "queueDepthAlert": 200,
+        "shutdownTimeoutMs": 20000
+      },
+      "paper": {
+        "allowReversal": true,
+        "breakEvenAfterTp1": true,
+        "depthUsdPerBp": 0,
+        "exitBySymbol": {},
+        "fallbackAtrSl": 1.5,
+        "fallbackRR": [
+          1,
+          2,
+          3
+        ],
+        "feeRatePct": 0.05,
+        "feeTaxPct": 18,
+        "fillSource": "tape",
+        "floorAtR": 0,
+        "floorKeepR": 0,
+        "fundingCharges": true,
+        "fundingGuard": {
+          "enabled": false,
+          "leadMinutes": 5,
+          "maxAgeSec": 120,
+          "scalpMaxR": 0.1,
+          "swingMaxR": 0.2
+        },
+        "initialEquity": 1000,
+        "latencyMs": 0,
+        "limitEntry": {
+          "atr": 0.2,
+          "bars": 2,
+          "books": [
+            "account"
+          ],
+          "enabled": true,
+          "tfs": [
+            "1h"
+          ]
+        },
+        "limitFill": "through",
+        "liquidation": false,
+        "maintenanceMarginPct": 0.5,
+        "makerFeeRatePct": 0.02,
+        "marginLeverage": {
+          "base": 5,
+          "lookback": 30,
+          "minTrades": 5,
+          "strong": 20,
+          "strongAboveR": 0.05,
+          "weak": 5,
+          "weakBelowR": -0.05
+        },
+        "marginPerTrade": 150,
+        "maxLeverage": 10,
+        "maxOpenPositions": 20,
+        "maxSignalAgeSec": 300,
+        "maxStopLossPct": 2,
+        "minLeverage": 5,
+        "minRiskFeeRatio": 0,
+        "minSizeShare": 0,
+        "quotedSlippageBps": 0,
+        "quoteMaxAgeMs": 10000,
+        "requireQuote": false,
+        "reversalMinR": 0,
+        "riskPerTradePct": 1,
+        "scalperOffer": {
+          "enabled": false,
+          "excluded": [
+            "PAXGUSD",
+            "SLVONUSD",
+            "XAUTUSD"
+          ],
+          "majors": [
+            "BTCUSD",
+            "ETHUSD"
+          ],
+          "majorsMinutes": 30,
+          "othersMinutes": 15
+        },
+        "scriptDisasterStopAtr": 3,
+        "scriptExitTrailFrom": 1792503000000,
+        "sizingMode": "risk",
+        "skipScriptStops": false,
+        "slippageBps": 0,
+        "staleBars": 0,
+        "staleMinR": 0,
+        "structureTrail": {
+          "books": [
+            "shadow"
+          ],
+          "enabled": false,
+          "incrPct": 100,
+          "pivot": 14
+        },
+        "tapeFallbackMs": 5000,
+        "tpSplit": [
+          0.4,
+          0.3,
+          0.3
+        ],
+        "trailAfterR": 0,
+        "trailAtrMult": 0,
+        "trailDistanceR": 1,
+        "trailGiveBackPct": 0,
+        "trailStall": {
+          "factor": 1,
+          "minutes": 0
+        },
+        "trailSteps": [],
+        "trendExit": {
+          "emaLen": 20,
+          "enabled": false,
+          "minR": 1
+        },
+        "trendGate": {
+          "emaLen": 50,
+          "enabled": false,
+          "mode": "follow",
+          "tf": ""
+        },
+        "useSpread": false
+      },
+      "risk": {
+        "burstWindowSec": 120,
+        "closeAllOnKill": false,
+        "cooldownAfterLosses": 0,
+        "cooldownMinutes": 120,
+        "corrBars": 20,
+        "ddFrom": "capital",
+        "ddScale": [
+          {
+            "ddPct": 0,
+            "leverageMult": 0.5
+          }
+        ],
+        "enabled": true,
+        "marketGate": {
+          "cryptoOnly": true,
+          "enabled": false,
+          "exempt": [],
+          "freshDepth": false,
+          "lookbackDays": 14,
+          "maxBookCostPct": 0.25,
+          "minAtrFeeMult": 4,
+          "minPf": 1,
+          "minTrades": 5,
+          "minTurnoverUsd": 250000,
+          "probeNotionalUsd": 750,
+          "refreshMinutes": 60,
+          "tf": "15m"
+        },
+        "maxBetaExposurePct": 0,
+        "maxDailyLossPct": 15,
+        "maxPositionsPerSymbol": 2,
+        "maxPositionsTotal": 1,
+        "maxWeeklyLossPct": 30,
+        "perScannerDailyLossPct": 0,
+        "perScannerMaxPositions": 4,
+        "reentryCooldownMinutes": 60,
+        "regime": {
+          "enabled": false,
+          "exempt": [],
+          "minAtrPct": 0.3,
+          "noWeekend": true
+        }
+      },
+      "scanners": {},
+      "symbols": [
+        "BTCUSD",
+        "ETHUSD"
+      ],
+      "timeframes": [
+        "15m"
+      ],
+      "universe": {
+        "exclude": [],
+        "mode": "list",
+        "top": 20
+      },
+      "validation": {
+        "consensus": {
+          "enabled": false,
+          "minScanners": 2,
+          "windowBars": 1
+        },
+        "history": {
+          "backtestBars": 0,
+          "chunkBars": 4000,
+          "days": 60,
+          "delayMs": 250,
+          "enabled": true
+        },
+        "shadow": {
+          "enabled": true,
+          "minProb": 0.55
+        },
+        "walkForward": {
+          "autoRun": false,
+          "days": 60,
+          "stepDays": 1,
+          "testDays": 3,
+          "trainDays": 10
+        }
+      }
+    },
+    "events": [
+      {
+        "at": 1793620800000,
+        "context": {
+          "atr": 1,
+          "exitMode": "both",
+          "market": {
+            "contractValue": 1,
+            "tickSize": 0.01
+          },
+          "refPrice": 100,
+          "scannerId": "s",
+          "scannerName": "s",
+          "signalId": null,
+          "symbol": "BTCUSD",
+          "tf": "1h"
+        },
+        "event": {
+          "barIndex": 0,
+          "barTime": 1793617200000,
+          "kind": "entry",
+          "label": "long",
+          "message": "",
+          "price": 100,
+          "side": "long",
+          "sl": 99,
+          "source": "alert",
+          "tp": [
+            101,
+            102,
+            103
+          ]
+        },
+        "kind": "entry",
+        "sequence": 1
+      },
+      {
+        "at": 1793620800001,
+        "kind": "restart",
+        "sequence": 2
+      },
+      {
+        "at": 1793620800002,
+        "exchangeAt": 1793620800002,
+        "kind": "trade",
+        "price": 101,
+        "qty": 1000,
+        "sequence": 3,
+        "symbol": "BTCUSD"
+      },
+      {
+        "at": 1793631600000,
+        "bar": {
+          "close": 100,
+          "high": 101,
+          "low": 100,
+          "open": 100,
+          "time": 1793628000000,
+          "volume": 1
+        },
+        "kind": "bar",
+        "sequence": 4,
+        "symbol": "BTCUSD"
+      }
+    ],
+    "result": {
+      "decisions": [
+        {
+          "action": "pending",
+          "at": 1793620800000,
+          "positionId": 1,
+          "reason": "resting limit at 99.8, 0.2 ATR back, for 2 1h bars",
+          "sequence": 1
+        }
+      ],
+      "finalEquity": 1000,
+      "manifest": {
+        "dataId": "synthetic-execution-v1",
+        "limitations": [
+          "Accepted-input execution replay; scanner extraction is covered separately by the App fixture. No historical exchange queue reconstruction."
+        ],
+        "policyInput": "phase1-owned-fixture-v1",
+        "sources": {
+          "other": "owned-source-v1",
+          "s": "owned-source-v1"
+        },
+        "version": 1
+      },
+      "open": [],
+      "orders": [],
+      "pending": [],
+      "realized": 0,
+      "trades": []
+    }
+  },
+  "version": 1
+}

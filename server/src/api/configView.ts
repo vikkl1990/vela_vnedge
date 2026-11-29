@@ -12,9 +12,14 @@ export function configPatch(body: Partial<AppConfig>, current: AppConfig): Parti
   const patch = structuredClone(body);
   const telegram = patch?.alerts?.telegram;
   if (telegram) {
-    if ((telegram.botToken !== undefined && telegram.botToken !== '') ||
-        (telegram.chatId !== undefined && telegram.chatId !== current.alerts.telegram.chatId)) {
-      throw Object.assign(new Error('Manage Telegram credentials and chat pairing in Settings → Telegram alerts'), { status: 400 });
+    if (
+      (telegram.botToken !== undefined && telegram.botToken !== '') ||
+      (telegram.chatId !== undefined && telegram.chatId !== current.alerts.telegram.chatId)
+    ) {
+      throw Object.assign(
+        new Error('Manage Telegram credentials and chat pairing in Settings → Telegram alerts'),
+        { status: 400 },
+      );
     }
     // Empty/redacted round trips must not erase a server-side legacy credential.
     delete (telegram as Partial<typeof telegram>).botToken;

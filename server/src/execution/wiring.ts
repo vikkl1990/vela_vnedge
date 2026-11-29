@@ -1,14 +1,14 @@
 import { FundingJournal } from './fundingJournal.ts';
 import { MonitorRuntime } from '../research/monitorRuntime.ts';
-import {FocusedReplay,EXIT_STUDY_SYMBOLS} from '../research/focusedReplay.ts';
+import { FocusedReplay, EXIT_STUDY_SYMBOLS } from '../research/focusedReplay.ts';
 import path from 'node:path';
-import {PaperExitPump} from './paperExitPump.ts';
-import {ExecutionTiming} from './executionTiming.ts';
+import { PaperExitPump } from './paperExitPump.ts';
+import { ExecutionTiming } from './executionTiming.ts';
 import { AccountAudit } from './accountAudit.ts';
 import { AccountObserver } from '../connections/observer.ts';
 import { DepthRecorder } from './depthRecorder.ts';
 import { OrderFlowStore, FLOW_SETTLE_MS } from '../orderflow/store.ts';
-import { TF_SECONDS,DATA_DIR } from '../config.ts';
+import { TF_SECONDS, DATA_DIR } from '../config.ts';
 import { fundingAssessment } from '../paper/fundingGuard.ts';
 import { depthFill } from '../paper/entryExecution.ts';
 /**
@@ -18,7 +18,7 @@ import { depthFill } from '../paper/entryExecution.ts';
  */
 import { TradingStatus } from '../delta/tradingStatus.ts';
 import { toMs, isExecutableTrade } from '../delta/ws.ts';
-import {tradeRefusal} from './tradeFreshness.ts';
+import { tradeRefusal } from './tradeFreshness.ts';
 import type { App } from '../app.ts';
 import type { WsFunding, WsMark, WsTrade } from '../delta/ws.ts';
 import { logger } from '../log.ts';
@@ -27,50 +27,100 @@ const log = logger.scoped('realtime');
 const TICK_MS = 5000;
 
 /** Coalesce refreshes, retaining one fresh pass after a reconnect or maintenance recovery. */
-export function wireTradingStatus(app: Pick<App, 'feed' | 'rest' | 'executionLoops'>, status: TradingStatus): () => void {
-  let running = false, requested = false, fresh = false, stopped = false;
+export function wireTradingStatus(
+  app: Pick<App, 'feed' | 'rest' | 'executionLoops'>,
+  status: TradingStatus,
+): () => void {
+  let running = false,
+    requested = false,
+    fresh = false,
+    stopped = false;
   const refresh = async (recovery = false) => {
     if (stopped) return;
-    requested = true; fresh ||= recovery;
+    requested = true;
+    fresh ||= recovery;
     if (running) return;
     running = true;
     try {
       do {
         requested = false;
-        const forceFresh = fresh; fresh = false;
-        const generation = status.generation, at = Date.now();
+        const forceFresh = fresh;
+        fresh = false;
+        const generation = status.generation,
+          at = Date.now();
         try {
           const products = await (forceFresh ? app.rest.revalidateProducts() : app.rest.products(true));
-          if (!stopped) for (const p of products.values()) status.product(p.symbol, p.trading_status ?? 'unknown', at, generation);
-        } catch (e: any) { log.warn(`exchange product-status refresh failed: ${e?.message ?? e}`); }
+          if (!stopped)
+            for (const p of products.values())
+              status.product(p.symbol, p.trading_status ?? 'unknown', at, generation);
+        } catch (e: any) {
+          log.warn(`exchange product-status refresh failed: ${e?.message ?? e}`);
+        }
       } while (requested && !stopped);
-    } finally { running = false; }
+    } finally {
+      running = false;
+    }
   };
   const connection = ({ connected }: { connected: boolean }) => {
     status.connection(connected);
-    if (connected) void refresh(true); else requested = false;
+    if (connected) void refresh(true);
+    else requested = false;
   };
   const system = (m: any) => {
-    if (status.systemUpdate(String(m.status ?? ''), toMs(m.timestamp ?? m.ts), Date.now(), String(m.event ?? ''))) void refresh(true);
+    if (
+      status.systemUpdate(
+        String(m.status ?? ''),
+        toMs(m.timestamp ?? m.ts),
+        Date.now(),
+        String(m.event ?? ''),
+      )
+    )
+      void refresh(true);
     log.info(`exchange system status ${m.status} (${m.event ?? 'update'})`);
   };
-  const product = (m: any) => status.product(String(m.product?.symbol ?? ''), String(m.product?.trading_status ?? ''), toMs(m.timestamp ?? m.ts));
-  app.feed.on('status', connection); app.feed.on('system_status', system); app.feed.on('product_updates', product);
-  const stopTimer = deferLoop(app, () => { if (app.feed.connected) void refresh(); }, 60_000);
+  const product = (m: any) =>
+    status.product(
+      String(m.product?.symbol ?? ''),
+      String(m.product?.trading_status ?? ''),
+      toMs(m.timestamp ?? m.ts),
+    );
+  app.feed.on('status', connection);
+  app.feed.on('system_status', system);
+  app.feed.on('product_updates', product);
+  const stopTimer = deferLoop(
+    app,
+    () => {
+      if (app.feed.connected) void refresh();
+    },
+    60_000,
+  );
   return () => {
-    stopped = true; stopTimer();
-    app.feed.off('status', connection); app.feed.off('system_status', system); app.feed.off('product_updates', product);
+    stopped = true;
+    stopTimer();
+    app.feed.off('status', connection);
+    app.feed.off('system_status', system);
+    app.feed.off('product_updates', product);
   };
 }
 
 /** Register a timer that does not run until {@link App.startExecutionLoops}. */
-export function deferLoop(app: { executionLoops?: Array<() => ReturnType<typeof setInterval>> }, fn: () => void, ms: number): () => void {
+export function deferLoop(
+  app: { executionLoops?: Array<() => ReturnType<typeof setInterval>> },
+  fn: () => void,
+  ms: number,
+): () => void {
   let timer: ReturnType<typeof setInterval> | null = null;
   (app.executionLoops ??= []).push(() => {
-    if (!timer) { timer = setInterval(fn, ms); timer.unref?.(); }
+    if (!timer) {
+      timer = setInterval(fn, ms);
+      timer.unref?.();
+    }
     return timer;
   });
-  return () => { if (timer) clearInterval(timer); timer = null; };
+  return () => {
+    if (timer) clearInterval(timer);
+    timer = null;
+  };
 }
 
 /** Attach feed listeners in the constructor. Periodic work starts only from {@link App.start}. */
@@ -78,167 +128,392 @@ export function wireRealtime(app: App): void {
   // The incubator's shadow book gets exactly the same market data as the live book, so its evidence
   // describes the same fills, liquidation and funding a promoted pair would see.
   const books = [app.paper, app.shadow];
-  let schedulerTask:Promise<void>|null=null, schedulerStopped=false;
-  const timing=app.executionTiming=new ExecutionTiming(app.db);
-  for(const b of books)b.causalExits=app.config.get().execution.mode==='paper';
+  let schedulerTask: Promise<void> | null = null,
+    schedulerStopped = false;
+  const timing = (app.executionTiming = new ExecutionTiming(app.db));
+  for (const b of books) b.causalExits = app.config.get().execution.mode === 'paper';
   // Freeze the deployable quantity at entry; shadow's research purse must not
   // consume fictitious millions of dollars of depth or change size at exit.
-  app.shadow.exitQuantity=(p,market)=>app.paper.previewDepthQuantity({scannerId:p.scannerId,symbol:p.symbol,tf:p.tf,price:p.entryPrice,sl:p.slOriginal!,at:p.entryAt,market,maker:p.fills[0]?.liquidity==='maker'});
-  const exitPump=new PaperExitPump({
-    pending:()=>books.flatMap(b=>b.pendingExits()).sort((a,b)=>a.ready_at-b.ready_at||a.id-b.id),
-    paperExposure:()=>app.paper.openPositions().length>0,
-    cached:(symbol,readyAt,at)=>{
-      const book=app.depthRecorder?.bookAt(symbol,at,1000);
-      if(!book||book.receivedAt<readyAt)return null;
+  app.shadow.exitQuantity = (p, market) =>
+    app.paper.previewDepthQuantity({
+      scannerId: p.scannerId,
+      symbol: p.symbol,
+      tf: p.tf,
+      price: p.entryPrice,
+      sl: p.slOriginal!,
+      at: p.entryAt,
+      market,
+      maker: p.fills[0]?.liquidity === 'maker',
+    });
+  const exitPump = new PaperExitPump({
+    pending: () =>
+      books.flatMap((b) => b.pendingExits()).sort((a, b) => a.ready_at - b.ready_at || a.id - b.id),
+    paperExposure: () => app.paper.openPositions().length > 0,
+    cached: (symbol, readyAt, at) => {
+      const book = app.depthRecorder?.bookAt(symbol, at, 1000);
+      if (!book || book.receivedAt < readyAt) return null;
       return book;
     },
-    observe:event=>{timing.record(event);if(event.kind==='loop-delay')app.replayArchive?.record('*','processing_gap',event,event.at,'exit-pump');},
-    fetch:async(symbol,readyAt)=>{
-      const book=await readPaperExitBook(app,symbol,readyAt);
+    observe: (event) => {
+      timing.record(event);
+      if (event.kind === 'loop-delay')
+        app.replayArchive?.record('*', 'processing_gap', event, event.at, 'exit-pump');
+    },
+    fetch: async (symbol, readyAt) => {
+      const book = await readPaperExitBook(app, symbol, readyAt);
       return book;
     },
-    apply:(symbol,book,at)=>{
+    apply: (symbol, book, at) => {
       // Retain exactly the observation offered to settlement; no extra fetch or backdating.
-      if(book)app.replayArchive?.record(symbol,'exit_depth',book,at,'paper-exit-depth');
-      for(const b of books)b.settleExits(symbol,book,at);
-    }
+      if (book) app.replayArchive?.record(symbol, 'exit_depth', book, at, 'paper-exit-depth');
+      for (const b of books) b.settleExits(symbol, book, at);
+    },
   });
   const stopExit = deferLoop(app, () => exitPump.tick(), 100);
-  const flow = app.orderFlow = new OrderFlowStore(app.db);
+  const flow = (app.orderFlow = new OrderFlowStore(app.db));
   app.feed.subscribe('all_trades', flow.symbols);
-  app.pool.footprintLoader = async job => {
+  app.pool.footprintLoader = async (job) => {
     const end = (job.bars.at(-1)?.time ?? 0) + (TF_SECONDS[job.tf] ?? 900) * 1000;
     const wait = end + FLOW_SETTLE_MS - Date.now();
     // Wait outside the workers only for a just-closed bar. Historical runs never wait;
     // malformed future jobs cannot reserve a worker or an unbounded timer.
-    if (wait > 0 && wait <= FLOW_SETTLE_MS) await new Promise(resolve => setTimeout(resolve, wait));
+    if (wait > 0 && wait <= FLOW_SETTLE_MS) await new Promise((resolve) => setTimeout(resolve, wait));
     flow.flush();
     return flow.minutes(job.symbol, job.bars[0]?.time ?? 0, end);
   };
-  const funding = app.fundingJournal = new FundingJournal(app.db);
-  const audit = app.accountAudit = new AccountAudit(app.db);
+  const funding = (app.fundingJournal = new FundingJournal(app.db));
+  const audit = (app.accountAudit = new AccountAudit(app.db));
   app.accountObserver = new AccountObserver(app.db, app.deltaConnection);
-  const depth = app.depthRecorder = new DepthRecorder(app.db, undefined, symbol => {
-    app.feed.unsubscribe('ob_updates', [symbol]); app.feed.subscribe('ob_updates', [symbol]);
-  });
+  const depth = (app.depthRecorder = new DepthRecorder(app.db, undefined, (symbol) => {
+    app.feed.unsubscribe('ob_updates', [symbol]);
+    app.feed.subscribe('ob_updates', [symbol]);
+  }));
   depth.disconnect();
-  const replay=app.replayArchive=new FocusedReplay({dir:path.join(DATA_DIR,'replay')});
-  depth.setCapture((symbol,kind,payload,at)=>{
-    if(symbol==='SOLUSD')replay.record(symbol,kind,payload,at,'maker-execution-depth');
+  const replay = (app.replayArchive = new FocusedReplay({ dir: path.join(DATA_DIR, 'replay') }));
+  depth.setCapture((symbol, kind, payload, at) => {
+    if (symbol === 'SOLUSD') replay.record(symbol, kind, payload, at, 'maker-execution-depth');
   });
-  app.tradeMonitor=new MonitorRuntime(app,app.advisoryFeedFactory);
-  app.tradeMonitor.depth.recorder.setCapture((symbol,kind,payload,at)=>{
-    replay.record(symbol,kind,payload,at,'advisory-depth');
-    if((kind==='snapshot'||kind==='update')&&app.shadow.needsMakerBook(symbol,at,'tick-depth-v2'))app.shadow.observeMakerBook(symbol,app.tradeMonitor.depth.recorder.bookAt(symbol,at,1000),at,'tick-depth-v2');
+  app.tradeMonitor = new MonitorRuntime(app, app.advisoryFeedFactory);
+  app.tradeMonitor.depth.recorder.setCapture((symbol, kind, payload, at) => {
+    replay.record(symbol, kind, payload, at, 'advisory-depth');
+    if ((kind === 'snapshot' || kind === 'update') && app.shadow.needsMakerBook(symbol, at, 'tick-depth-v2'))
+      app.shadow.observeMakerBook(
+        symbol,
+        app.tradeMonitor.depth.recorder.bookAt(symbol, at, 1000),
+        at,
+        'tick-depth-v2',
+      );
   });
-  for(const b of books)b.makerFillBook=(symbol,at,model)=>model==='tick-depth-v2'&&b===app.shadow
-    ?app.tradeMonitor.depth.recorder.bookAt(symbol,at,1000):depth.bookAt(symbol,at,1000);
-  app.feed.on('depth', (m:unknown) => {
-    const at=Date.now();depth.onDepth(m,at);
-    const packet=m as {sy?:string;symbol?:string}|null;
-    const symbol=String(packet?.sy??packet?.symbol??'');
+  for (const b of books)
+    b.makerFillBook = (symbol, at, model) =>
+      model === 'tick-depth-v2' && b === app.shadow
+        ? app.tradeMonitor.depth.recorder.bookAt(symbol, at, 1000)
+        : depth.bookAt(symbol, at, 1000);
+  app.feed.on('depth', (m: unknown) => {
+    const at = Date.now();
+    depth.onDepth(m, at);
+    const packet = m as { sy?: string; symbol?: string } | null;
+    const symbol = String(packet?.sy ?? packet?.symbol ?? '');
     // Only opted-in shadow makers consume these observations; account rules are untouched.
-    if(symbol==='SOLUSD')app.shadow.observeMakerBook(symbol,depth.bookAt(symbol,at,1000),at,'tick-depth-v1');
+    if (symbol === 'SOLUSD')
+      app.shadow.observeMakerBook(symbol, depth.bookAt(symbol, at, 1000), at, 'tick-depth-v1');
   });
-  let auditing=false, staging=false;
-  const stopAudit = deferLoop(app, () => {
-    if (auditing || !app.executor) return;
-    auditing=true;
-    void audit.sync(app.executor.transport).catch(e=>log.warn(`account history audit: ${e.message}`)).finally(()=>{auditing=false;});
-  }, 60_000);
-  const stopHistory = deferLoop(app, () => {
-    if(staging)return; staging=true;
-    void funding.stageHistory(app.rest).catch(e=>log.warn(`funding history audit: ${e.message}`)).finally(()=>{staging=false;});
-    // Periodic snapshots keep the bounded diagnostic ring replayable after pruning.
-    app.feed.unsubscribe('ob_updates',depth.symbols); app.feed.subscribe('ob_updates',depth.symbols);
-  }, 600_000);
-  const stopDepth = deferLoop(app, () => {
-    app.ml.recoverClosedSamples();
+  let auditing = false,
+    staging = false;
+  const stopAudit = deferLoop(
+    app,
+    () => {
+      if (auditing || !app.executor) return;
+      auditing = true;
+      void audit
+        .sync(app.executor.transport)
+        .catch((e) => log.warn(`account history audit: ${e.message}`))
+        .finally(() => {
+          auditing = false;
+        });
+    },
+    60_000,
+  );
+  const stopHistory = deferLoop(
+    app,
+    () => {
+      if (staging) return;
+      staging = true;
+      void funding
+        .stageHistory(app.rest)
+        .catch((e) => log.warn(`funding history audit: ${e.message}`))
+        .finally(() => {
+          staging = false;
+        });
+      // Periodic snapshots keep the bounded diagnostic ring replayable after pruning.
+      app.feed.unsubscribe('ob_updates', depth.symbols);
+      app.feed.subscribe('ob_updates', depth.symbols);
+    },
+    600_000,
+  );
+  const stopDepth = deferLoop(
+    app,
+    () => {
+      app.ml.recoverClosedSamples();
+      timing.flush();
+      try {
+        depth.flush();
+      } catch (e: any) {
+        log.warn(`depth audit: ${e.message}`);
+      }
+      try {
+        flow.flush();
+      } catch (e: any) {
+        log.warn(`order flow: ${e.message}`);
+      }
+      void replay.flush();
+    },
+    5000,
+  );
+  app.stopExecutionAudit = async () => {
+    schedulerStopped = true;
+    app.tradeMonitor.stop();
+    exitPump.stop();
+    stopExit();
+    app.accountObserver.stop();
+    stopStatus();
+    for (const stop of [stopAudit, stopHistory, stopDepth, stopScheduler]) stop();
+    await schedulerTask;
+    depth.disconnect();
+    try {
+      depth.flush();
+      flow.connection(false);
+    } catch (e: any) {
+      log.warn(`audit shutdown flush: ${e.message}`);
+    }
     timing.flush();
-    try{depth.flush();}catch(e:any){log.warn(`depth audit: ${e.message}`);}
-    try{flow.flush();}catch(e:any){log.warn(`order flow: ${e.message}`);}
-    void replay.flush();
-  }, 5000);
-  app.stopExecutionAudit=async()=>{schedulerStopped=true;app.tradeMonitor.stop();exitPump.stop();stopExit();app.accountObserver.stop();stopStatus();for(const stop of [stopAudit,stopHistory,stopDepth,stopScheduler])stop();await schedulerTask;depth.disconnect();try{depth.flush();flow.connection(false);}catch(e:any){log.warn(`audit shutdown flush: ${e.message}`);}timing.flush();await replay.close();};
+    await replay.close();
+  };
   const status = app.exchangeStatus ?? new TradingStatus();
   const stopStatus = wireTradingStatus(app, status);
   for (const b of books) b.entryBlock = (symbol, at) => app.runtime?.entryBlock ?? status.block(symbol, at);
-  app.db.run('CREATE TABLE IF NOT EXISTS funding_guard_blocks (symbol TEXT PRIMARY KEY, until_at INTEGER NOT NULL)');
-  for (const b of books) b.fundingEntryBlock = (symbol,side,tf,notional,risk,at) => {
-    if (!app.config.get().paper.fundingGuard?.enabled) return null;
-    if ((app.db.get<{until_at:number}>('SELECT until_at FROM funding_guard_blocks WHERE symbol=?',symbol)?.until_at??0)>at) return 'funding guard: awaiting settlement after protective exit';
-    const a=fundingAssessment(app.marks.funding(symbol),app.config.get().paper,side,tf,notional,risk,at);
-    return a.trigger?`funding guard: next payment ${a.costR!.toFixed(3)}R exceeds ${a.limitR}R budget`:null;
-  };
-  app.feed.on('status', ({ connected }: { connected: boolean }) => { try { flow.connection(connected); app.tradeMonitor.intrabarFlow.connection(connected); } catch(e:any) { log.warn(`order flow connection: ${e.message}`); } if (!connected) { replay.record('*','gap',{reason:'execution feed disconnected; trades/marks/funding unavailable'},Date.now(),'execution-feed');depth.disconnect(); app.marks.invalidateQuotes(); } });
-  app.feed.on('quote', q => {replay.record(q.symbol,'quote',q,Date.now(),'execution-feed');app.marks.onWsQuote(q);});
-  app.feed.on('quoteGap', ({ symbols, at }: { symbols: string[]; at?:number }) => {
-    for(const symbol of symbols)replay.record(symbol,'quote_gap',{reason:'L1 unavailable; cached quote invalidated'},at??Date.now(),'execution-feed');
+  app.db.run(
+    'CREATE TABLE IF NOT EXISTS funding_guard_blocks (symbol TEXT PRIMARY KEY, until_at INTEGER NOT NULL)',
+  );
+  for (const b of books)
+    b.fundingEntryBlock = (symbol, side, tf, notional, risk, at) => {
+      if (!app.config.get().paper.fundingGuard?.enabled) return null;
+      if (
+        (app.db.get<{ until_at: number }>('SELECT until_at FROM funding_guard_blocks WHERE symbol=?', symbol)
+          ?.until_at ?? 0) > at
+      )
+        return 'funding guard: awaiting settlement after protective exit';
+      const a = fundingAssessment(
+        app.marks.funding(symbol),
+        app.config.get().paper,
+        side,
+        tf,
+        notional,
+        risk,
+        at,
+      );
+      return a.trigger
+        ? `funding guard: next payment ${a.costR!.toFixed(3)}R exceeds ${a.limitR}R budget`
+        : null;
+    };
+  app.feed.on('status', ({ connected }: { connected: boolean }) => {
+    try {
+      flow.connection(connected);
+      app.tradeMonitor.intrabarFlow.connection(connected);
+    } catch (e: any) {
+      log.warn(`order flow connection: ${e.message}`);
+    }
+    if (!connected) {
+      replay.record(
+        '*',
+        'gap',
+        { reason: 'execution feed disconnected; trades/marks/funding unavailable' },
+        Date.now(),
+        'execution-feed',
+      );
+      depth.disconnect();
+      app.marks.invalidateQuotes();
+    }
+  });
+  app.feed.on('quote', (q) => {
+    replay.record(q.symbol, 'quote', q, Date.now(), 'execution-feed');
+    app.marks.onWsQuote(q);
+  });
+  app.feed.on('quoteGap', ({ symbols, at }: { symbols: string[]; at?: number }) => {
+    for (const symbol of symbols)
+      replay.record(
+        symbol,
+        'quote_gap',
+        { reason: 'L1 unavailable; cached quote invalidated' },
+        at ?? Date.now(),
+        'execution-feed',
+      );
     app.marks.invalidateQuotes(symbols);
   });
   // Depth observation is deliberately asynchronous and labelled post-entry; it never changes an entry.
-  const queue: Array<{ id: number; symbol: string; side: 'long' | 'short'; qty: number; entryAt: number }> = [];
+  const queue: Array<{ id: number; symbol: string; side: 'long' | 'short'; qty: number; entryAt: number }> =
+    [];
   let busy = 0;
   const drain = () => {
     while (busy < 2 && queue.length) {
-      const p = queue.shift()!; busy++;
+      const p = queue.shift()!;
+      busy++;
       void (async () => {
         try {
-          const book = await app.rest.orderbook(p.symbol, 25), at = Date.now();
+          const book = await app.rest.orderbook(p.symbol, 25),
+            at = Date.now();
           const d = depthFill(p.side === 'long' ? book.sell : book.buy, p.qty, p.side);
-          app.db.run('UPDATE entry_execution SET depth_state=?,depth_at=?,depth_lag_ms=?,depth_vwap=?,depth_impact_bps=?,depth_coverage=? WHERE position_id=?',d.coverage>=1?'complete':'incomplete',at,at-p.entryAt,d.vwap,d.impactBps,d.coverage,p.id);
-        } catch (e: any) { app.db.run('UPDATE entry_execution SET depth_state=?,depth_error=? WHERE position_id=?','error',String(e?.message??e).slice(0,200),p.id); }
-        finally { busy--; drain(); }
-      })().catch(e => log.warn(`entry depth audit failed: ${e?.message??e}`));
+          app.db.run(
+            'UPDATE entry_execution SET depth_state=?,depth_at=?,depth_lag_ms=?,depth_vwap=?,depth_impact_bps=?,depth_coverage=? WHERE position_id=?',
+            d.coverage >= 1 ? 'complete' : 'incomplete',
+            at,
+            at - p.entryAt,
+            d.vwap,
+            d.impactBps,
+            d.coverage,
+            p.id,
+          );
+        } catch (e: any) {
+          app.db.run(
+            'UPDATE entry_execution SET depth_state=?,depth_error=? WHERE position_id=?',
+            'error',
+            String(e?.message ?? e).slice(0, 200),
+            p.id,
+          );
+        } finally {
+          busy--;
+          drain();
+        }
+      })().catch((e) => log.warn(`entry depth audit failed: ${e?.message ?? e}`));
     }
   };
-  for (const engine of books) engine.on('position', (e: any) => {
-    if(e.type==='closed')app.tradeMonitor.captureClosed(e.position,engine.book);
-    if (e.type !== 'opened') return;
-    if(engine.book===0)syncExecutionDepth(app);
-    app.tradeMonitor.captureEntry(e.position,engine.book);
-    if (queue.length >= 100) { app.db.run('UPDATE entry_execution SET depth_state=? WHERE position_id=?','skipped queue full',e.position.id); return; }
-    const p = e.position;
-    queue.push({ id: p.id, symbol: p.symbol, side: p.side, qty: p.qty, entryAt: p.entryAt }); drain();
-  });
-  for (const b of books) b.quotes = app.marks;   // spread-crossing fills (paper.useSpread)
-  // decision 190: the audit sees each print before the books do, so the print that fills a limit is counted as its through
-  app.feed.on('trade', (t: WsTrade) => { depth.onTrade(t);
-    const receivedAt = Date.now();
-    replay.record(t.symbol,'trade',t,receivedAt,'execution-feed');
-    if (isExecutableTrade(t, receivedAt)) { app.tapeAudit.onTrade(t); for (const b of books) b.onTrade(t.symbol, t.price, t.qty, t.timeMs, receivedAt, t.id); }
-    else replay.record(t.symbol,'trade_rejected',{reason:tradeRefusal(t,receivedAt),eventAt:t.timeMs,ageMs:receivedAt-t.timeMs},receivedAt,'execution-feed');
-    try { flow.onTrade(t); app.tradeMonitor.intrabarFlow.onTrade(t,receivedAt); } catch(e:any) { log.warn(`order flow print: ${e.message}`); }
-  });
-  app.feed.on('mark', (m: WsMark) => { replay.record(m.symbol,'mark',m,Date.now(),'execution-feed');funding.mark(m); app.marks.onWsMark(m); for (const b of books) b.onMarkPrice(m.symbol, m.markPrice, m.timeMs); });
-  app.feed.on('funding', (f: WsFunding) => { replay.record(f.symbol,'funding',f,Date.now(),'execution-feed');funding.observe(f); app.marks.onWsFunding(f); });
-  const stopScheduler = deferLoop(app, () => {
-    if(schedulerStopped||schedulerTask)return;
-    schedulerTask=(async()=>{try {
-      await funding.settleCooperatively(Date.now(),(...args)=>{app.shadow.reconcileFunding(...args);},
-       {stopped:()=>schedulerStopped,priority:(...args)=>{app.paper.reconcileFunding(...args);}});
-      if(schedulerStopped)return;
-      const now = Date.now();
-      // Settle overdue charges first: never backdate an avoidance exit after settlement.
-      if (!app.executor) for (const b of books) for (const p of b.openPositions()) {
-        const mark=app.marks.mark(p.symbol);
-        if (!(mark && mark>0)) continue;
-        const a=fundingAssessment(app.marks.funding(p.symbol),app.config.get().paper,p.side,p.tf,p.qtyOpen*p.contractValue*mark,p.riskAmount,now);
-        if (a.trigger && b.closeForFunding(p.id,now)) app.db.run('INSERT INTO funding_guard_blocks(symbol,until_at) VALUES(?,?) ON CONFLICT(symbol) DO UPDATE SET until_at=max(until_at,excluded.until_at)',p.symbol,a.nextAt!+1000);
+  for (const engine of books)
+    engine.on('position', (e: any) => {
+      if (e.type === 'closed') app.tradeMonitor.captureClosed(e.position, engine.book);
+      if (e.type !== 'opened') return;
+      if (engine.book === 0) syncExecutionDepth(app);
+      app.tradeMonitor.captureEntry(e.position, engine.book);
+      if (queue.length >= 100) {
+        app.db.run(
+          'UPDATE entry_execution SET depth_state=? WHERE position_id=?',
+          'skipped queue full',
+          e.position.id,
+        );
+        return;
       }
-      for(const b of books)for(const symbol of new Set(b.pendingEntries().map(p=>p.symbol)))void b.prepareEntryDepth?.(symbol);
-      for (const b of books) b.housekeeping(now);
-      app.risk.tick(now);
-    } catch (e: any) { log.warn(`scheduler step failed: ${e?.message ?? e}`); }
-    })().finally(()=>{schedulerTask=null;});
-  }, TICK_MS);
+      const p = e.position;
+      queue.push({ id: p.id, symbol: p.symbol, side: p.side, qty: p.qty, entryAt: p.entryAt });
+      drain();
+    });
+  for (const b of books) b.quotes = app.marks; // spread-crossing fills (paper.useSpread)
+  // decision 190: the audit sees each print before the books do, so the print that fills a limit is counted as its through
+  app.feed.on('trade', (t: WsTrade) => {
+    depth.onTrade(t);
+    const receivedAt = Date.now();
+    replay.record(t.symbol, 'trade', t, receivedAt, 'execution-feed');
+    if (isExecutableTrade(t, receivedAt)) {
+      app.tapeAudit.onTrade(t);
+      for (const b of books) b.onTrade(t.symbol, t.price, t.qty, t.timeMs, receivedAt, t.id);
+    } else
+      replay.record(
+        t.symbol,
+        'trade_rejected',
+        { reason: tradeRefusal(t, receivedAt), eventAt: t.timeMs, ageMs: receivedAt - t.timeMs },
+        receivedAt,
+        'execution-feed',
+      );
+    try {
+      flow.onTrade(t);
+      app.tradeMonitor.intrabarFlow.onTrade(t, receivedAt);
+    } catch (e: any) {
+      log.warn(`order flow print: ${e.message}`);
+    }
+  });
+  app.feed.on('mark', (m: WsMark) => {
+    replay.record(m.symbol, 'mark', m, Date.now(), 'execution-feed');
+    funding.mark(m);
+    app.marks.onWsMark(m);
+    for (const b of books) b.onMarkPrice(m.symbol, m.markPrice, m.timeMs);
+  });
+  app.feed.on('funding', (f: WsFunding) => {
+    replay.record(f.symbol, 'funding', f, Date.now(), 'execution-feed');
+    funding.observe(f);
+    app.marks.onWsFunding(f);
+  });
+  const stopScheduler = deferLoop(
+    app,
+    () => {
+      if (schedulerStopped || schedulerTask) return;
+      schedulerTask = (async () => {
+        try {
+          await funding.settleCooperatively(
+            Date.now(),
+            (...args) => {
+              app.shadow.reconcileFunding(...args);
+            },
+            {
+              stopped: () => schedulerStopped,
+              priority: (...args) => {
+                app.paper.reconcileFunding(...args);
+              },
+            },
+          );
+          if (schedulerStopped) return;
+          const now = Date.now();
+          // Settle overdue charges first: never backdate an avoidance exit after settlement.
+          if (!app.executor)
+            for (const b of books)
+              for (const p of b.openPositions()) {
+                const mark = app.marks.mark(p.symbol);
+                if (!(mark && mark > 0)) continue;
+                const a = fundingAssessment(
+                  app.marks.funding(p.symbol),
+                  app.config.get().paper,
+                  p.side,
+                  p.tf,
+                  p.qtyOpen * p.contractValue * mark,
+                  p.riskAmount,
+                  now,
+                );
+                if (a.trigger && b.closeForFunding(p.id, now))
+                  app.db.run(
+                    'INSERT INTO funding_guard_blocks(symbol,until_at) VALUES(?,?) ON CONFLICT(symbol) DO UPDATE SET until_at=max(until_at,excluded.until_at)',
+                    p.symbol,
+                    a.nextAt! + 1000,
+                  );
+              }
+          for (const b of books)
+            for (const symbol of new Set(b.pendingEntries().map((p) => p.symbol)))
+              void b.prepareEntryDepth?.(symbol);
+          for (const b of books) b.housekeeping(now);
+          app.risk.tick(now);
+        } catch (e: any) {
+          log.warn(`scheduler step failed: ${e?.message ?? e}`);
+        }
+      })().finally(() => {
+        schedulerTask = null;
+      });
+    },
+    TICK_MS,
+  );
 }
 
 /** Subscribe the tape / mark / funding channels for the scanned symbols plus anything with an open position. */
 export function subscribeRealtime(app: App): void {
   // A paper allocation can be outside the global universe and the shadow runner.
   // Subscribe before its first order: candles alone cannot price a quoted entry.
-  const symbols = [...new Set([...app.resolvedSymbols, ...app.scanners.requiredSeries().map(p => p.symbol), ...app.paper.openPositions().map(p => p.symbol), ...app.shadow.openPositions().map(p => p.symbol), ...app.paper.pendingEntries().map(p => p.symbol), ...app.shadow.pendingEntries().map(p => p.symbol), ...app.incubator.symbols(),...EXIT_STUDY_SYMBOLS])];
+  const symbols = [
+    ...new Set([
+      ...app.resolvedSymbols,
+      ...app.scanners.requiredSeries().map((p) => p.symbol),
+      ...app.paper.openPositions().map((p) => p.symbol),
+      ...app.shadow.openPositions().map((p) => p.symbol),
+      ...app.paper.pendingEntries().map((p) => p.symbol),
+      ...app.shadow.pendingEntries().map((p) => p.symbol),
+      ...app.incubator.symbols(),
+      ...EXIT_STUDY_SYMBOLS,
+    ]),
+  ];
   syncExecutionDepth(app);
   if (!symbols.length) return;
   app.feed.subscribe('v2/ticker', symbols);
@@ -252,28 +527,44 @@ export function subscribeRealtime(app: App): void {
 /** Warm the existing verified execution stream for account allocations and
  * exposure, rather than depending on a successful REST call after a stop hits.
  * Delta's 100-symbol/socket limit is a feed bound, never a trading/risk rule. */
-export function syncExecutionDepth(app:Pick<App,'paper'|'scanners'|'depthRecorder'|'feed'>){
-  const requested=[...new Set([
-    ...app.paper.openPositions().map(p=>p.symbol),
-    ...app.paper.pendingEntries().map(p=>p.symbol),
-    'BTCUSD','ETHUSD','SOLUSD',
-    ...app.scanners.requiredSeries().map(p=>p.symbol),
-  ])];
-  const symbols=requested.slice(0,100),old=[...app.depthRecorder.symbols];
-  const removed=old.filter(s=>!symbols.includes(s));
-  if(removed.length)app.feed.unsubscribe('ob_updates',removed);
+export function syncExecutionDepth(app: Pick<App, 'paper' | 'scanners' | 'depthRecorder' | 'feed'>) {
+  const requested = [
+    ...new Set([
+      ...app.paper.openPositions().map((p) => p.symbol),
+      ...app.paper.pendingEntries().map((p) => p.symbol),
+      'BTCUSD',
+      'ETHUSD',
+      'SOLUSD',
+      ...app.scanners.requiredSeries().map((p) => p.symbol),
+    ]),
+  ];
+  const symbols = requested.slice(0, 100),
+    old = [...app.depthRecorder.symbols];
+  const removed = old.filter((s) => !symbols.includes(s));
+  if (removed.length) app.feed.unsubscribe('ob_updates', removed);
   app.depthRecorder.setSymbols(symbols);
-  app.feed.subscribe('ob_updates',symbols);
-  if(requested.length>100)log.warn('execution depth subscription full; remaining account markets retain fresh REST exits');
+  app.feed.subscribe('ob_updates', symbols);
+  if (requested.length > 100)
+    log.warn('execution depth subscription full; remaining account markets retain fresh REST exits');
 }
 
 /** Prefer the verified stream retained for account markets; REST supplies missing books.
  * Neither source may backdate an observation across the simulated order's arrival.
  */
-export async function readPaperExitBook(app:Pick<App,'rest'|'depthRecorder'>,symbol:string,readyAt:number,now:()=>number=()=>Date.now()) {
-  const cached=app.depthRecorder?.bookAt(symbol,now(),1000);
-  if(cached&&cached.receivedAt>=readyAt)return {...cached,source:'l2-websocket'};
-  const raw=await app.rest.orderbook(symbol,100,{retries:0,timeoutMs:2000});
-  return {receivedAt:now(),exchangeAt:toMs(raw.timestamp??raw.last_updated_at,0),source:'l2-rest',
-    bids:raw.buy.map(x=>({price:Number(x.price),size:Number(x.size)})),asks:raw.sell.map(x=>({price:Number(x.price),size:Number(x.size)}))};
+export async function readPaperExitBook(
+  app: Pick<App, 'rest' | 'depthRecorder'>,
+  symbol: string,
+  readyAt: number,
+  now: () => number = () => Date.now(),
+) {
+  const cached = app.depthRecorder?.bookAt(symbol, now(), 1000);
+  if (cached && cached.receivedAt >= readyAt) return { ...cached, source: 'l2-websocket' };
+  const raw = await app.rest.orderbook(symbol, 100, { retries: 0, timeoutMs: 2000 });
+  return {
+    receivedAt: now(),
+    exchangeAt: toMs(raw.timestamp ?? raw.last_updated_at, 0),
+    source: 'l2-rest',
+    bids: raw.buy.map((x) => ({ price: Number(x.price), size: Number(x.size) })),
+    asks: raw.sell.map((x) => ({ price: Number(x.price), size: Number(x.size) })),
+  };
 }

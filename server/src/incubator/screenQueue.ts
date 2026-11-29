@@ -1,4 +1,4 @@
-import {candleReplayBlock} from '../paper/basket.ts';
+import { candleReplayBlock } from '../paper/basket.ts';
 /**
  * Decision 174: screening on demand. A queue of hand runs of the nightly screen (`cli/incubate.ts` with `IDS=`): one at a
  * time, never while the nightly itself is running, each inside a capped user scope (6 GB, two workers, nice 19) so the
@@ -41,7 +41,13 @@ export interface ScreenJob {
   /** The last lines the job printed, for the page. */
   tail: string[];
 }
-export interface ScreenQueueView { running: ScreenJob | null; queued: ScreenJob[]; history: ScreenJob[]; nightlyRunning: boolean; capped: boolean }
+export interface ScreenQueueView {
+  running: ScreenJob | null;
+  queued: ScreenJob[];
+  history: ScreenJob[];
+  nightlyRunning: boolean;
+  capped: boolean;
+}
 
 export interface ScreenQueueDeps {
   db: Db;
@@ -77,48 +83,100 @@ export class ScreenQueue extends EventEmitter {
       this.queued = saved.queued ?? [];
       this.history = saved.history ?? [];
       // a job the previous process was running did not survive it
-      if (saved.running) this.history.unshift({ ...saved.running, status: 'failed', finishedAt: this.now(), error: 'interrupted by a restart' });
+      if (saved.running)
+        this.history.unshift({
+          ...saved.running,
+          status: 'failed',
+          finishedAt: this.now(),
+          error: 'interrupted by a restart',
+        });
       this.persist();
     }
     fs.mkdirSync(deps.diagDir, { recursive: true });
   }
 
-  private now() { return this.deps.now?.() ?? Date.now(); }
+  private now() {
+    return this.deps.now?.() ?? Date.now();
+  }
 
   start() {
-    this.stopped=false;
-    if(this.timer)return;
+    this.stopped = false;
+    if (this.timer) return;
     this.timer = setInterval(() => this.pump(), 30_000);
     this.timer.unref?.();
     this.pump();
   }
   stop() {
-    this.stopped=true;
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
 
   list(): ScreenQueueView {
-    return { running: this.running, queued: [...this.queued], history: [...this.history], nightlyRunning: this.deps.nightlyRunning(), capped: this.capped };
+    return {
+      running: this.running,
+      queued: [...this.queued],
+      history: [...this.history],
+      nightlyRunning: this.deps.nightlyRunning(),
+      capped: this.capped,
+    };
   }
 
   /** Queue a screen. The same list on the same timeframe already queued is returned rather than queued twice. */
-  enqueue(req: { label: string; ids: string[]; tf: string; markets?: string[]; cells?: ResearchCell[]; actor: string; budgetMinutes?: number }): ScreenJob {
-    if(req.budgetMinutes!==undefined&&(!Number.isInteger(req.budgetMinutes)||req.budgetMinutes<1||req.budgetMinutes>30))throw Object.assign(new Error('screen budget must be 1..30 minutes'),{status:400});
-    if(req.markets)req={...req,markets:[...new Set(req.markets)].sort()};
+  enqueue(req: {
+    label: string;
+    ids: string[];
+    tf: string;
+    markets?: string[];
+    cells?: ResearchCell[];
+    actor: string;
+    budgetMinutes?: number;
+  }): ScreenJob {
+    if (
+      req.budgetMinutes !== undefined &&
+      (!Number.isInteger(req.budgetMinutes) || req.budgetMinutes < 1 || req.budgetMinutes > 30)
+    )
+      throw Object.assign(new Error('screen budget must be 1..30 minutes'), { status: 400 });
+    if (req.markets) req = { ...req, markets: [...new Set(req.markets)].sort() };
     const ids = [...new Set(req.ids)].sort();
-    if(req.cells){
-      const keys=parseResearchCells(JSON.stringify(req.cells))!;
-      if(req.cells.some(c=>!ids.includes(c.id)||!req.markets?.includes(c.symbol)))throw new Error('Research cell is outside the requested scanners/markets');
-      req={...req,cells:[...keys].sort().map(k=>{const [id,symbol]=JSON.parse(k);return {id,symbol};})};
+    if (req.cells) {
+      const keys = parseResearchCells(JSON.stringify(req.cells))!;
+      if (req.cells.some((c) => !ids.includes(c.id) || !req.markets?.includes(c.symbol)))
+        throw new Error('Research cell is outside the requested scanners/markets');
+      req = {
+        ...req,
+        cells: [...keys].sort().map((k) => {
+          const [id, symbol] = JSON.parse(k);
+          return { id, symbol };
+        }),
+      };
     }
-    for(const id of ids){const blocked=candleReplayBlock(id);if(blocked)throw Object.assign(Error(blocked),{status:400});}
-    if (!ids.length) throw Object.assign(new Error('nothing to screen: no runnable script matched'), { status: 400 });
-    const keyOf=(r:{ids:string[];tf:string;markets?:string[];cells?:ResearchCell[]})=>JSON.stringify([[...r.ids].sort(),r.tf,r.markets??[],r.cells??null]);
-    const key=keyOf({...req,ids});
-    const same = [this.running, ...this.queued].find(j => j && keyOf(j) === key);
+    for (const id of ids) {
+      const blocked = candleReplayBlock(id);
+      if (blocked) throw Object.assign(Error(blocked), { status: 400 });
+    }
+    if (!ids.length)
+      throw Object.assign(new Error('nothing to screen: no runnable script matched'), { status: 400 });
+    const keyOf = (r: { ids: string[]; tf: string; markets?: string[]; cells?: ResearchCell[] }) =>
+      JSON.stringify([[...r.ids].sort(), r.tf, r.markets ?? [], r.cells ?? null]);
+    const key = keyOf({ ...req, ids });
+    const same = [this.running, ...this.queued].find((j) => j && keyOf(j) === key);
     if (same) return same;
-    const job: ScreenJob = { id: `${this.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36).padStart(2, '0')}`, label: req.label, ids, tf: req.tf, markets: req.markets?.length ? req.markets : undefined, cells:req.cells, actor: req.actor, budgetMinutes:req.budgetMinutes, requestedAt: this.now(), status: 'queued', tail: [] };
+    const job: ScreenJob = {
+      id: `${this.now().toString(36)}${Math.floor(Math.random() * 1296)
+        .toString(36)
+        .padStart(2, '0')}`,
+      label: req.label,
+      ids,
+      tf: req.tf,
+      markets: req.markets?.length ? req.markets : undefined,
+      cells: req.cells,
+      actor: req.actor,
+      budgetMinutes: req.budgetMinutes,
+      requestedAt: this.now(),
+      status: 'queued',
+      tail: [],
+    };
     this.queued.push(job);
     this.persist();
     log.info(`queued ${job.id}: ${job.label} (${ids.length} scripts, ${job.tf}) by ${req.actor}`);
@@ -128,10 +186,12 @@ export class ScreenQueue extends EventEmitter {
   }
 
   cancel(id: string, actor: string): ScreenJob {
-    const qi = this.queued.findIndex(j => j.id === id);
+    const qi = this.queued.findIndex((j) => j.id === id);
     if (qi >= 0) {
       const [job] = this.queued.splice(qi, 1);
-      job.status = 'cancelled'; job.finishedAt = this.now(); job.error = `cancelled by ${actor}`;
+      job.status = 'cancelled';
+      job.finishedAt = this.now();
+      job.error = `cancelled by ${actor}`;
       this.remember(job);
       return job;
     }
@@ -144,9 +204,9 @@ export class ScreenQueue extends EventEmitter {
   }
 
   private pump() {
-    if(this.stopped)return;
+    if (this.stopped) return;
     if (this.running || !this.queued.length) return;
-    if (this.deps.nightlyRunning()) return;    // the nightly has the machine; the queue waits for it
+    if (this.deps.nightlyRunning()) return; // the nightly has the machine; the queue waits for it
     const job = this.queued.shift()!;
     this.run(job);
   }
@@ -155,36 +215,73 @@ export class ScreenQueue extends EventEmitter {
     const idsFile = path.join(this.deps.diagDir, `screen-${job.id}.ids`);
     fs.writeFileSync(idsFile, job.ids.join('\n') + '\n');
     const logFile = path.join(this.deps.diagDir, `screen-${job.id}.log`);
-    const env: NodeJS.ProcessEnv = workerEnv({ IDS: idsFile, TF: job.tf, WORKERS: process.env.SCREEN_WORKERS || '2', NODE_ENV: process.env.NODE_ENV ?? 'production' });
+    const env: NodeJS.ProcessEnv = workerEnv({
+      IDS: idsFile,
+      TF: job.tf,
+      WORKERS: process.env.SCREEN_WORKERS || '2',
+      NODE_ENV: process.env.NODE_ENV ?? 'production',
+    });
     // A background agent must not inherit CLI-only modes from the service environment.
-    if(job.actor==='pair-agents')for(const key of ['SLICE','RESCREEN_SHADOW','RESCREEN_STAGES','DRY','ADD','LIMIT','OUT'])delete env[key];
+    if (job.actor === 'pair-agents')
+      for (const key of ['SLICE', 'RESCREEN_SHADOW', 'RESCREEN_STAGES', 'DRY', 'ADD', 'LIMIT', 'OUT'])
+        delete env[key];
     if (job.markets?.length) env.MARKETS = job.markets.join(',');
     // Always clear inherited cell restrictions, including for ordinary manual jobs.
     delete env.RESEARCH_CELLS;
-    if(job.cells)env.RESEARCH_CELLS=JSON.stringify(job.cells);
-    if(job.budgetMinutes)env.BUDGET_MIN=String(job.budgetMinutes);
-    job.status = 'running'; job.startedAt = this.now(); job.tail = [];
+    if (job.cells) env.RESEARCH_CELLS = JSON.stringify(job.cells);
+    if (job.budgetMinutes) env.BUDGET_MIN = String(job.budgetMinutes);
+    job.status = 'running';
+    job.startedAt = this.now();
+    job.tail = [];
     this.running = job;
     this.persist();
     let child: ChildProcess;
     try {
-      child = this.deps.spawnJob ? this.deps.spawnJob({ env, cwd: this.deps.serverDir, capped: this.capped }) : this.spawnDefault(env);
+      child = this.deps.spawnJob
+        ? this.deps.spawnJob({ env, cwd: this.deps.serverDir, capped: this.capped })
+        : this.spawnDefault(env);
     } catch (e: any) {
       this.finish(job, 'failed', `could not start: ${e?.message ?? e}`);
       return;
     }
     this.child = child;
-    log.info(`screen ${job.id} started: ${job.label} (${job.ids.length} scripts, ${job.tf}${job.markets ? `, ${job.markets.length} markets` : ''})${this.capped ? ', capped' : ''}`);
+    log.info(
+      `screen ${job.id} started: ${job.label} (${job.ids.length} scripts, ${job.tf}${job.markets ? `, ${job.markets.length} markets` : ''})${this.capped ? ', capped' : ''}`,
+    );
     let buf = '';
     const onLine = (line: string) => {
-      try { fs.appendFileSync(logFile, line + '\n'); } catch { /* the log is a convenience */ }
+      try {
+        fs.appendFileSync(logFile, line + '\n');
+      } catch {
+        /* the log is a convenience */
+      }
       job.tail = [...job.tail.slice(-11), line.replace(/^\[incubate [^\]]+\] /, '')];
       const p = /(\d+)\/(\d+) scripts(?: · (\d+) runs)?(?: · (\d+) passed)?/.exec(line);
-      if (p) job.progress = { done: Number(p[1]), scripts: Number(p[2]), runs: Number(p[3] ?? job.progress?.runs ?? 0), passed: Number(p[4] ?? job.progress?.passed ?? 0) };
+      if (p)
+        job.progress = {
+          done: Number(p[1]),
+          scripts: Number(p[2]),
+          runs: Number(p[3] ?? job.progress?.runs ?? 0),
+          passed: Number(p[4] ?? job.progress?.passed ?? 0),
+        };
       const s = /screen: (\d+) runs, (\d+) passed \((\d+) new candidates\)[^\n]*/.exec(line);
-      if (s) { job.summary = s[0]; job.progress = { ...(job.progress ?? { done: 0, scripts: job.ids.length }), runs: Number(s[1]), passed: Number(s[2]) }; }
+      if (s) {
+        job.summary = s[0];
+        job.progress = {
+          ...(job.progress ?? { done: 0, scripts: job.ids.length }),
+          runs: Number(s[1]),
+          passed: Number(s[2]),
+        };
+      }
     };
-    const onData = (d: Buffer) => { buf += d.toString(); let i; while ((i = buf.indexOf('\n')) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); } };
+    const onData = (d: Buffer) => {
+      buf += d.toString();
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        onLine(buf.slice(0, i));
+        buf = buf.slice(i + 1);
+      }
+    };
     child.stdout?.on('data', onData);
     child.stderr?.on('data', onData);
     child.on('error', (e) => this.finish(job, 'failed', String(e?.message ?? e)));
@@ -201,21 +298,56 @@ export class ScreenQueue extends EventEmitter {
     const args = ['--no-warnings=ExperimentalWarning', '--max-old-space-size=3072', 'src/cli/incubate.ts'];
     if (this.capped) {
       const uid = process.getuid?.() ?? 1000;
-      const scoped = { ...env, XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR ?? `/run/user/${uid}`, DBUS_SESSION_BUS_ADDRESS: env.DBUS_SESSION_BUS_ADDRESS ?? `unix:path=/run/user/${uid}/bus` };
-      return spawn('systemd-run', ['--user', '--scope', '-q', '-p', `MemoryMax=${SCOPE_MEMORY}`, '-p', 'MemorySwapMax=0', 'nice', '-n', '19', node, ...args], { cwd: this.deps.serverDir, env: scoped, stdio: ['ignore', 'pipe', 'pipe'] });
+      const scoped = {
+        ...env,
+        XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR ?? `/run/user/${uid}`,
+        DBUS_SESSION_BUS_ADDRESS: env.DBUS_SESSION_BUS_ADDRESS ?? `unix:path=/run/user/${uid}/bus`,
+      };
+      return spawn(
+        'systemd-run',
+        [
+          '--user',
+          '--scope',
+          '-q',
+          '-p',
+          `MemoryMax=${SCOPE_MEMORY}`,
+          '-p',
+          'MemorySwapMax=0',
+          'nice',
+          '-n',
+          '19',
+          node,
+          ...args,
+        ],
+        { cwd: this.deps.serverDir, env: scoped, stdio: ['ignore', 'pipe', 'pipe'] },
+      );
     }
-    return spawn(node, args, { cwd: this.deps.serverDir, env: { ...env, WORKERS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    return spawn(node, args, {
+      cwd: this.deps.serverDir,
+      env: { ...env, WORKERS: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
   }
 
   private finish(job: ScreenJob, status: ScreenJobStatus, error?: string) {
     if (this.running?.id !== job.id) return;
-    job.status = status; job.finishedAt = this.now(); if (error) job.error = error;
-    this.running = null; this.child = null;
+    job.status = status;
+    job.finishedAt = this.now();
+    if (error) job.error = error;
+    this.running = null;
+    this.child = null;
     this.remember(job);
     const mins = job.startedAt ? Math.round((job.finishedAt - job.startedAt) / 60_000) : 0;
-    const text = status === 'done' ? `Screen done: ${job.label} (${job.ids.length} scripts, ${job.tf}) in ${mins} min · ${job.summary ?? 'no summary'}` : `Screen ${status}: ${job.label} (${job.tf}) · ${job.error ?? ''}`;
+    const text =
+      status === 'done'
+        ? `Screen done: ${job.label} (${job.ids.length} scripts, ${job.tf}) in ${mins} min · ${job.summary ?? 'no summary'}`
+        : `Screen ${status}: ${job.label} (${job.tf}) · ${job.error ?? ''}`;
     log.info(text);
-    try { this.deps.notify?.(text); } catch { /* the channel's own problem */ }
+    try {
+      this.deps.notify?.(text);
+    } catch {
+      /* the channel's own problem */
+    }
     this.emit('change');
     this.pump();
   }

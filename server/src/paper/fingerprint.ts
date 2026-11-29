@@ -15,14 +15,29 @@ export function repoSha(): string {
   if (sha !== null) return sha;
   try {
     let dir = path.dirname(fileURLToPath(import.meta.url));
-    for (let i = 0; i < 6; i++) { if (fs.existsSync(path.join(dir, '.git'))) break; dir = path.dirname(dir); }
+    for (let i = 0; i < 6; i++) {
+      if (fs.existsSync(path.join(dir, '.git'))) break;
+      dir = path.dirname(dir);
+    }
     const head = fs.readFileSync(path.join(dir, '.git', 'HEAD'), 'utf8').trim();
-    sha = head.startsWith('ref: ') ? fs.readFileSync(path.join(dir, '.git', head.slice(5)), 'utf8').trim().slice(0, 12) : head.slice(0, 12);
-  } catch { sha = 'unknown'; }
+    sha = head.startsWith('ref: ')
+      ? fs
+          .readFileSync(path.join(dir, '.git', head.slice(5)), 'utf8')
+          .trim()
+          .slice(0, 12)
+      : head.slice(0, 12);
+  } catch {
+    sha = 'unknown';
+  }
   return sha;
 }
 
-const stable = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const stable = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : x,
+  );
 
 /**
  * Decision 190: the simulation's own version. Bump it whenever the paper's fill or exit mechanics change in a way the
@@ -52,13 +67,26 @@ export function sourceHash(patched: string | undefined | null): string | null {
  * under different strategies shared one fingerprint. The scanner's patched source, the book and the simulation version
  * are in it too.
  */
-export function configFingerprint(cfg: AppConfig, scannerId: string, tf: string, opts: { source?: string | null; book?: number; plan?: unknown } = {}): { fp: string; parts: Record<string, unknown> } {
+export function configFingerprint(
+  cfg: AppConfig,
+  scannerId: string,
+  tf: string,
+  opts: { source?: string | null; book?: number; plan?: unknown } = {},
+): { fp: string; parts: Record<string, unknown> } {
   const parts = {
-    sim: SIM_VERSION, sha: repoSha(), scanner: scannerId, tf, book: opts.book ?? null, source: opts.source ?? null,
+    sim: SIM_VERSION,
+    sha: repoSha(),
+    scanner: scannerId,
+    tf,
+    book: opts.book ?? null,
+    source: opts.source ?? null,
     read: cfg.scanners[scannerId] ?? {},
     paper: cfg.paper,
     plan: opts.plan ?? null,
     risk: cfg.risk,
   };
-  return { fp: createHash('sha1').update(stable(parts)).digest('hex').slice(0, 12), parts: JSON.parse(stable(parts)) };
+  return {
+    fp: createHash('sha1').update(stable(parts)).digest('hex').slice(0, 12),
+    parts: JSON.parse(stable(parts)),
+  };
 }
