@@ -3,6 +3,7 @@ import { impactOnly, type Position } from '../paper/logic.ts';
 import { priceExit, type ExitBook, CAUSAL_CANDLE_VERSION } from '../paper/exitExecution.ts';
 import { tradePolicyIdFor } from '../paper/tradePolicy.ts';
 import type { IntrabarFlowSnapshot } from '../orderflow/intrabar.ts';
+import { scannerProfitRules, type ScannerProfitProfile } from './scannerProfitProfiles.ts';
 import type { WatchInput } from './openTradeMonitor.ts';
 
 export const INTRABAR_RULE = 'intrabar-flow-protection-v1';
@@ -11,6 +12,8 @@ export const EARLY_PROFIT_RULE = 'early-net-profit-retreat-v1';
 export const EARLY_PROFIT_STRESS = 'early-net-profit-retreat-stress-v1';
 interface Cohort {
   id: number;
+  book?: number;
+  scope?: string;
   entryAt: number;
   scanner: string;
   symbol: string;
@@ -67,14 +70,28 @@ export class IntrabarProtectionStudy {
   readonly variant: 'flow' | 'retreat';
   readonly startedAt: number;
   get rule() {
+    if (this.profileRules) return this.profileRules.rule;
     return this.variant === 'flow' ? INTRABAR_RULE : EARLY_PROFIT_RULE;
   }
   get stressRule() {
+    if (this.profileRules) return this.profileRules.stressRule;
     return this.variant === 'flow' ? INTRABAR_STRESS : EARLY_PROFIT_STRESS;
   }
+  readonly profile?: ScannerProfitProfile;
+  private profileRules?: { rule: string; stressRule: string };
   private db: Db;
   private rows = new Map<string, Cohort>();
-  constructor(db: Db, now = Date.now(), variant: 'flow' | 'retreat' = 'flow') {
+  constructor(
+    db: Db,
+    now = Date.now(),
+    variant: 'flow' | 'retreat' = 'flow',
+    profile?: ScannerProfitProfile,
+  ) {
+    if (profile && variant !== 'retreat') throw Error('A scanner study needs a frozen retreat profile');
+    this.profile = profile
+      ? Object.freeze({ ...profile, scanners: Object.freeze([...profile.scanners]) })
+      : undefined;
+    this.profileRules = this.profile ? scannerProfitRules(this.profile) : undefined;
     this.db = db;
     this.variant = variant;
     db.db
@@ -105,8 +122,9 @@ export class IntrabarProtectionStudy {
   eligible(input: WatchInput, now: number) {
     const p = input.position;
     return (
-      input.book === 2 &&
-      input.scope === 'shadow' &&
+      (!this.profile || this.profile.scanners.includes(p.scannerId)) &&
+      ((input.book === 2 && input.scope === 'shadow') ||
+        (this.profile && input.book === 0 && input.scope === 'paper')) &&
       !p.executionPlan &&
       !p.basket &&
       p.status === 'open' &&
@@ -156,6 +174,19 @@ export class IntrabarProtectionStudy {
       )
     )
       reason = 'Quarantined execution evidence';
+    if (this.profile) {
+      const stored = this.db.get<{ bt: number; evidence_scope: string | null; entry_at: number }>(
+        'SELECT bt,evidence_scope,entry_at FROM positions WHERE id=?',
+        p.id,
+      );
+      if (
+        !stored ||
+        stored.bt !== input.book ||
+        stored.evidence_scope !== input.scope ||
+        stored.entry_at !== p.entryAt
+      )
+        reason = 'Control book or scope mismatch';
+    }
     const e = this.db.get<{ at: number; source: string; qty: number; price: number; depth: string | null }>(
       'SELECT at,source,qty,price,depth FROM entry_fill_evidence WHERE position_id=?',
       p.id,
@@ -236,6 +267,8 @@ export class IntrabarProtectionStudy {
     }
     const c: Cohort = {
       id: p.id,
+      book: input.book,
+      scope: input.scope,
       entryAt: p.entryAt,
       scanner: p.scannerId,
       symbol: p.symbol,
@@ -285,6 +318,7 @@ export class IntrabarProtectionStudy {
     c = c!;
     if (c.status !== 'watching') return false;
     if (
+      (this.profile && (c.book !== input.book || c.scope !== input.scope)) ||
       c.policyId !== p.policy?.id ||
       p.policy?.adoptedAt != null ||
       c.qty !== p.qty ||
@@ -316,7 +350,7 @@ export class IntrabarProtectionStudy {
       return false;
     }
     c.peakR = Math.max(c.peakR ?? netR, netR);
-    if (this.variant === 'retreat') return this.observeRetreat(c, input, book, netR, now);
+    if (this.variant === 'retreat') return this.observeRetreat(c, input, book, netR, now, flow);
     const flowState = pressure(flow, book, p.side, now);
     if (!flowState.ready) {
       if (flowState.reason === 'insufficient recent activity') c.quiet++;
@@ -353,8 +387,8 @@ export class IntrabarProtectionStudy {
         'INSERT OR IGNORE INTO advisory_checkpoints(position_id,entry_at,book,scope,symbol,checkpoint,at,payload) VALUES(?,?,?,?,?,?,?,?)',
         p.id,
         p.entryAt,
-        2,
-        'shadow',
+        input.book,
+        input.scope,
         p.symbol,
         this.rule,
         now,
@@ -370,7 +404,14 @@ export class IntrabarProtectionStudy {
     this.save(c, now, trigger);
     return trigger;
   }
-  private observeRetreat(c: Cohort, input: WatchInput, book: ExitBook, netR: number, now: number) {
+  private observeRetreat(
+    c: Cohort,
+    input: WatchInput,
+    book: ExitBook,
+    netR: number,
+    now: number,
+    flow: IntrabarFlowSnapshot,
+  ) {
     const p = input.position,
       bid = Math.max(...book.bids.map((x) => x.price)),
       ask = Math.min(...book.asks.map((x) => x.price));
@@ -384,8 +425,29 @@ export class IntrabarProtectionStudy {
     const liquidating = p.liqPrice !== null && (p.side === 'long' ? mid <= p.liqPrice : mid >= p.liqPrice);
     const bookKey = `${book.receivedAt}:${book.exchangeAt}`;
     const previous = c.retreat;
-    const armed = c.peakR !== null && c.peakR >= Math.max(0.15, 4 * spreadR) && c.peakR < 0.5;
-    const retreat = armed && c.peakR! - netR >= Math.max(0.06, 0.35 * c.peakR!, 2 * spreadR);
+    const spec = this.profile;
+    const flowState = spec?.requireFlow ? pressure(flow, book, p.side, now) : null;
+    if (flowState && !flowState.ready) {
+      if (flowState.reason === 'insufficient recent activity') c.quiet++;
+      else c.unavailable++;
+      c.adverseSince = null;
+      c.retreat = { previousR: netR, bookKey, confirmations: 0 };
+      c.reason = flowState.reason;
+      this.save(c, now);
+      return false;
+    }
+    const armed =
+      c.peakR !== null &&
+      c.peakR >= Math.max(spec?.minPeakR ?? 0.15, (spec?.peakSpreads ?? 4) * spreadR) &&
+      c.peakR < 0.5;
+    const retreat =
+      armed &&
+      c.peakR! - netR >=
+        Math.max(
+          spec?.givebackR ?? 0.06,
+          (spec?.peakGiveback ?? 0.35) * c.peakR!,
+          (spec?.givebackSpreads ?? 2) * spreadR,
+        );
     const recovering = previous !== undefined && netR > previous.previousR + spreadR;
     const adverse =
       !input.exitPending &&
@@ -394,8 +456,9 @@ export class IntrabarProtectionStudy {
       p.trailArmedAt == null &&
       !recovering &&
       retreat &&
-      netR >= Math.max(0.03, 2 * spreadR) &&
-      imbalance * sign <= -0.2;
+      netR >= Math.max(spec?.remainingR ?? 0.03, (spec?.remainingSpreads ?? 2) * spreadR) &&
+      (!flowState || flowState.adverse) &&
+      imbalance * sign <= (spec?.adverseDepth ?? -0.2);
     // A falling executable net value starts confirmation; three distinct observed
     // books and five seconds of continued pressure are required. Re-reading a book
     // cannot confirm a reversal. No aggressor flow is inferred for quiet markets.
@@ -411,7 +474,9 @@ export class IntrabarProtectionStudy {
       c.retreat = { previousR: netR, bookKey, confirmations: (previous?.confirmations ?? 0) + 1 };
     c.usable++;
     const trigger =
-      c.adverseSince !== null && now - c.adverseSince >= 5000 && (c.retreat?.confirmations ?? 0) >= 3;
+      c.adverseSince !== null &&
+      now - c.adverseSince >= (spec?.confirmMs ?? 5000) &&
+      (c.retreat?.confirmations ?? 0) >= (spec?.distinctBooks ?? 3);
     c.reason = trigger
       ? 'Confirmed executable net-profit retreat below trail activation'
       : adverse
@@ -423,8 +488,8 @@ export class IntrabarProtectionStudy {
         'INSERT OR IGNORE INTO advisory_checkpoints(position_id,entry_at,book,scope,symbol,checkpoint,at,payload) VALUES(?,?,?,?,?,?,?,?)',
         p.id,
         p.entryAt,
-        2,
-        'shadow',
+        input.book,
+        input.scope,
         p.symbol,
         this.rule,
         now,
@@ -444,13 +509,19 @@ export class IntrabarProtectionStudy {
       );
       if (!p || p.entry_at !== c.entryAt || p.status !== 'open') this.rows.delete(k);
     }
+    const members = this.profile?.scanners;
+    const memberSql = members ? ` AND p.scanner_id IN (${members.map(() => '?').join(',')})` : '';
+    const subjects = this.profile
+      ? "(p.bt=0 OR (p.bt=2 AND p.evidence_scope='shadow'))"
+      : "p.bt=2 AND p.evidence_scope='shadow'";
     this.db.run(
       `INSERT OR IGNORE INTO advisory_intrabar_cohort(rule,position_id,entry_at,status,payload)
-   SELECT ?,p.id,p.entry_at,'unverified',json_object('id',p.id,'entryAt',p.entry_at,'scanner',p.scanner_id,'symbol',p.symbol,'tf',p.tf,'policyId',coalesce(p.policy_id,'unknown'),'sourceHash',coalesce(t.source_hash,'unknown'),'qty',p.qty,'marketQty',0,'risk',p.risk_amount,'status','unverified','reason','No continuous prospective observations','lastAt',p.entry_at,'samples',0,'usable',0,'quiet',0,'unavailable',0)
-   FROM positions p LEFT JOIN trade_policies t ON t.id=p.policy_id WHERE p.bt=2 AND p.evidence_scope='shadow' AND p.status='closed' AND p.entry_at>=? AND p.entry_at>=?`,
+   SELECT ?,p.id,p.entry_at,'unverified',json_object('id',p.id,'book',p.bt,'scope',CASE WHEN p.bt=0 THEN 'paper' ELSE 'shadow' END,'entryAt',p.entry_at,'scanner',p.scanner_id,'symbol',p.symbol,'tf',p.tf,'policyId',coalesce(p.policy_id,'unknown'),'sourceHash',coalesce(t.source_hash,'unknown'),'qty',p.qty,'marketQty',0,'risk',p.risk_amount,'status','unverified','reason','No continuous prospective observations','lastAt',p.entry_at,'samples',0,'usable',0,'quiet',0,'unavailable',0)
+   FROM positions p LEFT JOIN trade_policies t ON t.id=p.policy_id WHERE ${subjects} AND p.status='closed' AND p.entry_at>=? AND p.entry_at>=?${memberSql}`,
       this.rule,
       this.startedAt,
       now - 90 * 86400000,
+      ...(members ?? []),
     );
     this.db.run(
       `UPDATE advisory_intrabar_cohort AS c SET status='unverified',payload=json_set(payload,'$.status','unverified','$.reason','Exposure or policy changed')
@@ -473,7 +544,13 @@ export class IntrabarProtectionStudy {
       );
       if (stored) this.rows.set(k, JSON.parse(stored.payload));
     }
-    this.db.run('DELETE FROM advisory_intrabar_cohort WHERE entry_at<?', now - 90 * 86400000);
+    if (this.profile)
+      this.db.run(
+        'DELETE FROM advisory_intrabar_cohort WHERE rule=? AND entry_at<?',
+        this.rule,
+        now - 90 * 86400000,
+      );
+    else this.db.run('DELETE FROM advisory_intrabar_cohort WHERE entry_at<?', now - 90 * 86400000);
   }
   view() {
     const rows = this.db.all<{
@@ -485,8 +562,16 @@ export class IntrabarProtectionStudy {
       base_net: number | null;
       stress_status: string | null;
       stress_net: number | null;
+      actual_policy: string | null;
+      actual_qty: number | null;
+      actual_book: number | null;
+      actual_scope: string | null;
+      actual_adopted: number | null;
+      quarantined: number;
     }>(
       `SELECT c.payload,p.status actual_status,p.realized_pnl-p.fees actual_net,p.exit_reason,
+   p.policy_id actual_policy,p.qty actual_qty,p.bt actual_book,p.evidence_scope actual_scope,p.policy_adopted_at actual_adopted,
+   EXISTS(SELECT 1 FROM evidence_flags f WHERE f.position_id=p.id AND f.entry_at=p.entry_at AND f.status='quarantined') quarantined,
    a.status base_status,a.net base_net,s.status stress_status,s.net stress_net FROM advisory_intrabar_cohort c
    LEFT JOIN positions p ON p.id=c.position_id AND p.entry_at=c.entry_at
    LEFT JOIN advisory_exits a ON a.position_id=c.position_id AND a.entry_at=c.entry_at AND a.rule=?
@@ -499,7 +584,7 @@ export class IntrabarProtectionStudy {
     const recent: Array<{ positionId: number; symbol: string; status: string; reason: string | null }> = [];
     for (const row of rows) {
       const c: Cohort = JSON.parse(row.payload),
-        k = `${c.scanner}:${c.symbol}:${c.tf}:${c.policyId}`;
+        k = `${this.profile ? `${c.book ?? 2}:` : ''}${c.scanner}:${c.symbol}:${c.tf}:${c.policyId}`;
       const g = groups.get(k) ?? group(c, k);
       groups.set(k, g);
       g.enrolled++;
@@ -517,6 +602,19 @@ export class IntrabarProtectionStudy {
       if (row.actual_status !== 'closed') continue;
       g.closed++;
       const same = c.status === 'unchanged';
+      if (
+        this.profile &&
+        ((c.book !== 0 && c.book !== 2) ||
+          row.actual_book !== c.book ||
+          row.actual_scope !== (c.book === 0 ? 'paper' : 'shadow') ||
+          row.actual_policy !== c.policyId ||
+          row.actual_qty !== c.qty ||
+          row.actual_adopted !== null ||
+          row.quarantined)
+      ) {
+        g.unavailable++;
+        continue;
+      }
       if (
         !(c.risk > 0 && c.marketQty > 0) ||
         row.actual_net === null ||
@@ -558,8 +656,9 @@ export class IntrabarProtectionStudy {
       startedAt: this.startedAt,
       mode: 'shadow-advisory' as const,
       promotionEligible: false as const,
-      description:
-        this.variant === 'retreat'
+      description: this.profile
+        ? `${this.profile.name}: prospective shadow only. Net peak at least ${this.profile.minPeakR}R and ${this.profile.peakSpreads} spreads; giveback at least ${this.profile.givebackR}R, ${this.profile.peakGiveback * 100}% of peak and ${this.profile.givebackSpreads} spreads; remaining net at least ${this.profile.remainingR}R and ${this.profile.remainingSpreads} spreads. Adverse depth for ${this.profile.confirmMs / 1000}s on ${this.profile.distinctBooks} fresh books${this.profile.requireFlow ? ', with confirmed adverse flow' : '; flow is not inferred'}. Existing trails take precedence. Configured delay and +3s/+5bps stress, partial depth and funding use the existing matched execution path. No paper activation or promotion evidence.`
+        : this.variant === 'retreat'
           ? 'Separate prospective shadow hypothesis: before the 0.5R trail, protect a net peak of at least max(0.15R, four spreads) after max(0.06R, 35% peak, two spreads) giveback, while max(0.03R, two spreads) remains. Requires adverse 10bps depth pressure for five seconds on three distinct fresh books. Fees and funding included; no inferred flow for quiet markets. Same delayed/stressed fills and unavailable-data rules. Not promotion evidence.'
           : 'Future ordinary shadow trades with entries verified against their saved quote, depth and frozen execution policy. Protect a net peak ≥0.25R after ≥0.10R giveback, while ≥0.05R remains, only with sustained adverse 15s flow, 5s price retreat and fresh 10bps depth pressure. Exit depth must be under one second old. Base delay matches the entry policy; stress adds 3s and 5bps. Quiet/unknown data abstains. Net dollars are normalized to frozen executable size, not account cash. No paper activation or promotion evidence.',
       groups: [...groups.values()].map((g) => ({
@@ -574,6 +673,9 @@ export class IntrabarProtectionStudy {
 function group(c: Cohort, key: string) {
   return {
     key,
+    ...(c.book === 0 || c.book === 2
+      ? { controlBook: c.book === 0 ? ('paper' as const) : ('shadow' as const) }
+      : {}),
     scanner: c.scanner,
     symbol: c.symbol,
     tf: c.tf,

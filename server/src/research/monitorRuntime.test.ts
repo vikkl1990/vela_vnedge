@@ -214,6 +214,7 @@ test('REST advisory settlement archives original exchange and receipt times befo
 test('intrabar research yields between bounded groups so execution callbacks can run first', async (t) => {
   const x = setup(t);
   x.db.run("UPDATE positions SET bt=2,evidence_scope='shadow' WHERE id=?", x.p.id);
+  x.app.paper.openPositions = () => [];
   const positions = Array.from({ length: 24 }, () => ({ ...x.p, entryAt: T, status: 'open' as const }));
   Object.assign(x.app.shadow, {
     openPositions: () => positions,
@@ -227,4 +228,26 @@ test('intrabar research yields between bounded groups so execution callbacks can
   await x.runtime.intrabarTick();
   assert.equal(order.indexOf('execution'), 8);
   assert.equal(order.filter((s) => s === 'research').length, 24);
+});
+
+test('scanner intrabar observations use paper controls only in paper mode and preserve their execution state', async (t) => {
+  const x = setup(t),
+    before = JSON.stringify(x.p),
+    config = JSON.stringify(x.cfg),
+    orders = x.db.all('SELECT * FROM orders');
+  const observations: Array<{ book: number; scope: string; position: unknown }> = [];
+  x.runtime.monitor.observeIntrabar = (input) => {
+    observations.push(input);
+  };
+  await x.runtime.intrabarTick();
+  assert.equal(observations.length, 1);
+  assert.equal(observations[0].book, 0);
+  assert.equal(observations[0].scope, 'paper');
+  assert.equal(observations[0].position, x.p);
+  assert.equal(JSON.stringify(x.p), before);
+  assert.equal(JSON.stringify(x.cfg), config);
+  assert.deepEqual(x.db.all('SELECT * FROM orders'), orders);
+  x.cfg.execution.mode = 'dry-run';
+  await x.runtime.intrabarTick();
+  assert.equal(observations.length, 1, 'exchange-facing modes do not supply paper controls');
 });

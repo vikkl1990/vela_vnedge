@@ -13,6 +13,18 @@ export function IntrabarProtectionStudy({
   return (
     <Section title={title} hint="Shadow comparison · no paper exit changes">
       <p className="small muted">{study.description}</p>
+      {study.profiles && (
+        <details>
+          <summary>Frozen scanner hypotheses</summary>
+          <ul>
+            {study.profiles.map((p) => (
+              <li key={p.rule}>
+                <b>{p.name}</b>: {p.description}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <DataTable
         rows={study.groups}
         rowKey={(g) => g.key}
@@ -25,6 +37,8 @@ export function IntrabarProtectionStudy({
             header: 'Cell / policy',
             render: (g) => (
               <>
+                {g.profile && <div>{g.profile}</div>}
+                {g.profile && g.controlBook && <small>{g.controlBook} control</small>}
                 <b>
                   {g.symbol} · {g.tf}
                 </b>

@@ -12,6 +12,7 @@ import {
   EARLY_PROFIT_STRESS,
   pressure,
 } from './intrabarProtection.ts';
+import { SCANNER_PROFIT_PROFILES, scannerProfitRules } from './scannerProfitProfiles.ts';
 import type { IntrabarFlowSnapshot } from '../orderflow/intrabar.ts';
 const T = 1800000000000;
 const book = (at: number, price = 101, size = 10000, side: 'long' | 'short' = 'long') => ({
@@ -42,7 +43,15 @@ async function fixture(
   t: any,
   side: 'long' | 'short' = 'long',
   symbol = 'INITUSD',
-  options: { bid?: number; ask?: number; depthAge?: number; slippage?: number } = {},
+  options: {
+    bid?: number;
+    ask?: number;
+    depthAge?: number;
+    slippage?: number;
+    scannerId?: string;
+    controlBook?: 0 | 2;
+    riskPerTradePct?: number;
+  } = {},
 ) {
   const db = new Db(':memory:');
   t.after(() => db.db.close());
@@ -51,7 +60,7 @@ async function fixture(
   Object.assign(cfg.paper, {
     initialEquity: 1000,
     sizingMode: 'risk',
-    riskPerTradePct: 1,
+    riskPerTradePct: options.riskPerTradePct ?? 1,
     maxStopLossPct: 0,
     maxSignalAgeSec: 0,
     minRiskFeeRatio: 0,
@@ -79,7 +88,7 @@ async function fixture(
     maxBookCostPct: 1,
     exempt: [],
   };
-  const engine = new PaperEngine(db, () => cfg, { book: 2, now: () => now });
+  const engine = new PaperEngine(db, () => cfg, { book: options.controlBook ?? 2, now: () => now });
   engine.causalExits = true;
   engine.sourceHashFor = () => 'source';
   engine.quotes = {
@@ -117,7 +126,7 @@ async function fixture(
       barIndex: 0,
     },
     {
-      scannerId: 'test-scanner',
+      scannerId: options.scannerId ?? 'test-scanner',
       scannerName: 'Test',
       symbol,
       tf: '15m',
@@ -130,9 +139,18 @@ async function fixture(
   );
   assert.equal(d.action, 'opened', d.reason);
   const p = d.position!;
-  db.run("UPDATE positions SET evidence_scope='shadow' WHERE id=?", p.id);
+  db.run(
+    'UPDATE positions SET evidence_scope=? WHERE id=?',
+    options.controlBook === 0 ? 'paper' : 'shadow',
+    p.id,
+  );
   let monitor = new OpenTradeMonitor(db, T - 1);
-  const input = () => ({ position: p, book: 2, scope: 'shadow', ...engine.advisoryObservation(p) });
+  const input = () => ({
+    position: p,
+    book: options.controlBook ?? 2,
+    scope: options.controlBook === 0 ? 'paper' : 'shadow',
+    ...engine.advisoryObservation(p),
+  });
   const observe = (
     at: number,
     netPrice: number,
@@ -508,4 +526,210 @@ test('early protection restarts confirmation on recovery and never replaces an a
   y.observe(T + 100, 101.5);
   for (let sec = 1; sec <= 7; sec++) y.observe(T + 100 + 1000 * sec, 100.8);
   assert.equal(y.db.get<any>('SELECT count(*) n FROM advisory_exits WHERE rule=?', EARLY_PROFIT_RULE).n, 0);
+});
+
+test('each frozen scanner hypothesis pairs realistic delayed/stressed fills with unchanged actual SLs, long and short', async (t) => {
+  for (const profile of SCANNER_PROFIT_PROFILES)
+    for (const side of ['long', 'short'] as const) {
+      const x = await fixture(t, side, 'INITUSD', { scannerId: profile.scanners[0] });
+      const sign = side === 'long' ? 1 : -1,
+        unit = Math.abs(x.p.entryPrice - x.p.slOriginal!),
+        price = (r: number) => x.p.entryPrice + sign * unit * r;
+      const before = JSON.stringify(x.p),
+        config = JSON.stringify(x.cfg),
+        orders = x.db.all('SELECT * FROM orders');
+      x.observe(T + 100, price(0.43));
+      for (let sec = 1; sec <= 7; sec++) x.observe(T + 100 + sec * 1000, price(0.17));
+      const ids = scannerProfitRules(profile),
+        rows = x.db.all<any>('SELECT * FROM advisory_exits WHERE rule IN (?,?)', ids.rule, ids.stressRule);
+      assert.equal(rows.length, 2, profile.id);
+      assert.equal(JSON.stringify(x.p), before);
+      assert.equal(JSON.stringify(x.cfg), config);
+      assert.deepEqual(x.db.all('SELECT * FROM orders'), orders);
+      // A pre-decision book cannot fill either hypothetical order.
+      x.settle(T + 9500, book(T + 1100, price(0.16), 10000, side));
+      assert.ok(
+        x.db
+          .all<any>('SELECT status FROM advisory_exits WHERE rule IN (?,?)', ids.rule, ids.stressRule)
+          .every((r) => r.status === 'waiting'),
+      );
+      x.settle(T + 9600, book(T + 9600, price(0.15), 10000, side));
+      x.close(-x.p.riskAmount, 'sl', T + 11000);
+      const g = x.monitor.view().scannerProfitStudy.groups.find((g) => g.profile === profile.name)!;
+      assert.equal(g.covered, 1, profile.id);
+      assert.ok(g.deltaR > 0);
+      assert.ok(g.stressDeltaR > 0);
+      assert.equal(g.stopsBefore, 1);
+      assert.equal(g.stopsAfter, 0);
+      assert.equal(g.winnersCut, 0);
+      assert.ok(
+        x.db
+          .all<any>('SELECT promotion_eligible FROM advisory_intrabar_cohort WHERE rule=?', ids.rule)
+          .every((r) => r.promotion_eligible === 0),
+      );
+    }
+});
+test('scanner protection reports winners cut and excludes unrelated or maker-model evidence', async (t) => {
+  const profile = SCANNER_PROFIT_PROFILES[0],
+    rules = scannerProfitRules(profile),
+    x = await fixture(t, 'long', 'PARTIUSD', { scannerId: profile.scanners[0] });
+  const unit = Math.abs(x.p.entryPrice - x.p.slOriginal!),
+    price = (r: number) => x.p.entryPrice + unit * r;
+  x.observe(T + 100, price(0.43));
+  for (let sec = 1; sec <= 7; sec++) x.observe(T + 100 + sec * 1000, price(0.17));
+  x.settle(T + 9600, book(T + 9600, price(0.15)));
+  x.close(x.p.riskAmount, 'trail', T + 11000);
+  const group = x.monitor.view().scannerProfitStudy.groups.find((g) => g.profile === profile.name)!;
+  assert.equal(group.winnersCut, 1);
+  assert.ok(group.deltaR < 0);
+  assert.equal(x.monitor.view().scannerProfitStudy.promotionEligible, false);
+  for (const kind of ['unrelated', 'maker'] as const) {
+    const y = await fixture(t, 'long', 'BTCUSD', {
+      scannerId: kind === 'unrelated' ? 'different' : profile.scanners[0],
+    });
+    if (kind === 'maker') y.db.run("UPDATE entry_fill_evidence SET source='limit-candle-model'");
+    y.observe(T + 100, 102, { book: 2, scope: 'shadow' });
+    assert.equal(y.db.all('SELECT * FROM advisory_exits WHERE rule=?', rules.rule).length, 0, kind);
+    if (kind !== 'maker')
+      assert.equal(
+        y.db.all('SELECT * FROM advisory_intrabar_cohort WHERE rule=?', rules.rule).length,
+        0,
+        kind,
+      );
+  }
+});
+test('flow-required scanner profiles abstain on quiet flow; depth-only profiles never infer aggressive flow', async (t) => {
+  for (const profile of [SCANNER_PROFIT_PROFILES[0], SCANNER_PROFIT_PROFILES[1]]) {
+    const x = await fixture(t, 'long', 'ETHUSD', { scannerId: profile.scanners[0] });
+    const unit = Math.abs(x.p.entryPrice - x.p.slOriginal!),
+      price = (r: number) => x.p.entryPrice + unit * r;
+    const quiet = (at: number) => {
+      const f = flow(at);
+      f.windows.s60.trades = 0;
+      return f;
+    };
+    x.observe(T + 100, price(0.43), {}, quiet(T + 100));
+    for (let sec = 1; sec <= 7; sec++)
+      x.observe(T + 100 + sec * 1000, price(0.17), {}, quiet(T + 100 + sec * 1000));
+    assert.equal(
+      x.db.all('SELECT * FROM advisory_exits WHERE rule=?', scannerProfitRules(profile).rule).length,
+      profile.requireFlow ? 0 : 1,
+    );
+  }
+});
+test('scanner identity changes with threshold changes, and restarts cannot reconstruct a missed trigger', async (t) => {
+  const profile = SCANNER_PROFIT_PROFILES[0],
+    rules = scannerProfitRules(profile);
+  assert.notEqual(scannerProfitRules({ ...profile, minPeakR: 0.26 }).rule, rules.rule);
+  const x = await fixture(t, 'long', 'INITUSD', { scannerId: profile.scanners[0] });
+  x.observe(T + 100, 102);
+  x.restart(T + 1000);
+  x.observe(T + 1100, 101);
+  const row = x.db.get<any>('SELECT status,payload FROM advisory_intrabar_cohort WHERE rule=?', rules.rule)!;
+  assert.equal(row.status, 'unverified');
+  assert.match(JSON.parse(row.payload).reason, /restarted/);
+  assert.equal(x.db.all('SELECT * FROM advisory_exits WHERE rule=?', rules.rule).length, 0);
+});
+test('scanner suites exclude quarantined or rebound completed controls without changing evidence flags', async (t) => {
+  const p = SCANNER_PROFIT_PROFILES[0],
+    x = await fixture(t, 'long', 'BTCUSD', { scannerId: p.scanners[0] });
+  x.observe(T + 100, 100.1);
+  x.observe(T + 1100, 100.1);
+  x.close(x.p.riskAmount, 'trail', T + 1200);
+  const view = () => x.monitor.view().scannerProfitStudy.groups.find((g) => g.profile === p.name)!;
+  assert.equal(view().covered, 1);
+  x.db.run('UPDATE positions SET policy_id=? WHERE id=?', 'different-policy', x.p.id);
+  assert.equal(view().covered, 0);
+  assert.equal(view().unavailable, 1);
+  x.db.run('UPDATE positions SET policy_id=? WHERE id=?', x.p.policy!.id, x.p.id);
+  x.db.run(
+    "INSERT INTO evidence_flags VALUES(?,?,'quarantined','owned fixture','test',?)",
+    x.p.id,
+    x.p.entryAt,
+    T + 1300,
+  );
+  assert.equal(view().covered, 0);
+  assert.equal(view().unavailable, 1);
+  assert.equal(x.db.get<any>("SELECT count(*) n FROM evidence_flags WHERE status='quarantined'").n, 1);
+});
+
+test('scanner trigger writes and pending arms roll back atomically when its stress arm fails', async (t) => {
+  const profile = SCANNER_PROFIT_PROFILES[0],
+    ids = scannerProfitRules(profile),
+    x = await fixture(t, 'long', 'INITUSD', { scannerId: profile.scanners[0] });
+  x.db.db.exec(
+    `CREATE TRIGGER reject_scanner_stress BEFORE INSERT ON advisory_exits WHEN NEW.rule='${ids.stressRule}' BEGIN SELECT RAISE(ABORT,'owned stress fault');END`,
+  );
+  const unit = Math.abs(x.p.entryPrice - x.p.slOriginal!),
+    price = (r: number) => x.p.entryPrice + unit * r;
+  x.observe(T + 100, price(0.43));
+  for (let sec = 1; sec < 6; sec++) x.observe(T + 100 + sec * 1000, price(0.17));
+  const original = JSON.stringify(x.p),
+    orders = x.db.all('SELECT * FROM orders');
+  assert.throws(() => x.observe(T + 6100, price(0.17)), /owned stress fault/);
+  assert.equal(
+    x.db.all('SELECT * FROM advisory_exits WHERE rule IN (?,?)', ids.rule, ids.stressRule).length,
+    0,
+  );
+  assert.equal(x.monitor.due(T + 20000).filter((r) => [ids.rule, ids.stressRule].includes(r.rule)).length, 0);
+  assert.equal(JSON.stringify(x.p), original);
+  assert.deepEqual(x.db.all('SELECT * FROM orders'), orders);
+});
+test('scanner candidates conserve partial depth and cannot use an old book twice', async (t) => {
+  const profile = SCANNER_PROFIT_PROFILES[0],
+    ids = scannerProfitRules(profile),
+    x = await fixture(t, 'long', 'ETHUSD', { scannerId: profile.scanners[0], riskPerTradePct: 3 });
+  const unit = Math.abs(x.p.entryPrice - x.p.slOriginal!),
+    price = (r: number) => x.p.entryPrice + unit * r;
+  x.observe(T + 100, price(0.43), { marketQty: x.p.qty });
+  for (let sec = 1; sec <= 6; sec++) x.observe(T + 100 + sec * 1000, price(0.17), { marketQty: x.p.qty });
+  assert.ok(x.p.qty > 1, 'partial fixture needs more than one contract');
+  const partial = book(T + 7000, price(0.15), 1);
+  x.settle(T + 7000, partial);
+  const first = x.db.get<any>('SELECT * FROM advisory_exits WHERE rule=?', ids.rule)!;
+  assert.equal(first.status, 'partial');
+  assert.equal(first.market_filled, 1);
+  x.settle(T + 7000, partial);
+  assert.equal(
+    x.db.get<any>('SELECT market_filled FROM advisory_exits WHERE rule=?', ids.rule)!.market_filled,
+    1,
+  );
+  for (let i = 0; i < 3; i++) x.settle(T + 10000 + i, book(T + 10000 + i, price(0.14), 100000));
+  const done = x.db.all<any>(
+    'SELECT status,market_qty,market_filled FROM advisory_exits WHERE rule IN (?,?)',
+    ids.rule,
+    ids.stressRule,
+  );
+  assert.ok(done.every((r) => r.status === 'filled' && r.market_qty === r.market_filled));
+});
+
+test('paper trades provide independent read-only controls; their candidate exits remain advisory and version-bound', async (t) => {
+  const profile = SCANNER_PROFIT_PROFILES[0],
+    ids = scannerProfitRules(profile),
+    x = await fixture(t, 'long', 'PARTIUSD', { scannerId: profile.scanners[0], controlBook: 0 });
+  const before = JSON.stringify(x.p),
+    orders = x.db.all('SELECT * FROM orders'),
+    cfg = JSON.stringify(x.cfg),
+    unit = Math.abs(x.p.entryPrice - x.p.slOriginal!),
+    price = (r: number) => x.p.entryPrice + unit * r;
+  x.observe(T + 100, price(0.43));
+  for (let sec = 1; sec <= 7; sec++) x.observe(T + 100 + sec * 1000, price(0.17));
+  const rows = x.db.all<any>('SELECT * FROM advisory_exits WHERE rule IN (?,?)', ids.rule, ids.stressRule);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((r) => r.book === 0 && r.scope === 'paper' && r.promotion_eligible === 0));
+  assert.equal(JSON.stringify(x.p), before);
+  assert.deepEqual(x.db.all('SELECT * FROM orders'), orders);
+  assert.equal(JSON.stringify(x.cfg), cfg);
+  assert.equal(
+    x.db.all('SELECT * FROM advisory_intrabar_cohort WHERE rule IN (?,?)', EARLY_PROFIT_RULE, INTRABAR_RULE)
+      .length,
+    0,
+    'legacy studies remain shadow-only',
+  );
+  x.settle(T + 9600, book(T + 9600, price(0.15)));
+  x.close(-x.p.riskAmount, 'sl', T + 11000);
+  const g = x.monitor.view().scannerProfitStudy.groups.find((g) => g.profile === profile.name)!;
+  assert.equal(g.controlBook, 'paper');
+  assert.equal(g.covered, 1);
+  assert.ok(g.deltaR > 0);
 });

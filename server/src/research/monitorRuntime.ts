@@ -116,25 +116,35 @@ export class MonitorRuntime {
       const scopes = new Set(
         this.app.db
           .all<{ id: number }>(
-            "SELECT id FROM positions WHERE bt=2 AND status='open' AND evidence_scope='shadow'",
+            "SELECT id FROM positions WHERE status='open' AND (bt=0 OR (bt=2 AND evidence_scope='shadow'))",
           )
           .map((x) => x.id),
       );
       let batch = 0;
-      for (const p of this.app.shadow.openPositions()) {
-        if (this.stopped) break;
-        if (!scopes.has(p.id) || p.entryAt < this.monitor.intrabar.startedAt || p.executionPlan || p.basket)
-          continue;
-        const now = Date.now(),
-          book = this.depth.recorder.bookAt(p.symbol, now, 1000);
-        this.monitor.observeIntrabar(
-          { position: p, book: 2, scope: 'shadow', ...this.app.shadow.advisoryObservation(p) },
-          this.intrabarFlow.snapshot(p.symbol, now),
-          book,
-          now,
-        );
-        if (++batch % 8 === 0) await yieldToExecution();
-      }
+      const engines =
+        this.app.config.get().execution.mode === 'paper'
+          ? [this.app.paper, this.app.shadow]
+          : [this.app.shadow];
+      for (const engine of engines)
+        for (const p of engine.openPositions()) {
+          if (this.stopped) break;
+          if (!scopes.has(p.id) || p.entryAt < this.monitor.intrabar.startedAt || p.executionPlan || p.basket)
+            continue;
+          const now = Date.now(),
+            book = this.depth.recorder.bookAt(p.symbol, now, 1000);
+          this.monitor.observeIntrabar(
+            {
+              position: p,
+              book: engine === this.app.paper ? 0 : 2,
+              scope: engine === this.app.paper ? 'paper' : 'shadow',
+              ...engine.advisoryObservation(p),
+            },
+            this.intrabarFlow.snapshot(p.symbol, now),
+            book,
+            now,
+          );
+          if (++batch % 8 === 0) await yieldToExecution();
+        }
     } finally {
       this.intrabarBusy = false;
     }
