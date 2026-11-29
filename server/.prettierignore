@@ -12,3 +12,5 @@ src/pine/libraries.ts
 src/scanners/extractor.ts
 src/scanners/reading.ts
 src/scanners/rules.ts
+src/research/executionEvidence.ts
+src/paper/tradePolicy.ts
