@@ -14,11 +14,11 @@ A live caller cannot join lower-priority work; same-tier rank is preserved. Each
 
 ## Durable candle archive and older-period evaluation
 
-`data/candle-archive.db` is market research data, not a trading ledger. An isolated worker receives a bounded mailbox of runtime closed bars; SQL, retention and public REST execute there. The mailbox holds at most 2,048 bars, normal batches at most 256; overflow and failures are visible in authenticated health. Shutdown flushes buffered bars and detaches listeners. No credentials enter this worker.
+`data/candle-archive.db` is market research data, not a trading ledger. An isolated worker receives a bounded mailbox of runtime closed minutes/five-minute bars, rolling up only complete five-minute windows; SQL, retention and public REST execute there. The mailbox holds at most 2,048 bars, normal batches at most 256; overflow and failures are visible in authenticated health. Shutdown flushes buffered bars and detaches listeners. No credentials enter this worker.
 
 Retention is at most 365 days and 2 million rows, with a 1 GiB SQLite page ceiling and bounded correction history. Candles require a closed, aligned timestamp, finite valid OHLC and nonnegative volume. Revisions are recorded rather than silently ignored. Storage is private. Gaps, failed writes and unavailable data do not become synthetic bars.
 
-Quiet-period backfill makes at most one public Delta India request per 30 seconds, at most 1,000 requested 5-minute bars per page, for up to 32 observed symbols (majors first, then other tracked markets). It pauses during active Pine work, within 90 seconds after a 15-minute close, before the next close, or when load observations are stale. All runtime-observed pairs can be archived; the 32-symbol bound applies only to historical REST backfill. Backfill cursors survive restart. Depth and ticks continue in the existing replay archives; candles cannot replace them. Retention limits are not promises of complete coverage.
+Quiet-period backfill makes at most one public Delta India request per 30 seconds, at most 1,000 requested 5-minute bars per page, for up to 32 observed symbols (majors first, then other tracked markets). It pauses during active Pine work, within 90 seconds after a 15-minute close, before the next close, or when load observations are stale. All runtime-observed minute/five-minute pairs can be archived without retaining redundant timeframe copies; the 32-symbol bound applies only to historical REST backfill. Backfill cursors survive restart. Depth and ticks continue in the existing replay archives; candles cannot replace them. Retention limits are not promises of complete coverage.
 
 The CLI evaluates a fixed current policy across explicitly chosen, disjoint older periods:
 

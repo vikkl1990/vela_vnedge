@@ -1,7 +1,9 @@
 import { parentPort, workerData } from 'node:worker_threads';
+import { FiveMinuteArchive } from './collector.ts';
 import { CandleArchiveStore, archiveQuiet, backfillWindow, type ArchivedBar } from './store.ts';
 const port = parentPort!;
 const store = new CandleArchiveStore(workerData.file);
+const collector = new FiveMinuteArchive();
 let busy = true,
   loadAt = 0,
   scope: string[] = [],
@@ -26,6 +28,7 @@ const status = () => {
     accepted,
     rejected,
     corrected,
+    runtimeCollection: { ...collector.stats },
     requests,
     lastError,
     scope: scope.length,
@@ -47,7 +50,11 @@ port.on('message', (m) => {
     busy = m.busy;
     loadAt = Date.now();
     scope = m.scope.slice(0, 32);
-    const r = store.write(m.bars as ArchivedBar[]);
+    const now = Date.now();
+    const r = store.write(
+      (m.bars as ArchivedBar[]).flatMap((x) => collector.push(x, now)),
+      now,
+    );
     accepted += r.accepted;
     rejected += r.rejected;
     corrected += r.corrected;

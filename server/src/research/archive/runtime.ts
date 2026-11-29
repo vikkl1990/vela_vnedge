@@ -43,7 +43,8 @@ export class CandleArchive {
       }
     });
     const record = (e: { symbol: string; tf: string; bar: Bar }) => {
-      if (!e.bar || this.stopped || this.status.state === 'unavailable') return;
+      if (!e.bar || !['1m', '5m'].includes(e.tf) || this.stopped || this.status.state === 'unavailable')
+        return;
       const key = `${e.symbol}|${e.tf}|${e.bar.time}`;
       if (!this.pending.has(key) && this.pending.size >= 2048) {
         this.status.dropped = Number(this.status.dropped) + 1;
