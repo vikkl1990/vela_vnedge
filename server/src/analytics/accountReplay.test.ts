@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CONFIG } from '../config.ts';
-import { commonWindow, replayAccount, rulesFromConfig, type ReplayRules, type ReplayTrade } from './accountReplay.ts';
+import { commonWindow, pairedByDay, replayAccount, rulesFromConfig, type ReplayRules, type ReplayTrade } from './accountReplay.ts';
 
 const MIN = 60_000, H = 60 * MIN, T0 = Date.UTC(2026, 10, 1);
 const off: ReplayRules = { maxTotal: 0, maxPerSymbol: 0, maxPerScanner: 0, burstWindowMs: 0, reentryCooldownMs: 0, maxSameSide: 0, maxPerSymbolSide: 0 };
@@ -52,6 +52,30 @@ test('the window opens at the latest first trade of any timeframe and closes at 
   assert.deepEqual(commonWindow(trades), { from: T0, to: T0 + 5000 * MIN }, 'the 1h cell not trading late does not end the window');
   const x = replayAccount(trades, off);
   assert.equal(x.candidates, 4); assert.equal(x.totalR, 5, 'the 1h trade before the 5m history starts is left out');
+});
+
+test('the burst window can let same-market agreement in, or allow more than one entry per side (decision 349)', () => {
+  // one bar: scanner s long A, scanner t long A (agreement), scanner u long B
+  const bar = [tr({ at: 0, r: 1 }), tr({ at: 0, scannerId: 't', r: 2 }), tr({ at: 0, scannerId: 'u', symbol: 'B', r: 4 })];
+  const burst = { ...off, burstWindowMs: 2 * MIN };
+  const strict = replayAccount(bar, burst);
+  assert.equal(strict.taken, 1); assert.equal(strict.refused.burst, 2); assert.equal(strict.refusedR.burst, 6, 'what the rule gave up, at each trade\'s own R');
+  assert.deepEqual(strict.refusedTrades.map(r => [r.rule, r.trade.scannerId]), [['burst', 't'], ['burst', 'u']]);
+  const agree = replayAccount(bar, { ...burst, burstSameMarketFree: true });
+  assert.equal(agree.totalR, 3, 'the second scanner on A joins; B is still a burst'); assert.equal(agree.refused.burst, 1);
+  assert.equal(replayAccount(bar, { ...burst, burstSameMarketFree: true, maxPerSymbol: 1 }).refused.symbol, 1, 'the per-market cap still bounds agreement');
+  assert.equal(replayAccount(bar, { ...burst, burstMax: 2 }).totalR, 3, 'two per side: the first two of the bar');
+  assert.equal(rulesFromConfig({ risk: { ...DEFAULT_CONFIG.risk, burstSameMarketFree: true } }).burstSameMarketFree, true);
+});
+
+test('pairedByDay compares two rule sets day by day', () => {
+  const day = 24 * 60;
+  const trades = [0, 1, 2, 3].flatMap(d => [tr({ at: d * day, hold: 10, r: 1 }), tr({ at: d * day, hold: 10, scannerId: 't', symbol: 'B', r: d === 3 ? -0.5 : 0.5 })]);
+  const a = replayAccount(trades, { ...off, burstWindowMs: 2 * MIN }), b = replayAccount(trades, off);
+  const p = pairedByDay(a, b);
+  assert.equal(p.days, 4); assert.equal(p.better, 3); assert.equal(p.worse, 1); assert.equal(p.meanDiff, 0.25);
+  assert.ok(p.t > 0 && p.t < 2, `one bad day in four keeps t low (${p.t})`);
+  assert.equal(pairedByDay(a, a).t, 0);
 });
 
 test('rules come from config.risk; the study-only caps start off', () => {

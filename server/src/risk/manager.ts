@@ -223,8 +223,9 @@ export class RiskManager extends EventEmitter implements RiskGate {
     const burst = c.burstWindowSec ?? 0;
     if (burst > 0) {
       const cut = now - burst * 1000;
-      const recent = [...this.paper.openPositions().filter(p => p.side === req.side).map(p => p.openedAt ?? p.entryAt), ...this.paper.pendingEntries().filter(p => p.side === req.side).map(p => p.at)].filter(t => t >= cut);
-      if (recent.length) return reject(`burst: a ${req.side} entry was already taken in the last ${burst}s; one at a time`);
+      const recent = [...this.paper.openPositions().filter(p => p.side === req.side).map(p => ({ at: p.openedAt ?? p.entryAt, symbol: p.symbol })), ...this.paper.pendingEntries().filter(p => p.side === req.side).map(p => ({ at: p.at, symbol: p.symbol }))].filter(x => x.at >= cut);
+      // decision 349: a second scanner agreeing on the same market is not the burst this guards against
+      if (recent.length && !(c.burstSameMarketFree && recent.some(x => x.symbol === req.symbol))) return reject(`burst: a ${req.side} entry was already taken in the last ${burst}s; one at a time`);
     }
     const mv = this.deps.marketGate?.verdict(req.symbol);
     if (mv && !mv.allowed) return reject(`market: ${mv.reasons.join('; ')}`);

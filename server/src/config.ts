@@ -611,6 +611,11 @@ export interface RiskConfig {
   reentryCooldownMinutes: number;
   /** One entry per side per window across the account (0 = off): the 06:00 IST triples were three same-side entries inside two minutes. */
   burstWindowSec: number;
+  /**
+   * The burst window does not refuse an entry on a market where a same-side entry was just taken (decision 349):
+   * two scanners agreeing on one market in one bar. `maxPositionsPerSymbol` still bounds it. Unset: refused as any burst.
+   */
+  burstSameMarketFree?: boolean;
   /** Drawdown-scaled sizing: when the equity drawdown from its peak is ≥ ddPct, multiply leverage/risk by leverageMult (largest matching ddPct wins). */
   ddScale: Array<{ ddPct: number; leverageMult: number }>;
   /**

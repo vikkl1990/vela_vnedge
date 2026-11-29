@@ -260,6 +260,19 @@ test('pair cooldown spans scanners and directions; unrelated markets and the bur
   assert.equal(mgr.gate(req('BTCUSD', 'long')).reject, undefined, 'an hour later it may');
 });
 
+test('burstSameMarketFree lets a second scanner agree on the same market inside the window; other markets still wait (decision 349)', t => {
+  const { mgr, cfg, clock, entry } = setup(t, { burstWindowSec: 120, maxPositionsPerSymbol: 2 } as any);
+  const req = (symbol: string, side: 'long' | 'short', scannerId: string) => ({ scannerId, symbol, tf: '15m', side, price: 100, sl: side === 'long' ? 95 : 105, atr: 1, at: clock.now });
+  assert.equal(entry({ scannerId: 'first' }).action, 'opened');
+  assert.match(mgr.gate(req('BTCUSD', 'long', 'second')).reject ?? '', /^burst: a long entry/, 'unset: agreement on the same market is a burst like any other');
+  cfg.risk.burstSameMarketFree = true;
+  assert.equal(mgr.gate(req('BTCUSD', 'long', 'second')).reject, undefined, 'set: the second scanner may join on the same market');
+  assert.match(mgr.gate(req('ETHUSD', 'long', 'second')).reject ?? '', /^burst: a long entry/, 'another market the same way is still a burst');
+  assert.equal(mgr.gate(req('BTCUSD', 'short', 'second')).reject, undefined, 'the other side was never a burst');
+  assert.equal(entry({ scannerId: 'second' }).action, 'opened');
+  assert.match(mgr.gate(req('BTCUSD', 'long', 'third')).reject ?? '', /^max 2 positions on BTCUSD/, 'the per-market cap still bounds it');
+});
+
 for (const limit of [false,true]) for (const sameScanner of [false,true]) test(`${sameScanner?'same':'other'}-scanner stop blocks queued ${limit?'limit':'market'} fill${limit?' after restart':''}`, t => {
   const {db,cfg,paper,clock,entry}=setup(t,{reentryCooldownMinutes:60,maxPositionsPerSymbol:2,maxPositionsTotal:8,perScannerMaxPositions:8});
   const first=entry({scannerId:'first'}).position!;

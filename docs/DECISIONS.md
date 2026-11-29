@@ -8889,3 +8889,43 @@ far more than the position caps (37). In this replay both cost: no cooldown 174.
 window 166.2R at 14.6R, against 150.4R at 18.9R as configured. Both rules answer real losing clusters, a 5m backtest
 puts every entry of a bar at one instant, and this is one 60-day window with eight variants tried. To be studied on
 its own before either rule moves.
+
+## 349. The stop cooldown and the burst window studied; same-market agreement passes the burst window (29 November 2026)
+
+**Why.** The replay's refusal counts (decision 348): the burst window (one entry per side per 2 minutes) and the
+stop cooldown (a market waits an hour after a stop) refuse 589 of 1,620 candidate trades, the position caps 51. Both
+came from the 28 September study of live stop-outs; neither had been measured on this fleet.
+
+**Method.** `cli/accountReplay.ts` on the 7 live cells (`data/reports/trend-*.jsonl`, Trend Pulse ungated): each
+variant against the account as configured, by thirds of the window, day by day (paired t over the days either
+traded), and the refused trades at their own backtest R.
+
+| variant | ΔR | thirds | days better / worse | t | max DD Δ |
+|---|---|---|---|---|---|
+| no stop cooldown | +24.3 | −4.8, +20.1, +9.0 | 23 / 22 | 1.37 | −4.4 |
+| 30 min stop cooldown | +12.6 | −0.1, +7.3, +5.4 | 15 / 16 | 1.05 | +0.1 |
+| no burst window | +15.8 | −1.8, +28.5, −11.0 | 28 / 21 | 0.87 | −4.3 |
+| burst allows 2 / 3 per side | +9.3 / +25.0 | part 3 −4.9 / −3.9 | 28 / 20, 30 / 18 | 0.54 / 1.18 | −3.3 / −5.2 |
+| **burst lets same-market agreement in** | **+31.6** | −1.3, +21.2, +11.7 | 21 / 13 | 2.32 | −4.7 |
+
+**The stop cooldown stays.** What it refuses is weak (282 trades at +0.075R, t 1.05, against +0.153R for the trades
+taken) and changes sign across the window (−0.47R, +0.38R, −0.00R a trade by thirds); removing it wins as many days
+as it loses. Its sub-groups disagree with each other (same scanner +0.275R, another scanner −0.025R) and with the
+rule's first design. The result does not move with the R that counts as a stop (−0.8 to −0.95).
+
+**The burst window refuses the fleet's best trades.** 307 trades at +0.256R (t 3.7), positive in every third. The core
+is 88 trades where a second scanner signals the same market the same way in the same bar: +0.518R each, 74% winners,
+t 4.4. Dropping the window altogether does not hold (the caps then refuse other trades; the last third loses 11R),
+letting that agreement through does: 150.4R → 181.9R on 66 more trades (0.153R → 0.174R a trade), max drawdown
+18.9R → 14.1R, worst day −7.0R → −7.8R. On other trade sets: yesterday's screen with its different rules and cells
++38.1R (t 2.61, max drawdown +2.2R); the runner exit +23.4R (t 2.50); no break-even +25.8R (t 2.46). Live, 29 of 42
+burst refusals were such agreement; the trades taken beside them made +4.7R.
+
+**What.** `risk.burstSameMarketFree` (`config.ts`, `risk/manager.ts`): the burst window no longer refuses an entry on
+a market where a same-side entry was just taken. Set to true. It adds no exposure the account did not already allow:
+`maxPositionsPerSymbol` (2) bounds it as before, the window only kept the two from arriving in one bar. Other markets
+the same way still wait. Unset, the gate is unchanged. Config backup `data/config.json.before-burstagree`.
+
+**Limits.** One 60-day window; about ten variants were tried to find this one; the first third is slightly negative
+in every reading (−1.3R to −3.9R); a refused trade still blocks its cell's later signals in the replay. To be judged
+on live agreement trades.
