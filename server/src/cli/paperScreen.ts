@@ -4,7 +4,8 @@
  * (decisions 85 and 195: same reading, rules and extraction as ValidationService.runPair).
  *
  *   node src/cli/paperScreen.ts SYMBOLS TF BARS OUT.jsonl [WORKERS]
- *   (env LIMIT=n screens the first n scanners; IDS=a,b only the listed ones; POLICY_SET=live the configured
+ *   (env ARCHIVE=1 reads data/archive.db instead of the exchange, ARCHIVE_TO=ISO only its bars before that time;
+ *    LIMIT=n screens the first n scanners; IDS=a,b only the listed ones; POLICY_SET=live the configured
  *    rules with and without the trend gate; INVERT=1 adds each policy on the inverted reading as `<policy>_inv`)
  *
  * Results are appended per cell, so an interrupted run resumes where it stopped. Concurrency is
@@ -106,10 +107,13 @@ const done = new Set<string>();
 if (fs.existsSync(out)) for (const line of fs.readFileSync(out, 'utf8').split('\n')) { try { const r = JSON.parse(line); done.add(`${r.scannerId}|${r.symbol}`); } catch { /* partial line */ } }
 
 const FROM_ARCHIVE = process.env.ARCHIVE === '1';
+/** ARCHIVE_TO=ISO: only archive bars that opened before this time, so a screen can run on an older, unseen period (decision 350). */
+const ARCHIVE_TO = process.env.ARCHIVE_TO ? Date.parse(process.env.ARCHIVE_TO) : Number.MAX_SAFE_INTEGER;
+if (!Number.isFinite(ARCHIVE_TO)) { console.error(`ARCHIVE_TO is not a date: ${process.env.ARCHIVE_TO}`); process.exit(2); }
 /** 5m archive bars aggregated to `tf` (5m, 15m, 1h, 4h…): a bucket is kept only when all its 5m bars are there. */
 function archiveBars(symbol: string, tf: string, limit: number) {
   const db = new DatabaseSync(path.join(DATA_DIR, 'archive.db'), { readOnly: true });
-  const five = db.prepare("SELECT time, open, high, low, close, volume FROM candles WHERE symbol=? AND tf='5m' ORDER BY time").all(symbol) as any[];
+  const five = db.prepare("SELECT time, open, high, low, close, volume FROM candles WHERE symbol=? AND tf='5m' AND time < ? ORDER BY time").all(symbol, ARCHIVE_TO) as any[];
   db.close();
   const step = (TF_SECONDS[tf] ?? 300) * 1000, per = step / 300_000;
   if (!(per >= 1 && Number.isInteger(per))) throw new Error(`ARCHIVE needs a multiple of 5m, not ${tf}`);
@@ -124,13 +128,16 @@ function archiveBars(symbol: string, tf: string, limit: number) {
   return out.slice(-limit);
 }
 const markets: Record<string, { info: ReturnType<typeof marketSpec>; bars: any[] }> = {};
+const MIN_BARS = Number(process.env.MIN_BARS ?? 1000);
 for (const symbol of symbols) {
   const info = marketSpec(await rest.product(symbol));
   // ARCHIVE=1: the closed 5m bars of data/archive.db (decision 336), aggregated to `tf` (a multiple of 5m), newest BARS of them
   const bars = FROM_ARCHIVE ? archiveBars(symbol, tf, Number(barsArg))
     : (await rest.recentCandles(symbol, tf, Number(barsArg), TF_SECONDS[tf])).slice(0, -1).map((c: any) => ({ time: c.time * 1000, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }));
+  // a market not yet listed in the screened period (ARCHIVE_TO) has no bars to screen, or too few to warm an indicator up
+  if (bars.length < MIN_BARS) { console.log(`${symbol}: ${bars.length} bars, under ${MIN_BARS}: skipped`); continue; }
   markets[symbol] = { info, bars };
-  console.log(`${symbol}: ${bars.length} bars from ${new Date(bars[0]?.time).toISOString()}`);
+  console.log(`${symbol}: ${bars.length} bars from ${new Date(bars[0].time).toISOString()} to ${new Date(bars.at(-1).time).toISOString()}`);
 }
 
 /**
@@ -142,7 +149,7 @@ const spreads: Record<string, number> = Object.fromEntries((process.env.SPREADS 
 const limit = Number(process.env.LIMIT ?? 0);   // LIMIT=n: a quick trial on the first n scanners
 const ids = process.env.IDS ? new Set(process.env.IDS.split(',')) : null;   // IDS=a,b: screen only these scanners
 const scanners = registry.runnable().filter(s => !candleReplayBlock(s.id) && (!ids || ids.has(s.id))).slice(0, limit > 0 ? limit : undefined);
-const jobs = symbols.flatMap(symbol => scanners.map(s => ({ s, symbol }))).filter(j => !done.has(`${j.s.id}|${j.symbol}`));
+const jobs = symbols.filter(symbol => markets[symbol]).flatMap(symbol => scanners.map(s => ({ s, symbol }))).filter(j => !done.has(`${j.s.id}|${j.symbol}`));
 console.log(`${scanners.length} scanners × ${symbols.length} markets; ${done.size} cells already screened, ${jobs.length} to go, ${workers} workers`);
 
 const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };

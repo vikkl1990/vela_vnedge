@@ -1,9 +1,10 @@
 /**
- * A permanent archive of closed candles (phase 2 groundwork). Delta serves only a few weeks of 1m and 5m history, and the
- * candle store keeps bars in memory only, so a 5m edge could never be tested on more than ~40 days. This archive keeps
- * every closed 1m and 5m bar of the markets the bot follows in its own SQLite file (data/archive.db), back-filled as
- * far as Delta allows on first sight of a market and topped up from the newest archived bar after that. It is never
- * pruned. Research reads it with `bars()`; nothing in trading depends on it.
+ * A permanent archive of closed candles (phase 2 groundwork). The candle store keeps bars in memory only, so a 5m
+ * edge could never be tested on more than ~40 days. This archive keeps every closed 1m and 5m bar of the markets the
+ * bot follows in its own SQLite file (data/archive.db), filled FIRST_SYNC_DAYS back on first sight of a market and
+ * topped up from the newest archived bar after that. Delta serves 5m bars much further back than that (measured 29
+ * November 2026: 250 days and more on markets that old); `backfill` reaches for them on request (decision 350). It is
+ * never pruned. Research reads it with `bars()`; nothing in trading depends on it.
  */
 import { DatabaseSync } from 'node:sqlite';
 
@@ -70,6 +71,40 @@ export class CandleArchive {
 
   coverage(): Array<{ symbol: string; tf: string; bars: number; from: number; to: number }> {
     return this.db.prepare('SELECT symbol, tf, COUNT(*) bars, MIN(time) "from", MAX(time) "to" FROM candles GROUP BY symbol, tf ORDER BY symbol, tf').all() as any;
+  }
+
+  /** Open time (ms) of the oldest archived bar, or null. */
+  earliest(symbol: string, tf: string): number | null {
+    const r = this.db.prepare('SELECT MIN(time) t FROM candles WHERE symbol=? AND tf=?').get(symbol, tf) as { t: number | null } | undefined;
+    return r?.t ?? null;
+  }
+
+  /**
+   * Extend each market's history backwards (decision 350): from its oldest archived bar (or now, for a market not yet
+   * archived) to `days` before now, a window at a time, stopping at the market's listing — two windows in a row
+   * without a bar. Bars already archived are kept; a re-run resumes from the oldest bar.
+   */
+  async backfill(symbols: string[], tf: string, days: number, onProgress?: (r: SyncResult) => void): Promise<SyncResult[]> {
+    const tfMs = TF_MS[tf], out: SyncResult[] = [];
+    if (!tfMs || !(days > 0)) return out;
+    const now = (this.deps.now ?? Date.now)(), floor = now - days * 86_400_000;
+    for (const symbol of [...new Set(symbols)]) {
+      const res: SyncResult = { symbol, tf, added: 0, from: null, to: null };
+      try {
+        let empty = 0;
+        // the bar before the oldest archived one; for a market not yet archived, the newest closed bar
+        for (let b = (this.earliest(symbol, tf) ?? Math.floor(now / tfMs) * tfMs) - tfMs; b >= floor && empty < 2; b -= WINDOW_BARS * tfMs) {
+          const a = Math.max(floor, b - (WINDOW_BARS - 1) * tfMs);
+          const got = await this.deps.fetch(symbol, tf, Math.floor(a / 1000), Math.floor(b / 1000));
+          const bars = got.map(c => ({ time: c.time * 1000, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume })).filter(x => x.time >= a && x.time <= b);
+          res.added += this.insert(symbol, tf, bars);
+          if (bars.length) { empty = 0; res.from = Math.min(res.from ?? Infinity, bars[0].time); res.to = Math.max(res.to ?? -Infinity, bars.at(-1)!.time); } else empty++;
+          if (this.deps.pauseMs) await new Promise(r => setTimeout(r, this.deps.pauseMs));
+        }
+      } catch (e: any) { res.error = String(e?.message ?? e).slice(0, 200); }
+      out.push(res); onProgress?.(res);
+    }
+    return out;
   }
 
   /** Top up every (symbol, tf): from the newest archived bar, or FIRST_SYNC_DAYS back for a market seen the first time. One sync at a time. */
