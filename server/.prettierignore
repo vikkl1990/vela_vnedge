@@ -1,0 +1,3 @@
+# Canonical, checksummed replay data; update only through the explicit replay command.
+test/fixtures/parity/
+.test-artifacts/

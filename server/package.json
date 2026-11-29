@@ -50,12 +50,25 @@
     "diagnose": "node --no-warnings=ExperimentalWarning src/cli/diagnose.ts",
     "agree": "node --no-warnings=ExperimentalWarning src/cli/agree.ts",
     "conjunction": "node --no-warnings=ExperimentalWarning src/cli/conjunction.ts",
-    "metastudy": "node --no-warnings=ExperimentalWarning src/cli/metastudy.ts"
+    "metastudy": "node --no-warnings=ExperimentalWarning src/cli/metastudy.ts",
+    "lint": "eslint src test tooling eslint.config.js",
+    "format": "prettier --write src test tooling eslint.config.js .prettierrc.json",
+    "format:check": "prettier --check src test tooling eslint.config.js .prettierrc.json",
+    "architecture:check": "node tooling/check-architecture.mjs",
+    "architecture:update": "node tooling/check-architecture.mjs --update",
+    "test:parity": "node tooling/replay-parity.mjs",
+    "test:coverage": "node tooling/coverage.mjs"
   },
   "dependencies": {
     "pinets": "0.13.1"
   },
   "engines": {
     "node": ">=22.18"
+  },
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "prettier": "3.10.1",
+    "typescript": "~5.9.0",
+    "typescript-eslint": "8.73.0"
   }
 }

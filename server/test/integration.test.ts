@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
+import { assertParity } from './support/parity.ts';
 
 // A deterministic "now": 30 s into a 5-minute bar. Only Date is mocked; timers stay real.
 const TF = 300_000;
@@ -288,6 +289,14 @@ test('observed trades fill TP1..TP3; candle extremes alone cannot fill resting t
   assert.equal(trades.body.length, 1);
   await waitFor(() => sentAlerts.length >= 1, 'trade alert');
   assert.match(sentAlerts[0], /LONG BTCUSD 5m closed \(tp3\)/);
+  // Owned synthetic App replay, before the unrelated API tests mutate the book.
+  // Risk is disabled in this fixture; dedicated execution parity covers risk refusals.
+  assertParity('app-entry-targets', {
+    signals: app.db.all('SELECT * FROM signals ORDER BY id'),
+    positions: app.db.all('SELECT * FROM positions ORDER BY id'),
+    orders: app.db.all('SELECT * FROM orders ORDER BY id'),
+    policies: app.db.all('SELECT * FROM trade_policies ORDER BY id'),
+  });
 });
 
 test('paper close API retains pending exposure until public depth reports a fill', {timeout:10000}, async()=>{

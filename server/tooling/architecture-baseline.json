@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "scope": "Static runtime relative imports/re-exports in server/src and shared; type-only, dynamic and external dependencies excluded.",
+  "files": 308,
+  "runtimeEdges": 1013,
+  "components": [
+    [
+      "server/src/analytics/readinessCompatibility.ts",
+      "server/src/analytics/readinessExecutionReplay.ts",
+      "server/src/analytics/readinessReplayImport.ts",
+      "server/src/analytics/readinessSizing.ts",
+      "server/src/evidence/shadowExecution.ts",
+      "server/src/evidence/trades.ts",
+      "server/src/paper/engine.ts",
+      "server/src/paper/tradePolicy.ts"
+    ],
+    [
+      "server/src/config.ts",
+      "server/src/paper/basket.ts",
+      "server/src/paper/entryProtection.ts",
+      "server/src/paper/executionPlans.ts",
+      "server/src/paper/failedTradeExit.ts",
+      "server/src/paper/logic.ts",
+      "server/src/paper/policy.ts"
+    ]
+  ],
+  "cycleEdges": [
+    "server/src/analytics/readinessCompatibility.ts -> server/src/paper/tradePolicy.ts",
+    "server/src/analytics/readinessExecutionReplay.ts -> server/src/analytics/readinessCompatibility.ts",
+    "server/src/analytics/readinessExecutionReplay.ts -> server/src/analytics/readinessSizing.ts",
+    "server/src/analytics/readinessExecutionReplay.ts -> server/src/paper/engine.ts",
+    "server/src/analytics/readinessExecutionReplay.ts -> server/src/paper/tradePolicy.ts",
+    "server/src/analytics/readinessReplayImport.ts -> server/src/analytics/readinessExecutionReplay.ts",
+    "server/src/analytics/readinessReplayImport.ts -> server/src/paper/tradePolicy.ts",
+    "server/src/analytics/readinessSizing.ts -> server/src/analytics/readinessCompatibility.ts",
+    "server/src/config.ts -> server/src/paper/basket.ts",
+    "server/src/config.ts -> server/src/paper/executionPlans.ts",
+    "server/src/evidence/shadowExecution.ts -> server/src/analytics/readinessCompatibility.ts",
+    "server/src/evidence/shadowExecution.ts -> server/src/analytics/readinessExecutionReplay.ts",
+    "server/src/evidence/shadowExecution.ts -> server/src/analytics/readinessReplayImport.ts",
+    "server/src/evidence/shadowExecution.ts -> server/src/paper/tradePolicy.ts",
+    "server/src/evidence/trades.ts -> server/src/evidence/shadowExecution.ts",
+    "server/src/paper/basket.ts -> server/src/paper/logic.ts",
+    "server/src/paper/engine.ts -> server/src/evidence/trades.ts",
+    "server/src/paper/engine.ts -> server/src/paper/tradePolicy.ts",
+    "server/src/paper/entryProtection.ts -> server/src/config.ts",
+    "server/src/paper/executionPlans.ts -> server/src/paper/basket.ts",
+    "server/src/paper/executionPlans.ts -> server/src/paper/entryProtection.ts",
+    "server/src/paper/executionPlans.ts -> server/src/paper/failedTradeExit.ts",
+    "server/src/paper/executionPlans.ts -> server/src/paper/logic.ts",
+    "server/src/paper/executionPlans.ts -> server/src/paper/policy.ts",
+    "server/src/paper/failedTradeExit.ts -> server/src/config.ts",
+    "server/src/paper/logic.ts -> server/src/config.ts",
+    "server/src/paper/policy.ts -> server/src/paper/basket.ts",
+    "server/src/paper/policy.ts -> server/src/paper/entryProtection.ts",
+    "server/src/paper/policy.ts -> server/src/paper/logic.ts",
+    "server/src/paper/tradePolicy.ts -> server/src/evidence/trades.ts"
+  ],
+  "boundaries": [
+    "server/src/config.ts -> server/src/paper/basket.ts: config should be a leaf; domain validation still needs extraction",
+    "server/src/config.ts -> server/src/paper/executionPlans.ts: config should be a leaf; domain validation still needs extraction",
+    "server/src/config.ts -> server/src/scanners/allocation.ts: config should be a leaf; domain validation still needs extraction",
+    "server/src/config.ts -> server/src/scanners/readerFixes.ts: config should be a leaf; domain validation still needs extraction",
+    "server/src/config.ts -> server/src/scanners/sourceReaders.ts: config should be a leaf; domain validation still needs extraction",
+    "server/src/config.ts -> server/src/scanners/willyContracts.ts: config should be a leaf; domain validation still needs extraction"
+  ]
+}

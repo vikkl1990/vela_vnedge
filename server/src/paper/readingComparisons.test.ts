@@ -8,6 +8,7 @@ import {PlanComparisons,type ComparisonScan} from './planComparisons.ts';
 import {planSnapshot,planScannerId} from './executionPlans.ts';
 import {READER_COMPARISONS,ACTIVE_READER_COMPARISONS,enableReaderComparisons} from '../../../ops/enable-reader-comparisons.ts';
 import {eligibleEvidence} from '../evidence/trades.ts';
+import {assertParity} from '../../test/support/parity.ts';
 const T=1_800_000_000_000,H=900000;
 function setup(t:any,family='impulse'){
  const db=new Db(':memory:');t.after(()=>db.db.close());let at=T;
@@ -82,6 +83,7 @@ test('new comparison stops wait for causal depth, survive restart, retain partia
  reload.settleExits('ETHUSD',{...snap,receivedAt:T+600,exchangeAt:T+600,bids:[{price:78,size:1e6}]},T+600);
  assert.equal(reload.position(long.id)!.status,'closed');assert.ok(reload.position(long.id)!.exitPrice!<80);
  assert.ok(x.db.all<any>("SELECT * FROM orders WHERE position_id=? AND reason!='entry'",long.id).every(o=>o.price_source==='depth'));
+ assertParity('shadow-causal-partial-restart', {positions:x.db.all('SELECT * FROM positions ORDER BY id'),orders:x.db.all('SELECT * FROM orders ORDER BY id'),policies:x.db.all('SELECT * FROM trade_policies ORDER BY id')});
 });
 test('fixed Liquidity Trail closes the long only in candidate, and retired arms retain their frozen exit reading',t=>{
  const x=setup(t,'liquidity');x.input.result.shapes=[];x.input.result.alerts=[{type:'alert',time:x.input.bars.at(-1)!.time,barIndex:59,message:'LONG | Price: 100'}];x.svc.observeScan(x.input);x.fill();
@@ -139,6 +141,7 @@ test('both Liquidity maker readings require a fresh post-placement trade-through
  x.setAt(T+300);x.e.onTrade('ETHUSD',price-.01,1e6,T+300,T+300);assert.equal(x.e.openPositions().length,2);
  for(const p of x.e.openPositions()){assert.equal(p.entryPrice,price);assert.equal(p.entryAt,T+300);assert.ok(p.fees>0);assert.ok(p.riskAmount<=30);}
  assert.equal(x.svc.view().comparisons[0].sharedSignals,1);assert.ok(x.svc.view().cohorts.every(c=>c.filled===1));
+ assertParity('shadow-maker-timing-fees', {positions:x.db.all('SELECT * FROM positions ORDER BY id'),orders:x.db.all('SELECT * FROM orders ORDER BY id'),policies:x.db.all('SELECT * FROM trade_policies ORDER BY id')});
 });
 
 import {ShadowRunner} from '../incubator/shadow.ts';

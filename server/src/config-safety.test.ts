@@ -95,3 +95,28 @@ test('failed atomic save leaves memory and disk unchanged, for update and scanne
   assert.equal(fs.readFileSync(file, 'utf8'), '{}');
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['config.json']);
 });
+
+test('partial updates preserve nested execution and risk settings across a cold restart', t => {
+  const file = fixture(t); const store = new ConfigStore(file);
+  store.update({ historyBars: 300 });
+  const before = structuredClone(store.get());
+  const seen: unknown[] = [];
+  const detach = store.onChange((next, prev) => seen.push({ next: structuredClone(next), prev: structuredClone(prev) }));
+  assert.throws(() => store.update({ historyBars: -1 }), /Invalid config/);
+  assert.equal(seen.length, 0);
+  store.update({ historyBars: 400 });
+  assert.equal(seen.length, 1); detach();
+  const expected = { ...before, historyBars: 400 };
+  assert.deepEqual(store.get(), expected);
+  assert.deepEqual(new ConfigStore(file).get(), expected);
+  store.update({ historyBars: 500 }); assert.equal(seen.length, 1, 'detached observer stays detached');
+});
+
+test('invalid scanner reading cannot partially alter persisted configuration or another scanner', t => {
+  const file = fixture(t); const store = new ConfigStore(file);
+  store.setScanner('owned-a', { enabled: false, symbols: ['BTCUSD'], timeframes: ['1h'], reader: 2 });
+  const before = structuredClone(store.get()), bytes = fs.readFileSync(file, 'utf8');
+  assert.throws(() => store.setScanner('owned-b', { entryProtection: 'invalid' as never }), /entryProtection/);
+  assert.deepEqual(store.get(), before); assert.equal(fs.readFileSync(file, 'utf8'), bytes);
+  assert.deepEqual(new ConfigStore(file).get(), before);
+});

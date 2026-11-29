@@ -15,3 +15,6 @@ server/data/
 # Rendered dashboard checks
 dashboard/test-results/
 dashboard/playwright-report/
+
+# Server replay and coverage reports
+server/.test-artifacts/

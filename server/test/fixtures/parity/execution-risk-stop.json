@@ -1,0 +1,696 @@
+{
+  "sha256": "8ed123c179fc1bb8302c5d4f33f7f93ebcd95c112b96a3b6b786bb9d5482bd1d",
+  "value": {
+    "config": {
+      "alerts": {
+        "dailySummaryHourUtc": 0,
+        "drawdownPct": 10,
+        "maxPerHour": 30,
+        "onTrade": false,
+        "repeatMinutes": 60,
+        "telegram": {
+          "botToken": "",
+          "chatId": ""
+        }
+      },
+      "autoTune": {
+        "enabled": false,
+        "intervalHours": 6,
+        "minProfitFactor": 1.2,
+        "minTrades": 30,
+        "oos": {
+          "enabled": false,
+          "minPositiveWeeks": 2,
+          "minProfitFactor": 1.1,
+          "minTrades": 10
+        },
+        "tuneTimeframes": false
+      },
+      "execution": {
+        "allowProduction": false,
+        "bracket": true,
+        "confirmSec": 15,
+        "mode": "paper",
+        "reconcileSec": 60,
+        "sweepSec": 10
+      },
+      "historyBars": 1000,
+      "incubator": {
+        "admit": {
+          "cohortMarkets": {
+            "1h": 8,
+            "4h": 12,
+            "default": 5
+          },
+          "minCohortMarkets": 3,
+          "reserve": [
+            {
+              "markets": [
+                "BTCUSD",
+                "ETHUSD",
+                "SOLUSD",
+                "XRPUSD"
+              ],
+              "slots": 80,
+              "tfs": [
+                "4h"
+              ]
+            },
+            {
+              "slots": 200,
+              "tfs": [
+                "4h"
+              ]
+            }
+          ],
+          "rotation": {
+            "cooldownDays": 3,
+            "enabled": false,
+            "idleDaysByTf": {
+              "15m": 7,
+              "1h": 14,
+              "4h": 28
+            },
+            "maxPerDay": 12
+          }
+        },
+        "agents": {
+          "budgetMinutes": 15,
+          "enabled": false,
+          "marketsPerJob": 3,
+          "maxJobsPerDay": 24,
+          "refreshDays": 7,
+          "scannersPerJob": 4
+        },
+        "cooldownDays": 30,
+        "demote": {
+          "costStarvedDays": 14,
+          "costStarvedRefusals": 5,
+          "marketOutDays": 3,
+          "maxPfR": 0.9,
+          "minTrades": 30,
+          "silentDays": 14,
+          "silentDaysByTf": {
+            "1h": 30,
+            "4h": 60
+          },
+          "window": 50
+        },
+        "enabled": true,
+        "gate": {
+          "failPfR": 1,
+          "maxDays": 45,
+          "maxDaysByTf": {
+            "1h": 60,
+            "4h": 90
+          },
+          "maxOverlapPct": 50,
+          "minAvgR": 0.1,
+          "minDays": 14,
+          "minDaysByTf": {},
+          "minMarketTrades": 3,
+          "minPfR": 1.2,
+          "minPositiveMarketsPct": 50,
+          "minPositiveWeeksPct": 60,
+          "minT": 2,
+          "minTrades": 30,
+          "minTradesByTf": {},
+          "minTurnoverUsd": 5000000,
+          "minWeeks": 3,
+          "multipleTesting": {
+            "alpha": 0.05,
+            "enabled": false
+          },
+          "pool": "cohort",
+          "staleDays": 21,
+          "staleDaysByTf": {
+            "1h": 30,
+            "4h": 45
+          }
+        },
+        "maxContractRiskShare": 0.5,
+        "maxShadow": 100,
+        "minTurnoverUsd": 1000000,
+        "mirror": {
+          "enabled": false,
+          "minNetR": 0,
+          "minTrades": 5,
+          "minTurnoverUsd": 2000000
+        },
+        "promote": {
+          "auto": false,
+          "countLimitsEnabled": true,
+          "maxFleet": 20,
+          "maxPerMarket": 2,
+          "maxPerScanner": 6,
+          "maxPerWeek": 2,
+          "reviewMinutes": 15
+        },
+        "screen": {
+          "bars": 4000,
+          "holdoutShare": 0.3,
+          "minHoldoutTrades": 8,
+          "minProfitFactor": 1.2,
+          "minTrades": 20,
+          "minWindowsUp": 5,
+          "quietFilterTfs": [
+            "5m",
+            "15m"
+          ],
+          "requireBothHalves": true,
+          "requireHoldout": true,
+          "retryPerNight": 20,
+          "slices": 7,
+          "stressBps": 10
+        },
+        "tf": "15m",
+        "tfs": [
+          "15m",
+          "1h",
+          "4h"
+        ],
+        "universeTop": 40
+      },
+      "ml": {
+        "minProb": 0,
+        "useAsScore": false
+      },
+      "ops": {
+        "backupHourUtc": 2,
+        "backupKeepDays": 14,
+        "diskLowMb": 500,
+        "driftWarnMs": 2000,
+        "logMaxBytes": 10485760,
+        "logMaxFiles": 5,
+        "queueDepthAlert": 200,
+        "shutdownTimeoutMs": 20000
+      },
+      "paper": {
+        "allowReversal": true,
+        "breakEvenAfterTp1": true,
+        "depthUsdPerBp": 0,
+        "exitBySymbol": {},
+        "fallbackAtrSl": 1.5,
+        "fallbackRR": [
+          1,
+          2,
+          3
+        ],
+        "feeRatePct": 0.05,
+        "feeTaxPct": 18,
+        "fillSource": "tape",
+        "floorAtR": 0,
+        "floorKeepR": 0,
+        "fundingCharges": true,
+        "fundingGuard": {
+          "enabled": false,
+          "leadMinutes": 5,
+          "maxAgeSec": 120,
+          "scalpMaxR": 0.1,
+          "swingMaxR": 0.2
+        },
+        "initialEquity": 1000,
+        "latencyMs": 0,
+        "limitFill": "through",
+        "liquidation": false,
+        "maintenanceMarginPct": 0.5,
+        "makerFeeRatePct": 0.02,
+        "marginLeverage": {
+          "base": 5,
+          "lookback": 30,
+          "minTrades": 5,
+          "strong": 20,
+          "strongAboveR": 0.05,
+          "weak": 5,
+          "weakBelowR": -0.05
+        },
+        "marginPerTrade": 150,
+        "maxLeverage": 10,
+        "maxOpenPositions": 20,
+        "maxSignalAgeSec": 300,
+        "maxStopLossPct": 2,
+        "minLeverage": 5,
+        "minRiskFeeRatio": 0,
+        "minSizeShare": 0,
+        "quotedSlippageBps": 0,
+        "quoteMaxAgeMs": 10000,
+        "requireQuote": false,
+        "reversalMinR": 0,
+        "riskPerTradePct": 1,
+        "scalperOffer": {
+          "enabled": false,
+          "excluded": [
+            "PAXGUSD",
+            "SLVONUSD",
+            "XAUTUSD"
+          ],
+          "majors": [
+            "BTCUSD",
+            "ETHUSD"
+          ],
+          "majorsMinutes": 30,
+          "othersMinutes": 15
+        },
+        "scriptDisasterStopAtr": 3,
+        "scriptExitTrailFrom": 1792503000000,
+        "sizingMode": "risk",
+        "skipScriptStops": false,
+        "slippageBps": 0,
+        "staleBars": 0,
+        "staleMinR": 0,
+        "structureTrail": {
+          "books": [
+            "shadow"
+          ],
+          "enabled": false,
+          "incrPct": 100,
+          "pivot": 14
+        },
+        "tapeFallbackMs": 5000,
+        "tpSplit": [
+          0.4,
+          0.3,
+          0.3
+        ],
+        "trailAfterR": 0,
+        "trailAtrMult": 0,
+        "trailDistanceR": 1,
+        "trailGiveBackPct": 0,
+        "trailStall": {
+          "factor": 1,
+          "minutes": 0
+        },
+        "trailSteps": [],
+        "trendExit": {
+          "emaLen": 20,
+          "enabled": false,
+          "minR": 1
+        },
+        "trendGate": {
+          "emaLen": 50,
+          "enabled": false,
+          "mode": "follow",
+          "tf": ""
+        },
+        "useSpread": false
+      },
+      "risk": {
+        "burstWindowSec": 120,
+        "closeAllOnKill": false,
+        "cooldownAfterLosses": 0,
+        "cooldownMinutes": 120,
+        "corrBars": 20,
+        "ddFrom": "capital",
+        "ddScale": [
+          {
+            "ddPct": 0,
+            "leverageMult": 0.5
+          }
+        ],
+        "enabled": true,
+        "marketGate": {
+          "cryptoOnly": true,
+          "enabled": false,
+          "exempt": [],
+          "freshDepth": false,
+          "lookbackDays": 14,
+          "maxBookCostPct": 0.25,
+          "minAtrFeeMult": 4,
+          "minPf": 1,
+          "minTrades": 5,
+          "minTurnoverUsd": 250000,
+          "probeNotionalUsd": 750,
+          "refreshMinutes": 60,
+          "tf": "15m"
+        },
+        "maxBetaExposurePct": 0,
+        "maxDailyLossPct": 15,
+        "maxPositionsPerSymbol": 2,
+        "maxPositionsTotal": 1,
+        "maxWeeklyLossPct": 30,
+        "perScannerDailyLossPct": 0,
+        "perScannerMaxPositions": 4,
+        "reentryCooldownMinutes": 60,
+        "regime": {
+          "enabled": false,
+          "exempt": [],
+          "minAtrPct": 0.3,
+          "noWeekend": true
+        }
+      },
+      "scanners": {},
+      "symbols": [
+        "BTCUSD",
+        "ETHUSD"
+      ],
+      "timeframes": [
+        "15m"
+      ],
+      "universe": {
+        "exclude": [],
+        "mode": "list",
+        "top": 20
+      },
+      "validation": {
+        "consensus": {
+          "enabled": false,
+          "minScanners": 2,
+          "windowBars": 1
+        },
+        "history": {
+          "backtestBars": 0,
+          "chunkBars": 4000,
+          "days": 60,
+          "delayMs": 250,
+          "enabled": true
+        },
+        "shadow": {
+          "enabled": true,
+          "minProb": 0.55
+        },
+        "walkForward": {
+          "autoRun": false,
+          "days": 60,
+          "stepDays": 1,
+          "testDays": 3,
+          "trainDays": 10
+        }
+      }
+    },
+    "events": [
+      {
+        "at": 1793620800000,
+        "context": {
+          "atr": 1,
+          "exitMode": "both",
+          "market": {
+            "contractValue": 1,
+            "tickSize": 0.01
+          },
+          "refPrice": 100,
+          "scannerId": "s",
+          "scannerName": "s",
+          "signalId": null,
+          "symbol": "BTCUSD",
+          "tf": "1h"
+        },
+        "event": {
+          "barIndex": 0,
+          "barTime": 1793617200000,
+          "kind": "entry",
+          "label": "long",
+          "message": "",
+          "price": 100,
+          "side": "long",
+          "sl": 99,
+          "source": "alert",
+          "tp": [
+            101,
+            102,
+            103
+          ]
+        },
+        "kind": "entry",
+        "sequence": 1
+      },
+      {
+        "at": 1793620800001,
+        "exchangeAt": 1793620800001,
+        "kind": "trade",
+        "price": 100,
+        "qty": 1000,
+        "sequence": 2,
+        "symbol": "BTCUSD"
+      },
+      {
+        "at": 1793620800002,
+        "context": {
+          "atr": 1,
+          "exitMode": "both",
+          "market": {
+            "contractValue": 1,
+            "tickSize": 0.01
+          },
+          "refPrice": 100,
+          "scannerId": "other",
+          "scannerName": "other",
+          "signalId": null,
+          "symbol": "BTCUSD",
+          "tf": "1h"
+        },
+        "event": {
+          "barIndex": 0,
+          "barTime": 1793617200000,
+          "kind": "entry",
+          "label": "long",
+          "message": "",
+          "price": 100,
+          "side": "long",
+          "sl": 99,
+          "source": "alert",
+          "tp": [
+            101,
+            102,
+            103
+          ]
+        },
+        "kind": "entry",
+        "sequence": 3
+      },
+      {
+        "at": 1793620800003,
+        "kind": "funding",
+        "mark": 100,
+        "ratePct": 0.01,
+        "sequence": 4,
+        "symbol": "BTCUSD"
+      },
+      {
+        "at": 1793620800004,
+        "kind": "restart",
+        "sequence": 5
+      },
+      {
+        "at": 1793620800005,
+        "exchangeAt": 1793620800005,
+        "kind": "trade",
+        "price": 98.8,
+        "qty": 1000,
+        "sequence": 6,
+        "symbol": "BTCUSD"
+      },
+      {
+        "at": 1793620800006,
+        "context": {
+          "atr": 1,
+          "exitMode": "both",
+          "market": {
+            "contractValue": 1,
+            "tickSize": 0.01
+          },
+          "refPrice": 100,
+          "scannerId": "other",
+          "scannerName": "other",
+          "signalId": null,
+          "symbol": "BTCUSD",
+          "tf": "1h"
+        },
+        "event": {
+          "barIndex": 0,
+          "barTime": 1793617200000,
+          "kind": "entry",
+          "label": "long",
+          "message": "",
+          "price": 100,
+          "side": "long",
+          "sl": 99,
+          "source": "alert",
+          "tp": [
+            101,
+            102,
+            103
+          ]
+        },
+        "kind": "entry",
+        "sequence": 7
+      }
+    ],
+    "result": {
+      "decisions": [
+        {
+          "action": "pending",
+          "at": 1793620800000,
+          "positionId": 1,
+          "reason": "awaiting tape fill",
+          "sequence": 1
+        },
+        {
+          "action": "rejected",
+          "at": 1793620800002,
+          "reason": "risk max positions 1 reached",
+          "sequence": 3
+        },
+        {
+          "action": "rejected",
+          "at": 1793620800006,
+          "reason": "risk re-entry cooldown: BTCUSD stopped by s 0 min ago (all scanners wait 60 min)",
+          "sequence": 7
+        }
+      ],
+      "finalEquity": 989.381664,
+      "manifest": {
+        "dataId": "synthetic-execution-v1",
+        "limitations": [
+          "Accepted-input execution replay; scanner extraction is covered separately by the App fixture. No historical exchange queue reconstruction."
+        ],
+        "policyInput": "phase1-owned-fixture-v1",
+        "sources": {
+          "other": "owned-source-v1",
+          "s": "owned-source-v1"
+        },
+        "version": 1
+      },
+      "open": [],
+      "orders": [
+        {
+          "accountingState": null,
+          "at": 1793620800005,
+          "confirmedQty": null,
+          "expectedQty": null,
+          "fee": 0.4663359999999999,
+          "id": 3,
+          "liquidity": "taker",
+          "pnl": null,
+          "positionId": 1,
+          "price": 98.8,
+          "priceSource": null,
+          "qty": 8,
+          "reason": "sl",
+          "scannerId": "s",
+          "side": "sell",
+          "symbol": "BTCUSD"
+        },
+        {
+          "accountingState": null,
+          "at": 1793620800003,
+          "confirmedQty": null,
+          "expectedQty": null,
+          "fee": 0,
+          "id": 2,
+          "liquidity": null,
+          "pnl": -0.08,
+          "positionId": 1,
+          "price": 100,
+          "priceSource": null,
+          "qty": 0,
+          "reason": "funding",
+          "scannerId": "s",
+          "side": "pay",
+          "symbol": "BTCUSD"
+        },
+        {
+          "accountingState": null,
+          "at": 1793620800001,
+          "confirmedQty": null,
+          "expectedQty": null,
+          "fee": 0.472,
+          "id": 1,
+          "liquidity": "taker",
+          "pnl": null,
+          "positionId": 1,
+          "price": 100,
+          "priceSource": "slippage",
+          "qty": 8,
+          "reason": "entry",
+          "scannerId": "s",
+          "side": "buy",
+          "symbol": "BTCUSD"
+        }
+      ],
+      "pending": [],
+      "realized": -10.618336000000022,
+      "trades": [
+        {
+          "accountingPending": false,
+          "configFp": "cc8b5ba920e0",
+          "entryAt": 1793620800001,
+          "entryPrice": 100,
+          "exitAt": 1793620800005,
+          "exitPrice": 98.8,
+          "exitReason": "sl",
+          "fees": 0.9383359999999998,
+          "fills": [
+            {
+              "at": 1793620800001,
+              "fee": 0.472,
+              "feeDiscount": 0,
+              "feeGross": 0.472,
+              "feeWaived": false,
+              "liquidity": "taker",
+              "orderId": 1,
+              "pnl": 0,
+              "price": 100,
+              "qty": 8,
+              "reason": "entry"
+            },
+            {
+              "at": 1793620800003,
+              "fee": 0,
+              "orderId": 2,
+              "pnl": -0.08,
+              "price": 100,
+              "qty": 0,
+              "reason": "funding"
+            },
+            {
+              "at": 1793620800005,
+              "fee": 0.4663359999999999,
+              "feeDiscount": 0,
+              "feeGross": 0.4663359999999999,
+              "feeWaived": false,
+              "liquidity": "taker",
+              "orderId": 3,
+              "pnl": -9.600000000000023,
+              "price": 98.8,
+              "qty": 8,
+              "reason": "sl"
+            }
+          ],
+          "funding": -0.08,
+          "grossTradingPnl": -9.600000000000023,
+          "id": 1,
+          "levelsSource": "script",
+          "leverage": 0.8,
+          "mlProb": null,
+          "peakAt": 1793620800005,
+          "peakR": -1.1878289974136644,
+          "pnl": -10.618336000000022,
+          "pnlPct": -1.3272920000000028,
+          "positionId": 1,
+          "qty": 8,
+          "riskAmount": 8.93928,
+          "rMultiple": -1.1878289974136644,
+          "scannerId": "s",
+          "scannerName": "s",
+          "side": "long",
+          "signalId": null,
+          "sl": 99,
+          "symbol": "BTCUSD",
+          "tf": "1h",
+          "tp": [
+            101,
+            102,
+            103
+          ],
+          "tpHit": [
+            false,
+            false,
+            false
+          ],
+          "worstR": -1.1878289974136644
+        }
+      ]
+    }
+  },
+  "version": 1
+}
