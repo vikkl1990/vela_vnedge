@@ -8865,3 +8865,27 @@ is unchanged. Config backup `data/config.json.before-tpgate`.
 
 **What.** Baselines reset from `data/reports/trend-*.jsonl` (the current rules: decisions 339, 344, 346), each cell's
 `since` unchanged so no live trade is dropped. Nothing else changes.
+
+## 348. The account replay and the spread helper move into the repo (29 November 2026)
+
+**Why.** Decisions 340 and 344–346 were settled by replaying the cells' backtest trades through the account's shared
+rules, from a script in a temp folder with the rules typed in by hand (decision 347, gap 7).
+
+**What.**
+- `analytics/accountReplay.ts`: the replay as a pure function, its rules read from `config.risk` (open positions,
+  per market, per scanner, burst window, stop cooldown) plus two study-only caps. Exits settle in time order, so the
+  drawdown is the account's. The window opens at the latest first trade of any timeframe and closes at the last
+  trade of all.
+- `cli/accountReplay.ts`: the first row is the account as configured, each option adds rows that change one rule;
+  `--policies` compares screened policies fleet-wide, `--policy-for` moves one scanner to another policy. It prints
+  what each rule refused.
+- `cli/spreadEnv.ts`: the `SPREADS=` a screen charges, from the cost rule's own live refusals.
+
+It reproduces the earlier results: Trend Pulse without its gate 143.1R → 150.4R (decision 346); exits current / no
+break-even / runner 154.7R / 128.7R / 156.7R (decision 345).
+
+**Seen, not acted on.** The refusal counts show the burst window (326 trades) and the stop cooldown (263) refuse
+far more than the position caps (37). In this replay both cost: no cooldown 174.7R at a 14.5R drawdown, no burst
+window 166.2R at 14.6R, against 150.4R at 18.9R as configured. Both rules answer real losing clusters, a 5m backtest
+puts every entry of a bar at one instant, and this is one 60-day window with eight variants tried. To be studied on
+its own before either rule moves.
