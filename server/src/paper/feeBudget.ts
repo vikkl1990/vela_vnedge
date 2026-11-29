@@ -44,6 +44,8 @@ export interface FeeContext {
 }
 /** Existing diagnostic journal only; reporting failure never changes admission. */
 export function recordFeeBudget(db: Db, book: number, context: FeeContext, budget: FeeBudget) {
+  // Signals reports the account path. Do not add synchronous telemetry writes to the research fleet.
+  if (book !== 0) return;
   if (context.signalId == null || !context.scannerId || !context.symbol || !context.tf) return;
   try {
     db.run(
