@@ -6,12 +6,15 @@ import type { WorkerAlert } from '../pine/worker.ts';
 export const PRECISION_NATIVE = 'precision-sniper-v2-3-native';
 export const NEO_NATIVE = 'indicatorneo-v4-native';
 export const FISHER_UPDATED = 'fisher-wpr-upstream-v2';
+export const FISHER_FILTERED = 'fisher-wpr-filtered-cross-v1';
 export const SOURCE_PINS: Record<string, string> = {
   [PRECISION_NATIVE]: '73876ae23a12c3aaf01df5f12495c238839b9d5afb7ed36327992342016341be',
   [NEO_NATIVE]: '8a0a2ea1bad385c55029b1699069af5b57013970a0b8405cfa56bfa676e977b8',
   [FISHER_UPDATED]: '06ac9ad2480518eda40c6e30c8a976af181ee0ac89b196804df28c255294a9d5',
+  [FISHER_FILTERED]: '06ac9ad2480518eda40c6e30c8a976af181ee0ac89b196804df28c255294a9d5',
 };
-export const sourceReader = (id: string | undefined) => id === PRECISION_NATIVE || id === NEO_NATIVE;
+export const sourceReader = (id: string | undefined) =>
+  id === PRECISION_NATIVE || id === NEO_NATIVE || id === FISHER_FILTERED;
 export function sourcePinError(id: string, source: string) {
   return SOURCE_PINS[id] && createHash('sha256').update(source).digest('hex') !== SOURCE_PINS[id]
     ? 'Updated source changed: revalidate its versioned reader'
@@ -19,6 +22,17 @@ export function sourcePinError(id: string, source: string) {
 }
 export function sourceReaderConfigError(id: string, sc: Partial<ScannerConfig>) {
   if (!sourceReader(id)) return null;
+  if (id === FISHER_FILTERED) {
+    return sc.reader !== 2 ||
+      sc.invert ||
+      sc.rule ||
+      sc.edge ||
+      sc.entryProtection !== 'atr' ||
+      sc.exitMode !== 'both' ||
+      sc.sources?.some((s) => s !== 'alertcondition')
+      ? 'Fisher filtered crosses require reader 2, confirmed conditions, ATR protection and unchanged both exits'
+      : null;
+  }
   if (
     sc.reader !== 2 ||
     sc.invert ||
@@ -56,7 +70,7 @@ export function sourceGeometryError(
   sl: number | undefined,
   tp: number[],
 ) {
-  if (!sourceReader(id)) return null;
+  if (!sourceReader(id) || id === FISHER_FILTERED) return null;
   return tp.length === (id === PRECISION_NATIVE ? 3 : 1) && sl !== undefined && geometry(s, p, sl, tp)
     ? null
     : 'native source stop or targets crossed/unavailable';
@@ -76,6 +90,7 @@ function accepted(e: ScanEvent, opts: ExtractOptions) {
 }
 export function readSourceAlerts(alerts: WorkerAlert[], opts: ExtractOptions): ScanEvent[] {
   if (opts.reader !== 2 || opts.invert) return [];
+  if (opts.scannerId === FISHER_FILTERED) return readFisherConditions(alerts, opts);
   const out: ScanEvent[] = [],
     seen = new Set<string>();
   const drop = (why: string) => {
@@ -233,6 +248,55 @@ export function readSourceAlerts(alerts: WorkerAlert[], opts: ExtractOptions): S
         if (accepted(event, opts)) out.push(event);
       }
     }
+  }
+  return out;
+}
+
+/** The author's filtered crosses are entries. Confirmed pivot divergences are context,
+ * and oscillator ordinates / backdated labels are never executable prices or entries. */
+function readFisherConditions(alerts: WorkerAlert[], opts: ExtractOptions): ScanEvent[] {
+  const cross: Record<string, Side> = { 'Fisher Buy Cross': 'long', 'Fisher Sell Cross': 'short' };
+  const context = new Set([
+    'Regular Bullish Divergence',
+    'Hidden Bullish Divergence',
+    'Regular Bearish Divergence',
+    'Hidden Bearish Divergence',
+  ]);
+  const out: ScanEvent[] = [],
+    seen = new Set<string>();
+  for (const a of alerts) {
+    if (
+      a.type !== 'alertcondition' ||
+      !Number.isFinite(a.time) ||
+      a.time <= 0 ||
+      (opts.sinceBarTime !== undefined && a.time < opts.sinceBarTime)
+    )
+      continue;
+    const title = String(a.title ?? '').trim(),
+      direction = cross[title];
+    if (!direction && !context.has(title)) continue;
+    if (
+      direction &&
+      ((!opts.sources?.includes('alertcondition') && opts.sources !== undefined) ||
+        (opts.labels?.length && !opts.labels.some((l) => title.toLowerCase().startsWith(l.toLowerCase()))) ||
+        Object.entries(opts.sides ?? {}).some(
+          ([key, side]) => key.toLowerCase() === title.toLowerCase() && side !== direction,
+        ))
+    )
+      continue;
+    const key = `${a.time}:${direction ?? title}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      kind: direction ? 'entry' : 'info',
+      ...(direction ? { side: direction } : {}),
+      tp: [],
+      label: title,
+      message: a.message.slice(0, 500),
+      source: 'alertcondition',
+      barTime: a.time,
+      barIndex: a.barIndex,
+    });
   }
   return out;
 }

@@ -662,7 +662,7 @@ while (sliceArg !== 'none') {
         }
         if ((r.entryDensity ?? 0) > 0.1)
           out(
-            `  ${s.id} ${symbol}: fires on ${((r.entryDensity ?? 0) * 100).toFixed(0)}% of bars — a state read as entries, not screened`,
+            `  ${s.id} ${symbol}: fires on ${((r.entryDensity ?? 0) * 100).toFixed(0)}% of bars — exceeds the 10% entry-density limit; inspect the source and reader`,
           );
         // a market whose one contract eats the risk budget cannot be sized: the stop cap, not the
         // strategy, decides whether each signal becomes a trade (decision 31)
