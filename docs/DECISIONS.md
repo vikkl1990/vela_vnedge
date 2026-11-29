@@ -8787,3 +8787,30 @@ policies, execution plans and cached backtests all read it; a `minRiskFeeRatioBy
 for `breakout-retest-signals` and `8am-1h-range-breaks`; the fleet stays at 16. `predictive-monte-carlo-engine` is
 disabled. The paper screen's cost variants override a scanner's own ratio, so 8×/12×/16× comparisons stay honest.
 Expected from the backtest: about +53R over the same window (242 → ~295R: +38 Breakout Retest, +11 8AM, +4 without Monte Carlo), roughly 60% more Breakout Retest trades.
+
+## 345. Exit study on the live cells: the configured exit stays (29 November 2026)
+
+**Why.** Live, 18 trades took TP1 and then came back to break-even for about +0.46R, many after peaking at 1.5–2R;
+the exit (TP at 1/2/3R, 40/30/30, break-even after TP1) was tuned on an earlier fleet.
+
+**Test.** `POLICY_SET=exits` in the paper screen: the 7 live cells (`data/reports/exits-*.jsonl`) with the configured
+exit and seven variants on the same signals. Summed per cell:
+
+| variant | trades | total R | holdout R | R/trade |
+|---|---|---|---|---|
+| current | 1,806 | 291 | 170 | 0.161 |
+| no break-even after TP1 | 1,631 | 314 | 203 | 0.193 |
+| trail 1R behind after +1R | 1,903 | 244 | 142 | 0.128 |
+| trail giving back 40% after +1R | 1,936 | 214 | 120 | 0.110 |
+| trail 2 ATR after +1R | 1,892 | 273 | 165 | 0.144 |
+| targets 1/2.5/5R | 1,594 | 265 | 154 | 0.166 |
+| runner 25/25/50 | 1,803 | 316 | 186 | 0.175 |
+| time stop: under +0.25R after 36 bars | 1,806 | 289 | 170 | 0.160 |
+
+**But the cells share one account.** Replayed through its rules (8 open, 2 per market, the 2-minute burst window,
+the 1-hour re-entry cooldown), the trades that no longer exit at break-even hold their slots and crowd out others:
+current 155R, max drawdown 14.1R; no break-even 129R, 15.7R (152R at 12 open, still behind); runner 157R, 14.5R —
+level within noise. Trailing stops lose in both readings.
+
+**What.** Nothing changes. The break-even after TP1 earns its keep by freeing slots for the next trade. The exit
+study stays in the screen for the next re-check.

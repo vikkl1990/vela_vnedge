@@ -65,6 +65,17 @@ const POLICIES: Record<string, Partial<typeof cfg.paper>> = process.env.POLICY_S
   // back from the signal price (2 bars to fill), so the entry pays the maker fee and the cost rule admits more
   current: {},
   ...Object.fromEntries([0, 0.1, 0.25].map(a => [`maker${a}`, { limitEntry: { ...cfg.paper.limitEntry!, enabled: true, tfs: [...new Set([...(cfg.paper.limitEntry?.tfs ?? []), tf])], atrByTf: { ...(cfg.paper.limitEntry?.atrByTf ?? {}), [tf]: a }, bars: 2, books: ['account', 'shadow'] as Array<'account' | 'shadow'> } }])),
+} : process.env.POLICY_SET === 'exits' ? {
+  // POLICY_SET=exits: the configured exit (TP 1/2/3R, 40/30/30, break-even after TP1) against trailing, wider and
+  // time-stopped variants on the same signals (decision 345)
+  current: {},
+  noBE: { breakEvenAfterTp1: false },
+  trail1R: { breakEvenAfterTp1: false, trailAfterR: 1, trailDistanceR: 1 },
+  trailGive40: { breakEvenAfterTp1: false, trailAfterR: 1, trailGiveBackPct: 40 },
+  trailAtr2: { breakEvenAfterTp1: false, trailAfterR: 1, trailAtrMult: 2 },
+  rrWide: { fallbackRR: [1, 2.5, 5] },
+  runner: { tpSplit: [0.25, 0.25, 0.5] },
+  stale36: { staleBars: 36, staleMinR: 0.25 },
 } : process.env.POLICY_SET === 'gate' ? {
   // POLICY_SET=gate: the configured rules with the EMA200 follow gate on every timeframe (`current`, as the
   // reader-4 screen ran it) and off (`noTrendGate`), whatever timeframes the live gate now covers
