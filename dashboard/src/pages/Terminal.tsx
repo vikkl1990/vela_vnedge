@@ -13,7 +13,7 @@ import {
 import { ASSET_GROUPS } from '../../../shared/assetClass'
 import { MarketCanvas } from '../components/MarketCanvas'
 import { PaperPositions } from '../components/PaperPositions'
-import { ErrorState, Loading, Pill, Section, Time } from '../components/kit'
+import { ErrorState, Loading, PageHeader, Pill, Section, Time } from '../components/kit'
 import { chipLabel, useClassOf } from '../lib/assetClass'
 import { fmtMoney, fmtPct, fmtPnl, fmtPrice, pnlClass } from '../lib/format'
 import { patchSearch } from '../lib/researchNavigation'
@@ -87,21 +87,18 @@ export function Terminal() {
   const s = stats.data
   return (
     <div className="page terminal-page">
-      <div className="terminal-heading">
-        <div>
-          <div className="eyebrow">VN EDGE / TRADING WORKSPACE</div>
-          <h1>
-            Precision in every decision<span className="accent">.</span>
-          </h1>
-          <p>Market data → confirmed signal → executable entry → managed exit.</p>
-        </div>
-        <div className="terminal-mode">
-          <Pill tone={health.data?.mode === 'paper' ? 'accent' : 'warn'}>
-            {health.data ? `${health.data.mode.toUpperCase()} ACCOUNT` : 'MODE LOADING'}
-          </Pill>
-          <Link to="/incubator?section=plans">Shadow research ↗</Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Workspace"
+        subtitle="Confirmed signals, entries and managed positions."
+        actions={
+          <div className="terminal-mode">
+            <Pill tone={health.data?.mode === 'paper' ? 'accent' : 'warn'}>
+              {health.data ? `${health.data.mode.toUpperCase()} ACCOUNT` : 'MODE LOADING'}
+            </Pill>
+            <Link to="/incubator?section=plans">Shadow research ↗</Link>
+          </div>
+        }
+      />
       <div className="terminal-account-strip">
         <div>
           <span>Account equity</span>

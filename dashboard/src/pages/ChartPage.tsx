@@ -24,7 +24,16 @@ import { ScriptReadout } from '../chart/ScriptReadout'
 import { snapshotRun, type ScriptSnapshot } from '../chart/scriptSnapshot'
 import { VelaChart, type ChartScript } from '../chart/VelaChart'
 import { AlertsFeed } from '../components/AlertsFeed'
-import { Callout, ChipSelect, PageHeader, Pill, QueryState, Section, Toolbar } from '../components/kit'
+import {
+  Callout,
+  ErrorState,
+  SearchMultiSelect,
+  PageHeader,
+  Pill,
+  QueryState,
+  Section,
+  Toolbar,
+} from '../components/kit'
 import { protectionText, quantityText } from '../lib/protection'
 
 import { fmtPct, fmtPrice, pnlClass } from '../lib/format'
@@ -562,7 +571,7 @@ export function ChartPage() {
         )}
 
         <div className="chips-row">
-          <ChipSelect
+          <SearchMultiSelect
             label="Overlay scripts"
             options={scannerNames}
             value={shownSelection}
@@ -632,17 +641,16 @@ export function ChartPage() {
         </Toolbar>
         <p className="small muted">
           {tradeRows.length} of {closedTrades.data?.pages[0]?.total ?? '…'} closed {displayedBook} trades
-          {comparisonActive ? ' for this exact cohort' : ''}
-          loaded, including reset archives. B = bot entry · P = partial exit · X = final exit · A/x = author
-          simulation. Click timeline marks for prices, fees, net R and exit reasons.
+          {comparisonActive ? ' for this exact cohort' : ''} loaded, including reset archives. B = bot entry ·
+          P = partial exit · X = final exit · A/x = author simulation. Click timeline marks for prices, fees,
+          net R and exit reasons.
         </p>
         {closedTrades.isError && (
-          <p role="alert">
-            Trade journal unavailable: {closedTrades.error.message}{' '}
-            <button className="btn btn-sm" onClick={() => void closedTrades.refetch()}>
-              Retry trades
-            </button>
-          </p>
+          <ErrorState
+            error={closedTrades.error}
+            label="Trade journal unavailable"
+            onRetry={() => void closedTrades.refetch()}
+          />
         )}
         {closedTrades.hasNextPage && (
           <button

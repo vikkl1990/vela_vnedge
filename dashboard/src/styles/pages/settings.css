@@ -148,6 +148,8 @@ fieldset.settings-groups {
   box-shadow: var(--shadow-3);
 }
 .settings-savebar-text {
+  display: grid;
+  gap: 4px;
   min-width: 0;
   flex: 1 1 280px;
 }
@@ -217,16 +219,6 @@ fieldset.settings-groups {
 #delta-connection .panel-body > .callout + .callout,
 #delta-connection .panel-body > .delta-connection-grid + .callout {
   margin-top: 12px;
-}
-#delta-connection .row.gap {
-  margin: 10px 0;
-  flex-wrap: wrap;
-}
-
-/* Delta connection panel */
-.delta-connection-grid {
-  margin-top: 14px;
-  gap: 20px;
 }
 #delta-connection .row.gap {
   margin: 10px 0;

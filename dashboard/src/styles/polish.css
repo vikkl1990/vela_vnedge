@@ -98,12 +98,12 @@
 .btn-sm {
   min-height: 28px;
   padding: 0 11px;
-  font-size: 11.5px;
+  font-size: var(--fs-2xs);
 }
 .btn-xs {
   min-height: 22px;
   padding: 0 8px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
 }
 .btn-primary,
 .btn-cta {
@@ -175,7 +175,7 @@
 .select-sm {
   min-height: 28px;
   padding: 2px 8px;
-  font-size: 11.5px;
+  font-size: var(--fs-2xs);
 }
 .input::placeholder {
   color: var(--muted-2);

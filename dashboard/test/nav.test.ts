@@ -75,7 +75,7 @@ test('route titles come from the navigation, scanner pages from the scanner', ()
   assert.deepEqual(routeMeta('/profile'), { title: 'Profile', section: 'Account' })
   assert.deepEqual(routeMeta('/scanners/abc', 'Trend Lines'), {
     title: 'Trend Lines',
-    section: 'Lab',
+    section: 'Work',
     parent: { label: 'Scanners', to: '/scanners' },
   })
   assert.deepEqual(routeMeta('/trades/42/replay'), {
@@ -89,4 +89,15 @@ test('route titles come from the navigation, scanner pages from the scanner', ()
 test('the phone bar keeps the four daily views and every one is a real page', () => {
   assert.equal(PHONE_TABS.length, 4) // a fifth button opens the full menu
   for (const t of PHONE_TABS) assert.ok(all.some((n) => n.to === t.to))
+})
+
+test('canonical and legacy child breadcrumbs agree with the highlighted hub', () => {
+  for (const path of ['/scanners', '/strategies/scanners', '/library', '/strategies/library'])
+    assert.equal(routeMeta(path).section, 'Work')
+  assert.deepEqual(routeMeta('/strategies/scanners'), {
+    title: 'Scanners',
+    section: 'Work',
+    parent: { label: 'Strategies', to: '/strategies' },
+  })
+  assert.equal(routeMeta('/signals/gates').section, 'Markets')
 })

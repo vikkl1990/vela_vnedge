@@ -97,7 +97,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   flex: none;
   box-sizing: border-box;
@@ -116,14 +116,14 @@
   border: 1px solid var(--border-strong);
 }
 .sb-step-name {
-  font-size: 11.5px;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   letter-spacing: 0.1em;
   color: var(--book-color);
 }
 .sb-step-state {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   color: var(--muted);
 }
@@ -132,13 +132,13 @@
   color: var(--text);
 }
 .sb-step-big {
-  font-size: 17px;
+  font-size: var(--fs-xl);
   font-weight: 600;
   margin-top: 4px;
 }
 .sb-step-sub {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .sb-next {
   padding: 10px 14px;
@@ -166,7 +166,7 @@
 .sb-dash-note {
   display: block;
   color: var(--muted-2);
-  font-size: 11.5px;
+  font-size: var(--fs-2xs);
   font-family: var(--font-ui);
 }
 
@@ -190,7 +190,7 @@
   font-size: var(--fs-sm);
 }
 .sb-part-name {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   letter-spacing: 0.1em;
   color: var(--muted);
@@ -202,7 +202,7 @@
 .sb-part-engine {
   grid-column: 2;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 .sb-badge {
@@ -246,7 +246,7 @@
   padding: 7px 4px;
   border-radius: var(--radius-sm);
   text-align: center;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   border: 1px solid var(--border);
   color: var(--muted);
@@ -268,14 +268,14 @@
 }
 .sb-auc-what {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   flex: 1 1 200px;
 }
 .sb-advice {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   background: var(--surface-3);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .sb-advice span {
   color: var(--muted);

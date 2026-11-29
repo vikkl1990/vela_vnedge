@@ -91,7 +91,7 @@ body {
   margin: 0;
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   font-feature-settings: 'ss01', 'cv11';
@@ -128,7 +128,7 @@ select {
   color: var(--muted);
 }
 .small {
-  font-size: 11.5px;
+  font-size: var(--fs-2xs);
 }
 .strong {
   font-weight: 700;
@@ -192,7 +192,7 @@ select {
 }
 .empty-hint {
   display: block;
-  font-size: 11.5px;
+  font-size: var(--fs-2xs);
   color: var(--muted-2);
   margin-top: 2px;
   font-weight: 400;

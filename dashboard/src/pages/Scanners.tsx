@@ -1,3 +1,4 @@
+import { useMediaQuery } from '../lib/useMediaQuery'
 import { ambiguousScannerNames } from '../lib/scannerNames'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
@@ -149,9 +150,9 @@ export function Scanners() {
   const rows = useMemo(() => scoped.filter((s) => cat === 'All' || categorize(s.name) === cat), [scoped, cat])
   // Render the grid in pages. Every scanner stays reachable, but a category with hundreds of
   // scripts no longer builds 20+ screens of cards before the page is usable.
-  const PAGE = 60
+  const PAGE = useMediaQuery('(max-width: 640px)') ? 10 : 60
   // the page count is keyed on what is being paged, so a new category or filter starts again at one page without an effect
-  const pageKey = `${tab}|${cat}|${scoped.map((x) => x.id).join(',')}`
+  const pageKey = `${PAGE}|${tab}|${cat}|${scoped.map((x) => x.id).join(',')}`
   const [page, setPage] = useState<{ key: string; n: number }>({ key: pageKey, n: PAGE })
   const shown = page.key === pageKey ? page.n : PAGE
   const visibleRows = useMemo(() => rows.slice(0, shown), [rows, shown])
@@ -300,6 +301,7 @@ export function Scanners() {
       },
       {
         key: 'status',
+        className: 'sc-status',
         header: 'Status',
         value: (s) => s.status,
         render: (s) => <ScannerStatusPill status={s.status} reason={s.reason} />,
@@ -595,6 +597,7 @@ export function Scanners() {
       },
       {
         key: 'status',
+        className: 'sc-status',
         header: 'Status',
         value: (s) => scannerActivity(s).label,
         title: 'Whether the paper account is scanning it, and why not if it is not',

@@ -43,7 +43,7 @@ export function ErrorState({
   onRetry?: () => void
 }) {
   return (
-    <div className="state error">
+    <div className="state error" role="alert">
       <div>
         {label}
         {error ? <span className="muted"> — {error.message}</span> : null}

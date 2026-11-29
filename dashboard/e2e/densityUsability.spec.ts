@@ -1,0 +1,118 @@
+import { test, expect } from './fixtures'
+
+test('Settings shows one group, preserves drafts and honours connection deep links', async ({
+  page,
+  faults,
+  writes,
+}, info) => {
+  void faults
+  await page.goto('/settings#settings-sizing')
+  const margin = page.getByLabel('Margin budget per trade (USD)', { exact: false })
+  await expect(margin).toHaveValue('150')
+  await expect(page.locator('section.settings-group')).toHaveCount(1)
+  await margin.fill('125')
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Funding protection' })
+    .click()
+  await expect(margin).toHaveCount(0)
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Account and sizing' })
+    .click()
+  await expect(margin).toHaveValue('125')
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeVisible()
+  await page.goBack()
+  await expect(page.locator('#settings-funding')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('settings-one-group.png'), fullPage: true })
+  expect(writes).toEqual([])
+})
+
+test('Chart searches the whole catalogue with bounded controls and keyboard dismissal', async ({
+  page,
+  faults,
+  writes,
+}, info) => {
+  void faults
+  await page.goto('/chart')
+  const picker = page.getByRole('group', { name: 'Overlay scripts', exact: true })
+  const summary = picker.locator('summary')
+  await summary.focus()
+  await summary.press('Enter')
+  await expect(picker.getByRole('checkbox')).toHaveCount(20)
+  await picker.getByRole('searchbox', { name: 'Search scripts' }).fill('Scanner 205')
+  await expect(picker.getByRole('checkbox')).toHaveCount(1)
+  await picker.getByRole('checkbox', { name: 'Scanner 205' }).check()
+  await expect(picker.getByRole('button', { name: 'Remove Scanner 205' })).toBeVisible()
+  await picker.getByRole('searchbox').press('Escape')
+  await expect(summary).toBeFocused()
+  await expect(picker.locator('details')).not.toHaveAttribute('open')
+  await expect(page.getByText(/tradesloaded/)).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('chart-picker.png'), fullPage: true })
+  expect(writes).toEqual([])
+})
+
+test('Scanner cards are bounded on phones, breadcrumbs follow Strategies, and light theme remains usable', async ({
+  page,
+  faults,
+  writes,
+}, info) => {
+  void faults
+  await page.goto('/scanners?view=cards')
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Work')
+  await expect(page.locator('.sc-cards > *')).toHaveCount(info.project.name === 'phone' ? 10 : 60)
+  const metrics = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth > innerWidth,
+    tiny: [...document.querySelectorAll('.main span, .main button, .main p')].filter(
+      (el) => (el as HTMLElement).offsetWidth > 0 && parseFloat(getComputedStyle(el).fontSize) < 11,
+    ).length,
+  }))
+  expect(metrics).toEqual({ overflow: false, tiny: 0 })
+  await page.screenshot({ path: info.outputPath('scanners-light.png'), fullPage: true })
+  expect(writes).toEqual([])
+})
+
+test('Home reports a failed ladder instead of leaving a loading state and keeps retry separate', async ({
+  page,
+  faults,
+  writes,
+}, info) => {
+  void faults
+  await page.route('**/api/incubator', (route) =>
+    route.fulfill({ status: 500, json: { error: 'Fixture unavailable' } }),
+  )
+  await page.goto('/overview')
+  await expect(page.getByText('The ladder could not be loaded.')).toBeVisible({ timeout: 20000 })
+  await expect(page.getByText('Loading the ladder', { exact: true })).toHaveCount(0)
+  const banner = page.locator('.query-freshness')
+  await expect(banner.getByRole('button', { name: 'Retry data' })).toBeVisible()
+  const bannerBox = await banner.boundingBox(),
+    headingBox = await page.locator('.page > .ph').boundingBox()
+  expect(Math.abs(bannerBox!.x - headingBox!.x)).toBeLessThan(2)
+  const b = await banner.getByRole('button').boundingBox(),
+    t = await banner.locator(':scope > span').boundingBox()
+  expect(b && t && (b.y >= t.y + t.height || b.x >= t.x + t.width)).toBeTruthy()
+  await page.screenshot({ path: info.outputPath('home-failure.png'), fullPage: true })
+  expect(writes).toEqual([])
+})
+
+test('Workspace uses the shared header and readable labels without overflowing', async ({
+  page,
+  faults,
+  writes,
+}, info) => {
+  void faults
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Workspace' })).toBeVisible()
+  await expect(page.getByText('Precision in every decision')).toHaveCount(0)
+  const metrics = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth > innerWidth,
+    tiny: [...document.querySelectorAll('.main span, .main button, .main small')].filter(
+      (el) => (el as HTMLElement).offsetWidth > 0 && parseFloat(getComputedStyle(el).fontSize) < 11,
+    ).length,
+  }))
+  expect(metrics).toEqual({ overflow: false, tiny: 0 })
+  await page.screenshot({ path: info.outputPath('workspace.png'), fullPage: true })
+  expect(writes).toEqual([])
+})
