@@ -154,3 +154,20 @@ test('a depth-cost refusal records its sized crossing and maker role without cha
   assert.equal(f.maker, true);
   near(f.feeR, 0.3652);
 });
+
+test('a signal page seeks its signal index rather than scanning the account trace history', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const read = db.all.bind(db);
+  let captured = '';
+  t.mock.method(db, 'all', (sql: string, ...args: any[]) => {
+    captured = sql;
+    return read(sql, ...args);
+  });
+  signalFees(db, [signal(1, 1), signal(2, 1)], cfg(), () => undefined, 1000000);
+  const plan = read<{ detail: string }>('EXPLAIN QUERY PLAN ' + captured, 1, 2)
+    .map((r) => r.detail)
+    .join('\n');
+  assert.match(plan, /SEARCH decision_trace USING INDEX idx_decision_trace_signal \(signal_id=\?\)/);
+  assert.doesNotMatch(plan, /idx_decision_trace_book_id|SCAN decision_trace/);
+});

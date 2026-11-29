@@ -20,7 +20,7 @@ export function signalFees(
   const marks = entries.map(() => '?').join(',');
   const saved = db.all<{ signal_id: number; snapshot: string }>(
     `SELECT signal_id,snapshot FROM decision_trace WHERE id IN
-    (SELECT max(id) FROM decision_trace WHERE book=0 AND stage='fee-budget' AND signal_id IN (${marks}) GROUP BY signal_id)`,
+    (SELECT max(id) FROM decision_trace INDEXED BY idx_decision_trace_signal WHERE book=0 AND stage='fee-budget' AND signal_id IN (${marks}) GROUP BY signal_id)`,
     ...entries.map((r) => r.id),
   );
   for (const r of saved) {
