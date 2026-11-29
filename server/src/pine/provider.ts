@@ -1,14 +1,31 @@
-import {signalSymbolInfo} from '../../../shared/signalMetadata.ts';
+import { signalSymbolInfo } from '../../../shared/signalMetadata.ts';
 import { TF_SECONDS, pineTfToDelta } from '../config.ts';
 import { aggregateFlow, type FlowMinute } from '../orderflow/store.ts';
 
 /** Candle shape PineTS expects from a provider (`Kline`). */
 export interface Kline {
-  openTime: number; closeTime: number; open: number; high: number; low: number; close: number; volume: number;
-  quoteAssetVolume: number; numberOfTrades: number; takerBuyBaseAssetVolume: number; takerBuyQuoteAssetVolume: number; ignore: number;
+  openTime: number;
+  closeTime: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  quoteAssetVolume: number;
+  numberOfTrades: number;
+  takerBuyBaseAssetVolume: number;
+  takerBuyQuoteAssetVolume: number;
+  ignore: number;
 }
 
-export interface ProviderBar { time: number; open: number; high: number; low: number; close: number; volume: number }
+export interface ProviderBar {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
 
 export interface DeltaPineProviderOptions {
   symbol: string;
@@ -26,9 +43,19 @@ export interface DeltaPineProviderOptions {
 }
 
 export function toKlines(bars: ProviderBar[], tfSeconds: number): Kline[] {
-  return bars.map(b => ({
-    openTime: b.time, closeTime: b.time + tfSeconds * 1000, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume,
-    quoteAssetVolume: 0, numberOfTrades: 0, takerBuyBaseAssetVolume: 0, takerBuyQuoteAssetVolume: 0, ignore: 0,
+  return bars.map((b) => ({
+    openTime: b.time,
+    closeTime: b.time + tfSeconds * 1000,
+    open: b.open,
+    high: b.high,
+    low: b.low,
+    close: b.close,
+    volume: b.volume,
+    quoteAssetVolume: 0,
+    numberOfTrades: 0,
+    takerBuyBaseAssetVolume: 0,
+    takerBuyQuoteAssetVolume: 0,
+    ignore: 0,
   }));
 }
 
@@ -48,21 +75,28 @@ export function deltaSymbolFor(tickerId: string | undefined, primary: string): s
  * other chart types (Renko, Kagi, point & figure, line break, range) cannot be derived from time
  * bars and are refused rather than silently served as ordinary candles.
  */
-export function parseTicker(tickerId: string | undefined, primary: string): { symbol: string; modifier: string | null } {
+export function parseTicker(
+  tickerId: string | undefined,
+  primary: string,
+): { symbol: string; modifier: string | null } {
   const raw = String(tickerId ?? '').trim();
   if (!raw) return { symbol: primary.toUpperCase(), modifier: null };
   const [head, ...rest] = raw.split(';');
-  const sym = (head.includes(':') ? head.slice(head.lastIndexOf(':') + 1) : head).toUpperCase().replace(/\.P$/, '');
+  const sym = (head.includes(':') ? head.slice(head.lastIndexOf(':') + 1) : head)
+    .toUpperCase()
+    .replace(/\.P$/, '');
   return { symbol: sym.replace(/USDT$/, 'USD'), modifier: rest.length ? rest.join(';').toUpperCase() : null };
 }
 
 /** Heikin-Ashi candles from ordinary ones: averaged open/close, extremes spanning both. */
 export function toHeikinAshi(kl: Kline[]): Kline[] {
-  let prevOpen = 0, prevClose = 0;
+  let prevOpen = 0,
+    prevClose = 0;
   return kl.map((k, i) => {
     const close = (k.open + k.high + k.low + k.close) / 4;
     const open = i === 0 ? (k.open + k.close) / 2 : (prevOpen + prevClose) / 2;
-    prevOpen = open; prevClose = close;
+    prevOpen = open;
+    prevClose = close;
     return { ...k, open, close, high: Math.max(k.high, open, close), low: Math.min(k.low, open, close) };
   });
 }
@@ -84,27 +118,38 @@ export class DeltaPineProvider {
     if (opts.tf === '1d') this.primaryPineTf = 'D';
   }
 
-  configure(): void { /* keyless */ }
+  configure(): void {
+    /* keyless */
+  }
 
-  async getFootprintData(tickerId: string, timeframe: string, limit?: number, sDate?: number, eDate?: number) {
+  async getFootprintData(
+    tickerId: string,
+    timeframe: string,
+    limit?: number,
+    sDate?: number,
+    eDate?: number,
+  ) {
     // Never reinterpret another venue's footprint as Delta order flow.
     if (tickerId.includes(':') && !/^delta:/i.test(tickerId)) return [];
     const { symbol, modifier } = parseTicker(tickerId, this.opts.symbol);
     if (symbol !== this.opts.symbol || modifier) return [];
-    const tf = TF_SECONDS[timeframe] ? timeframe : pineTfToDelta(timeframe) ?? timeframe;
+    const tf = TF_SECONDS[timeframe] ? timeframe : (pineTfToDelta(timeframe) ?? timeframe);
     const duration = (TF_SECONDS[tf] ?? 0) * 1000;
     if (!duration) return [];
     const end = (this.opts.bars.at(-1)?.time ?? 0) + TF_SECONDS[this.opts.tf] * 1000;
     const from = sDate ?? this.opts.bars[0]?.time ?? 0;
     const bars = aggregateFlow(this.opts.footprints ?? [], duration, from, Math.min(end, eDate ?? end));
-    return bars.filter(b => b.covered).slice(-Math.max(1, Math.min(5000, limit ?? 5000)))
+    return bars
+      .filter((b) => b.covered)
+      .slice(-Math.max(1, Math.min(5000, limit ?? 5000)))
       .map(({ openTime, levels }) => ({ openTime, levels }));
   }
 
   async getMarketData(tickerId: string, timeframe: string, limit?: number): Promise<Kline[]> {
     const tf = String(timeframe ?? this.primaryPineTf);
     const { symbol, modifier } = parseTicker(tickerId, this.opts.symbol);
-    if (modifier && modifier !== 'HEIKINASHI') throw new Error(`request.security(${tickerId}): ${modifier} charts are not supported`);
+    if (modifier && modifier !== 'HEIKINASHI')
+      throw new Error(`request.security(${tickerId}): ${modifier} charts are not supported`);
     const shape = (kl: Kline[]) => (modifier === 'HEIKINASHI' ? toHeikinAshi(kl) : kl);
     const own = symbol === this.opts.symbol.toUpperCase();
     const sameTf = !pineTfToDelta(tf) || pineTfToDelta(tf) === this.opts.tf || tf === this.primaryPineTf;
@@ -129,7 +174,12 @@ export class DeltaPineProvider {
     try {
       if (months) {
         // Delta serves no monthly candles: aggregate daily bars into calendar months (UTC).
-        const days = await this.opts.fetchOther(symbol, '1d', Math.min(4000, Math.max(400, Math.ceil(span / 86400) + 400)), lastMs + TF_SECONDS[this.opts.tf] * 1000);
+        const days = await this.opts.fetchOther(
+          symbol,
+          '1d',
+          Math.min(4000, Math.max(400, Math.ceil(span / 86400) + 400)),
+          lastMs + TF_SECONDS[this.opts.tf] * 1000,
+        );
         raw = aggregateMonthly(days, months);
       } else {
         const want = Math.min(4000, Math.max(300, Math.ceil(span / secs) + 300));
@@ -140,37 +190,69 @@ export class DeltaPineProvider {
     }
     // A market Delta does not list (an index, a stock, on-chain data) must fail the run, not quietly
     // compute the script's logic on the wrong series.
-    if (!own && raw.length === 0) throw new Error(`request.security(${tickerId}): ${symbol} is not a Delta market; external series are not supported`);
+    if (!own && raw.length === 0)
+      throw new Error(
+        `request.security(${tickerId}): ${symbol} is not a Delta market; external series are not supported`,
+      );
     // Only bars that opened at or before the last primary bar (no look-ahead beyond the current HTF bar).
-    const bars = raw.filter(b => b.time <= lastMs);
+    const bars = raw.filter((b) => b.time <= lastMs);
     const kl = shape(months ? toMonthlyKlines(bars, months) : toKlines(bars, secs));
     this.cache.set(key, kl);
     return limit ? kl.slice(-limit) : kl;
   }
 
   async getSymbolInfo(tickerId: string) {
-    return signalSymbolInfo(tickerId,this.opts.tickSize,this.opts.timezone,this.opts.description);
+    return signalSymbolInfo(tickerId, this.opts.tickSize, this.opts.timezone, this.opts.description);
   }
 }
 
 /** Aggregate daily bars into calendar buckets of `months` months (1 = monthly, 3 = quarterly, 12 = yearly), UTC. */
 export function aggregateMonthly(days: ProviderBar[], months = 1): ProviderBar[] {
   const out: ProviderBar[] = [];
-  let cur: ProviderBar | null = null; let curKey = '';
+  let cur: ProviderBar | null = null;
+  let curKey = '';
   for (const d of days) {
     const dt = new Date(d.time);
     const bucket = Math.floor(dt.getUTCMonth() / months) * months;
     const key = `${dt.getUTCFullYear()}-${bucket}`;
-    if (!cur || key !== curKey) { cur = { time: Date.UTC(dt.getUTCFullYear(), bucket, 1), open: d.open, high: d.high, low: d.low, close: d.close, volume: d.volume }; curKey = key; out.push(cur); continue; }
-    cur.high = Math.max(cur.high, d.high); cur.low = Math.min(cur.low, d.low); cur.close = d.close; cur.volume += d.volume;
+    if (!cur || key !== curKey) {
+      cur = {
+        time: Date.UTC(dt.getUTCFullYear(), bucket, 1),
+        open: d.open,
+        high: d.high,
+        low: d.low,
+        close: d.close,
+        volume: d.volume,
+      };
+      curKey = key;
+      out.push(cur);
+      continue;
+    }
+    cur.high = Math.max(cur.high, d.high);
+    cur.low = Math.min(cur.low, d.low);
+    cur.close = d.close;
+    cur.volume += d.volume;
   }
   return out;
 }
 
 function toMonthlyKlines(bars: ProviderBar[], months = 1): Kline[] {
-  return bars.map(b => {
+  return bars.map((b) => {
     const dt = new Date(b.time);
     const closeTime = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + months, 1);
-    return { openTime: b.time, closeTime, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume, quoteAssetVolume: 0, numberOfTrades: 0, takerBuyBaseAssetVolume: 0, takerBuyQuoteAssetVolume: 0, ignore: 0 };
+    return {
+      openTime: b.time,
+      closeTime,
+      open: b.open,
+      high: b.high,
+      low: b.low,
+      close: b.close,
+      volume: b.volume,
+      quoteAssetVolume: 0,
+      numberOfTrades: 0,
+      takerBuyBaseAssetVolume: 0,
+      takerBuyQuoteAssetVolume: 0,
+      ignore: 0,
+    };
   });
 }

@@ -7,7 +7,21 @@
  * variable name or the title), which validates again at run time.
  */
 
-export type PineInputType = 'int' | 'float' | 'bool' | 'string' | 'source' | 'color' | 'timeframe' | 'session' | 'symbol' | 'text_area' | 'price' | 'time' | 'enum' | 'unknown';
+export type PineInputType =
+  | 'int'
+  | 'float'
+  | 'bool'
+  | 'string'
+  | 'source'
+  | 'color'
+  | 'timeframe'
+  | 'session'
+  | 'symbol'
+  | 'text_area'
+  | 'price'
+  | 'time'
+  | 'enum'
+  | 'unknown';
 export type InputValue = number | string | boolean;
 
 export interface PineInputDecl {
@@ -46,14 +60,32 @@ const POSITIONAL: Record<string, string[]> = {
 /** Split a call's argument text on top-level commas (respects strings, nested parens/brackets). */
 export function splitArgs(text: string): string[] {
   const out: string[] = [];
-  let depth = 0, cur = '', q: string | null = null;
+  let depth = 0,
+    cur = '',
+    q: string | null = null;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (q) { cur += ch; if (ch === '\\' && i + 1 < text.length) { cur += text[++i]; continue; } if (ch === q) q = null; continue; }
-    if (ch === '"' || ch === "'") { q = ch; cur += ch; continue; }
+    if (q) {
+      cur += ch;
+      if (ch === '\\' && i + 1 < text.length) {
+        cur += text[++i];
+        continue;
+      }
+      if (ch === q) q = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      q = ch;
+      cur += ch;
+      continue;
+    }
     if (ch === '(' || ch === '[') depth++;
     if (ch === ')' || ch === ']') depth--;
-    if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; continue; }
+    if (ch === ',' && depth === 0) {
+      out.push(cur.trim());
+      cur = '';
+      continue;
+    }
     cur += ch;
   }
   if (cur.trim()) out.push(cur.trim());
@@ -62,14 +94,27 @@ export function splitArgs(text: string): string[] {
 
 /** Index of the `)` matching the `(` at `open`; -1 when unbalanced. */
 function matchParen(src: string, open: number): number {
-  let depth = 0, q: string | null = null;
+  let depth = 0,
+    q: string | null = null;
   for (let i = open; i < src.length; i++) {
     const ch = src[i];
-    if (q) { if (ch === '\\') { i++; continue; } if (ch === q) q = null; continue; }
-    if (ch === '"' || ch === "'") { q = ch; continue; }
+    if (q) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === q) q = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      q = ch;
+      continue;
+    }
     if (ch === '(') depth++;
-    else if (ch === ')') { depth--; if (depth === 0) return i; }
-    else if (ch === '\n' && depth === 0) return -1;
+    else if (ch === ')') {
+      depth--;
+      if (depth === 0) return i;
+    } else if (ch === '\n' && depth === 0) return -1;
   }
   return -1;
 }
@@ -118,14 +163,43 @@ export function parseInputs(source: string): PineInputDecl[] {
     }
     const def = kv.defval !== undefined ? literal(kv.defval) : null;
     const title = kv.title !== undefined ? String(literal(kv.title) ?? '') : '';
-    let name = (before.match(/(?:^|[\s(,])(?:(?:var|varip)\s+)?(?:(?:int|float|bool|string|color|series|simple|input)\s+)*([a-zA-Z_]\w*)\s*(?::?=)\s*$/) ?? [])[1] ?? '';
-    if (!name) name = (title || `input_${out.length + 1}`).replace(/[^\w]+/g, '_').replace(/^_+|_+$/g, '') || `input_${out.length + 1}`;
-    let uniq = name, k = 2; while (used.has(uniq)) uniq = `${name}_${k++}`; used.add(uniq);
-    const num = (s?: string) => { if (s === undefined) return undefined; const v = literal(s); return typeof v === 'number' ? v : undefined; };
-    const decl: PineInputDecl = { name: uniq, title: title || uniq, type: typeOf(fn, def), default: def, line: source.slice(0, m.index).split('\n').length };
-    const mn = num(kv.minval), mx = num(kv.maxval), st = num(kv.step);
-    if (mn !== undefined) decl.min = mn; if (mx !== undefined) decl.max = mx; if (st !== undefined) decl.step = st;
-    if (kv.options) { const o = kv.options.trim(); if (o.startsWith('[') && o.endsWith(']')) decl.options = splitArgs(o.slice(1, -1)).map(literal).filter((v): v is InputValue => v !== null); }
+    let name =
+      (before.match(
+        /(?:^|[\s(,])(?:(?:var|varip)\s+)?(?:(?:int|float|bool|string|color|series|simple|input)\s+)*([a-zA-Z_]\w*)\s*(?::?=)\s*$/,
+      ) ?? [])[1] ?? '';
+    if (!name)
+      name =
+        (title || `input_${out.length + 1}`).replace(/[^\w]+/g, '_').replace(/^_+|_+$/g, '') ||
+        `input_${out.length + 1}`;
+    let uniq = name,
+      k = 2;
+    while (used.has(uniq)) uniq = `${name}_${k++}`;
+    used.add(uniq);
+    const num = (s?: string) => {
+      if (s === undefined) return undefined;
+      const v = literal(s);
+      return typeof v === 'number' ? v : undefined;
+    };
+    const decl: PineInputDecl = {
+      name: uniq,
+      title: title || uniq,
+      type: typeOf(fn, def),
+      default: def,
+      line: source.slice(0, m.index).split('\n').length,
+    };
+    const mn = num(kv.minval),
+      mx = num(kv.maxval),
+      st = num(kv.step);
+    if (mn !== undefined) decl.min = mn;
+    if (mx !== undefined) decl.max = mx;
+    if (st !== undefined) decl.step = st;
+    if (kv.options) {
+      const o = kv.options.trim();
+      if (o.startsWith('[') && o.endsWith(']'))
+        decl.options = splitArgs(o.slice(1, -1))
+          .map(literal)
+          .filter((v): v is InputValue => v !== null);
+    }
     if (kv.group) decl.group = String(literal(kv.group) ?? '');
     if (kv.tooltip) decl.tooltip = String(literal(kv.tooltip) ?? '').slice(0, 200);
     out.push(decl);
@@ -137,29 +211,56 @@ export function parseInputs(source: string): PineInputDecl[] {
  * Check overrides against the declarations: unknown names, wrong types and out-of-range
  * numbers are reported; accepted values are returned coerced (ints rounded, "12" → 12).
  */
-export function validateInputOverrides(decls: PineInputDecl[], overrides: Record<string, unknown>): { values: Record<string, InputValue>; errors: string[] } {
+export function validateInputOverrides(
+  decls: PineInputDecl[],
+  overrides: Record<string, unknown>,
+): { values: Record<string, InputValue>; errors: string[] } {
   const values: Record<string, InputValue> = {};
   const errors: string[] = [];
   const byKey = new Map<string, PineInputDecl>();
-  for (const d of decls) { byKey.set(d.name, d); if (!byKey.has(d.title)) byKey.set(d.title, d); }
+  for (const d of decls) {
+    byKey.set(d.name, d);
+    if (!byKey.has(d.title)) byKey.set(d.title, d);
+  }
   for (const [k, raw] of Object.entries(overrides ?? {})) {
     const d = byKey.get(k);
-    if (!d) { errors.push(`unknown input "${k}"`); continue; }
+    if (!d) {
+      errors.push(`unknown input "${k}"`);
+      continue;
+    }
     let v: unknown = raw;
     if (d.type === 'int' || d.type === 'float') {
       if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) v = Number(v);
-      if (typeof v !== 'number' || !Number.isFinite(v)) { errors.push(`${k}: expected a number`); continue; }
+      if (typeof v !== 'number' || !Number.isFinite(v)) {
+        errors.push(`${k}: expected a number`);
+        continue;
+      }
       let n = v as number;
       if (d.type === 'int') n = Math.round(n);
-      if (d.min !== undefined && n < d.min) { errors.push(`${k}: ${n} is below minval ${d.min}`); continue; }
-      if (d.max !== undefined && n > d.max) { errors.push(`${k}: ${n} is above maxval ${d.max}`); continue; }
+      if (d.min !== undefined && n < d.min) {
+        errors.push(`${k}: ${n} is below minval ${d.min}`);
+        continue;
+      }
+      if (d.max !== undefined && n > d.max) {
+        errors.push(`${k}: ${n} is above maxval ${d.max}`);
+        continue;
+      }
       v = n;
     } else if (d.type === 'bool') {
       if (v === 'true' || v === 'false') v = v === 'true';
-      if (typeof v !== 'boolean') { errors.push(`${k}: expected true/false`); continue; }
+      if (typeof v !== 'boolean') {
+        errors.push(`${k}: expected true/false`);
+        continue;
+      }
     } else {
-      if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') { errors.push(`${k}: expected a string`); continue; }
-      if (d.options?.length && !d.options.some(o => String(o) === String(v))) { errors.push(`${k}: "${v}" is not one of ${d.options.map(String).join(', ')}`); continue; }
+      if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') {
+        errors.push(`${k}: expected a string`);
+        continue;
+      }
+      if (d.options?.length && !d.options.some((o) => String(o) === String(v))) {
+        errors.push(`${k}: "${v}" is not one of ${d.options.map(String).join(', ')}`);
+        continue;
+      }
     }
     values[d.name] = v as InputValue;
   }

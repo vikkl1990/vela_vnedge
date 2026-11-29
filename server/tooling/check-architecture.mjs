@@ -18,9 +18,36 @@ if (process.env.VNEDGE_ARCHITECTURE_BASE && !/^0{40}$/.test(process.env.VNEDGE_A
   const ref = process.env.VNEDGE_ARCHITECTURE_BASE;
   assert.match(ref, /^[a-f0-9]{40}$/);
   const name = `${ref}:server/tooling/architecture-baseline.json`;
-  const exists = execFileSync('git', ['ls-tree', ref, '--', 'server/tooling/architecture-baseline.json'], { cwd: root, encoding: 'utf8' });
-  if (exists.trim()) noGrowth(baseline, JSON.parse(execFileSync('git', ['show', name], { cwd: root, encoding: 'utf8' })), 'PR baseline');
+  const exists = execFileSync('git', ['ls-tree', ref, '--', 'server/tooling/architecture-baseline.json'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  if (exists.trim())
+    noGrowth(
+      baseline,
+      JSON.parse(execFileSync('git', ['show', name], { cwd: root, encoding: 'utf8' })),
+      'PR baseline',
+    );
 }
 noGrowth(current, baseline, 'runtime imports');
-for (const field of ['cycleEdges', 'boundaries']) assert.deepEqual(current[field], baseline[field], `Debt removed: run npm run architecture:update --workspace=server to ratchet ${field} down`);
-console.log(JSON.stringify({ scope: current.scope, files: current.files, runtimeEdges: current.runtimeEdges, cyclicComponents: current.components.length, cyclicFiles: current.components.reduce((n,c) => n+c.length,0), cycleEdges: current.cycleEdges.length, boundaryViolations: current.boundaries.length }, null, 2));
+for (const field of ['cycleEdges', 'boundaries'])
+  assert.deepEqual(
+    current[field],
+    baseline[field],
+    `Debt removed: run npm run architecture:update --workspace=server to ratchet ${field} down`,
+  );
+console.log(
+  JSON.stringify(
+    {
+      scope: current.scope,
+      files: current.files,
+      runtimeEdges: current.runtimeEdges,
+      cyclicComponents: current.components.length,
+      cyclicFiles: current.components.reduce((n, c) => n + c.length, 0),
+      cycleEdges: current.cycleEdges.length,
+      boundaryViolations: current.boundaries.length,
+    },
+    null,
+    2,
+  ),
+);

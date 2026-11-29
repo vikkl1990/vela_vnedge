@@ -8,11 +8,19 @@ const boundaries = {
   meta: { type: 'suggestion', schema: [], messages: { direction: '{{reason}}' } },
   create(context) {
     function check(node) {
-      if (!node.source?.value?.startsWith('.') || node.importKind === 'type' || node.exportKind === 'type') return;
-      if (node.specifiers?.length && node.specifiers.every(s => s.importKind === 'type' || s.exportKind === 'type')) return;
+      if (!node.source?.value?.startsWith('.') || node.importKind === 'type' || node.exportKind === 'type')
+        return;
+      if (
+        node.specifiers?.length &&
+        node.specifiers.every((s) => s.importKind === 'type' || s.exportKind === 'type')
+      )
+        return;
       const from = path.relative(root, context.filename).split(path.sep).join('/');
       if (!from.startsWith('server/src/') || from.endsWith('.test.ts')) return;
-      const to = path.relative(root, path.resolve(path.dirname(context.filename), node.source.value)).split(path.sep).join('/');
+      const to = path
+        .relative(root, path.resolve(path.dirname(context.filename), node.source.value))
+        .split(path.sep)
+        .join('/');
       const reason = boundaryReason(from, to);
       if (reason) context.report({ node, messageId: 'direction', data: { reason } });
     }
@@ -24,13 +32,21 @@ const boundaries = {
 export default [
   { ignores: ['.test-artifacts/**'] },
   tseslint.configs.base,
-  { files: ['src/**/*.ts', 'test/**/*.ts', 'tooling/**/*.mjs', 'eslint.config.js'], plugins: { architecture: { rules: { boundaries } } },
+  {
+    files: ['src/**/*.ts', 'test/**/*.ts', 'tooling/**/*.mjs', 'eslint.config.js'],
+    plugins: { architecture: { rules: { boundaries } } },
     rules: {
       'architecture/boundaries': 'warn',
-      'constructor-super': 'error', 'for-direction': 'error', 'getter-return': 'error',
-      'no-async-promise-executor': 'error', 'no-debugger': 'error',
-      'no-dupe-else-if': 'error', 'no-duplicate-case': 'error',
-      'no-unexpected-multiline': 'error', 'use-isnan': 'error', 'valid-typeof': 'error',
+      'constructor-super': 'error',
+      'for-direction': 'error',
+      'getter-return': 'error',
+      'no-async-promise-executor': 'error',
+      'no-debugger': 'error',
+      'no-dupe-else-if': 'error',
+      'no-duplicate-case': 'error',
+      'no-unexpected-multiline': 'error',
+      'use-isnan': 'error',
+      'valid-typeof': 'error',
     },
   },
 ];

@@ -20,7 +20,11 @@ export class WorkerTracker {
   factory = (index: number): Worker => {
     this.note(index);
     // the same heap cap the pool's own factory applies: a runaway script fails its job, not the machine
-    return new Worker(WORKER_FILE, { workerData: { index }, execArgv: ['--no-warnings=ExperimentalWarning'], resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB } });
+    return new Worker(WORKER_FILE, {
+      workerData: { index },
+      execArgv: ['--no-warnings=ExperimentalWarning'],
+      resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB },
+    });
   };
 
   /** Record a spawn for `index` (exposed so tests can drive it without real threads). */
@@ -28,14 +32,22 @@ export class WorkerTracker {
     const n = (this.spawnsByIndex.get(index) ?? 0) + 1;
     this.spawnsByIndex.set(index, n);
     this.spawns++;
-    if (n > 1) { this.respawns++; this.respawnTimes.push(now); if (this.respawnTimes.length > 1000) this.respawnTimes.splice(0, this.respawnTimes.length - 1000); }
+    if (n > 1) {
+      this.respawns++;
+      this.respawnTimes.push(now);
+      if (this.respawnTimes.length > 1000) this.respawnTimes.splice(0, this.respawnTimes.length - 1000);
+    }
   }
 
   /** Respawns within the trailing `windowMs`. */
   respawnsWithin(windowMs: number, now = Date.now()): number {
     const cut = now - windowMs;
-    let i = this.respawnTimes.length - 1, n = 0;
-    while (i >= 0 && this.respawnTimes[i] >= cut) { n++; i--; }
+    let i = this.respawnTimes.length - 1,
+      n = 0;
+    while (i >= 0 && this.respawnTimes[i] >= cut) {
+      n++;
+      i--;
+    }
     return n;
   }
 }

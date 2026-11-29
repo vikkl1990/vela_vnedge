@@ -16,8 +16,17 @@ import type { Db } from '../db.ts';
 import { computeFeatures, type Features } from './features.ts';
 
 export interface EnrichTrade {
-  book: number; id: number; symbol: string; tf: string; side: string; entryAt: number; entryPrice: number;
-  sl?: number | null; tp?: number[] | null; levelsSource?: string | null; features?: Record<string, number> | null;
+  book: number;
+  id: number;
+  symbol: string;
+  tf: string;
+  side: string;
+  entryAt: number;
+  entryPrice: number;
+  sl?: number | null;
+  tp?: number[] | null;
+  levelsSource?: string | null;
+  features?: Record<string, number> | null;
 }
 type Cache = Record<string, { f: Features | null; at: number }>;
 
@@ -30,10 +39,13 @@ export class FeatureEnricher {
   private cache: Cache;
   private dirty = false;
   private db: Db;
-  private candles: { get(symbol: string, tf: string, opts: { to?: number; limit?: number; closedOnly?: boolean }): Bar[] };
+  private candles: {
+    get(symbol: string, tf: string, opts: { to?: number; limit?: number; closedOnly?: boolean }): Bar[];
+  };
 
   constructor(db: Db, candles: FeatureEnricher['candles']) {
-    this.db = db; this.candles = candles;
+    this.db = db;
+    this.candles = candles;
     this.cache = db.kvGet<Cache>(ENRICH_KV) ?? {};
   }
 
@@ -52,20 +64,30 @@ export class FeatureEnricher {
   /** Features from the bars closed at the entry, or null when the store no longer reaches back that far. */
   compute(t: EnrichTrade): Features | null {
     const tfMs = (TF_SECONDS[t.tf] ?? 900) * 1000;
-    if (!Number.isFinite(t.entryAt) || !(t.entryPrice > 0) || (t.side !== 'long' && t.side !== 'short')) return null;
+    if (!Number.isFinite(t.entryAt) || !(t.entryPrice > 0) || (t.side !== 'long' && t.side !== 'short'))
+      return null;
     // bars whose close is at or before the entry: open time ≤ entry − one bar
     const bars = this.candles.get(t.symbol, t.tf, { to: t.entryAt - tfMs, closedOnly: true, limit: 400 });
     if (bars.length < MIN_BARS) return null;
     const i = bars.length - 1;
     const atr = lastAtr(bars, 14);
     if (!atr || typeof t.sl !== 'number' || !(t.sl > 0)) return null;
-    return computeFeatures({ bars, i, ev: { side: t.side, score: undefined, source: 'alert' }, entry: t.entryPrice, sl: t.sl, tp1: t.tp?.[0], atr, levelsSource: t.levelsSource ?? 'atr-fallback' });
+    return computeFeatures({
+      bars,
+      i,
+      ev: { side: t.side, score: undefined, source: 'alert' },
+      entry: t.entryPrice,
+      sl: t.sl,
+      tp1: t.tp?.[0],
+      atr,
+      levelsSource: t.levelsSource ?? 'atr-fallback',
+    });
   }
 
   /** How many trades have been costed, and how many of those had no bars left. */
   size(): { cached: number; unscorable: number } {
     const vals = Object.values(this.cache);
-    return { cached: vals.length, unscorable: vals.filter(v => v.f === null).length };
+    return { cached: vals.length, unscorable: vals.filter((v) => v.f === null).length };
   }
 
   /** Persist the cache when it changed; the oldest entries go first when it is full. */
@@ -73,7 +95,10 @@ export class FeatureEnricher {
     if (!this.dirty) return;
     const keys = Object.keys(this.cache);
     if (keys.length > MAX_CACHE) {
-      for (const k of keys.sort((a, b) => this.cache[a].at - this.cache[b].at).slice(0, keys.length - MAX_CACHE)) delete this.cache[k];
+      for (const k of keys
+        .sort((a, b) => this.cache[a].at - this.cache[b].at)
+        .slice(0, keys.length - MAX_CACHE))
+        delete this.cache[k];
     }
     this.db.kvSet(ENRICH_KV, this.cache);
     this.dirty = false;

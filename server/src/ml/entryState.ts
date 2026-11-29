@@ -96,7 +96,9 @@ export interface EntryStateQuery {
 interface Deps {
   db: Db;
   enricher: Pick<FeatureEnricher, 'compute'>;
-  candles: { get(symbol: string, tf: string, opts: { to?: number; limit?: number; closedOnly?: boolean }): Bar[] };
+  candles: {
+    get(symbol: string, tf: string, opts: { to?: number; limit?: number; closedOnly?: boolean }): Bar[];
+  };
   /** The latest global market context, or null when there is none yet. */
   context: () => GlobalContext | null;
 }
@@ -134,26 +136,42 @@ export class EntryStateRecorder {
     const now = Date.now();
     if (!this.ctxCache || now - this.ctxCache.at > CTX_CACHE_MS) {
       let value: GlobalContext | null = null;
-      try { value = this.d.context(); } catch { /* no context is a valid, recorded state */ }
+      try {
+        value = this.d.context();
+      } catch {
+        /* no context is a valid, recorded state */
+      }
       this.ctxCache = { at: now, value };
     }
     // The collector only supplies its latest record. In particular a restart may
     // recover old positions: today's context must never be assigned to their entry.
     const candidate = this.ctxCache.value;
-    const g = candidate && Number.isSafeInteger(candidate.at) && candidate.at >= 0 && candidate.at <= entryAt ? candidate : null;
+    const g =
+      candidate && Number.isSafeInteger(candidate.at) && candidate.at >= 0 && candidate.at <= entryAt
+        ? candidate
+        : null;
     const btcBars = (tf: string, tfMs: number, limit: number) => {
-      try { return this.d.candles.get('BTCUSD', tf, { to: entryAt - tfMs, closedOnly: true, limit }); } catch { return []; }
+      try {
+        return this.d.candles.get('BTCUSD', tf, { to: entryAt - tfMs, closedOnly: true, limit });
+      } catch {
+        return [];
+      }
     };
-    const h1 = btcBars('1h', 3_600_000, 260), h4 = btcBars('4h', 14_400_000, 260);
+    const h1 = btcBars('1h', 3_600_000, 260),
+      h4 = btcBars('4h', 14_400_000, 260);
     const ret24 = h1.length >= 25 ? (h1[h1.length - 1].close / h1[h1.length - 25].close - 1) * 100 : null;
     return {
       ctxAt: g ? num(g.at) : null,
       ctxAgeMin: g && num(g.at) !== null ? Math.round((entryAt - g.at) / 60_000) : null,
       session: g?.session ?? null,
-      btcBiasH4: num(g?.bias?.BTC?.h4), btcBiasD1: num(g?.bias?.BTC?.d1),
-      ethBiasH4: num(g?.bias?.ETH?.h4), ethBiasD1: num(g?.bias?.ETH?.d1),
+      btcBiasH4: num(g?.bias?.BTC?.h4),
+      btcBiasD1: num(g?.bias?.BTC?.d1),
+      ethBiasH4: num(g?.bias?.ETH?.h4),
+      ethBiasD1: num(g?.bias?.ETH?.d1),
       fundingSkewPct: num(g?.fundingSkewPct),
-      btcH1Trend50: trendInAtr(h1), btcH4Trend50: trendInAtr(h4), btcRet24h: ret24,
+      btcH1Trend50: trendInAtr(h1),
+      btcH4Trend50: trendInAtr(h4),
+      btcRet24h: ret24,
     };
   }
 
@@ -161,21 +179,59 @@ export class EntryStateRecorder {
   record(book: number, pos: EntryStatePosition): void {
     try {
       if (this.seen.has(pos.id)) return;
-      if (this.d.db.get('SELECT 1 FROM entry_state WHERE position_id=?', pos.id)) { this.remember(pos.id); return; }
+      if (this.d.db.get('SELECT 1 FROM entry_state WHERE position_id=?', pos.id)) {
+        this.remember(pos.id);
+        return;
+      }
       let features: Features | Record<string, number> | null = null;
       let from: FeaturesFrom = 'none';
       let missing: string | null = null;
-      if (pos.features && Object.keys(pos.features).length) { features = pos.features; from = 'engine'; }
-      else {
-        features = this.d.enricher.compute({ book, id: pos.id, symbol: pos.symbol, tf: pos.tf, side: pos.side, entryAt: pos.entryAt, entryPrice: pos.entryPrice, sl: pos.slOriginal ?? pos.sl ?? null, tp: pos.tp ?? null, levelsSource: pos.levelsSource ?? null });
+      if (pos.features && Object.keys(pos.features).length) {
+        features = pos.features;
+        from = 'engine';
+      } else {
+        features = this.d.enricher.compute({
+          book,
+          id: pos.id,
+          symbol: pos.symbol,
+          tf: pos.tf,
+          side: pos.side,
+          entryAt: pos.entryAt,
+          entryPrice: pos.entryPrice,
+          sl: pos.slOriginal ?? pos.sl ?? null,
+          tp: pos.tp ?? null,
+          levelsSource: pos.levelsSource ?? null,
+        });
         if (features) from = 'bars';
-        else missing = TF_SECONDS[pos.tf] === undefined ? 'unknown timeframe' : !(typeof (pos.slOriginal ?? pos.sl) === 'number' && (pos.slOriginal ?? pos.sl)! > 0) ? 'no stop to measure from' : 'too few closed bars in the store';
+        else
+          missing =
+            TF_SECONDS[pos.tf] === undefined
+              ? 'unknown timeframe'
+              : !(typeof (pos.slOriginal ?? pos.sl) === 'number' && (pos.slOriginal ?? pos.sl)! > 0)
+                ? 'no stop to measure from'
+                : 'too few closed bars in the store';
       }
       const now = Date.now();
-      this.d.db.run('INSERT OR IGNORE INTO entry_state(position_id,book,symbol,tf,side,entry_at,recorded_at,features,features_from,missing,market,version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        pos.id, book, pos.symbol, pos.tf, pos.side, pos.entryAt, now, features ? JSON.stringify(features) : null, from, missing, JSON.stringify(this.market(pos.entryAt)), ENTRY_STATE_VERSION);
+      this.d.db.run(
+        'INSERT OR IGNORE INTO entry_state(position_id,book,symbol,tf,side,entry_at,recorded_at,features,features_from,missing,market,version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        pos.id,
+        book,
+        pos.symbol,
+        pos.tf,
+        pos.side,
+        pos.entryAt,
+        now,
+        features ? JSON.stringify(features) : null,
+        from,
+        missing,
+        JSON.stringify(this.market(pos.entryAt)),
+        ENTRY_STATE_VERSION,
+      );
       this.remember(pos.id);
-      if (now - this.lastPrune > PRUNE_EVERY_MS) { this.lastPrune = now; this.prune(now); }
+      if (now - this.lastPrune > PRUNE_EVERY_MS) {
+        this.lastPrune = now;
+        this.prune(now);
+      }
     } catch (e: any) {
       this.failedCount++;
       this.lastError = String(e?.message ?? e).slice(0, 200);
@@ -189,45 +245,107 @@ export class EntryStateRecorder {
   }
 
   prune(now = Date.now()): number {
-    try { return Number(this.d.db.run('DELETE FROM entry_state WHERE entry_at < ?', now - ENTRY_STATE_KEEP_MS).changes ?? 0); } catch { return 0; }
+    try {
+      return Number(
+        this.d.db.run('DELETE FROM entry_state WHERE entry_at < ?', now - ENTRY_STATE_KEEP_MS).changes ?? 0,
+      );
+    } catch {
+      return 0;
+    }
   }
 
   /** The recorded own-features of a trade, or null. */
   featuresOf(positionId: number): Record<string, number> | null {
     try {
-      const r = this.d.db.get<{ features: string | null }>('SELECT features FROM entry_state WHERE position_id=?', positionId);
+      const r = this.d.db.get<{ features: string | null }>(
+        'SELECT features FROM entry_state WHERE position_id=?',
+        positionId,
+      );
       return r?.features ? (JSON.parse(r.features) as Record<string, number>) : null;
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   }
 
   list(q: EntryStateQuery): EntryStateRow[] {
-    const where = ['e.book=?'], args: (string | number)[] = [q.book];
-    if (q.from !== undefined) { where.push('e.entry_at>=?'); args.push(q.from); }
-    if (q.to !== undefined) { where.push('e.entry_at<?'); args.push(q.to); }
-    if (q.symbol) { where.push('e.symbol=?'); args.push(q.symbol); }
-    if (q.side) { where.push('e.side=?'); args.push(q.side); }
+    const where = ['e.book=?'],
+      args: (string | number)[] = [q.book];
+    if (q.from !== undefined) {
+      where.push('e.entry_at>=?');
+      args.push(q.from);
+    }
+    if (q.to !== undefined) {
+      where.push('e.entry_at<?');
+      args.push(q.to);
+    }
+    if (q.symbol) {
+      where.push('e.symbol=?');
+      args.push(q.symbol);
+    }
+    if (q.side) {
+      where.push('e.side=?');
+      args.push(q.side);
+    }
     const limit = Math.max(1, Math.min(5000, Math.trunc(q.limit ?? 1000)));
-    const rows = this.d.db.all<any>(`SELECT e.position_id,e.book,e.symbol,e.tf,e.side,e.entry_at,e.features,e.features_from,e.missing,e.market,
+    const rows = this.d.db.all<any>(
+      `SELECT e.position_id,e.book,e.symbol,e.tf,e.side,e.entry_at,e.features,e.features_from,e.missing,e.market,
       p.scanner_id,p.status,p.exit_at,p.exit_reason,p.realized_pnl,p.fees,p.risk_amount
-      FROM entry_state e JOIN positions p ON p.id=e.position_id WHERE ${where.join(' AND ')} ORDER BY e.entry_at DESC LIMIT ?`, ...args, limit);
-    return rows.map(r => ({
-      positionId: r.position_id, book: r.book, scannerId: r.scanner_id, symbol: r.symbol, tf: r.tf, side: r.side, entryAt: r.entry_at,
-      features: r.features ? JSON.parse(r.features) : null, featuresFrom: r.features_from, missing: r.missing, market: JSON.parse(r.market),
-      status: r.status, exitAt: r.exit_at ?? null, exitReason: r.exit_reason ?? null,
+      FROM entry_state e JOIN positions p ON p.id=e.position_id WHERE ${where.join(' AND ')} ORDER BY e.entry_at DESC LIMIT ?`,
+      ...args,
+      limit,
+    );
+    return rows.map((r) => ({
+      positionId: r.position_id,
+      book: r.book,
+      scannerId: r.scanner_id,
+      symbol: r.symbol,
+      tf: r.tf,
+      side: r.side,
+      entryAt: r.entry_at,
+      features: r.features ? JSON.parse(r.features) : null,
+      featuresFrom: r.features_from,
+      missing: r.missing,
+      market: JSON.parse(r.market),
+      status: r.status,
+      exitAt: r.exit_at ?? null,
+      exitReason: r.exit_reason ?? null,
       r: r.status === 'closed' && r.risk_amount > 0 ? (r.realized_pnl - r.fees) / r.risk_amount : null,
     }));
   }
 
   status(now = Date.now()) {
     const since = now - 86_400_000;
-    const total = this.d.db.get<{ n: number; last: number | null }>('SELECT COUNT(*) n, MAX(recorded_at) last FROM entry_state');
-    const byBook = this.d.db.all<{ book: number; from: string; n: number }>('SELECT book, features_from "from", COUNT(*) n FROM entry_state WHERE recorded_at>? GROUP BY book, features_from', since);
-    const noCtx = this.d.db.get<{ n: number }>("SELECT COUNT(*) n FROM entry_state WHERE recorded_at>? AND json_extract(market,'$.ctxAt') IS NULL", since)?.n ?? 0;
-    return { rows: total?.n ?? 0, lastRecordedAt: total?.last ?? null, last24h: byBook, last24hWithoutContext: noCtx, failed: this.failedCount, lastError: this.lastError, version: ENTRY_STATE_VERSION };
+    const total = this.d.db.get<{ n: number; last: number | null }>(
+      'SELECT COUNT(*) n, MAX(recorded_at) last FROM entry_state',
+    );
+    const byBook = this.d.db.all<{ book: number; from: string; n: number }>(
+      'SELECT book, features_from "from", COUNT(*) n FROM entry_state WHERE recorded_at>? GROUP BY book, features_from',
+      since,
+    );
+    const noCtx =
+      this.d.db.get<{ n: number }>(
+        "SELECT COUNT(*) n FROM entry_state WHERE recorded_at>? AND json_extract(market,'$.ctxAt') IS NULL",
+        since,
+      )?.n ?? 0;
+    return {
+      rows: total?.n ?? 0,
+      lastRecordedAt: total?.last ?? null,
+      last24h: byBook,
+      last24hWithoutContext: noCtx,
+      failed: this.failedCount,
+      lastError: this.lastError,
+      version: ENTRY_STATE_VERSION,
+    };
   }
 }
 
 /** Record every position either book opens. Listeners run after the book's transaction has committed. */
-export function attachEntryState(engines: Array<{ book: number; on(event: string, fn: (e: any) => void): unknown }>, recorder: EntryStateRecorder): void {
-  for (const engine of engines) engine.on('position', (e: any) => { if (e?.type === 'opened' && e.position) recorder.record(engine.book, e.position); });
+export function attachEntryState(
+  engines: Array<{ book: number; on(event: string, fn: (e: any) => void): unknown }>,
+  recorder: EntryStateRecorder,
+): void {
+  for (const engine of engines)
+    engine.on('position', (e: any) => {
+      if (e?.type === 'opened' && e.position) recorder.record(engine.book, e.position);
+    });
 }

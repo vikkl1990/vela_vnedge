@@ -1,5 +1,5 @@
-import {readEntryContract,type SignalContract} from './entryContracts.ts';
-import {sourceReader,readSourceAlerts} from './sourceReaders.ts';
+import { readEntryContract, type SignalContract } from './entryContracts.ts';
+import { sourceReader, readSourceAlerts } from './sourceReaders.ts';
 /**
  * Turns raw PineTS output (alert messages, plotshape hits) into normalised trading events.
  *
@@ -12,10 +12,17 @@ import {sourceReader,readSourceAlerts} from './sourceReaders.ts';
 import type { WorkerAlert, WorkerLabel, WorkerShape } from '../pine/worker.ts';
 import { readingLegacy } from './legacy.ts';
 import { WILLY_HTF_MARKET, readWillyHtfAlert } from './willyHtf.ts';
-import { NOT_AN_ENTRY, READER_FIXES, closesSide, reversalClosed, labelStyleSide, type LabelStyleSides } from './readerFixes.ts';
-import {plotLifecycle} from './plotLifecycle.ts';
+import {
+  NOT_AN_ENTRY,
+  READER_FIXES,
+  closesSide,
+  reversalClosed,
+  labelStyleSide,
+  type LabelStyleSides,
+} from './readerFixes.ts';
+import { plotLifecycle } from './plotLifecycle.ts';
 import { readWillyNative } from './willyNative.ts';
-import {MARKITTICK_NATIVE,readMarkitTick} from './markitTick.ts';
+import { MARKITTICK_NATIVE, readMarkitTick } from './markitTick.ts';
 
 export type Side = 'long' | 'short';
 export type EventKind = 'entry' | 'exit' | 'info';
@@ -64,17 +71,24 @@ function num(re: RegExp, s: string): number | undefined {
   return Number.isFinite(v) ? v : undefined;
 }
 
-const LONG_WORDS = /\b(LONG|BUY|BULL(?:ISH)?(?:\s+(?:BREAKOUT|ABCD|SWEEP|ENTRY))?|BREAK\s*UP|SWEEP\s*BUY|RETEST\s*LONG|SWING\s*BULLISH)\b/i;
-const SHORT_WORDS = /\b(SHORT|SELL|BEAR(?:ISH)?(?:\s+(?:BREAKOUT|ABCD|SWEEP|ENTRY))?|BREAK\s*DOWN|SWEEP\s*SELL|RETEST\s*SHORT|SWING\s*BEARISH)\b/i;
-const EXIT_RE = /\b(TP\s?\d?[ _]?HIT|SL[ _]?HIT|BE[ _]?STOP(?:-OUT)?|BE[ _]?EXIT|BREAK-?EVEN|REVERSAL|FLIP[ _]?EXIT|TRADE[ _]?CLOSED|SL[ _]HIT|TP\d[ _]HIT|TRADE CLOSED|STOP(?:PED)? OUT|STOP HIT|TARGET REACHED|CLOSED)\b/i;
-export const INFO_ONLY = /\b(PATTERN DETECTED|ENTRY ZONE|SQUEEZE STARTED|RANGE LOCKED|VOLUME INFLOW|VOLUME OUTFLOW|FATIGUE|DIVERGENCE|ZERO (?:BULL|BEAR) CROSS|NAKED POC|VA BREAKOUT|80% RULE|CYCLE TURN|CHoCH|BOS\b|FVG|OTE Zone|Retest \||hypothesis|dismissed|EXIT OVERBOUGHT|EXIT OVERSOLD|Bull Cross|Bear Cross)\b/i;
+const LONG_WORDS =
+  /\b(LONG|BUY|BULL(?:ISH)?(?:\s+(?:BREAKOUT|ABCD|SWEEP|ENTRY))?|BREAK\s*UP|SWEEP\s*BUY|RETEST\s*LONG|SWING\s*BULLISH)\b/i;
+const SHORT_WORDS =
+  /\b(SHORT|SELL|BEAR(?:ISH)?(?:\s+(?:BREAKOUT|ABCD|SWEEP|ENTRY))?|BREAK\s*DOWN|SWEEP\s*SELL|RETEST\s*SHORT|SWING\s*BEARISH)\b/i;
+const EXIT_RE =
+  /\b(TP\s?\d?[ _]?HIT|SL[ _]?HIT|BE[ _]?STOP(?:-OUT)?|BE[ _]?EXIT|BREAK-?EVEN|REVERSAL|FLIP[ _]?EXIT|TRADE[ _]?CLOSED|SL[ _]HIT|TP\d[ _]HIT|TRADE CLOSED|STOP(?:PED)? OUT|STOP HIT|TARGET REACHED|CLOSED)\b/i;
+export const INFO_ONLY =
+  /\b(PATTERN DETECTED|ENTRY ZONE|SQUEEZE STARTED|RANGE LOCKED|VOLUME INFLOW|VOLUME OUTFLOW|FATIGUE|DIVERGENCE|ZERO (?:BULL|BEAR) CROSS|NAKED POC|VA BREAKOUT|80% RULE|CYCLE TURN|CHoCH|BOS\b|FVG|OTE Zone|Retest \||hypothesis|dismissed|EXIT OVERBOUGHT|EXIT OVERSOLD|Bull Cross|Bear Cross)\b/i;
 
 /**
  * `{"schema":"sats.events.v2","events":[{"event":"buy","side":"long","fill_price":…,"sl":…,"tp1":…,"tp2":…,"tp3":…},…]}`
  * One alert can carry several events for the bar (a stop and a new entry); the first entry wins,
  * exits are all kept. Returns null when nothing in it is actionable.
  */
-function parseSatsPacket(pkt: any, base: Pick<ScanEvent, 'message' | 'source' | 'barTime' | 'barIndex' | 'tp' | 'label'>): ScanEvent[] {
+function parseSatsPacket(
+  pkt: any,
+  base: Pick<ScanEvent, 'message' | 'source' | 'barTime' | 'barIndex' | 'tp' | 'label'>,
+): ScanEvent[] {
   // decision 195: every action in the packet, in its own order — a stop and a new entry on one bar are two events, and
   // the close must not depend on the replacement being admitted
   const events: any[] = Array.isArray(pkt?.events) ? pkt.events : [];
@@ -84,13 +98,33 @@ function parseSatsPacket(pkt: any, base: Pick<ScanEvent, 'message' | 'source' | 
     const side: Side | undefined = e.side === 'long' ? 'long' : e.side === 'short' ? 'short' : undefined;
     if (e.event === 'buy' || e.event === 'sell') {
       const tp = [n(e.tp1), n(e.tp2), n(e.tp3)].filter((v): v is number => v !== undefined);
-      out.push({ ...base, kind: 'entry', side: side ?? (e.event === 'buy' ? 'long' : 'short'), price: n(e.fill_price) ?? n(e.close_price), sl: n(e.sl), tp, label: `${(side ?? (e.event === 'buy' ? 'long' : 'short')).toUpperCase()} (SATS)`, message: `SATS ${e.event} ${e.reason ?? ''}`.trim().slice(0, 500) });
+      out.push({
+        ...base,
+        kind: 'entry',
+        side: side ?? (e.event === 'buy' ? 'long' : 'short'),
+        price: n(e.fill_price) ?? n(e.close_price),
+        sl: n(e.sl),
+        tp,
+        label: `${(side ?? (e.event === 'buy' ? 'long' : 'short')).toUpperCase()} (SATS)`,
+        message: `SATS ${e.event} ${e.reason ?? ''}`.trim().slice(0, 500),
+      });
       continue;
     }
-    const m = String(e.event ?? '').match(/^(tp[123])_hit$|^(sl)_hit$|^(flip)_exit$|^(timeout)_exit$|^trade_(closed)$/);
+    const m = String(e.event ?? '').match(
+      /^(tp[123])_hit$|^(sl)_hit$|^(flip)_exit$|^(timeout)_exit$|^trade_(closed)$/,
+    );
     if (!m) continue;
-    const exitType: ExitType = (m[1] as ExitType) ?? (m[2] === 'sl' ? 'sl' : m[3] === 'flip' ? 'flip' : 'close');
-    out.push({ ...base, kind: 'exit', side, exitType, price: n(e.fill_price), label: `${exitType.toUpperCase()} (SATS)`, message: `SATS ${e.event} ${e.reason ?? ''}`.trim().slice(0, 500) });
+    const exitType: ExitType =
+      (m[1] as ExitType) ?? (m[2] === 'sl' ? 'sl' : m[3] === 'flip' ? 'flip' : 'close');
+    out.push({
+      ...base,
+      kind: 'exit',
+      side,
+      exitType,
+      price: n(e.fill_price),
+      label: `${exitType.toUpperCase()} (SATS)`,
+      message: `SATS ${e.event} ${e.reason ?? ''}`.trim().slice(0, 500),
+    });
   }
   return out;
 }
@@ -100,21 +134,45 @@ function parseSatsPacket(pkt: any, base: Pick<ScanEvent, 'message' | 'source' | 
  * entry, stop, target, trigger, state}, …]}`. `buy`/`sell` open a plan (stop and target from the script); `target`
  * and `invalidated` close it; `expired` closes it flat; `replaced` and anything else are information.
  */
-function parseFsePacket(pkt: any, base: Pick<ScanEvent, 'message' | 'source' | 'barTime' | 'barIndex' | 'tp' | 'label'>): ScanEvent[] {
+function parseFsePacket(
+  pkt: any,
+  base: Pick<ScanEvent, 'message' | 'source' | 'barTime' | 'barIndex' | 'tp' | 'label'>,
+): ScanEvent[] {
   const events: any[] = Array.isArray(pkt?.events) ? pkt.events : [];
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
-  const sideOf = (e: any): Side | undefined => (e.direction === 1 ? 'long' : e.direction === -1 ? 'short' : undefined);
+  const sideOf = (e: any): Side | undefined =>
+    e.direction === 1 ? 'long' : e.direction === -1 ? 'short' : undefined;
   const out: ScanEvent[] = [];
   for (const e of events) {
     if (e.type === 'buy' || e.type === 'sell') {
       const side = sideOf(e) ?? (e.type === 'buy' ? 'long' : 'short');
       const tp = [n(e.target)].filter((v): v is number => v !== undefined);
-      out.push({ ...base, kind: 'entry', side, price: n(e.entry) ?? n(e.level), sl: n(e.stop) ?? n(e.invalidation), tp, label: `${side.toUpperCase()} ${String(e.trigger ?? 'FSE')}`.slice(0, 60), message: `FSE ${e.type} ${e.trigger ?? ''} E ${e.entry ?? ''} SL ${e.stop ?? ''} TP ${e.target ?? ''}`.trim().slice(0, 500) });
+      out.push({
+        ...base,
+        kind: 'entry',
+        side,
+        price: n(e.entry) ?? n(e.level),
+        sl: n(e.stop) ?? n(e.invalidation),
+        tp,
+        label: `${side.toUpperCase()} ${String(e.trigger ?? 'FSE')}`.slice(0, 60),
+        message: `FSE ${e.type} ${e.trigger ?? ''} E ${e.entry ?? ''} SL ${e.stop ?? ''} TP ${e.target ?? ''}`
+          .trim()
+          .slice(0, 500),
+      });
       continue;
     }
-    const exitType: ExitType | null = e.type === 'target' ? 'tp1' : e.type === 'invalidated' ? 'sl' : e.type === 'expired' ? 'close' : null;
+    const exitType: ExitType | null =
+      e.type === 'target' ? 'tp1' : e.type === 'invalidated' ? 'sl' : e.type === 'expired' ? 'close' : null;
     if (!exitType) continue;
-    out.push({ ...base, kind: 'exit', side: sideOf(e), exitType, price: n(e.level), label: `${exitType.toUpperCase()} (FSE)`, message: `FSE ${e.type} ${e.trigger ?? ''}`.trim().slice(0, 500) });
+    out.push({
+      ...base,
+      kind: 'exit',
+      side: sideOf(e),
+      exitType,
+      price: n(e.level),
+      label: `${exitType.toUpperCase()} (FSE)`,
+      message: `FSE ${e.type} ${e.trigger ?? ''}`.trim().slice(0, 500),
+    });
   }
   return out;
 }
@@ -124,13 +182,38 @@ function parseFsePacket(pkt: any, base: Pick<ScanEvent, 'message' | 'source' | '
  * and 2R target; TP_HIT and SL_HIT close it at their level; FVG_BROKEN (the gap failed) and WEEKEND_RESET close it at
  * the market. Any other event type is information, never an order.
  */
-function parseFvgPacket(j: any, base: Pick<ScanEvent, 'message' | 'source' | 'barTime' | 'barIndex' | 'tp' | 'label'>): ScanEvent[] {
+function parseFvgPacket(
+  j: any,
+  base: Pick<ScanEvent, 'message' | 'source' | 'barTime' | 'barIndex' | 'tp' | 'label'>,
+): ScanEvent[] {
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
-  const side: Side | undefined = /^buy$/i.test(String(j.side ?? '')) ? 'long' : /^sell$/i.test(String(j.side ?? '')) ? 'short' : undefined;
+  const side: Side | undefined = /^buy$/i.test(String(j.side ?? ''))
+    ? 'long'
+    : /^sell$/i.test(String(j.side ?? ''))
+      ? 'short'
+      : undefined;
   const type = String(j.event_type ?? '').toUpperCase();
   const label = `FVG ${type}${side ? ` ${side.toUpperCase()}` : ''}`.slice(0, 60);
-  if (type === 'ENTRY' && side) return [{ ...base, kind: 'entry', side, price: n(j.entry), sl: n(j.stop_loss), tp: [n(j.take_profit)].filter((v): v is number => v !== undefined), label }];
-  const exitType: ExitType | null = type === 'TP_HIT' ? 'tp1' : type === 'SL_HIT' ? 'sl' : type === 'FVG_BROKEN' || type === 'WEEKEND_RESET' ? 'close' : null;
+  if (type === 'ENTRY' && side)
+    return [
+      {
+        ...base,
+        kind: 'entry',
+        side,
+        price: n(j.entry),
+        sl: n(j.stop_loss),
+        tp: [n(j.take_profit)].filter((v): v is number => v !== undefined),
+        label,
+      },
+    ];
+  const exitType: ExitType | null =
+    type === 'TP_HIT'
+      ? 'tp1'
+      : type === 'SL_HIT'
+        ? 'sl'
+        : type === 'FVG_BROKEN' || type === 'WEEKEND_RESET'
+          ? 'close'
+          : null;
   if (exitType) return [{ ...base, kind: 'exit', side, exitType, price: n(j.exit_price), label }];
   return [{ ...base, kind: 'info', side, label }];
 }
@@ -146,7 +229,7 @@ function emojiSide(msg: string): Side | undefined {
 /** The one event an alert stands for: its entry if it has one, else its first exit, else its information (null: nothing). */
 export function parseAlert(a: WorkerAlert): ScanEvent | null {
   const all = parseAlertAll(a);
-  return all.find(e => e.kind === 'entry') ?? all.find(e => e.kind === 'exit') ?? all[0] ?? null;
+  return all.find((e) => e.kind === 'entry') ?? all.find((e) => e.kind === 'exit') ?? all[0] ?? null;
 }
 
 /**
@@ -157,10 +240,22 @@ export function parseAlertAll(a: WorkerAlert, fixed = false): ScanEvent[] {
   const msg = a.message.replace(/\s+/g, ' ').trim();
   if (!msg) return [];
   const head = msg.split('|')[0].trim();
-  const base: ScanEvent = { kind: 'info', tp: [], label: head.slice(0, 60), message: msg.slice(0, 500), source: 'alert', barTime: a.time, barIndex: a.barIndex };
+  const base: ScanEvent = {
+    kind: 'info',
+    tp: [],
+    label: head.slice(0, 60),
+    message: msg.slice(0, 500),
+    source: 'alert',
+    barTime: a.time,
+    barIndex: a.barIndex,
+  };
   if (msg.startsWith('{') && msg.endsWith('}')) {
     let j: any = null;
-    try { j = JSON.parse(msg); } catch { j = null; }
+    try {
+      j = JSON.parse(msg);
+    } catch {
+      j = null;
+    }
     if (j && typeof j === 'object' && !Array.isArray(j)) {
       if (j.schema === 'sats.events.v2') return parseSatsPacket(j, base);
       if (Number(j.schema_version) === 2 && Array.isArray(j.events)) return parseFsePacket(j, base);
@@ -170,13 +265,39 @@ export function parseAlertAll(a: WorkerAlert, fixed = false): ScanEvent[] {
   // ----- SATS machine text: every verb in the message, in its order -----
   if (/^SATS\b/.test(msg)) {
     const out: ScanEvent[] = [];
-    for (const part of msg.split('|').map(s => s.trim()).slice(1)) {
-      const m = part.match(new RegExp(String.raw`^(buy|sell|tp\d_hit|sl_hit|flip_exit|trade_closed)\s+(LONG|SHORT)\s+@\s+${NUM}`, 'i'));
+    for (const part of msg
+      .split('|')
+      .map((s) => s.trim())
+      .slice(1)) {
+      const m = part.match(
+        new RegExp(
+          String.raw`^(buy|sell|tp\d_hit|sl_hit|flip_exit|trade_closed)\s+(LONG|SHORT)\s+@\s+${NUM}`,
+          'i',
+        ),
+      );
       if (!m) continue;
-      const verb = m[1].toLowerCase(); const side = m[2].toLowerCase() as Side; const price = numOf(m[3]);
-      if (verb === 'buy' || verb === 'sell') { out.push({ ...base, kind: 'entry', side, price, label: `${side.toUpperCase()} (SATS)` }); continue; }
-      const exitType: ExitType = verb.startsWith('tp') ? (verb.slice(0, 3) as ExitType) : verb === 'sl_hit' ? 'sl' : verb === 'flip_exit' ? 'flip' : 'close';
-      out.push({ ...base, kind: 'exit', side, exitType, price, label: `${verb.toUpperCase()} ${side.toUpperCase()}` });
+      const verb = m[1].toLowerCase();
+      const side = m[2].toLowerCase() as Side;
+      const price = numOf(m[3]);
+      if (verb === 'buy' || verb === 'sell') {
+        out.push({ ...base, kind: 'entry', side, price, label: `${side.toUpperCase()} (SATS)` });
+        continue;
+      }
+      const exitType: ExitType = verb.startsWith('tp')
+        ? (verb.slice(0, 3) as ExitType)
+        : verb === 'sl_hit'
+          ? 'sl'
+          : verb === 'flip_exit'
+            ? 'flip'
+            : 'close';
+      out.push({
+        ...base,
+        kind: 'exit',
+        side,
+        exitType,
+        price,
+        label: `${verb.toUpperCase()} ${side.toUpperCase()}`,
+      });
     }
     return out.length ? out : [{ ...base, kind: 'info' }];
   }
@@ -189,19 +310,61 @@ function parseAlertOne(msg: string, head: string, base: ScanEvent, fixed = false
   // ----- JSON webhook payloads (STRAT Trap & VWAP Engine: {"ind":"STRAT","action":"trigger_bull",...}) -----
   if (msg.startsWith('{') && msg.endsWith('}')) {
     let j: any = null;
-    try { j = JSON.parse(msg); } catch { j = null; }
+    try {
+      j = JSON.parse(msg);
+    } catch {
+      j = null;
+    }
     if (j && typeof j === 'object') {
       const action = String(j.action ?? '').toLowerCase();
-      const dir: Side | undefined = /bull|long/.test(action) || j.dir === 'long' ? 'long' : /bear|short/.test(action) || j.dir === 'short' ? 'short' : undefined;
-      const n = (v: any) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && Number.isFinite(Number(v)) ? Number(v) : undefined);
+      const dir: Side | undefined =
+        /bull|long/.test(action) || j.dir === 'long'
+          ? 'long'
+          : /bear|short/.test(action) || j.dir === 'short'
+            ? 'short'
+            : undefined;
+      const n = (v: any) =>
+        typeof v === 'number' && Number.isFinite(v)
+          ? v
+          : typeof v === 'string' && Number.isFinite(Number(v))
+            ? Number(v)
+            : undefined;
       const tpj = [n(j.tp1), n(j.tp2), n(j.tp3)].filter((v): v is number => v !== undefined);
       const label = `${String(j.ind ?? 'JSON')} ${action}`.slice(0, 60);
       // the script only attaches entry/sl when it actually opened a trade; bare triggers are informational
       if (/^(trigger|trap|entry)_/.test(action) && dir && n(j.entry) !== undefined && n(j.sl) !== undefined) {
-        return { ...base, kind: 'entry', side: dir, price: n(j.entry) ?? n(j.price), sl: n(j.sl) ?? n(j.stop), tp: tpj, score: n(j.regime) ?? n(j.score), label };
+        return {
+          ...base,
+          kind: 'entry',
+          side: dir,
+          price: n(j.entry) ?? n(j.price),
+          sl: n(j.sl) ?? n(j.stop),
+          tp: tpj,
+          score: n(j.regime) ?? n(j.score),
+          label,
+        };
       }
-      const exitMap: Record<string, ExitType> = { tp1_hit: 'tp1', tp2_hit: 'tp2', tp3_hit: 'tp3', tp3_close: 'tp3', sl_hit: 'sl', be: 'be', be_stop: 'be', close: 'close', exit: 'close', flip: 'flip' };
-      if (action in exitMap) return { ...base, kind: 'exit', exitType: exitMap[action], side: dir, price: n(j.level) ?? n(j.price) ?? n(j.sl), label };
+      const exitMap: Record<string, ExitType> = {
+        tp1_hit: 'tp1',
+        tp2_hit: 'tp2',
+        tp3_hit: 'tp3',
+        tp3_close: 'tp3',
+        sl_hit: 'sl',
+        be: 'be',
+        be_stop: 'be',
+        close: 'close',
+        exit: 'close',
+        flip: 'flip',
+      };
+      if (action in exitMap)
+        return {
+          ...base,
+          kind: 'exit',
+          exitType: exitMap[action],
+          side: dir,
+          price: n(j.level) ?? n(j.price) ?? n(j.sl),
+          label,
+        };
       return { ...base, kind: 'info', side: dir, price: n(j.price), label };
     }
   }
@@ -209,21 +372,43 @@ function parseAlertOne(msg: string, head: string, base: ScanEvent, fixed = false
   // ----- strategy() orders, as the worker reports them from the runtime's trade ledger -----
   const st = msg.match(new RegExp(String.raw`^STRATEGY (entry|exit) (long|short) @ ${NUM}`));
   if (st) {
-    const side = st[2] as Side; const price = numOf(st[3]);
-    if (!(price !== undefined && price > 0)) return { ...base, kind: 'info', label: 'strategy order without a usable price' };
-    if (st[1] !== 'entry') return { ...base, kind: 'exit', side, exitType: 'close', price, label: `EXIT ${side.toUpperCase()} (strategy)`, ...(/\bpartial=1\b/.test(msg) ? { partial: true } : {}) };
+    const side = st[2] as Side;
+    const price = numOf(st[3]);
+    if (!(price !== undefined && price > 0))
+      return { ...base, kind: 'info', label: 'strategy order without a usable price' };
+    if (st[1] !== 'entry')
+      return {
+        ...base,
+        kind: 'exit',
+        side,
+        exitType: 'close',
+        price,
+        label: `EXIT ${side.toUpperCase()} (strategy)`,
+        ...(/\bpartial=1\b/.test(msg) ? { partial: true } : {}),
+      };
     // decision 111: a last-bar fill may carry the strategy's own resting stop and limits
-    const slM = msg.match(new RegExp(String.raw`\bsl=(${NUM_SRC})`)), tpM = msg.match(/\btp=([\d.eE+-]+(?:,[\d.eE+-]+)*)/);
+    const slM = msg.match(new RegExp(String.raw`\bsl=(${NUM_SRC})`)),
+      tpM = msg.match(/\btp=([\d.eE+-]+(?:,[\d.eE+-]+)*)/);
     const slV = numOf(slM?.[1]);
     const sl = slV !== undefined && slV > 0 ? slV : undefined;
-    const tp = tpM ? tpM[1].split(',').map(Number).filter(v => Number.isFinite(v) && v > 0) : [];
+    const tp = tpM
+      ? tpM[1]
+          .split(',')
+          .map(Number)
+          .filter((v) => Number.isFinite(v) && v > 0)
+      : [];
     return { ...base, kind: 'entry', side, price, sl, tp, label: `${side.toUpperCase()} (strategy)` };
   }
 
-  const price = num(new RegExp(String.raw`(?:Price|Entry|Level|@)\s*:?\s*\$?\s*${NUM}`, 'i'), msg) ?? num(new RegExp(String.raw`\|\s*\$${NUM}`), msg);
+  const price =
+    num(new RegExp(String.raw`(?:Price|Entry|Level|@)\s*:?\s*\$?\s*${NUM}`, 'i'), msg) ??
+    num(new RegExp(String.raw`\|\s*\$${NUM}`), msg);
   const sl = num(new RegExp(String.raw`\b(?:SL|Stop)\s*:?\s*\$?\s*${NUM}`, 'i'), msg);
   const tp: number[] = [];
-  for (let i = 1; i <= 4; i++) { const v = num(new RegExp(String.raw`\bTP${i}\s*:?\s*\$?\s*${NUM}`, 'i'), msg); if (v !== undefined) tp[i - 1] = v; }
+  for (let i = 1; i <= 4; i++) {
+    const v = num(new RegExp(String.raw`\bTP${i}\s*:?\s*\$?\s*${NUM}`, 'i'), msg);
+    if (v !== undefined) tp[i - 1] = v;
+  }
   const tpSingle = num(new RegExp(String.raw`\b(?:TP|Target)\s*:\s*\$?\s*${NUM}`, 'i'), msg);
   if (tp.length === 0 && tpSingle !== undefined) tp.push(tpSingle);
   const score = num(new RegExp(String.raw`\b(?:Score|Conf|Strength|ML|Quality)\s*:?\s*${NUM}`, 'i'), msg);
@@ -233,24 +418,43 @@ function parseAlertOne(msg: string, head: string, base: ScanEvent, fixed = false
   if (EXIT_RE.test(upper) && !/BREAKOUT/.test(upper)) {
     let exitType: ExitType = 'close';
     const tpHit = upper.match(/TP\s?(\d)[ _]?HIT/);
-    if (tpHit) exitType = (`tp${tpHit[1]}` as ExitType);
+    if (tpHit) exitType = `tp${tpHit[1]}` as ExitType;
     else if (/SL[ _]?HIT|STOP(?:PED)? OUT|STOP HIT/.test(upper) && !/\bBE\b/.test(upper)) exitType = 'sl';
     else if (/TARGET REACHED/.test(upper)) exitType = 'tp1';
     else if (/BE[ _]?STOP|BE[ _]?EXIT/.test(upper)) exitType = 'be';
     else if (/REVERSAL|FLIP/.test(upper)) exitType = 'flip';
     else if (/BREAK-?EVEN/.test(upper)) {
       // "SL moved to entry" — informational for us (engine handles BE itself)
-      return { ...base, kind: 'info', label: 'BREAK-EVEN', sl: sl ?? num(new RegExp(String.raw`moved to(?: entry)?:?\s*${NUM}`, 'i'), msg) };
+      return {
+        ...base,
+        kind: 'info',
+        label: 'BREAK-EVEN',
+        sl: sl ?? num(new RegExp(String.raw`moved to(?: entry)?:?\s*${NUM}`, 'i'), msg),
+      };
     }
-    const side: Side | undefined = /\bLONG\b/i.test(msg) ? 'long' : /\bSHORT\b/i.test(msg) ? 'short' : undefined;
+    const side: Side | undefined = /\bLONG\b/i.test(msg)
+      ? 'long'
+      : /\bSHORT\b/i.test(msg)
+        ? 'short'
+        : undefined;
     // "REVERSAL → LONG" means the previous (short) trade was closed; decision 241: "Long → Short" names the closed
     // trade first, so it closes the long (the old reading filed it for the short)
     const named = fixed && exitType === 'flip' ? reversalClosed(msg) : undefined;
-    const revSide: Side | undefined = named ?? (exitType === 'flip' && side ? (side === 'long' ? 'short' : 'long') : side);
+    const revSide: Side | undefined =
+      named ?? (exitType === 'flip' && side ? (side === 'long' ? 'short' : 'long') : side);
     const tpIdx = tpHit ? Number(tpHit[1]) - 1 : -1;
     // Entry is context in exit messages, never an execution price. Prefer the hit level.
-    const quotedExit = num(new RegExp(String.raw`(?:Price|Level|@)\s*:?\s*\$?\s*${NUM}`, 'i'), msg) ?? num(new RegExp(String.raw`\|\s*\$${NUM}`), msg);
-    const hitLevel = exitType === 'sl' || exitType === 'be' ? sl : tpIdx >= 0 ? tp[tpIdx] : exitType === 'tp1' ? tpSingle : undefined;
+    const quotedExit =
+      num(new RegExp(String.raw`(?:Price|Level|@)\s*:?\s*\$?\s*${NUM}`, 'i'), msg) ??
+      num(new RegExp(String.raw`\|\s*\$${NUM}`), msg);
+    const hitLevel =
+      exitType === 'sl' || exitType === 'be'
+        ? sl
+        : tpIdx >= 0
+          ? tp[tpIdx]
+          : exitType === 'tp1'
+            ? tpSingle
+            : undefined;
     const exitPrice = hitLevel ?? quotedExit;
     return { ...base, kind: 'exit', exitType, side: revSide, price: exitPrice, sl, tp: cleanTp, score };
   }
@@ -258,8 +462,19 @@ function parseAlertOne(msg: string, head: string, base: ScanEvent, fixed = false
   // decision 241: "Cierre LONG", "Salida Short", "Long Win" close a position; a pattern that failed or ended is information
   if (fixed) {
     const closed = closesSide(head);
-    if (closed) return { ...base, kind: 'exit', exitType: closed.exitType, side: closed.side, price, sl, tp: cleanTp, score };
-    if (NOT_AN_ENTRY.test(head)) return { ...base, kind: 'info', side: emojiSide(msg), price, sl, tp: cleanTp, score };
+    if (closed)
+      return {
+        ...base,
+        kind: 'exit',
+        exitType: closed.exitType,
+        side: closed.side,
+        price,
+        sl,
+        tp: cleanTp,
+        score,
+      };
+    if (NOT_AN_ENTRY.test(head))
+      return { ...base, kind: 'info', side: emojiSide(msg), price, sl, tp: cleanTp, score };
   }
 
   // ----- entries -----
@@ -269,8 +484,10 @@ function parseAlertOne(msg: string, head: string, base: ScanEvent, fixed = false
   let side: Side | undefined;
   if (wordLong && !wordShort) side = 'long';
   else if (wordShort && !wordLong) side = 'short';
-  else if (eSide && /\bENTRY\b/i.test(head)) side = eSide; // e.g. "🟢 OTE Entry"
-  else if (eSide === 'long' && /▲/.test(head)) side = 'long';    // e.g. "🟢 DIST ▲ UP (manip LOW)" — arrow-marked calls only
+  else if (eSide && /\bENTRY\b/i.test(head))
+    side = eSide; // e.g. "🟢 OTE Entry"
+  else if (eSide === 'long' && /▲/.test(head))
+    side = 'long'; // e.g. "🟢 DIST ▲ UP (manip LOW)" — arrow-marked calls only
   else if (eSide === 'short' && /▼/.test(head)) side = 'short';
   if (side && !INFO_ONLY.test(head)) {
     return { ...base, kind: 'entry', side, price, sl, tp: cleanTp, score };
@@ -284,11 +501,14 @@ function parseAlertOne(msg: string, head: string, base: ScanEvent, fixed = false
  */
 export function conditionExit(title: string): { side: Side; exitType: ExitType } | undefined {
   const t = title.trim();
-  const long = /\blong\b|\bbuy\b/i.test(t), short = /\bshort\b|\bsell\b/i.test(t);
+  const long = /\blong\b|\bbuy\b/i.test(t),
+    short = /\bshort\b|\bsell\b/i.test(t);
   if (long === short) return undefined;
   const side: Side = long ? 'long' : 'short';
-  if (/\bstop(?:[- ]?loss)?[\s-]*(?:hit|out|triggered|reached)\b|\bstopped[\s-]*out\b/i.test(t)) return { side, exitType: 'sl' };
-  if (/^(?:exit|close)\s+(?:long|short|buy|sell)\b|\b(?:long|short)\s+(?:exit|close|closed)\b/i.test(t)) return { side, exitType: 'close' };
+  if (/\bstop(?:[- ]?loss)?[\s-]*(?:hit|out|triggered|reached)\b|\bstopped[\s-]*out\b/i.test(t))
+    return { side, exitType: 'sl' };
+  if (/^(?:exit|close)\s+(?:long|short|buy|sell)\b|\b(?:long|short)\s+(?:exit|close|closed)\b/i.test(t))
+    return { side, exitType: 'close' };
   return undefined;
 }
 
@@ -306,10 +526,25 @@ export function shapeSide(title: string, fixed = false): Side | undefined {
  */
 export function directionalTitle(title: string, extended = false, fixed = false): Side | undefined {
   const t = title.trim();
-  if (!t || /\b(exit|close|stop|target|tp\d?|take profit|equal|divergence|alert|any|bias|regime|interval|sampling|noise)\b/i.test(t)) return undefined;
+  if (
+    !t ||
+    /\b(exit|close|stop|target|tp\d?|take profit|equal|divergence|alert|any|bias|regime|interval|sampling|noise)\b/i.test(
+      t,
+    )
+  )
+    return undefined;
   // decision 172: "Price Crossed Above R1" / "Breakout Below Range" carry their direction in above / below
-  const up = /\b(bull(ish)?|upward|upper|up|long|buy|higher|rising|crossover|cross up|breakout up|break up|support)\b/i.test(t) || (extended && /\babove\b/i.test(t));
-  const dn = /\b(bear(ish)?|downward|lower|down|short|sell|falling|crossunder|cross down|breakout down|break down|resistance)\b/i.test(t) || (extended && /\bbelow\b/i.test(t)) || (fixed && /\bdn\b/i.test(t));
+  const up =
+    /\b(bull(ish)?|upward|upper|up|long|buy|higher|rising|crossover|cross up|breakout up|break up|support)\b/i.test(
+      t,
+    ) ||
+    (extended && /\babove\b/i.test(t));
+  const dn =
+    /\b(bear(ish)?|downward|lower|down|short|sell|falling|crossunder|cross down|breakout down|break down|resistance)\b/i.test(
+      t,
+    ) ||
+    (extended && /\bbelow\b/i.test(t)) ||
+    (fixed && /\bdn\b/i.test(t));
   if (up && !dn) return 'long';
   if (dn && !up) return 'short';
   return undefined;
@@ -320,10 +555,12 @@ export function directionalTitle(title: string, extended = false, fixed = false)
  * up-pointing shape, is a long; above the bar, or a down-pointing one, a short. Pivots, swings, extremes, tracks and
  * session marks are not entries whatever their geometry.
  */
-const GEOMETRY_NOT_ENTRY = /pivot|swing|\bhigh\b|\blow\b|\btop\b|\bbottom\b|divergen|track|marker|level|zone|session|target|exit|stop|\btp\d?\b|\bam\b|\bpm\b|monday|tuesday|wednesday|thursday|friday|saturday|sunday|label|text/i;
+const GEOMETRY_NOT_ENTRY =
+  /pivot|swing|\bhigh\b|\blow\b|\btop\b|\bbottom\b|divergen|track|marker|level|zone|session|target|exit|stop|\btp\d?\b|\bam\b|\bpm\b|monday|tuesday|wednesday|thursday|friday|saturday|sunday|label|text/i;
 export function geometrySide(s: Pick<WorkerShape, 'title' | 'shape' | 'location'>): Side | undefined {
   if (GEOMETRY_NOT_ENTRY.test(s.title ?? '')) return undefined;
-  const loc = String(s.location ?? '').toLowerCase(), kind = String(s.shape ?? '').toLowerCase();
+  const loc = String(s.location ?? '').toLowerCase(),
+    kind = String(s.shape ?? '').toLowerCase();
   if (/below/.test(loc) || /(triangle|arrow|label)up$/.test(kind)) return 'long';
   if (/above/.test(loc) || /(triangle|arrow|label)down$/.test(kind)) return 'short';
   return undefined;
@@ -413,18 +650,29 @@ export function declaredChannels(source: string): Set<'alert' | 'alertcondition'
 }
 
 /** Merge alert-derived and shape-derived events per bar; alerts win over shapes on the same bar/side. */
-export function extractEvents(alerts: WorkerAlert[], shapes: WorkerShape[], opts: ExtractOptions = {}): ScanEvent[] {
-  if(opts.signalContract)return readEntryContract(alerts,shapes,opts);
-  if(sourceReader(opts.scannerId))return readSourceAlerts(alerts,opts);
-  if(opts.scannerId && MARKITTICK_NATIVE[opts.scannerId])return readMarkitTick(alerts,opts);
+export function extractEvents(
+  alerts: WorkerAlert[],
+  shapes: WorkerShape[],
+  opts: ExtractOptions = {},
+): ScanEvent[] {
+  if (opts.signalContract) return readEntryContract(alerts, shapes, opts);
+  if (sourceReader(opts.scannerId)) return readSourceAlerts(alerts, opts);
+  if (opts.scannerId && MARKITTICK_NATIVE[opts.scannerId]) return readMarkitTick(alerts, opts);
   // These versioned profiles read only causal source exports; legacy alerts cannot leak entries or exits.
-  if(plotLifecycle(opts.scannerId)){
-    if(opts.reader!==2||opts.invert)return [];
-    return (opts.derived??[]).filter(e=>(opts.sinceBarTime===undefined||e.barTime>=opts.sinceBarTime)&&
-      (e.kind!=='entry'||((!opts.sources||opts.sources.includes('derived'))&&(!opts.labels?.length||opts.labels.some(l=>e.label.toLowerCase().startsWith(l.toLowerCase()))))));
+  if (plotLifecycle(opts.scannerId)) {
+    if (opts.reader !== 2 || opts.invert) return [];
+    return (opts.derived ?? []).filter(
+      (e) =>
+        (opts.sinceBarTime === undefined || e.barTime >= opts.sinceBarTime) &&
+        (e.kind !== 'entry' ||
+          ((!opts.sources || opts.sources.includes('derived')) &&
+            (!opts.labels?.length ||
+              opts.labels.some((l) => e.label.toLowerCase().startsWith(l.toLowerCase()))))),
+    );
   }
   if (opts.reader === 3) return readWillyNative(alerts, shapes, opts, parseAlertAll);
-  const allow = (src: 'alert' | 'alertcondition' | 'shape' | 'derived' | 'label') => !opts.sources || opts.sources.includes(src);
+  const allow = (src: 'alert' | 'alertcondition' | 'shape' | 'derived' | 'label') =>
+    !opts.sources || opts.sources.includes(src);
   // decision 172: the newer reading rules are withheld from a scanner whose record predates them
   const legacy = opts.scannerId ? readingLegacy().has(opts.scannerId) : false;
   // decision 241: the reader fixes apply to a scanner whose reading opts into them
@@ -434,25 +682,47 @@ export function extractEvents(alerts: WorkerAlert[], shapes: WorkerShape[], opts
   const alertBars = new Set<number>();
   // the allow-list is applied as entries are read, before same-bar deduplication: a generic label
   // ("Bullish BOS") must never consume the specific one the operator asked for ("MSS Sweeps:") on the same bar
-  const allowLabels = (opts.labels ?? []).map(l => l.trim().toLowerCase()).filter(Boolean);
-  const labelOk = (label: string | undefined) => !allowLabels.length || allowLabels.some(a => String(label ?? '').toLowerCase().startsWith(a));
-  const drop = (why: string) => { if (opts.drops) opts.drops[why] = (opts.drops[why] ?? 0) + 1; };
+  const allowLabels = (opts.labels ?? []).map((l) => l.trim().toLowerCase()).filter(Boolean);
+  const labelOk = (label: string | undefined) =>
+    !allowLabels.length ||
+    allowLabels.some((a) =>
+      String(label ?? '')
+        .toLowerCase()
+        .startsWith(a),
+    );
+  const drop = (why: string) => {
+    if (opts.drops) opts.drops[why] = (opts.drops[why] ?? 0) + 1;
+  };
   const contract = new Map(Object.entries(opts.sides ?? {}).map(([k, v]) => [k.trim().toLowerCase(), v]));
   /** The contract's side for a title: a side, 'none', or undefined when the contract does not name it. */
-  const sideByContract = (title: string) => contract.get(String(title ?? '').trim().toLowerCase());
+  const sideByContract = (title: string) =>
+    contract.get(
+      String(title ?? '')
+        .trim()
+        .toLowerCase(),
+    );
   for (const a of alerts) {
     if (opts.sinceBarTime !== undefined && a.time < opts.sinceBarTime) continue;
     if (a.type === 'alertcondition') continue; // handled below, at lower priority than alert()
     for (const ev of opts.scannerId === WILLY_HTF_MARKET ? readWillyHtfAlert(a) : parseAlertAll(a, fixed)) {
-    if (ev.kind === 'entry' && !allow('alert')) { drop('alert(): channel excluded'); continue; }
-    if (ev.kind === 'entry' && !labelOk(ev.label)) { drop('alert(): label not in allow-list'); continue; }
-    // an alert() entry that is actually kept owns its bar (its alertcondition twin would be a duplicate);
-    // an informational, excluded or filtered alert() does not silence an independent condition on the same bar
-    if (a.type === 'alert' && ev.kind === 'entry') alertBars.add(a.time);
-    const key = `${ev.kind}:${ev.side ?? ''}:${ev.barTime}:${ev.exitType ?? ''}`;
-    if (ev.kind !== 'info' && seenEntry.has(key)) { drop('alert(): same-bar duplicate'); continue; }
-    seenEntry.add(key);
-    events.push(ev);
+      if (ev.kind === 'entry' && !allow('alert')) {
+        drop('alert(): channel excluded');
+        continue;
+      }
+      if (ev.kind === 'entry' && !labelOk(ev.label)) {
+        drop('alert(): label not in allow-list');
+        continue;
+      }
+      // an alert() entry that is actually kept owns its bar (its alertcondition twin would be a duplicate);
+      // an informational, excluded or filtered alert() does not silence an independent condition on the same bar
+      if (a.type === 'alert' && ev.kind === 'entry') alertBars.add(a.time);
+      const key = `${ev.kind}:${ev.side ?? ''}:${ev.barTime}:${ev.exitType ?? ''}`;
+      if (ev.kind !== 'info' && seenEntry.has(key)) {
+        drop('alert(): same-bar duplicate');
+        continue;
+      }
+      seenEntry.add(key);
+      events.push(ev);
     }
   }
   // alertcondition() titles (LuxAlgo style: "Bullish Internal OB Breakout", "Upward Breakout") — only when no alert() fired that bar
@@ -464,124 +734,279 @@ export function extractEvents(alerts: WorkerAlert[], shapes: WorkerShape[], opts
     // decision 195: an exit condition protects an open trade whatever the entry filters say — neither an excluded
     // condition channel nor an alert() entry owning the bar may silence the close of the previous trade
     const named = sideByContract(title);
-    const exit = conditionExit(title) ?? (fixed && named===undefined ? closesSide(title) : undefined);
-    if (!exit && !allow('alertcondition')) { drop('condition: channel excluded'); continue; }
-    if (!exit && alertBars.has(a.time)) { drop('condition: an alert() entry owned the bar'); continue; }
+    const exit = conditionExit(title) ?? (fixed && named === undefined ? closesSide(title) : undefined);
+    if (!exit && !allow('alertcondition')) {
+      drop('condition: channel excluded');
+      continue;
+    }
+    if (!exit && alertBars.has(a.time)) {
+      drop('condition: an alert() entry owned the bar');
+      continue;
+    }
     if (exit) {
       if (opts.sinceBarTime !== undefined && a.time < opts.sinceBarTime) continue;
       const key = `exit:${exit.side}:${a.time}:${exit.exitType}`;
       if (seenEntry.has(key)) continue;
       seenEntry.add(key);
-      events.push({ kind: 'exit', side: exit.side, exitType: exit.exitType, tp: [], label: title.slice(0, 60), message: `alertcondition "${title}"`.slice(0, 500), source: 'alertcondition', barTime: a.time, barIndex: a.barIndex });
+      events.push({
+        kind: 'exit',
+        side: exit.side,
+        exitType: exit.exitType,
+        tp: [],
+        label: title.slice(0, 60),
+        message: `alertcondition "${title}"`.slice(0, 500),
+        source: 'alertcondition',
+        barTime: a.time,
+        barIndex: a.barIndex,
+      });
       continue;
     }
-    if (named === 'none') { drop('condition: not an entry by the scanner contract'); continue; }
-    if (fixed && !named && NOT_AN_ENTRY.test(title)) { drop('condition: a failed pattern or a closed trade, not an entry'); continue; }
+    if (named === 'none') {
+      drop('condition: not an entry by the scanner contract');
+      continue;
+    }
+    if (fixed && !named && NOT_AN_ENTRY.test(title)) {
+      drop('condition: a failed pattern or a closed trade, not an entry');
+      continue;
+    }
     const side = named ?? directionalTitle(title, !legacy, fixed);
-    if (!side) { drop('condition: no direction in title'); continue; }
+    if (!side) {
+      drop('condition: no direction in title');
+      continue;
+    }
     // the same word means the same thing on every channel: a BOS or CHoCH condition is context, like a BOS alert() —
     // unless the operator's allow-list names it, which is the explicit opt-in (or the scanner contract names it)
-    if (!named && INFO_ONLY.test(title) && !(allowLabels.length && labelOk(title))) { drop('condition: context title (BOS, CHoCH, divergence…)'); continue; }
-    if (!labelOk(title)) { drop('condition: label not in allow-list'); continue; }
+    if (!named && INFO_ONLY.test(title) && !(allowLabels.length && labelOk(title))) {
+      drop('condition: context title (BOS, CHoCH, divergence…)');
+      continue;
+    }
+    if (!labelOk(title)) {
+      drop('condition: label not in allow-list');
+      continue;
+    }
     if (opts.edge) {
       // consecutive bars of the same condition are one signal: keep the first bar of the run
-      const k = `${title}|${side}`, prev = lastCondBar.get(k);
+      const k = `${title}|${side}`,
+        prev = lastCondBar.get(k);
       lastCondBar.set(k, a.barIndex);
-      if (prev !== undefined && a.barIndex - prev <= 1) { drop('condition: same state as the previous bar'); continue; }
+      if (prev !== undefined && a.barIndex - prev <= 1) {
+        drop('condition: same state as the previous bar');
+        continue;
+      }
     }
     if (opts.sinceBarTime !== undefined && a.time < opts.sinceBarTime) continue;
     const key = `entry:${side}:${a.time}:`;
-    if (seenEntry.has(key)) { drop('condition: same-bar duplicate'); continue; }
+    if (seenEntry.has(key)) {
+      drop('condition: same-bar duplicate');
+      continue;
+    }
     seenEntry.add(key);
-    events.push({ kind: 'entry', side, tp: [], label: title.slice(0, 60), message: `alertcondition "${title}"${a.message && a.message !== title ? `: ${a.message}` : ''}`.slice(0, 500), source: 'alertcondition', barTime: a.time, barIndex: a.barIndex });
+    events.push({
+      kind: 'entry',
+      side,
+      tp: [],
+      label: title.slice(0, 60),
+      message: `alertcondition "${title}"${a.message && a.message !== title ? `: ${a.message}` : ''}`.slice(
+        0,
+        500,
+      ),
+      source: 'alertcondition',
+      barTime: a.time,
+      barIndex: a.barIndex,
+    });
   }
   for (const d of opts.derived ?? []) {
     if (!allow('derived')) break;
     if (opts.sinceBarTime !== undefined && d.barTime < opts.sinceBarTime) continue;
-    if (d.kind === 'entry' && !labelOk(d.label)) { drop('rule: label not in allow-list'); continue; }
+    if (d.kind === 'entry' && !labelOk(d.label)) {
+      drop('rule: label not in allow-list');
+      continue;
+    }
     const key = `${d.kind}:${d.side ?? ''}:${d.barTime}:`;
-    if (seenEntry.has(key)) { drop('rule: same-bar duplicate'); continue; }
+    if (seenEntry.has(key)) {
+      drop('rule: same-bar duplicate');
+      continue;
+    }
     seenEntry.add(key);
     events.push(d);
   }
   for (const s of shapes) {
     const named = sideByContract(s.title);
-    if (named === 'none') { drop('shape: not an entry by the scanner contract'); continue; }
-    const exit = fixed && named===undefined ? closesSide(s.title) : undefined;
-    if(exit){
-      for(const t of s.times){
-        if(opts.sinceBarTime!==undefined&&t<opts.sinceBarTime)continue;
-        const key=`exit:${exit.side}:${t}:${exit.exitType}`;
-        if(seenEntry.has(key))continue;seenEntry.add(key);
-        events.push({kind:'exit',...exit,tp:[],label:s.title,message:`plotshape ${s.title}`,source:'shape',barTime:t,barIndex:-1});
+    if (named === 'none') {
+      drop('shape: not an entry by the scanner contract');
+      continue;
+    }
+    const exit = fixed && named === undefined ? closesSide(s.title) : undefined;
+    if (exit) {
+      for (const t of s.times) {
+        if (opts.sinceBarTime !== undefined && t < opts.sinceBarTime) continue;
+        const key = `exit:${exit.side}:${t}:${exit.exitType}`;
+        if (seenEntry.has(key)) continue;
+        seenEntry.add(key);
+        events.push({
+          kind: 'exit',
+          ...exit,
+          tp: [],
+          label: s.title,
+          message: `plotshape ${s.title}`,
+          source: 'shape',
+          barTime: t,
+          barIndex: -1,
+        });
       }
       continue;
     }
     if (!allow('shape')) continue;
-    if (fixed && !named && NOT_AN_ENTRY.test(s.title)) { drop('shape: a failed pattern or a closed trade, not an entry'); continue; }
+    if (fixed && !named && NOT_AN_ENTRY.test(s.title)) {
+      drop('shape: a failed pattern or a closed trade, not an entry');
+      continue;
+    }
     const side = named ?? shapeSide(s.title, fixed) ?? (legacy ? undefined : geometrySide(s));
-    if (!side) { drop('shape: no direction in title'); continue; }
+    if (!side) {
+      drop('shape: no direction in title');
+      continue;
+    }
     // a shape drawn on every bar of a state is one signal per run: the bar spacing is the smallest
     // gap between its own prints, and a print one spacing after the previous one continues the run
     const times = [...s.times].sort((a, b) => a - b);
     let step = opts.barMs && opts.barMs > 0 ? opts.barMs : Infinity;
-    if (!(opts.barMs && opts.barMs > 0)) for (let i = 1; i < times.length; i++) { const g = times[i] - times[i - 1]; if (g > 0 && g < step) step = g; }
+    if (!(opts.barMs && opts.barMs > 0))
+      for (let i = 1; i < times.length; i++) {
+        const g = times[i] - times[i - 1];
+        if (g > 0 && g < step) step = g;
+      }
     let prevT = -Infinity;
     for (const t of times) {
       const continues = opts.edge && Number.isFinite(step) && t - prevT <= step * 1.5;
       prevT = t;
-      if (continues) { drop('shape: continuing state'); continue; }
+      if (continues) {
+        drop('shape: continuing state');
+        continue;
+      }
       if (opts.sinceBarTime !== undefined && t < opts.sinceBarTime) continue;
-      if (!labelOk(s.title)) { drop('shape: label not in allow-list'); continue; }
+      if (!labelOk(s.title)) {
+        drop('shape: label not in allow-list');
+        continue;
+      }
       const key = `entry:${side}:${t}:`;
-      if (seenEntry.has(key)) { drop('shape: same-bar duplicate'); continue; }
+      if (seenEntry.has(key)) {
+        drop('shape: same-bar duplicate');
+        continue;
+      }
       seenEntry.add(key);
-      events.push({ kind: 'entry', side, tp: [], label: s.title, message: `plotshape ${s.title}`, source: 'shape', barTime: t, barIndex: -1 });
+      events.push({
+        kind: 'entry',
+        side,
+        tp: [],
+        label: s.title,
+        message: `plotshape ${s.title}`,
+        source: 'shape',
+        barTime: t,
+        barIndex: -1,
+      });
     }
   }
   // decision 172: labels are the last resort. Decision 195: decided by what the script declares, not by whether some
   // other entry happens to appear in this window — a later alert must not erase an earlier label signal
-  const declaresOther = opts.declared ? [...opts.declared].some(c => allow(c)) : null;
-  const readLabels = opts.sources?.includes('label') || (declaresOther === null ? !events.some(e => e.kind === 'entry') : !declaresOther);
+  const declaresOther = opts.declared ? [...opts.declared].some((c) => allow(c)) : null;
+  const readLabels =
+    opts.sources?.includes('label') ||
+    (declaresOther === null ? !events.some((e) => e.kind === 'entry') : !declaresOther);
   if (opts.drawn?.length && (fixed || (!legacy && allow('label') && readLabels))) {
     for (const l of opts.drawn) {
-      const named = sideByContract(l.text) ?? (fixed ? labelStyleSide(opts.labelStyles,l.text,l.style) : undefined);
-      if (named === 'none') { drop('label: not an entry by the scanner contract'); continue; }
-      const exit=fixed&&named===undefined?closesSide(l.text):undefined;
-      if(exit){
-        if(l.createdAt===undefined||(opts.sinceBarTime!==undefined&&l.createdAt<opts.sinceBarTime))continue;
-        const key=`exit:${exit.side}:${l.createdAt}:${exit.exitType}`;
-        if(seenEntry.has(key))continue;seenEntry.add(key);
-        events.push({kind:'exit',...exit,tp:[],label:l.text,message:`label ${l.text}`,source:'label',barTime:l.createdAt,barIndex:-1});
+      const named =
+        sideByContract(l.text) ?? (fixed ? labelStyleSide(opts.labelStyles, l.text, l.style) : undefined);
+      if (named === 'none') {
+        drop('label: not an entry by the scanner contract');
+        continue;
+      }
+      const exit = fixed && named === undefined ? closesSide(l.text) : undefined;
+      if (exit) {
+        if (l.createdAt === undefined || (opts.sinceBarTime !== undefined && l.createdAt < opts.sinceBarTime))
+          continue;
+        const key = `exit:${exit.side}:${l.createdAt}:${exit.exitType}`;
+        if (seenEntry.has(key)) continue;
+        seenEntry.add(key);
+        events.push({
+          kind: 'exit',
+          ...exit,
+          tp: [],
+          label: l.text,
+          message: `label ${l.text}`,
+          source: 'label',
+          barTime: l.createdAt,
+          barIndex: -1,
+        });
         continue;
       }
       if (legacy || !allow('label') || !readLabels) continue;
-      if (fixed && !named && NOT_AN_ENTRY.test(l.text)) { drop('label: a failed pattern or a closed trade, not an entry'); continue; }
+      if (fixed && !named && NOT_AN_ENTRY.test(l.text)) {
+        drop('label: a failed pattern or a closed trade, not an entry');
+        continue;
+      }
       const side = named ?? labelSide(l.text, l.style, fixed);
-      if (!side) { drop('label: no direction in text'); continue; }
+      if (!side) {
+        drop('label: no direction in text');
+        continue;
+      }
       // a label can be drawn at a past bar; the signal is the bar it appeared on, and without that bar it is not read
-      if (l.createdAt === undefined) { drop('label: creation bar unknown'); continue; }
+      if (l.createdAt === undefined) {
+        drop('label: creation bar unknown');
+        continue;
+      }
       const at = l.createdAt;
       if (opts.sinceBarTime !== undefined && at < opts.sinceBarTime) continue;
-      if (!labelOk(l.text)) { drop('label: not in allow-list'); continue; }
+      if (!labelOk(l.text)) {
+        drop('label: not in allow-list');
+        continue;
+      }
       const key = `entry:${side}:${at}:`;
-      if (seenEntry.has(key)) { drop('label: same-bar duplicate'); continue; }
+      if (seenEntry.has(key)) {
+        drop('label: same-bar duplicate');
+        continue;
+      }
       seenEntry.add(key);
-      events.push({ kind: 'entry', side, tp: [], label: l.text.slice(0, 60), message: `label "${l.text.slice(0, 80)}"${at !== l.time ? ' (drawn at an earlier bar)' : ''}`, source: 'label', barTime: at, barIndex: -1 });
+      events.push({
+        kind: 'entry',
+        side,
+        tp: [],
+        label: l.text.slice(0, 60),
+        message: `label "${l.text.slice(0, 80)}"${at !== l.time ? ' (drawn at an earlier bar)' : ''}`,
+        source: 'label',
+        barTime: at,
+        barIndex: -1,
+      });
     }
   }
   // The basket owns its fill-based lifecycle. Pine's synthetic broker exits are not our fills.
-  const kept = opts.scannerId==='rsi-volume-ladder-basket' ? events.filter(e=>e.kind==='entry'&&e.source==='shape'&&e.label==='VNEDGE RSI volume candidate') : events;
+  const kept =
+    opts.scannerId === 'rsi-volume-ladder-basket'
+      ? events.filter(
+          (e) => e.kind === 'entry' && e.source === 'shape' && e.label === 'VNEDGE RSI volume candidate',
+        )
+      : events;
   // decision 195: inverted, the whole contract turns over — an exit the script raises for its long closes the short
   // this reading holds; the script's own stop and targets belong to the other side and are dropped
-  const flip = (s: Side) => (s === 'long' ? 'short' as const : 'long' as const);
-  const read = opts.invert ? kept.map(e => (e.kind === 'entry' && e.side ? { ...e, side: flip(e.side), sl: undefined, tp: [], label: `${e.label ?? ''} (inverted)`.trim() }
-    : e.kind === 'exit' && e.side ? { ...e, side: flip(e.side), price: undefined, label: `${e.label ?? ''} (inverted)`.trim() } : e)) : kept;
+  const flip = (s: Side) => (s === 'long' ? ('short' as const) : ('long' as const));
+  const read = opts.invert
+    ? kept.map((e) =>
+        e.kind === 'entry' && e.side
+          ? { ...e, side: flip(e.side), sl: undefined, tp: [], label: `${e.label ?? ''} (inverted)`.trim() }
+          : e.kind === 'exit' && e.side
+            ? { ...e, side: flip(e.side), price: undefined, label: `${e.label ?? ''} (inverted)`.trim() }
+            : e,
+      )
+    : kept;
   read.sort((a, b) => a.barTime - b.barTime || (a.kind === 'exit' ? -1 : 1));
   return read;
 }
 
-const fmtN = (v: number | undefined) => (v === undefined || !Number.isFinite(v) ? undefined : v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(Number(v.toFixed(4))));
+const fmtN = (v: number | undefined) =>
+  v === undefined || !Number.isFinite(v)
+    ? undefined
+    : v >= 1000
+      ? v.toLocaleString('en-US', { maximumFractionDigits: 2 })
+      : String(Number(v.toFixed(4)));
 
 /** Turn a raw script message into a sentence a trader can read at a glance. */
 export function describeEvent(ev: ScanEvent): string {
@@ -593,15 +1018,28 @@ export function describeEvent(ev: ScanEvent): string {
     if (ev.sl !== undefined) parts.push(`stop ${fmtN(ev.sl)}`);
     if (ev.tp.length) parts.push(`targets ${ev.tp.map(fmtN).join(' / ')}`);
     if (ev.score !== undefined) parts.push(`score ${fmtN(ev.score)}`);
-    if(ev.label==='VNEDGE RSI volume candidate')parts.push('(basket candidate; fill-dependent spacing, shared stop and target)');
-    else if (ev.source === 'shape') parts.push(`(${ev.label} marker drawn by the script; stop/targets from ATR)`);
-    else if (ev.source === 'alertcondition') parts.push(`(script condition "${ev.label}"; stop/targets from ATR)`);
-    else if (ev.source === 'derived') parts.push(`(derived from ${ev.label}${ev.sl === undefined ? '; stop from ATR' : ''})`);
+    if (ev.label === 'VNEDGE RSI volume candidate')
+      parts.push('(basket candidate; fill-dependent spacing, shared stop and target)');
+    else if (ev.source === 'shape')
+      parts.push(`(${ev.label} marker drawn by the script; stop/targets from ATR)`);
+    else if (ev.source === 'alertcondition')
+      parts.push(`(script condition "${ev.label}"; stop/targets from ATR)`);
+    else if (ev.source === 'derived')
+      parts.push(`(derived from ${ev.label}${ev.sl === undefined ? '; stop from ATR' : ''})`);
     else if (ev.sl === undefined) parts.push('(no stop published; ATR fallback)');
     return parts.join(' · ');
   }
   if (ev.kind === 'exit') {
-    const what: Record<string, string> = { tp1: 'Take-profit 1 hit', tp2: 'Take-profit 2 hit', tp3: 'Take-profit 3 hit', sl: 'Stop-loss hit', be: 'Stopped out at break-even', flip: 'Trend flipped — trade closed', close: 'Trade closed by script', stop_update: 'Stop amendment requested' };
+    const what: Record<string, string> = {
+      tp1: 'Take-profit 1 hit',
+      tp2: 'Take-profit 2 hit',
+      tp3: 'Take-profit 3 hit',
+      sl: 'Stop-loss hit',
+      be: 'Stopped out at break-even',
+      flip: 'Trend flipped — trade closed',
+      close: 'Trade closed by script',
+      stop_update: 'Stop amendment requested',
+    };
     parts.push(`${what[ev.exitType ?? 'close']}${side ? ` on ${side}` : ''}${price ? ` at ${price}` : ''}`);
     return parts.join(' · ');
   }
@@ -619,11 +1057,22 @@ export function describeEvent(ev: ScanEvent): string {
       if (j.level !== undefined) bits.push(`level ${fmtN(Number(j.level))}`);
       if (j.ftc) bits.push(`HTF continuity ${j.ftc}`);
       return bits.join(' · ');
-    } catch { /* fall through */ }
+    } catch {
+      /* fall through */
+    }
   }
   // info: strip the "DELTA:SYMBOL | TF: 15" boilerplate the scripts add for webhooks
-  const cleaned = m.split('|').map(x => x.trim()).filter(x => x && !/^DELTA:/i.test(x) && !/^TF:\s*\S+$/i.test(x) && !/^ID:\s*\d+$/i.test(x));
+  const cleaned = m
+    .split('|')
+    .map((x) => x.trim())
+    .filter((x) => x && !/^DELTA:/i.test(x) && !/^TF:\s*\S+$/i.test(x) && !/^ID:\s*\d+$/i.test(x));
   const head = cleaned.shift() ?? ev.label;
-  const rest = cleaned.map(x => x.replace(/^Price:\s*/i, 'price ').replace(/^Score:\s*/i, 'score ').replace(/^Level:\s*/i, 'level ').replace(/^Entry:\s*/i, 'entry '));
+  const rest = cleaned.map((x) =>
+    x
+      .replace(/^Price:\s*/i, 'price ')
+      .replace(/^Score:\s*/i, 'score ')
+      .replace(/^Level:\s*/i, 'level ')
+      .replace(/^Entry:\s*/i, 'entry '),
+  );
   return [head.replace(/^[^\w(]+/, '').trim(), ...rest].join(' · ');
 }

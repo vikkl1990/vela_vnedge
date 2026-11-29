@@ -6,7 +6,14 @@ import { logger } from '../log.ts';
 
 const log = logger.scoped('candles');
 
-export interface Bar { time: number; open: number; high: number; low: number; close: number; volume: number }
+export interface Bar {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
 
 /**
  * How long after a period ends its bar is announced closed when no later trade has announced it. Decision 166: 1.5 s,
@@ -17,7 +24,7 @@ const CLOSE_GRACE_MS = 1500;
 interface Series {
   symbol: string;
   tf: string;
-  bars: Bar[];           // ascending; last bar may be forming
+  bars: Bar[]; // ascending; last bar may be forming
   loaded: boolean;
   loading: Promise<void> | null;
   maxBars: number;
@@ -69,10 +76,11 @@ export interface IntegrityStatus {
  */
 export function findGaps(times: number[], tfMs: number, maxPerGap = 5000): number[] {
   if (!(tfMs > 0) || times.length < 2) return [];
-  const sorted = [...new Set(times.map(t => Math.floor(t / tfMs) * tfMs))].sort((a, b) => a - b);
+  const sorted = [...new Set(times.map((t) => Math.floor(t / tfMs) * tfMs))].sort((a, b) => a - b);
   const out: number[] = [];
   for (let i = 1; i < sorted.length; i++) {
-    const prev = sorted[i - 1], cur = sorted[i];
+    const prev = sorted[i - 1],
+      cur = sorted[i];
     const n = Math.round((cur - prev) / tfMs) - 1;
     if (n <= 0) continue;
     for (let k = 1; k <= Math.min(n, maxPerGap); k++) out.push(prev + k * tfMs);
@@ -83,9 +91,9 @@ export function findGaps(times: number[], tfMs: number, maxPerGap = 5000): numbe
 /** Normalise an exchange timestamp given in s, ms or µs to milliseconds. */
 export function toMs(ts: number): number {
   if (!Number.isFinite(ts) || ts <= 0) return NaN;
-  if (ts > 1e15) return Math.floor(ts / 1000);   // microseconds
-  if (ts > 1e11) return Math.floor(ts);          // milliseconds
-  return Math.floor(ts * 1000);                  // seconds
+  if (ts > 1e15) return Math.floor(ts / 1000); // microseconds
+  if (ts > 1e11) return Math.floor(ts); // milliseconds
+  return Math.floor(ts * 1000); // seconds
 }
 
 /**
@@ -102,7 +110,20 @@ export class CandleStore extends EventEmitter {
   private rest: DeltaRest;
   private feed: DeltaFeed;
   private maxBars: number;
-  private status: IntegrityStatus = { gapsFound: 0, gapsFilled: 0, gapsUnfillable: 0, barsBackfilled: 0, backfillErrors: 0, driftMs: null, driftCheckedAt: null, driftWarnings: 0, delisted: [], tickSizeChanges: 0, symbolsCheckedAt: null, lastEvent: null };
+  private status: IntegrityStatus = {
+    gapsFound: 0,
+    gapsFilled: 0,
+    gapsUnfillable: 0,
+    barsBackfilled: 0,
+    backfillErrors: 0,
+    driftMs: null,
+    driftCheckedAt: null,
+    driftWarnings: 0,
+    delisted: [],
+    tickSizeChanges: 0,
+    symbolsCheckedAt: null,
+    lastEvent: null,
+  };
   private products = new Map<string, { tickSize: string; contractValue: string }>();
   private delisted = new Set<string>();
   private maintenance: ReturnType<typeof setInterval> | null = null;
@@ -119,33 +140,44 @@ export class CandleStore extends EventEmitter {
 
   constructor(rest: DeltaRest, feed: DeltaFeed, maxBars = 1500) {
     super();
-    this.rest = rest; this.feed = feed; this.maxBars = maxBars;
+    this.rest = rest;
+    this.feed = feed;
+    this.maxBars = maxBars;
     feed.on('candle', (c: WsCandle) => this.onWsCandle(c));
     feed.on('ticker', (t: WsTicker) => this.noteExchangeTime(t.timeMs, 'ws'));
     feed.on('status', ({ connected }: { connected: boolean }) => {
       if (connected) return;
       this.connectionGeneration++;
-      for (const [key, s] of this.series) if (s.loaded) {
-        // Retain the first interrupted bar even if live updates advance the series
-        // before the queued repair starts.
-        this.recovery.set(key, { generation: this.connectionGeneration,
-          from: this.recovery.get(key)?.from ?? s.bars.at(-1)?.time ?? Date.now() });
-      }
+      for (const [key, s] of this.series)
+        if (s.loaded) {
+          // Retain the first interrupted bar even if live updates advance the series
+          // before the queued repair starts.
+          this.recovery.set(key, {
+            generation: this.connectionGeneration,
+            from: this.recovery.get(key)?.from ?? s.bars.at(-1)?.time ?? Date.now(),
+          });
+        }
     });
   }
 
-  static key(symbol: string, tf: string) { return `${symbol}:${tf}`; }
+  static key(symbol: string, tf: string) {
+    return `${symbol}:${tf}`;
+  }
 
-  setMaxBars(n: number) { this.maxBars = n; }
+  setMaxBars(n: number) {
+    this.maxBars = n;
+  }
 
-  has(symbol: string, tf: string): boolean { return this.series.get(CandleStore.key(symbol, tf))?.loaded ?? false; }
+  has(symbol: string, tf: string): boolean {
+    return this.series.get(CandleStore.key(symbol, tf))?.loaded ?? false;
+  }
 
   /** A fresh recovery scan must not read a disconnected or partly repaired candle window. */
-  scanReadiness(symbol:string,tf:string):string|null {
-    const s=this.series.get(CandleStore.key(symbol,tf));
-    if(!s?.loaded)return 'candle history is loading';
-    if(this.feed.connected===false)return 'market feed disconnected';
-    if(s.backfilling||this.recovery.has(CandleStore.key(symbol,tf)))return 'candle repair in progress';
+  scanReadiness(symbol: string, tf: string): string | null {
+    const s = this.series.get(CandleStore.key(symbol, tf));
+    if (!s?.loaded) return 'candle history is loading';
+    if (this.feed.connected === false) return 'market feed disconnected';
+    if (s.backfilling || this.recovery.has(CandleStore.key(symbol, tf))) return 'candle repair in progress';
     return null;
   }
 
@@ -154,13 +186,29 @@ export class CandleStore extends EventEmitter {
     const key = CandleStore.key(symbol, tf);
     let s = this.series.get(key);
     if (!s) {
-      s = { symbol, tf, bars: [], loaded: false, loading: null, maxBars: bars, lastClosedEmitted: 0, lastClosedAt: 0, loadedAt: 0, unfillable: new Set(), dormant: false, backfilling: null };
+      s = {
+        symbol,
+        tf,
+        bars: [],
+        loaded: false,
+        loading: null,
+        maxBars: bars,
+        lastClosedEmitted: 0,
+        lastClosedAt: 0,
+        loadedAt: 0,
+        unfillable: new Set(),
+        dormant: false,
+        backfilling: null,
+      };
       this.series.set(key, s);
       this.feed.subscribe(`candlestick_${tf}`, [symbol]);
     }
     s.maxBars = Math.max(s.maxBars, bars);
     if (!s.loaded) {
-      if (!s.loading) s.loading = this.backfill(s).finally(() => { s!.loading = null; });
+      if (!s.loading)
+        s.loading = this.backfill(s).finally(() => {
+          s!.loading = null;
+        });
       await s.loading;
     }
     return s.bars;
@@ -172,25 +220,53 @@ export class CandleStore extends EventEmitter {
     if (this.series.delete(key)) this.feed.unsubscribe(`candlestick_${tf}`, [symbol]);
   }
 
-  tracked(): Array<{ symbol: string; tf: string; bars: number; loaded: boolean; lastBarTime: number | null; lastClosedBarTime: number | null; lastClosedAt: number | null; loadedAt: number | null; dormant: boolean; recovering: boolean }> {
-    return [...this.series.values()].map(s => ({ symbol: s.symbol, tf: s.tf, bars: s.bars.length, loaded: s.loaded, lastBarTime: s.bars.at(-1)?.time ?? null, lastClosedBarTime: s.lastClosedEmitted || null, lastClosedAt: s.lastClosedAt || null, loadedAt: s.loadedAt || null, dormant: s.dormant, recovering: this.recovery.has(CandleStore.key(s.symbol, s.tf)) }));
+  tracked(): Array<{
+    symbol: string;
+    tf: string;
+    bars: number;
+    loaded: boolean;
+    lastBarTime: number | null;
+    lastClosedBarTime: number | null;
+    lastClosedAt: number | null;
+    loadedAt: number | null;
+    dormant: boolean;
+    recovering: boolean;
+  }> {
+    return [...this.series.values()].map((s) => ({
+      symbol: s.symbol,
+      tf: s.tf,
+      bars: s.bars.length,
+      loaded: s.loaded,
+      lastBarTime: s.bars.at(-1)?.time ?? null,
+      lastClosedBarTime: s.lastClosedEmitted || null,
+      lastClosedAt: s.lastClosedAt || null,
+      loadedAt: s.loadedAt || null,
+      dormant: s.dormant,
+      recovering: this.recovery.has(CandleStore.key(s.symbol, s.tf)),
+    }));
   }
 
   /** Ascending bars (copy). `closedOnly` drops the forming bar. */
-  get(symbol: string, tf: string, opts: { limit?: number; from?: number; to?: number; closedOnly?: boolean } = {}): Bar[] {
+  get(
+    symbol: string,
+    tf: string,
+    opts: { limit?: number; from?: number; to?: number; closedOnly?: boolean } = {},
+  ): Bar[] {
     const s = this.series.get(CandleStore.key(symbol, tf));
     if (!s) return [];
     let bars = s.bars;
-    if (opts.closedOnly) bars = bars.filter(b => this.isClosed(tf, b.time));
-    if (opts.from !== undefined) bars = bars.filter(b => b.time >= opts.from!);
-    if (opts.to !== undefined) bars = bars.filter(b => b.time <= opts.to!);
+    if (opts.closedOnly) bars = bars.filter((b) => this.isClosed(tf, b.time));
+    if (opts.from !== undefined) bars = bars.filter((b) => b.time >= opts.from!);
+    if (opts.to !== undefined) bars = bars.filter((b) => b.time <= opts.to!);
     if (opts.limit !== undefined && bars.length > opts.limit) bars = bars.slice(-opts.limit);
-    return bars.map(b => ({ ...b }));
+    return bars.map((b) => ({ ...b }));
   }
 
   lastPrice(symbol: string): number | undefined {
-    for (const s of this.series.values()) if (s.symbol === symbol && s.tf === '1m' && s.bars.length) return s.bars.at(-1)!.close;
-    for (const s of this.series.values()) if (s.symbol === symbol && s.bars.length) return s.bars.at(-1)!.close;
+    for (const s of this.series.values())
+      if (s.symbol === symbol && s.tf === '1m' && s.bars.length) return s.bars.at(-1)!.close;
+    for (const s of this.series.values())
+      if (s.symbol === symbol && s.bars.length) return s.bars.at(-1)!.close;
     return undefined;
   }
 
@@ -200,7 +276,8 @@ export class CandleStore extends EventEmitter {
 
   /** Fetch any bars newer than what we hold (used after reconnects), then scan the series for gaps and fill them. */
   async resync(symbol: string, tf: string): Promise<number> {
-    const key = CandleStore.key(symbol, tf), s = this.series.get(key);
+    const key = CandleStore.key(symbol, tf),
+      s = this.series.get(key);
     if (!s || !s.loaded) return 0;
     const pending = this.resyncs.get(key);
     if (pending) {
@@ -208,38 +285,58 @@ export class CandleStore extends EventEmitter {
       // An older connection's request cannot clear this connection's barrier.
       return this.recovery.has(key) && this.feed.connected !== false ? this.resync(symbol, tf) : 0;
     }
-    const generation = this.connectionGeneration, revision = this.wsRevision;
+    const generation = this.connectionGeneration,
+      revision = this.wsRevision;
     const task = this.repairSeries(s, generation, revision);
     this.resyncs.set(key, task);
-    try { return await task; }
-    finally { if (this.resyncs.get(key) === task) this.resyncs.delete(key); }
+    try {
+      return await task;
+    } finally {
+      if (this.resyncs.get(key) === task) this.resyncs.delete(key);
+    }
   }
 
   /** Bounded recovery avoids serially delaying hundreds of series or flooding REST. */
   async resyncAll(): Promise<void> {
     const generation = this.connectionGeneration;
-    const queue = this.tracked().filter(s => s.loaded);
-    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
-      while (queue.length && this.feed.connected !== false && generation === this.connectionGeneration) {
-        const s = queue.shift()!;
-        try { await this.resync(s.symbol, s.tf); }
-        catch (e: any) { log.warn(`resync failed ${s.symbol} ${s.tf}: ${e?.message ?? e}`); }
-      }
-    }));
+    const queue = this.tracked().filter((s) => s.loaded);
+    await Promise.all(
+      Array.from({ length: Math.min(4, queue.length) }, async () => {
+        while (queue.length && this.feed.connected !== false && generation === this.connectionGeneration) {
+          const s = queue.shift()!;
+          try {
+            await this.resync(s.symbol, s.tf);
+          } catch (e: any) {
+            log.warn(`resync failed ${s.symbol} ${s.tf}: ${e?.message ?? e}`);
+          }
+        }
+      }),
+    );
   }
 
   private async repairSeries(s: Series, generation: number, revision: number): Promise<number> {
-    const { symbol, tf } = s, key = CandleStore.key(symbol, tf);
+    const { symbol, tf } = s,
+      key = CandleStore.key(symbol, tf);
     const last = s.bars.at(-1);
     const secs = TF_SECONDS[tf];
     const anchor = this.recovery.get(key)?.from ?? last?.time;
-    const startSec = anchor !== undefined ? Math.floor(anchor / 1000) - secs : Math.floor(Date.now() / 1000) - secs * s.maxBars;
+    const startSec =
+      anchor !== undefined
+        ? Math.floor(anchor / 1000) - secs
+        : Math.floor(Date.now() / 1000) - secs * s.maxBars;
     const fresh = await this.rest.candles(symbol, tf, startSec, Math.floor(Date.now() / 1000));
     if (generation !== this.connectionGeneration || this.series.get(key) !== s) return 0;
     let n = 0;
     for (const c of fresh) {
       if ((this.wsVersions.get(s)?.get(c.time * 1000) ?? 0) > revision) continue;
-      if (this.merge(s, { time: c.time * 1000, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }, 'rest')) n++;
+      if (
+        this.merge(
+          s,
+          { time: c.time * 1000, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume },
+          'rest',
+        )
+      )
+        n++;
     }
     n += await this.checkGaps(s, 'resync');
     if (generation !== this.connectionGeneration || this.feed.connected === false) return n;
@@ -251,12 +348,19 @@ export class CandleStore extends EventEmitter {
 
   // ---- integrity ----
 
-  integrity(): IntegrityStatus { return { ...this.status, delisted: [...this.delisted] }; }
+  integrity(): IntegrityStatus {
+    return { ...this.status, delisted: [...this.delisted] };
+  }
 
   /** Gaps currently present in a tracked series (pure inspection, no backfill). */
   gapsIn(symbol: string, tf: string): number[] {
     const s = this.series.get(CandleStore.key(symbol, tf));
-    return s ? findGaps(s.bars.map(b => b.time), TF_SECONDS[tf] * 1000) : [];
+    return s
+      ? findGaps(
+          s.bars.map((b) => b.time),
+          TF_SECONDS[tf] * 1000,
+        )
+      : [];
   }
 
   /**
@@ -267,11 +371,23 @@ export class CandleStore extends EventEmitter {
   async checkGaps(s: Series, reason: string): Promise<number> {
     if (s.backfilling) return s.backfilling;
     const tfMs = TF_SECONDS[s.tf] * 1000;
-    const missing = findGaps(s.bars.map(b => b.time), tfMs).filter(t => !s.unfillable.has(t));
+    const missing = findGaps(
+      s.bars.map((b) => b.time),
+      tfMs,
+    ).filter((t) => !s.unfillable.has(t));
     if (!missing.length) return 0;
     this.status.gapsFound += missing.length;
-    this.report({ at: Date.now(), type: 'gap', symbol: s.symbol, tf: s.tf, missing: missing.slice(0, 50), detail: `${missing.length} missing bar(s) detected on ${reason}` });
-    s.backfilling = this.backfillGaps(s, missing).finally(() => { s.backfilling = null; });
+    this.report({
+      at: Date.now(),
+      type: 'gap',
+      symbol: s.symbol,
+      tf: s.tf,
+      missing: missing.slice(0, 50),
+      detail: `${missing.length} missing bar(s) detected on ${reason}`,
+    });
+    s.backfilling = this.backfillGaps(s, missing).finally(() => {
+      s.backfilling = null;
+    });
     return s.backfilling;
   }
 
@@ -280,25 +396,66 @@ export class CandleStore extends EventEmitter {
     const endSec = Math.floor(missing[missing.length - 1] / 1000) + 2 * TF_SECONDS[s.tf];
     let inserted = 0;
     try {
-      const fresh = await this.rest.candles(s.symbol, s.tf, startSec, Math.min(endSec, Math.floor(Date.now() / 1000)), missing.length + 10);
+      const fresh = await this.rest.candles(
+        s.symbol,
+        s.tf,
+        startSec,
+        Math.min(endSec, Math.floor(Date.now() / 1000)),
+        missing.length + 10,
+      );
       const want = new Set(missing);
       const filledTimes: number[] = [];
       for (const c of fresh) {
         const t = c.time * 1000;
         if (!want.has(t)) continue;
-        if (this.merge(s, { time: t, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }, 'rest', true)) { inserted++; filledTimes.push(t); }
+        if (
+          this.merge(
+            s,
+            { time: t, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume },
+            'rest',
+            true,
+          )
+        ) {
+          inserted++;
+          filledTimes.push(t);
+        }
         want.delete(t);
       }
       for (const t of want) s.unfillable.add(t);
       if (s.unfillable.size > 500) s.unfillable = new Set([...s.unfillable].slice(-500));
-      this.status.gapsFilled += inserted; this.status.barsBackfilled += inserted; this.status.gapsUnfillable += want.size;
-      if (inserted) this.report({ at: Date.now(), type: 'gap-filled', symbol: s.symbol, tf: s.tf, filled: inserted, missing: filledTimes.slice(0, 50), detail: `backfilled ${inserted} bar(s) from REST` });
-      if (want.size) this.report({ at: Date.now(), type: 'gap-unfillable', symbol: s.symbol, tf: s.tf, missing: [...want].slice(0, 50), detail: `${want.size} bar(s) not available from REST (no trades on the exchange in that period)` });
+      this.status.gapsFilled += inserted;
+      this.status.barsBackfilled += inserted;
+      this.status.gapsUnfillable += want.size;
+      if (inserted)
+        this.report({
+          at: Date.now(),
+          type: 'gap-filled',
+          symbol: s.symbol,
+          tf: s.tf,
+          filled: inserted,
+          missing: filledTimes.slice(0, 50),
+          detail: `backfilled ${inserted} bar(s) from REST`,
+        });
+      if (want.size)
+        this.report({
+          at: Date.now(),
+          type: 'gap-unfillable',
+          symbol: s.symbol,
+          tf: s.tf,
+          missing: [...want].slice(0, 50),
+          detail: `${want.size} bar(s) not available from REST (no trades on the exchange in that period)`,
+        });
       // A filled bar that is now the newest closed bar never had its close announced: announce it once so scanners re-run on it.
       if (inserted) this.announceLatestClosed(s, true);
     } catch (e: any) {
       this.status.backfillErrors++;
-      this.report({ at: Date.now(), type: 'backfill-error', symbol: s.symbol, tf: s.tf, detail: String(e?.message ?? e).slice(0, 200) });
+      this.report({
+        at: Date.now(),
+        type: 'backfill-error',
+        symbol: s.symbol,
+        tf: s.tf,
+        detail: String(e?.message ?? e).slice(0, 200),
+      });
     }
     return inserted;
   }
@@ -306,16 +463,24 @@ export class CandleStore extends EventEmitter {
   /** Compare the local clock with an exchange timestamp in milliseconds (ws ticker, REST ticker). */
   noteExchangeTime(ms: number, source: 'ws' | 'rest') {
     if (!Number.isFinite(ms) || ms <= 0) return;
-    const now = Date.now(), drift = now - ms;
+    const now = Date.now(),
+      drift = now - ms;
     // network latency makes the exchange look "behind"; keep the value nearest zero over a short window
     const prev = this.status.driftMs;
-    const newWindow = this.driftWindowAt === null || now - this.driftWindowAt >= 60_000 || now < this.driftWindowAt;
+    const newWindow =
+      this.driftWindowAt === null || now - this.driftWindowAt >= 60_000 || now < this.driftWindowAt;
     if (newWindow) this.driftWindowAt = now;
     this.status.driftMs = prev === null || newWindow || Math.abs(drift) < Math.abs(prev) ? drift : prev;
     this.status.driftCheckedAt = now;
     if (Math.abs(this.status.driftMs) > this.driftWarnMs && Date.now() - this.lastDriftWarnAt > 300_000) {
-      this.lastDriftWarnAt = Date.now(); this.status.driftWarnings++;
-      this.report({ at: Date.now(), type: 'clock-drift', driftMs: this.status.driftMs, detail: `local clock is ${(this.status.driftMs / 1000).toFixed(2)}s ${this.status.driftMs > 0 ? 'ahead of' : 'behind'} Delta (${source})` });
+      this.lastDriftWarnAt = Date.now();
+      this.status.driftWarnings++;
+      this.report({
+        at: Date.now(),
+        type: 'clock-drift',
+        driftMs: this.status.driftMs,
+        detail: `local clock is ${(this.status.driftMs / 1000).toFixed(2)}s ${this.status.driftMs > 0 ? 'ahead of' : 'behind'} Delta (${source})`,
+      });
     }
   }
 
@@ -328,7 +493,9 @@ export class CandleStore extends EventEmitter {
       const rtt = Date.now() - t0;
       const ms = toMs(Number(t?.timestamp));
       if (Number.isFinite(ms)) this.noteExchangeTime(ms + rtt / 2, 'rest'); // the server stamped it roughly half a round trip ago
-    } catch (e: any) { log.debug(`clock check failed: ${e?.message ?? e}`); }
+    } catch (e: any) {
+      log.debug(`clock check failed: ${e?.message ?? e}`);
+    }
     return this.status.driftMs;
   }
 
@@ -336,22 +503,51 @@ export class CandleStore extends EventEmitter {
   async checkSymbols(): Promise<{ delisted: string[]; changed: string[] }> {
     const changed: string[] = [];
     let products: Map<string, DeltaProduct>;
-    try { products = await this.rest.products(true); } catch (e: any) { log.debug(`product check failed: ${e?.message ?? e}`); return { delisted: [...this.delisted], changed }; }
+    try {
+      products = await this.rest.products(true);
+    } catch (e: any) {
+      log.debug(`product check failed: ${e?.message ?? e}`);
+      return { delisted: [...this.delisted], changed };
+    }
     if (products.size === 0) return { delisted: [...this.delisted], changed };
-    const symbols = new Set([...this.series.values()].map(s => s.symbol));
+    const symbols = new Set([...this.series.values()].map((s) => s.symbol));
     for (const sym of symbols) {
       let p = products.get(sym);
       // the list endpoint is paged (200 per page); confirm with the single-product endpoint before calling anything delisted
-      if (!p) { try { const single = await this.rest.product(sym); if (single && (single.state ?? 'live') === 'live') p = single; } catch { /* treat as missing */ } }
       if (!p) {
-        if (!this.delisted.has(sym)) { this.delisted.add(sym); this.report({ at: Date.now(), type: 'delisted', symbol: sym, detail: `${sym} is no longer listed as a live perpetual on Delta` }); }
+        try {
+          const single = await this.rest.product(sym);
+          if (single && (single.state ?? 'live') === 'live') p = single;
+        } catch {
+          /* treat as missing */
+        }
+      }
+      if (!p) {
+        if (!this.delisted.has(sym)) {
+          this.delisted.add(sym);
+          this.report({
+            at: Date.now(),
+            type: 'delisted',
+            symbol: sym,
+            detail: `${sym} is no longer listed as a live perpetual on Delta`,
+          });
+        }
         continue;
       }
       if (this.delisted.delete(sym)) log.info(`${sym} is listed again`);
       const prev = this.products.get(sym);
-      if (prev && (prev.tickSize !== String(p.tick_size) || prev.contractValue !== String(p.contract_value))) {
-        changed.push(sym); this.status.tickSizeChanges++;
-        this.report({ at: Date.now(), type: 'tick-size', symbol: sym, detail: `${sym} tick size ${prev.tickSize} → ${p.tick_size}, contract value ${prev.contractValue} → ${p.contract_value} (restart to apply)` });
+      if (
+        prev &&
+        (prev.tickSize !== String(p.tick_size) || prev.contractValue !== String(p.contract_value))
+      ) {
+        changed.push(sym);
+        this.status.tickSizeChanges++;
+        this.report({
+          at: Date.now(),
+          type: 'tick-size',
+          symbol: sym,
+          detail: `${sym} tick size ${prev.tickSize} → ${p.tick_size}, contract value ${prev.contractValue} → ${p.contract_value} (restart to apply)`,
+        });
       }
       this.products.set(sym, { tickSize: String(p.tick_size), contractValue: String(p.contract_value) });
     }
@@ -368,7 +564,11 @@ export class CandleStore extends EventEmitter {
     let ticks = 0;
     this.maintenance = setInterval(() => {
       ticks++;
-      for (const s of this.series.values()) if (s.loaded) void this.checkGaps(s, 'periodic scan').catch(() => { /* reported inside */ });
+      for (const s of this.series.values())
+        if (s.loaded)
+          void this.checkGaps(s, 'periodic scan').catch(() => {
+            /* reported inside */
+          });
       // A series whose websocket has gone quiet stops announcing bar closes, and a bar close is the
       // only thing that runs a scanner — so pull it from REST instead of waiting. If the exchange has
       // nothing newer either, the market is dormant rather than broken and nothing is wrong.
@@ -376,19 +576,35 @@ export class CandleStore extends EventEmitter {
         if (!s.loaded || s.backfilling || this.resyncs.has(CandleStore.key(s.symbol, s.tf))) continue;
         const tfMs = TF_SECONDS[s.tf] * 1000;
         const lastClose = (s.bars.at(-1)?.time ?? 0) + tfMs;
-        if (!this.recovery.has(CandleStore.key(s.symbol, s.tf)) && Date.now() - lastClose < 2 * tfMs) { s.dormant = false; continue; }
-        void this.resync(s.symbol, s.tf).then(n => { s.dormant = n === 0; })
-          .catch(e => log.warn(`quiet-series resync failed ${s.symbol} ${s.tf}: ${e?.message ?? e}`));
+        if (!this.recovery.has(CandleStore.key(s.symbol, s.tf)) && Date.now() - lastClose < 2 * tfMs) {
+          s.dormant = false;
+          continue;
+        }
+        void this.resync(s.symbol, s.tf)
+          .then((n) => {
+            s.dormant = n === 0;
+          })
+          .catch((e) => log.warn(`quiet-series resync failed ${s.symbol} ${s.tf}: ${e?.message ?? e}`));
       }
-      if (ticks % 2 === 1 && (this.status.driftCheckedAt === null || Date.now() - this.status.driftCheckedAt > 120_000)) void this.checkClockDrift();
+      if (
+        ticks % 2 === 1 &&
+        (this.status.driftCheckedAt === null || Date.now() - this.status.driftCheckedAt > 120_000)
+      )
+        void this.checkClockDrift();
       if (ticks % 10 === 1) void this.checkSymbols();
     }, opts.intervalMs ?? 60_000);
     this.maintenance.unref();
   }
 
   stopMaintenance() {
-    if (this.maintenance) { clearInterval(this.maintenance); this.maintenance = null; }
-    if (this.closeTicker) { clearInterval(this.closeTicker); this.closeTicker = null; }
+    if (this.maintenance) {
+      clearInterval(this.maintenance);
+      this.maintenance = null;
+    }
+    if (this.closeTicker) {
+      clearInterval(this.closeTicker);
+      this.closeTicker = null;
+    }
   }
 
   /**
@@ -416,8 +632,12 @@ export class CandleStore extends EventEmitter {
 
   private report(ev: IntegrityEvent) {
     this.status.lastEvent = ev;
-    const line = `${ev.type} ${ev.symbol ?? ''} ${ev.tf ?? ''}: ${ev.detail ?? ''}`.replace(/\s+/g, ' ').trim();
-    if (ev.type === 'gap-filled') log.info(line); else if (ev.type === 'gap') log.warn(line); else log.warn(line);
+    const line = `${ev.type} ${ev.symbol ?? ''} ${ev.tf ?? ''}: ${ev.detail ?? ''}`
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (ev.type === 'gap-filled') log.info(line);
+    else if (ev.type === 'gap') log.warn(line);
+    else log.warn(line);
     this.emit('integrity', ev);
   }
 
@@ -425,13 +645,22 @@ export class CandleStore extends EventEmitter {
   private announceLatestClosed(s: Series, historical = false) {
     if (!s.loaded) return;
     for (let i = s.bars.length - 1; i >= 0; i--) {
-      if (this.isClosed(s.tf, s.bars[i].time)) { this.emitClosed(s, s.bars[i], Date.now(), historical); return; }
+      if (this.isClosed(s.tf, s.bars[i].time)) {
+        this.emitClosed(s, s.bars[i], Date.now(), historical);
+        return;
+      }
     }
   }
 
   private emitClosed(s: Series, bar: Bar, now = Date.now(), recovered = false) {
-    if (this.feed.connected === false || bar.time <= s.lastClosedEmitted || this.recovery.has(CandleStore.key(s.symbol, s.tf))) return;
-    s.lastClosedEmitted = bar.time; s.lastClosedAt = now;
+    if (
+      this.feed.connected === false ||
+      bar.time <= s.lastClosedEmitted ||
+      this.recovery.has(CandleStore.key(s.symbol, s.tf))
+    )
+      return;
+    s.lastClosedEmitted = bar.time;
+    s.lastClosedAt = now;
     // announced more than one timeframe after the period ended → we are catching up, not live
     const historical = recovered || now - (bar.time + TF_SECONDS[s.tf] * 1000) > TF_SECONDS[s.tf] * 1000;
     this.emit('closed', { symbol: s.symbol, tf: s.tf, bar: { ...bar }, historical });
@@ -441,19 +670,35 @@ export class CandleStore extends EventEmitter {
     const secs = TF_SECONDS[s.tf];
     if (!secs) throw new Error(`unsupported timeframe ${s.tf}`);
     const list = await this.rest.recentCandles(s.symbol, s.tf, s.maxBars, secs);
-    const bars: Bar[] = list.map(c => ({ time: c.time * 1000, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }));
+    const bars: Bar[] = list.map((c) => ({
+      time: c.time * 1000,
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      volume: c.volume,
+    }));
     // merge with anything the websocket delivered while we were loading
     const existing = s.bars;
     s.bars = bars;
     for (const b of existing) this.merge(s, b, 'ws', true);
-    s.loaded = true; s.loadedAt = Date.now();
+    s.loaded = true;
+    s.loadedAt = Date.now();
     // history already ends in closed bars; never announce those again
-    const lastClosedInHistory = [...s.bars].reverse().find(b => this.isClosed(s.tf, b.time));
+    const lastClosedInHistory = [...s.bars].reverse().find((b) => this.isClosed(s.tf, b.time));
     if (lastClosedInHistory) s.lastClosedEmitted = Math.max(s.lastClosedEmitted, lastClosedInHistory.time);
-    log.info(`backfilled ${s.symbol} ${s.tf}: ${s.bars.length} bars (${new Date(s.bars[0]?.time ?? 0).toISOString().slice(0, 16)} → now)`);
+    log.info(
+      `backfilled ${s.symbol} ${s.tf}: ${s.bars.length} bars (${new Date(s.bars[0]?.time ?? 0).toISOString().slice(0, 16)} → now)`,
+    );
     this.emit('loaded', { symbol: s.symbol, tf: s.tf, bars: s.bars.length });
-    const gaps = findGaps(s.bars.map(b => b.time), secs * 1000);
-    if (gaps.length) void this.checkGaps(s, 'initial backfill').catch(() => { /* reported inside */ });
+    const gaps = findGaps(
+      s.bars.map((b) => b.time),
+      secs * 1000,
+    );
+    if (gaps.length)
+      void this.checkGaps(s, 'initial backfill').catch(() => {
+        /* reported inside */
+      });
   }
 
   private onWsCandle(c: WsCandle) {
@@ -463,7 +708,14 @@ export class CandleStore extends EventEmitter {
     versions.set(c.candleStartMs, ++this.wsRevision);
     while (versions.size > s.maxBars + 50) versions.delete(versions.keys().next().value!);
     this.wsVersions.set(s, versions);
-    const bar: Bar = { time: c.candleStartMs, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume };
+    const bar: Bar = {
+      time: c.candleStartMs,
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      volume: c.volume,
+    };
     this.merge(s, bar, 'ws');
   }
 
@@ -478,31 +730,55 @@ export class CandleStore extends EventEmitter {
       // new bar started → previous bar is closed; a jump of more than one timeframe means bars are missing in between
       // decision 184: announced only once the local clock agrees the bar is over; otherwise the clock ticker announces it,
       // so a run never reads the series with the announced bar filtered out as still forming
-      const announce = Boolean(last) && !quiet && s.loaded && source === 'ws' && this.isClosed(s.tf, last!.time);
+      const announce =
+        Boolean(last) && !quiet && s.loaded && source === 'ws' && this.isClosed(s.tf, last!.time);
       const jumped = Boolean(last) && s.loaded && bar.time - last!.time > TF_SECONDS[s.tf] * 1500;
       if (announce) this.emitClosed(s, last!);
       bars.push(bar);
       if (bars.length > s.maxBars + 50) bars.splice(0, bars.length - s.maxBars);
       // a bar pulled from REST describes a period that has already ended (resync / gap fill)
-      if (!quiet && s.loaded) this.emit('bar', { symbol: s.symbol, tf: s.tf, bar: { ...bar }, closed: false, historical: source === 'rest' });
-      if (jumped && !quiet) void this.checkGaps(s, 'bar close').catch(() => { /* reported inside */ });
+      if (!quiet && s.loaded)
+        this.emit('bar', {
+          symbol: s.symbol,
+          tf: s.tf,
+          bar: { ...bar },
+          closed: false,
+          historical: source === 'rest',
+        });
+      if (jumped && !quiet)
+        void this.checkGaps(s, 'bar close').catch(() => {
+          /* reported inside */
+        });
       return true;
     }
     if (bar.time === last.time) {
       if (source === 'ws' && s.loaded) {
         // keep the running extremes in case an update arrives out of order
-        bar.high = Math.max(bar.high, last.high); bar.low = Math.min(bar.low, last.low);
+        bar.high = Math.max(bar.high, last.high);
+        bar.low = Math.min(bar.low, last.low);
       }
       bars[bars.length - 1] = bar;
-      if (!quiet && s.loaded) this.emit('bar', { symbol: s.symbol, tf: s.tf, bar: { ...bar }, closed: false, historical: source === 'rest' });
+      if (!quiet && s.loaded)
+        this.emit('bar', {
+          symbol: s.symbol,
+          tf: s.tf,
+          bar: { ...bar },
+          closed: false,
+          historical: source === 'rest',
+        });
       return true;
     }
     // older bar: binary insert/replace
-    let lo = 0, hi = bars.length - 1;
+    let lo = 0,
+      hi = bars.length - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      if (bars[mid].time === bar.time) { if (source === 'rest') bars[mid] = bar; return source === 'rest'; }
-      if (bars[mid].time < bar.time) lo = mid + 1; else hi = mid - 1;
+      if (bars[mid].time === bar.time) {
+        if (source === 'rest') bars[mid] = bar;
+        return source === 'rest';
+      }
+      if (bars[mid].time < bar.time) lo = mid + 1;
+      else hi = mid - 1;
     }
     bars.splice(lo, 0, bar);
     return true;

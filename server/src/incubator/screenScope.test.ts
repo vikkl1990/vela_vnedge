@@ -20,21 +20,50 @@ test('broad discovery and explicit shadow rescreens retain their existing stage 
   const broad = screenScope({ shadowOnly: false, rescreenStages: new Set(), explicitCells: false });
   assert.equal(broad.skipStages.has('tracked'), true);
   assert.equal(broad.silentProbeLimit, 3);
-  const shadow = screenScope({ shadowOnly: true, rescreenStages: new Set(['shadow', 'proposed']), explicitCells: true });
+  const shadow = screenScope({
+    shadowOnly: true,
+    rescreenStages: new Set(['shadow', 'proposed']),
+    explicitCells: true,
+  });
   assert.equal(shadow.skipStages.has('tracked'), true);
   assert.equal(shadow.skipStages.has('retired'), true);
   assert.equal(shadow.skipStages.has('shadow'), false);
   assert.equal(shadow.silentProbeLimit, Infinity);
 });
 
-test('a successful explicit screen records its result without admitting a tracker or changing its age', t => {
-  const db = new Db(':memory:'); t.after(() => db.db.close());
-  const store = new IncubatorStore(db), cfg = structuredClone(DEFAULT_CONFIG);
+test('a successful explicit screen records its result without admitting a tracker or changing its age', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const store = new IncubatorStore(db),
+    cfg = structuredClone(DEFAULT_CONFIG);
   const cell = { scannerId: 'rsi-volume-ladder', symbol: 'ETHUSD', tf: '1h' };
-  saveTracker(db, store, { id: 'watch-list', name: 'Watch list', scanners: [cell.scannerId], symbols: [cell.symbol], tfs: [cell.tf] }, 1000);
+  saveTracker(
+    db,
+    store,
+    {
+      id: 'watch-list',
+      name: 'Watch list',
+      scanners: [cell.scannerId],
+      symbols: [cell.symbol],
+      tfs: [cell.tf],
+    },
+    1000,
+  );
   const before = store.find(cell.scannerId, cell.symbol, cell.tf)!;
   const trackers = listTrackers(db);
-  const result: ScreenResult = { pass: true, at: 2000, trades: 30, profitFactor: 2, netPnl: 100, netAtStress: 50, windowsUp: 6, winRatePct: 70, avgR: 0.3, bars: 4000, days: 166 };
+  const result: ScreenResult = {
+    pass: true,
+    at: 2000,
+    trades: 30,
+    profitFactor: 2,
+    netPnl: 100,
+    netAtStress: 50,
+    windowsUp: 6,
+    winRatePct: 70,
+    avgR: 0.3,
+    bars: 4000,
+    days: 166,
+  };
   assert.equal(recordScreen(store, cell, result, cfg.incubator, 2000), 'updated');
   const after = store.find(cell.scannerId, cell.symbol, cell.tf)!;
   assert.equal(after.stage, 'tracked');

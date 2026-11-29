@@ -33,13 +33,25 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 export const ROLES = Object.keys(ROLE_PERMISSIONS) as Role[];
 export const isRole = (v: unknown): v is Role => typeof v === 'string' && (ROLES as string[]).includes(v);
-export function can(role: Role, p: Permission): boolean { return ROLE_PERMISSIONS[role]?.includes(p) ?? false; }
+export function can(role: Role, p: Permission): boolean {
+  return ROLE_PERMISSIONS[role]?.includes(p) ?? false;
+}
 
 export interface User {
-  id: number; username: string; displayName: string; role: Role;
-  createdAt: number; lastLoginAt: number | null; disabled: boolean;
+  id: number;
+  username: string;
+  displayName: string;
+  role: Role;
+  createdAt: number;
+  lastLoginAt: number | null;
+  disabled: boolean;
 }
-export interface Session { token: string; userId: number; createdAt: number; expiresAt: number }
+export interface Session {
+  token: string;
+  userId: number;
+  createdAt: number;
+  expiresAt: number;
+}
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -73,7 +85,17 @@ CREATE TABLE IF NOT EXISTS share_links (
 );
 `;
 
-export interface ShareLink { id: number; label: string; userId: number; createdBy: number | null; createdAt: number; expiresAt: number; revokedAt: number | null; uses: number; lastUsedAt: number | null }
+export interface ShareLink {
+  id: number;
+  label: string;
+  userId: number;
+  createdBy: number | null;
+  createdAt: number;
+  expiresAt: number;
+  revokedAt: number | null;
+  uses: number;
+  lastUsedAt: number | null;
+}
 /** The account every share link signs in as: a read-only guest nobody can log into with a password. */
 export const SHARE_GUEST_USERNAME = 'share-guest';
 export const SHARE_MAX_HOURS = 24 * 14;
@@ -84,7 +106,11 @@ export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 /** `scrypt$N$r$p$salt$hash`, all base64url. The parameters travel with the hash. */
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16);
-  const key = crypto.scryptSync(password.normalize('NFKC'), salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+  const key = crypto.scryptSync(password.normalize('NFKC'), salt, SCRYPT.keylen, {
+    N: SCRYPT.N,
+    r: SCRYPT.r,
+    p: SCRYPT.p,
+  });
   return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64url')}$${key.toString('base64url')}`;
 }
 
@@ -93,9 +119,16 @@ export function verifyPassword(password: string, stored: string): boolean {
     const [scheme, N, r, p, salt, hash] = stored.split('$');
     if (scheme !== 'scrypt') return false;
     const expected = Buffer.from(hash, 'base64url');
-    const actual = crypto.scryptSync(password.normalize('NFKC'), Buffer.from(salt, 'base64url'), expected.length, { N: Number(N), r: Number(r), p: Number(p) });
+    const actual = crypto.scryptSync(
+      password.normalize('NFKC'),
+      Buffer.from(salt, 'base64url'),
+      expected.length,
+      { N: Number(N), r: Number(r), p: Number(p) },
+    );
     return crypto.timingSafeEqual(expected, actual);
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 /** Rejects the passwords that make an audit embarrassing, without pretending to be a policy engine. */
@@ -103,7 +136,8 @@ export function passwordProblem(password: string): string | null {
   if (typeof password !== 'string' || password.length < 10) return 'password must be at least 10 characters';
   if (password.length > 200) return 'password must be under 200 characters';
   if (/^\d+$/.test(password)) return 'password must not be only digits';
-  if (['password12', 'changeme12', '1234567890'].includes(password.toLowerCase())) return 'password is too common';
+  if (['password12', 'changeme12', '1234567890'].includes(password.toLowerCase()))
+    return 'password is too common';
   return null;
 }
 
@@ -115,11 +149,29 @@ export function usernameProblem(username: string): string | null {
 }
 
 function rowToShare(r: any): ShareLink {
-  return { id: r.id, label: r.label ?? '', userId: r.user_id, createdBy: r.created_by ?? null, createdAt: r.created_at, expiresAt: r.expires_at, revokedAt: r.revoked_at ?? null, uses: r.uses ?? 0, lastUsedAt: r.last_used_at ?? null };
+  return {
+    id: r.id,
+    label: r.label ?? '',
+    userId: r.user_id,
+    createdBy: r.created_by ?? null,
+    createdAt: r.created_at,
+    expiresAt: r.expires_at,
+    revokedAt: r.revoked_at ?? null,
+    uses: r.uses ?? 0,
+    lastUsedAt: r.last_used_at ?? null,
+  };
 }
 
 function rowToUser(r: any): User {
-  return { id: r.id, username: r.username, displayName: r.display_name ?? '', role: isRole(r.role) ? r.role : 'viewer', createdAt: r.created_at, lastLoginAt: r.last_login_at ?? null, disabled: Boolean(r.disabled) };
+  return {
+    id: r.id,
+    username: r.username,
+    displayName: r.display_name ?? '',
+    role: isRole(r.role) ? r.role : 'viewer',
+    createdAt: r.created_at,
+    lastLoginAt: r.last_login_at ?? null,
+    disabled: Boolean(r.disabled),
+  };
 }
 
 /** What the sessions table stores. The cookie keeps the raw token. */
@@ -143,40 +195,65 @@ export class AuthStore {
     }
   }
 
-  countUsers(): number { return this.db.get<{ n: number }>('SELECT COUNT(*) n FROM users')?.n ?? 0; }
-  listUsers(): User[] { return this.db.all<any>('SELECT * FROM users ORDER BY username').map(rowToUser); }
-  getUser(id: number): User | null { const r = this.db.get<any>('SELECT * FROM users WHERE id=?', id); return r ? rowToUser(r) : null; }
-  byUsername(username: string): User | null { const r = this.db.get<any>('SELECT * FROM users WHERE username=? COLLATE NOCASE', username); return r ? rowToUser(r) : null; }
+  countUsers(): number {
+    return this.db.get<{ n: number }>('SELECT COUNT(*) n FROM users')?.n ?? 0;
+  }
+  listUsers(): User[] {
+    return this.db.all<any>('SELECT * FROM users ORDER BY username').map(rowToUser);
+  }
+  getUser(id: number): User | null {
+    const r = this.db.get<any>('SELECT * FROM users WHERE id=?', id);
+    return r ? rowToUser(r) : null;
+  }
+  byUsername(username: string): User | null {
+    const r = this.db.get<any>('SELECT * FROM users WHERE username=? COLLATE NOCASE', username);
+    return r ? rowToUser(r) : null;
+  }
 
   createUser(input: { username: string; password: string; role: Role; displayName?: string }): User {
-    const u = usernameProblem(input.username); if (u) throw new Error(u);
-    const p = passwordProblem(input.password); if (p) throw new Error(p);
+    const u = usernameProblem(input.username);
+    if (u) throw new Error(u);
+    const p = passwordProblem(input.password);
+    if (p) throw new Error(p);
     if (!isRole(input.role)) throw new Error('unknown role');
     if (this.byUsername(input.username)) throw new Error('that username is taken');
-    this.db.run('INSERT INTO users(username, display_name, password_hash, role, created_at, disabled) VALUES (?,?,?,?,?,0)',
-      input.username, input.displayName ?? input.username, hashPassword(input.password), input.role, Date.now());
+    this.db.run(
+      'INSERT INTO users(username, display_name, password_hash, role, created_at, disabled) VALUES (?,?,?,?,?,0)',
+      input.username,
+      input.displayName ?? input.username,
+      hashPassword(input.password),
+      input.role,
+      Date.now(),
+    );
     return this.byUsername(input.username)!;
   }
 
-  updateUser(id: number, patch: { role?: Role; displayName?: string; disabled?: boolean; password?: string }): User {
+  updateUser(
+    id: number,
+    patch: { role?: Role; displayName?: string; disabled?: boolean; password?: string },
+  ): User {
     const existing = this.getUser(id);
     if (!existing) throw new Error('unknown user');
     if (patch.role !== undefined) {
       if (!isRole(patch.role)) throw new Error('unknown role');
       // the last enabled administrator may not lock everyone out
-      if (existing.role === 'admin' && patch.role !== 'admin' && this.otherActiveAdmins(id) === 0) throw new Error('this is the last administrator');
+      if (existing.role === 'admin' && patch.role !== 'admin' && this.otherActiveAdmins(id) === 0)
+        throw new Error('this is the last administrator');
       this.db.run('UPDATE users SET role=? WHERE id=?', patch.role, id);
     }
-    if (patch.displayName !== undefined) this.db.run('UPDATE users SET display_name=? WHERE id=?', String(patch.displayName).slice(0, 80), id);
+    if (patch.displayName !== undefined)
+      this.db.run('UPDATE users SET display_name=? WHERE id=?', String(patch.displayName).slice(0, 80), id);
     if (patch.disabled !== undefined) {
-      if (patch.disabled && existing.role === 'admin' && this.otherActiveAdmins(id) === 0) throw new Error('this is the last administrator');
+      if (patch.disabled && existing.role === 'admin' && this.otherActiveAdmins(id) === 0)
+        throw new Error('this is the last administrator');
       this.db.run('UPDATE users SET disabled=? WHERE id=?', patch.disabled ? 1 : 0, id);
       if (patch.disabled) this.revokeAllFor(id);
     }
     if (patch.password !== undefined) {
-      const p = passwordProblem(patch.password); if (p) throw new Error(p);
+      const p = passwordProblem(patch.password);
+      if (p) throw new Error(p);
       this.db.run('UPDATE users SET password_hash=? WHERE id=?', hashPassword(patch.password), id);
-      this.revokeAllFor(id);   // a password change signs the account out everywhere
+      this.revokeAllFor(id); // a password change signs the account out everywhere
     }
     return this.getUser(id)!;
   }
@@ -184,13 +261,19 @@ export class AuthStore {
   deleteUser(id: number): void {
     const existing = this.getUser(id);
     if (!existing) throw new Error('unknown user');
-    if (existing.role === 'admin' && this.otherActiveAdmins(id) === 0) throw new Error('this is the last administrator');
+    if (existing.role === 'admin' && this.otherActiveAdmins(id) === 0)
+      throw new Error('this is the last administrator');
     this.revokeAllFor(id);
     this.db.run('DELETE FROM users WHERE id=?', id);
   }
 
   private otherActiveAdmins(exceptId: number): number {
-    return this.db.get<{ n: number }>("SELECT COUNT(*) n FROM users WHERE role='admin' AND disabled=0 AND id<>?", exceptId)?.n ?? 0;
+    return (
+      this.db.get<{ n: number }>(
+        "SELECT COUNT(*) n FROM users WHERE role='admin' AND disabled=0 AND id<>?",
+        exceptId,
+      )?.n ?? 0
+    );
   }
 
   /** Returns the user on success, or null. Always runs a hash so a missing user is not faster. */
@@ -207,8 +290,19 @@ export class AuthStore {
 
   startSession(userId: number, at = Date.now(), expiresAt?: number): Session {
     const token = crypto.randomBytes(32).toString('base64url');
-    const s: Session = { token, userId, createdAt: at, expiresAt: Math.min(at + SESSION_TTL_MS, expiresAt ?? Infinity) };
-    this.db.run('INSERT INTO sessions(token, user_id, created_at, expires_at) VALUES (?,?,?,?)', sessionKey(s.token), s.userId, s.createdAt, s.expiresAt);
+    const s: Session = {
+      token,
+      userId,
+      createdAt: at,
+      expiresAt: Math.min(at + SESSION_TTL_MS, expiresAt ?? Infinity),
+    };
+    this.db.run(
+      'INSERT INTO sessions(token, user_id, created_at, expires_at) VALUES (?,?,?,?)',
+      sessionKey(s.token),
+      s.userId,
+      s.createdAt,
+      s.expiresAt,
+    );
     return s;
   }
 
@@ -217,13 +311,18 @@ export class AuthStore {
     if (!token) return null;
     const r = this.db.get<any>('SELECT * FROM sessions WHERE token=?', sessionKey(token));
     if (!r) return null;
-    if (r.expires_at <= at) { this.revoke(token); return null; }
+    if (r.expires_at <= at) {
+      this.revoke(token);
+      return null;
+    }
     const user = this.getUser(r.user_id);
     if (!user || user.disabled) return null;
     return user;
   }
 
-  revoke(token: string): void { this.db.run('DELETE FROM sessions WHERE token=?', sessionKey(token)); }
+  revoke(token: string): void {
+    this.db.run('DELETE FROM sessions WHERE token=?', sessionKey(token));
+  }
 
   // ---- share links (decision 117) ----
 
@@ -231,25 +330,47 @@ export class AuthStore {
   shareGuest(): User {
     const u = this.byUsername(SHARE_GUEST_USERNAME);
     if (u) return u;
-    this.db.run('INSERT INTO users(username, display_name, password_hash, role, created_at, disabled) VALUES (?,?,?,?,?,0)',
-      SHARE_GUEST_USERNAME, 'Share link guest', hashPassword(crypto.randomBytes(36).toString('base64url')), 'guest', Date.now());
+    this.db.run(
+      'INSERT INTO users(username, display_name, password_hash, role, created_at, disabled) VALUES (?,?,?,?,?,0)',
+      SHARE_GUEST_USERNAME,
+      'Share link guest',
+      hashPassword(crypto.randomBytes(36).toString('base64url')),
+      'guest',
+      Date.now(),
+    );
     return this.byUsername(SHARE_GUEST_USERNAME)!;
   }
 
   /** A new link: the token is returned once and only its hash is kept. */
-  createShareLink(input: { label?: string; hours: number; createdBy?: number | null }, at = Date.now()): { link: ShareLink; token: string } {
+  createShareLink(
+    input: { label?: string; hours: number; createdBy?: number | null },
+    at = Date.now(),
+  ): { link: ShareLink; token: string } {
     const hours = Number(input.hours);
     if (!(hours > 0 && hours <= SHARE_MAX_HOURS)) throw new Error(`hours must be 1..${SHARE_MAX_HOURS}`);
     const guest = this.shareGuest();
     const token = crypto.randomBytes(32).toString('base64url');
     const hash = crypto.createHash('sha256').update(token).digest('hex');
     const label = String(input.label ?? '').slice(0, 80);
-    const r = this.db.run('INSERT INTO share_links(token_hash, label, user_id, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?)', hash, label, guest.id, input.createdBy ?? null, at, at + hours * 3_600_000);
+    const r = this.db.run(
+      'INSERT INTO share_links(token_hash, label, user_id, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?)',
+      hash,
+      label,
+      guest.id,
+      input.createdBy ?? null,
+      at,
+      at + hours * 3_600_000,
+    );
     return { link: this.shareLink(Number(r.lastInsertRowid))!, token };
   }
 
-  shareLink(id: number): ShareLink | null { const r = this.db.get<any>('SELECT * FROM share_links WHERE id=?', id); return r ? rowToShare(r) : null; }
-  listShareLinks(): ShareLink[] { return this.db.all<any>('SELECT * FROM share_links ORDER BY created_at DESC').map(rowToShare); }
+  shareLink(id: number): ShareLink | null {
+    const r = this.db.get<any>('SELECT * FROM share_links WHERE id=?', id);
+    return r ? rowToShare(r) : null;
+  }
+  listShareLinks(): ShareLink[] {
+    return this.db.all<any>('SELECT * FROM share_links ORDER BY created_at DESC').map(rowToShare);
+  }
 
   /** Sign a visitor in through a link: a guest session that ends when the link does. Null when the link is unknown, revoked or expired. */
   redeemShareLink(token: string, at = Date.now()): { session: Session; link: ShareLink } | null {
@@ -271,8 +392,18 @@ export class AuthStore {
     this.revokeAllFor(l.userId);
     return this.shareLink(id)!;
   }
-  revokeAllFor(userId: number): void { this.db.run('DELETE FROM sessions WHERE user_id=?', userId); }
-  sessionCount(userId: number): number { return this.db.get<{ n: number }>('SELECT COUNT(*) n FROM sessions WHERE user_id=? AND expires_at>?', userId, Date.now())?.n ?? 0; }
+  revokeAllFor(userId: number): void {
+    this.db.run('DELETE FROM sessions WHERE user_id=?', userId);
+  }
+  sessionCount(userId: number): number {
+    return (
+      this.db.get<{ n: number }>(
+        'SELECT COUNT(*) n FROM sessions WHERE user_id=? AND expires_at>?',
+        userId,
+        Date.now(),
+      )?.n ?? 0
+    );
+  }
   /** Drop expired rows; called on a timer so the table does not grow without bound. */
   sweep(at = Date.now()): number {
     const before = this.db.get<{ n: number }>('SELECT COUNT(*) n FROM sessions')?.n ?? 0;

@@ -1,4 +1,4 @@
-import type {BasketState} from './basket.ts';
+import type { BasketState } from './basket.ts';
 import { offerEffectiveFrom, commissionRatePct, admissionCostPct, type EntryExecution } from './costs.ts';
 /**
  * Pure paper-trading position logic shared by the live engine and the backtester.
@@ -16,7 +16,20 @@ import type { Side, ExitType } from '../scanners/extractor.ts';
 import type { ExecutionPlanSnapshot } from './executionPlans.ts';
 import type { TradePolicy } from './tradePolicy.ts';
 
-export interface Fill { planEventId?:number; orderId?: number; liquidity?: 'maker' | 'taker'; feeWaived?: boolean; feeGross?: number; feeDiscount?: number; at: number; price: number; qty: number; reason: string; fee: number; pnl: number }
+export interface Fill {
+  planEventId?: number;
+  orderId?: number;
+  liquidity?: 'maker' | 'taker';
+  feeWaived?: boolean;
+  feeGross?: number;
+  feeDiscount?: number;
+  at: number;
+  price: number;
+  qty: number;
+  reason: string;
+  fee: number;
+  pnl: number;
+}
 
 export interface Position {
   basket?: BasketState;
@@ -90,10 +103,10 @@ export interface Position {
 
 export interface EntryRequest {
   side: Side;
-  price: number;         // signal/reference price
+  price: number; // signal/reference price
   sl?: number;
   tp?: number[];
-  atr?: number;          // for fallback levels
+  atr?: number; // for fallback levels
   score?: number;
 }
 
@@ -118,14 +131,26 @@ export interface SizingInputs {
  * Decision 144: the leverage a cell's record asks for under margin sizing. `netRs` are its most recent closed shadow
  * trades' net R, newest first; only the first `lookback` count.
  */
-export function recordLeverage(netRs: number[], m: NonNullable<PaperConfig['marginLeverage']>): { leverage: number; avgR: number | null; n: number } {
+export function recordLeverage(
+  netRs: number[],
+  m: NonNullable<PaperConfig['marginLeverage']>,
+): { leverage: number; avgR: number | null; n: number } {
   const xs = netRs.filter(Number.isFinite).slice(0, m.lookback);
   if (xs.length < m.minTrades) return { leverage: m.base, avgR: null, n: xs.length };
   const avgR = xs.reduce((a, b) => a + b, 0) / xs.length;
-  return { leverage: avgR > m.strongAboveR ? m.strong : avgR < m.weakBelowR ? m.weak : m.base, avgR, n: xs.length };
+  return {
+    leverage: avgR > m.strongAboveR ? m.strong : avgR < m.weakBelowR ? m.weak : m.base,
+    avgR,
+    n: xs.length,
+  };
 }
 
-export interface LevelResult { sl: number; tp: number[]; source: Position['levelsSource']; reason?: string }
+export interface LevelResult {
+  sl: number;
+  tp: number[];
+  source: Position['levelsSource'];
+  reason?: string;
+}
 
 export function roundTick(p: number, tick: number): number {
   if (!tick || tick <= 0) return p;
@@ -136,15 +161,21 @@ export function roundTick(p: number, tick: number): number {
 }
 
 /** Resolve SL/TP levels, filling gaps with ATR-based defaults. */
-export function resolveLevels(req: EntryRequest, cfg: PaperConfig, tick: number): LevelResult | { error: string } {
+export function resolveLevels(
+  req: EntryRequest,
+  cfg: PaperConfig,
+  tick: number,
+): LevelResult | { error: string } {
   const dir = req.side === 'long' ? 1 : -1;
   const entry = req.price;
   if (!Number.isFinite(entry) || entry <= 0) return { error: 'invalid entry price' };
   let sl = req.sl;
   let source: Position['levelsSource'] = 'script';
-  const validSl = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && (req.side === 'long' ? v < entry : v > entry);
+  const validSl = (v: number | undefined): v is number =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0 && (req.side === 'long' ? v < entry : v > entry);
   if (!validSl(sl)) {
-    if (!req.atr || !Number.isFinite(req.atr) || req.atr <= 0) return { error: 'no stop-loss and no ATR available for fallback' };
+    if (!req.atr || !Number.isFinite(req.atr) || req.atr <= 0)
+      return { error: 'no stop-loss and no ATR available for fallback' };
     sl = entry - dir * cfg.fallbackAtrSl * req.atr;
     source = 'atr-fallback';
     // A fallback stop narrower than the fee filter accepts is refused downstream; widening it to that
@@ -161,24 +192,29 @@ export function resolveLevels(req: EntryRequest, cfg: PaperConfig, tick: number)
   }
   const risk = Math.abs(entry - sl!);
   if (risk <= 0) return { error: 'zero risk distance' };
-  let tp = (req.tp ?? []).filter(v => Number.isFinite(v) && v > 0 && (req.side === 'long' ? v > entry : v < entry));
+  let tp = (req.tp ?? []).filter(
+    (v) => Number.isFinite(v) && v > 0 && (req.side === 'long' ? v > entry : v < entry),
+  );
   tp.sort((a, b) => (req.side === 'long' ? a - b : b - a));
   // a ladder rung at 0R is no rung (exit mode script, decision 113): the trade may then carry no target of the bot's
-  const ladder = cfg.fallbackRR.filter(rr => rr > 0).map(rr => entry + dir * rr * risk);
+  const ladder = cfg.fallbackRR.filter((rr) => rr > 0).map((rr) => entry + dir * rr * risk);
   const mode = cfg.scriptTargets ?? 'use';
   if (tp.length === 0 || mode === 'ignore') {
     tp = ladder;
     if (source === 'script') source = 'mixed';
   } else if (mode === 'widen') {
     // the script may push a leg further out, never closer; legs it does not name keep the ladder
-    const widened = ladder.map((v, i) => (tp[i] === undefined ? v : dir > 0 ? Math.max(v, tp[i]) : Math.min(v, tp[i])));
+    const widened = ladder.map((v, i) =>
+      tp[i] === undefined ? v : dir > 0 ? Math.max(v, tp[i]) : Math.min(v, tp[i]),
+    );
     if (widened.some((v, i) => v !== tp[i])) source = source === 'script' ? 'mixed' : source;
     tp = widened;
   }
   sl = roundTick(sl!, tick);
-  tp = [...new Set(tp.slice(0, 3).map(v => roundTick(v, tick)))];
+  tp = [...new Set(tp.slice(0, 3).map((v) => roundTick(v, tick)))];
   if (!validSl(sl)) return { error: 'stop invalid after tick rounding' };
-  if (tp.some(v => !Number.isFinite(v) || v <= 0 || (req.side === 'long' ? v <= entry : v >= entry))) return { error: 'target invalid after tick rounding' };
+  if (tp.some((v) => !Number.isFinite(v) || v <= 0 || (req.side === 'long' ? v <= entry : v >= entry)))
+    return { error: 'target invalid after tick rounding' };
   // decision 113: with no ladder configured (exit mode script) a trade may carry no target at all; the script's exits close it
   if (!tp.length && ladder.length) return { error: 'target invalid after tick rounding' };
   return { sl, tp, source };
@@ -188,13 +224,21 @@ export function resolveLevels(req: EntryRequest, cfg: PaperConfig, tick: number)
  * Stop distance versus round-trip taker fees. Returns an error string when the stop is so
  * tight that fees would consume more than 1/minRiskFeeRatio of the risk (0 disables).
  */
-export function checkRiskVsFees(entry: number, sl: number, cfg: PaperConfig, symbol?: string, spreadPct = 0, execution: EntryExecution = {}): string | null {
+export function checkRiskVsFees(
+  entry: number,
+  sl: number,
+  cfg: PaperConfig,
+  symbol?: string,
+  spreadPct = 0,
+  execution: EntryExecution = {},
+): string | null {
   const ratio = (symbol ? cfg.minRiskFeeRatioBySymbol?.[symbol] : undefined) ?? cfg.minRiskFeeRatio ?? 0;
   if (!(ratio > 0)) return null;
   const risk = Math.abs(entry - sl);
   // the round trip's cost: both fees, and the book crossed twice when its cost is known (the market gate's reading)
-  const costRoundTrip = entry * admissionCostPct(cfg, spreadPct, execution) / 100;
-  if (risk < costRoundTrip * ratio) return `stop too tight for fees (${(risk / entry * 100).toFixed(2)}% stop vs ${(costRoundTrip / entry * 100).toFixed(2)}% round-trip cost; need ≥ ${ratio}×)`;
+  const costRoundTrip = (entry * admissionCostPct(cfg, spreadPct, execution)) / 100;
+  if (risk < costRoundTrip * ratio)
+    return `stop too tight for fees (${((risk / entry) * 100).toFixed(2)}% stop vs ${((costRoundTrip / entry) * 100).toFixed(2)}% round-trip cost; need ≥ ${ratio}×)`;
   return null;
 }
 
@@ -206,7 +250,12 @@ export function checkRiskVsFees(entry: number, sl: number, cfg: PaperConfig, sym
  * the strategy — decides which. AKEUSD is the live example: one contract is 10,000 tokens, risking
  * 0.94% of a 1,154 account at a 1.5×ATR stop against a 1% budget.
  */
-export function contractRiskShare(stopDistance: number, contractValue: number, equity: number, cfg: PaperConfig): number {
+export function contractRiskShare(
+  stopDistance: number,
+  contractValue: number,
+  equity: number,
+  cfg: PaperConfig,
+): number {
   const budget = equity * (cfg.riskPerTradePct / 100);
   if (!(budget > 0)) return Infinity;
   return (stopDistance * contractValue) / budget;
@@ -229,9 +278,17 @@ export function contractRiskShare(stopDistance: number, contractValue: number, e
  */
 export function scriptModeExit(cfg: PaperConfig): ExitOverride {
   return {
-    fallbackAtrSl: cfg.scriptDisasterStopAtr ?? 3, fallbackRR: [0, 0, 0],
-    trailAfterR: 0, trailGiveBackPct: 0, trailAtrMult: 0, floorAtR: 0, floorKeepR: 0,
-    trailSteps: [], trailStall: { minutes: 0, factor: 1 }, earlyStall: undefined, staleBars: 0,
+    fallbackAtrSl: cfg.scriptDisasterStopAtr ?? 3,
+    fallbackRR: [0, 0, 0],
+    trailAfterR: 0,
+    trailGiveBackPct: 0,
+    trailAtrMult: 0,
+    floorAtR: 0,
+    floorKeepR: 0,
+    trailSteps: [],
+    trailStall: { minutes: 0, factor: 1 },
+    earlyStall: undefined,
+    staleBars: 0,
   };
 }
 
@@ -241,17 +298,29 @@ export function scriptModeExit(cfg: PaperConfig): ExitOverride {
  */
 export function scriptModeProtection(cfg: PaperConfig): ExitOverride {
   return {
-    trailAfterR: cfg.trailAfterR, trailGiveBackPct: cfg.trailGiveBackPct, trailAtrMult: cfg.trailAtrMult,
-    floorAtR: cfg.floorAtR, floorKeepR: cfg.floorKeepR, trailSteps: cfg.trailSteps, trailStall: cfg.trailStall,
+    trailAfterR: cfg.trailAfterR,
+    trailGiveBackPct: cfg.trailGiveBackPct,
+    trailAtrMult: cfg.trailAtrMult,
+    floorAtR: cfg.floorAtR,
+    floorKeepR: cfg.floorKeepR,
+    trailSteps: cfg.trailSteps,
+    trailStall: cfg.trailStall,
   };
 }
 
-export function exitConfigFor(cfg: PaperConfig, symbol: string, scannerOverride?: ExitOverride | null, tf?: string): PaperConfig {
+export function exitConfigFor(
+  cfg: PaperConfig,
+  symbol: string,
+  scannerOverride?: ExitOverride | null,
+  tf?: string,
+): PaperConfig {
   const bySymbol = cfg.exitBySymbol?.[symbol];
   // decision 197: the timeframe's own exit rules (e.g. an early profit lock on 15m only) sit between the fleet's and the
   // market's; the scanner's own rules still win
   const byTf = tf ? cfg.exitByTf?.[tf] : undefined;
-  const layers = [byTf, bySymbol, scannerOverride].filter((x): x is ExitOverride => !!x && Object.keys(x).length > 0);
+  const layers = [byTf, bySymbol, scannerOverride].filter(
+    (x): x is ExitOverride => !!x && Object.keys(x).length > 0,
+  );
   return layers.length ? Object.assign({ ...cfg }, ...layers) : cfg;
 }
 
@@ -275,7 +344,13 @@ export const LIQ_STOP_BUFFER = 0.25;
  *
  * So the stop sets the ceiling on leverage. Posting more margin is what buys the room.
  */
-export function leverageForStop(entry: number, sl: number, wanted: number, cfg: PaperConfig, maintenanceMarginPct = cfg.maintenanceMarginPct): number {
+export function leverageForStop(
+  entry: number,
+  sl: number,
+  wanted: number,
+  cfg: PaperConfig,
+  maintenanceMarginPct = cfg.maintenanceMarginPct,
+): number {
   if (!cfg.liquidation) return wanted;
   const stopPct = Math.abs(entry - sl) / entry;
   if (!(stopPct > 0)) return wanted;
@@ -288,72 +363,124 @@ export function leverageForStop(entry: number, sl: number, wanted: number, cfg: 
  *  - `risk` mode: the stop loses riskPerTradePct of equity, capped by maxLeverage.
  *  - `quality` mode: notional = equity × leverage(score); the stop decides the R.
  */
-export function sizeContracts(entry: number, sl: number, s: SizingInputs, openNotional = 0, score?: number): { qty: number; riskAmount: number; leverage: number; marginLeverage: number; reason?: string } {
+export function sizeContracts(
+  entry: number,
+  sl: number,
+  s: SizingInputs,
+  openNotional = 0,
+  score?: number,
+): { qty: number; riskAmount: number; leverage: number; marginLeverage: number; reason?: string } {
   // the exchange's ceiling for this market caps whatever the config allows; its maintenance sets the liquidation distance
   const maxLeverage = Math.min(s.cfg.maxLeverage, s.maxLeverage ?? Infinity);
   const maint = s.maintenanceMarginPct ?? s.cfg.maintenanceMarginPct;
   const margin = s.cfg.sizingMode === 'margin';
-  const wanted = margin ? (s.wantedLeverage ?? s.cfg.marginLeverage?.base ?? 5) : s.cfg.sizingMode === 'quality' ? leverageForScore(score, s.cfg) : maxLeverage;
+  const wanted = margin
+    ? (s.wantedLeverage ?? s.cfg.marginLeverage?.base ?? 5)
+    : s.cfg.sizingMode === 'quality'
+      ? leverageForScore(score, s.cfg)
+      : maxLeverage;
   const marginLeverage = leverageForStop(entry, sl, Math.min(maxLeverage, wanted), s.cfg, maint);
   const rejected = (reason: string) => ({ qty: 0, riskAmount: 0, leverage: 0, marginLeverage, reason });
   const scale = s.sizeScale ?? 1;
   if (!(Number.isFinite(scale) && scale > 0 && scale <= 1)) return rejected('invalid entry size scale');
-  if (![entry, sl, s.equity, s.contractValue, marginLeverage].every(v => Number.isFinite(v) && v > 0) || entry === sl) return rejected('invalid sizing inputs');
-  if (s.cfg.liquidation && 1 / marginLeverage <= maint / 100) return rejected('initial margin must exceed maintenance margin');
+  if (
+    ![entry, sl, s.equity, s.contractValue, marginLeverage].every((v) => Number.isFinite(v) && v > 0) ||
+    entry === sl
+  )
+    return rejected('invalid sizing inputs');
+  if (s.cfg.liquidation && 1 / marginLeverage <= maint / 100)
+    return rejected('initial margin must exceed maintenance margin');
   const long = sl < entry;
   const execution = s.entryExecution ?? {};
-  const entryFill = (price: number, n = 0) => execution.maker ? price : execution.quoted ? impactOnly(price, long ? 'buy' : 'sell', s.cfg, n) : slip(price, long ? 'buy' : 'sell', s.cfg, n);
+  const entryFill = (price: number, n = 0) =>
+    execution.maker
+      ? price
+      : execution.quoted
+        ? impactOnly(price, long ? 'buy' : 'sell', s.cfg, n)
+        : slip(price, long ? 'buy' : 'sell', s.cfg, n);
   const fillEntry = entryFill(entry);
   const fillStop = slip(sl, long ? 'sell' : 'buy', s.cfg);
   const entryFee = feeFor(fillEntry, 1, s.contractValue, s.cfg, execution.maker);
-  const perContractRisk = Math.abs(fillEntry - fillStop) * s.contractValue + entryFee + feeFor(fillStop, 1, s.contractValue, s.cfg);
+  const perContractRisk =
+    Math.abs(fillEntry - fillStop) * s.contractValue + entryFee + feeFor(fillStop, 1, s.contractValue, s.cfg);
   const notional = fillEntry * s.contractValue;
-  const availableMargin = s.availableMargin ?? (s.equity - openNotional / maxLeverage);
+  const availableMargin = s.availableMargin ?? s.equity - openNotional / maxLeverage;
   const maxNotional = s.equity * maxLeverage - openNotional;
   // Entry fees consume wallet cash too. Margin is released pro-rata on partial exits.
-  const maxQty = Math.min(Math.floor(maxNotional / notional), Math.floor(availableMargin / (notional / marginLeverage + entryFee)));
+  const maxQty = Math.min(
+    Math.floor(maxNotional / notional),
+    Math.floor(availableMargin / (notional / marginLeverage + entryFee)),
+  );
   const desired = margin
-    ? Math.floor((s.cfg.marginPerTrade ?? 0) * marginLeverage / notional)
+    ? Math.floor(((s.cfg.marginPerTrade ?? 0) * marginLeverage) / notional)
     : s.cfg.sizingMode === 'quality'
-      ? Math.floor(s.equity * marginLeverage / notional)
-      : Math.floor(s.equity * (s.cfg.riskPerTradePct / 100) / perContractRisk);
+      ? Math.floor((s.equity * marginLeverage) / notional)
+      : Math.floor((s.equity * (s.cfg.riskPerTradePct / 100)) / perContractRisk);
   // Margin funds a position; it does not define the loss budget. Apply the configured equity
   // stop-risk ceiling in every sizing mode, independently of liquidation clearance.
   const stopCapPct = s.cfg.maxStopLossPct ?? 0;
-  const stopCapQty = stopCapPct > 0 ? Math.floor((s.equity * stopCapPct / 100) / perContractRisk) : Infinity;
+  const stopCapQty = stopCapPct > 0 ? Math.floor((s.equity * stopCapPct) / 100 / perContractRisk) : Infinity;
   // Capacity belongs to the actual requested allocation. Scaling an already capacity-limited
   // full-size order rejects affordable pilots and applies the reduction twice.
   const intended = Math.floor(Math.min(desired, stopCapQty) * scale);
   let qty = Math.min(intended, maxQty);
   if (!Number.isFinite(qty) || qty < 1) {
     if (stopCapQty < 1) return rejected(`stop too wide for the ${stopCapPct}% max stop-loss cap`);
-    return rejected(maxQty < 1 ? 'margin or leverage cap exhausted' : 'risk budget too small for one contract');
+    return rejected(
+      maxQty < 1 ? 'margin or leverage cap exhausted' : 'risk budget too small for one contract',
+    );
   }
   // The margin left after the open positions can fund only a fraction of what the strategy asked
   // for. Below `minSizeShare` that fraction is a scrap: it pays the same fees and cannot earn the
   // trade's R in dollars, so it is refused rather than taken (decision 53).
   const minShare = s.cfg.minSizeShare ?? 0;
-  if (minShare > 0 && Number.isFinite(intended) && intended >= 1 && qty < intended * minShare) return rejected(`margin funds only ${Math.round(qty / intended * 100)}% of the intended size (min ${Math.round(minShare * 100)}%)`);
+  if (minShare > 0 && Number.isFinite(intended) && intended >= 1 && qty < intended * minShare)
+    return rejected(
+      `margin funds only ${Math.round((qty / intended) * 100)}% of the intended size (min ${Math.round(minShare * 100)}%)`,
+    );
   // With depth impact the cost of a fill grows with its size, so the per-contract figure above
   // understates the loss of a large order. Price the stop-out exactly as the fills will (entry and
   // exit impact on the order's own notional) and shrink the order until it fits the budget.
   if ((s.cfg.depthUsdPerBp ?? 0) > 0) {
-    const budget = Math.min(s.cfg.sizingMode === 'risk' ? s.equity * (s.cfg.riskPerTradePct / 100) : Infinity, stopCapPct > 0 ? s.equity * stopCapPct / 100 : Infinity) * scale;
+    const budget =
+      Math.min(
+        s.cfg.sizingMode === 'risk' ? s.equity * (s.cfg.riskPerTradePct / 100) : Infinity,
+        stopCapPct > 0 ? (s.equity * stopCapPct) / 100 : Infinity,
+      ) * scale;
     const lossAt = (n: number) => {
       const fe = entryFill(entry, entry * n * s.contractValue);
       const fs = slip(sl, long ? 'sell' : 'buy', s.cfg, sl * n * s.contractValue);
-      return Math.abs(fe - fs) * n * s.contractValue + feeFor(fe, n, s.contractValue, s.cfg, execution.maker) + feeFor(fs, n, s.contractValue, s.cfg);
+      return (
+        Math.abs(fe - fs) * n * s.contractValue +
+        feeFor(fe, n, s.contractValue, s.cfg, execution.maker) +
+        feeFor(fs, n, s.contractValue, s.cfg)
+      );
     };
-    if (Number.isFinite(budget)) for (let i = 0; i < 60 && qty >= 1 && lossAt(qty) > budget; i++) qty = Math.min(qty - 1, Math.floor(qty * budget / lossAt(qty)));
+    if (Number.isFinite(budget))
+      for (let i = 0; i < 60 && qty >= 1 && lossAt(qty) > budget; i++)
+        qty = Math.min(qty - 1, Math.floor((qty * budget) / lossAt(qty)));
     if (qty < 1) return rejected('risk budget too small once depth impact is included');
-    return { qty, riskAmount: lossAt(qty), leverage: qty * notional / s.equity, marginLeverage };
+    return { qty, riskAmount: lossAt(qty), leverage: (qty * notional) / s.equity, marginLeverage };
   }
-  return { qty, riskAmount: qty * perContractRisk, leverage: qty * notional / s.equity, marginLeverage };
+  return { qty, riskAmount: qty * perContractRisk, leverage: (qty * notional) / s.equity, marginLeverage };
 }
 
 /** Simplified isolated liquidation: fixed maintenance on entry notional, no funding or tiering. */
-export function liquidationPrice(side: Side, entry: number, leverage: number, cfg: PaperConfig, maintenanceMarginPct = cfg.maintenanceMarginPct): number | null {
-  if (!cfg.liquidation || !Number.isFinite(entry) || entry <= 0 || !Number.isFinite(leverage) || !(leverage > 0)) return null;
+export function liquidationPrice(
+  side: Side,
+  entry: number,
+  leverage: number,
+  cfg: PaperConfig,
+  maintenanceMarginPct = cfg.maintenanceMarginPct,
+): number | null {
+  if (
+    !cfg.liquidation ||
+    !Number.isFinite(entry) ||
+    entry <= 0 ||
+    !Number.isFinite(leverage) ||
+    !(leverage > 0)
+  )
+    return null;
   const move = 1 / leverage - maintenanceMarginPct / 100;
   if (move <= 0) return entry;
   const price = side === 'long' ? entry * (1 - move) : entry * (1 + move);
@@ -364,14 +491,20 @@ export function liquidationPrice(side: Side, entry: number, leverage: number, cf
 export function splitLegs(qty: number, split: number[], tpCount: number): number[] {
   const n = Math.min(split.length, tpCount);
   if (n <= 0) return [qty];
-  const legs = split.slice(0, n).map(w => Math.floor(qty * w));
+  const legs = split.slice(0, n).map((w) => Math.floor(qty * w));
   const sum = legs.reduce((a, b) => a + b, 0);
   legs[n - 1] += qty - sum;
   return legs;
 }
 
-export function feeFor(price: number, qty: number, contractValue: number, cfg: PaperConfig, maker = false): number {
-  return price * qty * contractValue * commissionRatePct(cfg, maker) / 100;
+export function feeFor(
+  price: number,
+  qty: number,
+  contractValue: number,
+  cfg: PaperConfig,
+  maker = false,
+): number {
+  return (price * qty * contractValue * commissionRatePct(cfg, maker)) / 100;
 }
 
 /**
@@ -396,11 +529,16 @@ export function slippageBpsFor(cfg: PaperConfig, notionalUsd = 0): number {
  */
 export function impactOnly(price: number, side: 'buy' | 'sell', cfg: PaperConfig, notionalUsd = 0): number {
   const depth = cfg.depthUsdPerBp ?? 0;
-  const f = ((cfg.quotedSlippageBps ?? 0) + (depth > 0 && notionalUsd > 0 ? notionalUsd / depth : 0)) / 10_000;
+  const f =
+    ((cfg.quotedSlippageBps ?? 0) + (depth > 0 && notionalUsd > 0 ? notionalUsd / depth : 0)) / 10_000;
   return side === 'buy' ? price * (1 + f) : price * (1 - f);
 }
 
-export function pnlOf(pos: Pick<Position, 'side' | 'entryPrice' | 'contractValue'>, exitPrice: number, qty: number): number {
+export function pnlOf(
+  pos: Pick<Position, 'side' | 'entryPrice' | 'contractValue'>,
+  exitPrice: number,
+  qty: number,
+): number {
   const dir = pos.side === 'long' ? 1 : -1;
   return (exitPrice - pos.entryPrice) * dir * pos.contractValue * qty;
 }
@@ -414,8 +552,23 @@ export function unrealized(pos: Position, mark: number): number {
 }
 
 export interface OpenParams {
-  id: number; scannerId: string; scannerName: string; symbol: string; tf: string; side: Side; qty: number; contractValue: number;
-  entryPrice: number; at: number; sl: number; tp: number[]; riskAmount: number; levelsSource: Position['levelsSource']; signalId: number | null; cfg: PaperConfig; bt: boolean;
+  id: number;
+  scannerId: string;
+  scannerName: string;
+  symbol: string;
+  tf: string;
+  side: Side;
+  qty: number;
+  contractValue: number;
+  entryPrice: number;
+  at: number;
+  sl: number;
+  tp: number[];
+  riskAmount: number;
+  levelsSource: Position['levelsSource'];
+  signalId: number | null;
+  cfg: PaperConfig;
+  bt: boolean;
   leverage?: number;
   marginLeverage?: number;
   maintenanceMarginPct?: number;
@@ -437,8 +590,14 @@ export interface OpenParams {
  */
 export function closingFeeWaived(pos: Position, at: number, reason: string, cfg: PaperConfig): boolean {
   const o = cfg.scalperOffer;
-  const effectiveFrom=offerEffectiveFrom(cfg);
-  if (!o?.enabled || effectiveFrom===undefined || reason === 'liquidation' || o.excluded?.includes(pos.symbol)) return false;
+  const effectiveFrom = offerEffectiveFrom(cfg);
+  if (
+    !o?.enabled ||
+    effectiveFrom === undefined ||
+    reason === 'liquidation' ||
+    o.excluded?.includes(pos.symbol)
+  )
+    return false;
   const opened = pos.openedAt ?? pos.entryAt;
   if (at < opened || opened < effectiveFrom) return false;
   const minutes = o.majors.includes(pos.symbol) ? o.majorsMinutes : o.othersMinutes;
@@ -448,48 +607,142 @@ export function closingFeeWaived(pos: Position, at: number, reason: string, cfg:
 export function openPosition(p: OpenParams): Position {
   const side = p.side === 'long' ? 'buy' : 'sell';
   const notional = p.entryPrice * p.qty * p.contractValue;
-  const fillPrice = p.maker ? p.entryPrice : p.quoted ? impactOnly(p.entryPrice, side, p.cfg, notional) : slip(p.entryPrice, side, p.cfg, notional);
+  const fillPrice = p.maker
+    ? p.entryPrice
+    : p.quoted
+      ? impactOnly(p.entryPrice, side, p.cfg, notional)
+      : slip(p.entryPrice, side, p.cfg, notional);
   const fee = feeFor(fillPrice, p.qty, p.contractValue, p.cfg, p.maker);
   const legs = splitLegs(p.qty, p.cfg.tpSplit, p.tp.length);
   return {
-    id: p.id, status: 'open', scannerId: p.scannerId, scannerName: p.scannerName, symbol: p.symbol, tf: p.tf, side: p.side,
-    qty: p.qty, qtyOpen: p.qty, contractValue: p.contractValue, entryPrice: fillPrice, entryAt: p.at, sl: p.sl, slOriginal: p.sl,
-    tp: p.tp.slice(0, legs.length), tpHit: legs.map(() => false), legs, breakEven: false, realizedPnl: 0, fees: fee, riskAmount: p.riskAmount,
-    levelsSource: p.levelsSource, leverage: p.leverage ?? 0, marginLeverage: p.marginLeverage ?? p.leverage ?? 0, maintenanceMarginPct: p.maintenanceMarginPct, liqPrice: liquidationPrice(p.side, fillPrice, p.marginLeverage ?? p.leverage ?? 0, p.cfg, p.maintenanceMarginPct), exitAt: null, exitPrice: null, exitReason: null, signalId: p.signalId,
-    fills: [{ at: p.at, price: fillPrice, qty: p.qty, reason: 'entry', fee, pnl: 0, liquidity: p.maker ? 'maker' : 'taker', feeWaived: false, feeGross:fee, feeDiscount:0 }], bt: p.bt, features: p.features, mlProb: p.mlProb ?? null, lastPriceBar: p.lastPriceBar, openedAt: p.openedAt ?? p.at,
+    id: p.id,
+    status: 'open',
+    scannerId: p.scannerId,
+    scannerName: p.scannerName,
+    symbol: p.symbol,
+    tf: p.tf,
+    side: p.side,
+    qty: p.qty,
+    qtyOpen: p.qty,
+    contractValue: p.contractValue,
+    entryPrice: fillPrice,
+    entryAt: p.at,
+    sl: p.sl,
+    slOriginal: p.sl,
+    tp: p.tp.slice(0, legs.length),
+    tpHit: legs.map(() => false),
+    legs,
+    breakEven: false,
+    realizedPnl: 0,
+    fees: fee,
+    riskAmount: p.riskAmount,
+    levelsSource: p.levelsSource,
+    leverage: p.leverage ?? 0,
+    marginLeverage: p.marginLeverage ?? p.leverage ?? 0,
+    maintenanceMarginPct: p.maintenanceMarginPct,
+    liqPrice: liquidationPrice(
+      p.side,
+      fillPrice,
+      p.marginLeverage ?? p.leverage ?? 0,
+      p.cfg,
+      p.maintenanceMarginPct,
+    ),
+    exitAt: null,
+    exitPrice: null,
+    exitReason: null,
+    signalId: p.signalId,
+    fills: [
+      {
+        at: p.at,
+        price: fillPrice,
+        qty: p.qty,
+        reason: 'entry',
+        fee,
+        pnl: 0,
+        liquidity: p.maker ? 'maker' : 'taker',
+        feeWaived: false,
+        feeGross: fee,
+        feeDiscount: 0,
+      },
+    ],
+    bt: p.bt,
+    features: p.features,
+    mlProb: p.mlProb ?? null,
+    lastPriceBar: p.lastPriceBar,
+    openedAt: p.openedAt ?? p.at,
   };
 }
 
-export interface FillEvent { position: Position; fill: Fill; closed: boolean }
+export interface FillEvent {
+  position: Position;
+  fill: Fill;
+  closed: boolean;
+}
 
 /** Reduce/close a position at `price`. Mutates and returns the fill. */
-export function fillExit(pos: Position, price: number, qty: number, reason: string, at: number, cfg: PaperConfig, withSlippage: boolean | 'quoted' | 'depth'): Fill {
+export function fillExit(
+  pos: Position,
+  price: number,
+  qty: number,
+  reason: string,
+  at: number,
+  cfg: PaperConfig,
+  withSlippage: boolean | 'quoted' | 'depth',
+): Fill {
   let q = Math.min(qty, pos.qtyOpen);
   // an exchange would have liquidated before any exit could print beyond the liquidation price
-  if (withSlippage!=='depth' && pos.liqPrice !== null && (pos.side === 'long' ? price <= pos.liqPrice : price >= pos.liqPrice)) { price = pos.liqPrice; reason = 'liquidation'; q = pos.qtyOpen; withSlippage = true; }
+  if (
+    withSlippage !== 'depth' &&
+    pos.liqPrice !== null &&
+    (pos.side === 'long' ? price <= pos.liqPrice : price >= pos.liqPrice)
+  ) {
+    price = pos.liqPrice;
+    reason = 'liquidation';
+    q = pos.qtyOpen;
+    withSlippage = true;
+  }
   const exitSide = pos.side === 'long' ? 'sell' : 'buy';
   // 'quoted' means the caller already crossed the real spread, so only depth impact is added
-  let px = withSlippage === 'depth' ? price : withSlippage === 'quoted' ? impactOnly(price, exitSide, cfg, price * q * pos.contractValue)
-    : withSlippage ? slip(price, exitSide, cfg, price * q * pos.contractValue) : price;
+  let px =
+    withSlippage === 'depth'
+      ? price
+      : withSlippage === 'quoted'
+        ? impactOnly(price, exitSide, cfg, price * q * pos.contractValue)
+        : withSlippage
+          ? slip(price, exitSide, cfg, price * q * pos.contractValue)
+          : price;
   const marginLeverage = pos.marginLeverage ?? pos.leverage;
-  const margin = marginLeverage > 0 ? pos.entryPrice * q * pos.contractValue / marginLeverage : Infinity;
-  if (withSlippage!=='depth' && reason === 'liquidation' && marginLeverage > 0) {
+  const margin = marginLeverage > 0 ? (pos.entryPrice * q * pos.contractValue) / marginLeverage : Infinity;
+  if (withSlippage !== 'depth' && reason === 'liquidation' && marginLeverage > 0) {
     const bankruptcy = Math.max(0, pos.entryPrice * (1 + (pos.side === 'long' ? -1 : 1) / marginLeverage));
     px = pos.side === 'long' ? Math.max(px, bankruptcy) : Math.min(px, bankruptcy);
   }
   // take-profit legs rest as limit orders → maker fee; everything else crosses the spread → taker fee
   const pnl = pnlOf(pos, px, q);
-  const feeGross=feeFor(px,q,pos.contractValue,cfg,/^tp[123]$/.test(reason)&&!withSlippage);
-  const feeWaived=closingFeeWaived(pos,at,reason,cfg);
+  const feeGross = feeFor(px, q, pos.contractValue, cfg, /^tp[123]$/.test(reason) && !withSlippage);
+  const feeWaived = closingFeeWaived(pos, at, reason, cfg);
   const quotedFee = feeWaived ? 0 : feeGross;
   const fee = reason === 'liquidation' ? Math.min(quotedFee, Math.max(0, margin + pnl)) : quotedFee;
   pos.qtyOpen -= q;
   pos.realizedPnl += pnl;
   pos.fees += fee;
-  const fill: Fill = { at, price: px, qty: q, reason, fee, pnl, liquidity: /^tp[123]$/.test(reason) && !withSlippage ? 'maker' : 'taker', feeWaived, feeGross, feeDiscount:feeWaived?feeGross:0 };
+  const fill: Fill = {
+    at,
+    price: px,
+    qty: q,
+    reason,
+    fee,
+    pnl,
+    liquidity: /^tp[123]$/.test(reason) && !withSlippage ? 'maker' : 'taker',
+    feeWaived,
+    feeGross,
+    feeDiscount: feeWaived ? feeGross : 0,
+  };
   pos.fills.push(fill);
   if (pos.qtyOpen <= 0) {
-    pos.status = 'closed'; pos.exitAt = at; pos.exitPrice = px;
+    pos.status = 'closed';
+    pos.exitAt = at;
+    pos.exitPrice = px;
     pos.exitReason = reason;
   }
   return fill;
@@ -530,11 +783,18 @@ export function modelTrail(pos: Position, bar: { close: number }, m: TrailModel)
     const stop = pos.sl ?? pos.slOriginal;
     if (stop === null) return;
     const dist = long ? bar.close - stop : stop - bar.close;
-    if (!st.adjusting && dist > s.atrMult * s.atr) { st.adjusting = 1; st.counter = 0; st.start = stop; st.offset = s.sigAmp * s.atr; }
+    if (!st.adjusting && dist > s.atrMult * s.atr) {
+      st.adjusting = 1;
+      st.counter = 0;
+      st.start = stop;
+      st.offset = s.sigAmp * s.atr;
+    }
     if (st.adjusting) {
       st.counter = (st.counter ?? 0) + 1;
       const t = Math.min(1, Math.max(0, st.counter / s.sigLength));
-      const x = -6 + 12 * t, sMin = 1 / (1 + Math.exp(6)), sMax = 1 / (1 + Math.exp(-6));
+      const x = -6 + 12 * t,
+        sMin = 1 / (1 + Math.exp(6)),
+        sMax = 1 / (1 + Math.exp(-6));
       const sig = (1 / (1 + Math.exp(-x)) - sMin) / (sMax - sMin);
       const candidate = long ? st.start + st.offset * sig : st.start - st.offset * sig;
       const newDist = long ? bar.close - candidate : candidate - bar.close;
@@ -550,13 +810,23 @@ export function stopMarketReference(side: Side, stop: number, open?: number): nu
   return side === 'long' ? Math.min(stop, open) : Math.max(stop, open);
 }
 
-export function applyBar(pos: Position, bar: PriceBar, cfg: PaperConfig, atrNow?: number, model?: TrailModel | null): Fill[] {
+export function applyBar(
+  pos: Position,
+  bar: PriceBar,
+  cfg: PaperConfig,
+  atrNow?: number,
+  model?: TrailModel | null,
+): Fill[] {
   if (pos.status !== 'open') return [];
   const fills: Fill[] = [];
   const long = pos.side === 'long';
   const at = bar.time;
   // 0. liquidation (worst case first)
-  if (pos.liqPrice !== null && (long ? bar.low <= pos.liqPrice : bar.high >= pos.liqPrice) && (pos.sl === null || (long ? pos.liqPrice >= pos.sl : pos.liqPrice <= pos.sl))) {
+  if (
+    pos.liqPrice !== null &&
+    (long ? bar.low <= pos.liqPrice : bar.high >= pos.liqPrice) &&
+    (pos.sl === null || (long ? pos.liqPrice >= pos.sl : pos.liqPrice <= pos.sl))
+  ) {
     fills.push(fillExit(pos, pos.liqPrice, pos.qtyOpen, 'liquidation', at, cfg, true));
     return fills;
   }
@@ -567,11 +837,17 @@ export function applyBar(pos: Position, bar: PriceBar, cfg: PaperConfig, atrNow?
   const stopHit = stopLevel !== null && (long ? bar.low <= stopLevel : bar.high >= stopLevel);
   // The open is known to precede the extremes. A stop already reached there wins
   // even in target-first research; only intrabar ordering is ambiguous.
-  const stoppedAtOpen = stopLevel !== null && bar.open !== undefined && Number.isFinite(bar.open) && bar.open > 0
-    && (long ? bar.open <= stopLevel : bar.open >= stopLevel);
+  const stoppedAtOpen =
+    stopLevel !== null &&
+    bar.open !== undefined &&
+    Number.isFinite(bar.open) &&
+    bar.open > 0 &&
+    (long ? bar.open <= stopLevel : bar.open >= stopLevel);
   if (stopHit && stopLevel !== null && (stoppedAtOpen || (cfg.barOrder ?? 'stop-first') === 'stop-first')) {
     const reason = stopReason(pos);
-    fills.push(fillExit(pos, stopMarketReference(pos.side, stopLevel, bar.open), pos.qtyOpen, reason, at, cfg, true));
+    fills.push(
+      fillExit(pos, stopMarketReference(pos.side, stopLevel, bar.open), pos.qtyOpen, reason, at, cfg, true),
+    );
     return fills;
   }
   // 2. take-profits in order
@@ -584,12 +860,20 @@ export function applyBar(pos: Position, bar: PriceBar, cfg: PaperConfig, atrNow?
     const q = isLast ? pos.qtyOpen : Math.min(pos.legs[i], pos.qtyOpen);
     fills.push(fillExit(pos, pos.tp[i], q, `tp${i + 1}`, at, cfg, false));
     if (pos.qtyOpen <= 0) return fills;
-    if (i === 0 && cfg.breakEvenAfterTp1 && !pos.breakEven) { pos.sl = pos.entryPrice; pos.breakEven = true; }
+    if (i === 0 && cfg.breakEvenAfterTp1 && !pos.breakEven) {
+      pos.sl = pos.entryPrice;
+      pos.breakEven = true;
+    }
   }
   // The optimistic reading takes the stop only after the targets this bar reached — and against the
   // stop as those targets left it, since a filled TP1 may have moved it to break even.
-  if (stopHit && pos.status === 'open' && (cfg.barOrder ?? 'stop-first') === 'target-first' && pos.sl !== null
-      && (long ? bar.low <= pos.sl : bar.high >= pos.sl)) {
+  if (
+    stopHit &&
+    pos.status === 'open' &&
+    (cfg.barOrder ?? 'stop-first') === 'target-first' &&
+    pos.sl !== null &&
+    (long ? bar.low <= pos.sl : bar.high >= pos.sl)
+  ) {
     fills.push(fillExit(pos, pos.sl, pos.qtyOpen, stopReason(pos), at, cfg, true));
     return fills;
   }
@@ -606,8 +890,11 @@ export function applyBar(pos: Position, bar: PriceBar, cfg: PaperConfig, atrNow?
 // Decimal exchange prices can produce 0.4999999999999946 at a mathematical +0.5R.
 // Compare only within one ten-billionth of an R; do not round the peak or stop price.
 function reachedProfitR(peakR: number, thresholdR: number): boolean {
-  return Number.isFinite(peakR) && Number.isFinite(thresholdR)
-    && (peakR >= thresholdR || thresholdR - peakR <= 1e-10);
+  return (
+    Number.isFinite(peakR) &&
+    Number.isFinite(thresholdR) &&
+    (peakR >= thresholdR || thresholdR - peakR <= 1e-10)
+  );
 }
 
 /**
@@ -632,7 +919,9 @@ export function giveBackPct(peakR: number, cfg: PaperConfig, minutesSincePeak = 
  * `be` when it sat at the entry, `sl` when the trade paid its risk. The label a reader sees on a
  * closed trade should say which of the three happened.
  */
-export function stopReason(pos: Pick<Position, 'side' | 'entryPrice' | 'sl' | 'breakEven'>): 'sl' | 'be' | 'trail' {
+export function stopReason(
+  pos: Pick<Position, 'side' | 'entryPrice' | 'sl' | 'breakEven'>,
+): 'sl' | 'be' | 'trail' {
   if (pos.sl === null) return 'sl';
   const gain = pos.side === 'long' ? pos.sl - pos.entryPrice : pos.entryPrice - pos.sl;
   const tol = Math.abs(pos.entryPrice) * 1e-6;
@@ -642,7 +931,13 @@ export function stopReason(pos: Pick<Position, 'side' | 'entryPrice' | 'sl' | 'b
 }
 
 /** Advance profit protection from the eligible peak; never loosen the stop. */
-export function trailStop(pos: Position, favourable: number, cfg: PaperConfig, atrNow?: number, at?: number): void {
+export function trailStop(
+  pos: Position,
+  favourable: number,
+  cfg: PaperConfig,
+  atrNow?: number,
+  at?: number,
+): void {
   if (pos.status !== 'open') return;
   const base = pos.slOriginal ?? pos.sl;
   if (base === null) return;
@@ -651,11 +946,25 @@ export function trailStop(pos: Position, favourable: number, cfg: PaperConfig, a
   const long = pos.side === 'long';
   const dir = long ? 1 : -1;
   const r = ((favourable - pos.entryPrice) * dir) / risk;
-  if (r > (pos.peakR ?? 0)) { pos.peakR = r; if (at) pos.peakAt = at; }
+  if (r > (pos.peakR ?? 0)) {
+    pos.peakR = r;
+    if (at) pos.peakAt = at;
+  }
   // decision 160: a trail switched on mid-trade starts from here, never from a peak price has already left
-  if (!((cfg.trailAfterR ?? 0) > 0 || (cfg.floorAtR ?? 0) > 0)) { pos.trailOff = true; return; }
-  if (pos.trailOff) { pos.trailOff = false; pos.trailArmedAt = at ?? 0; pos.trailPeakR = r; pos.trailPeakAt = at; }
-  if (pos.trailArmedAt !== undefined && r > (pos.trailPeakR ?? -Infinity)) { pos.trailPeakR = r; if (at) pos.trailPeakAt = at; }
+  if (!((cfg.trailAfterR ?? 0) > 0 || (cfg.floorAtR ?? 0) > 0)) {
+    pos.trailOff = true;
+    return;
+  }
+  if (pos.trailOff) {
+    pos.trailOff = false;
+    pos.trailArmedAt = at ?? 0;
+    pos.trailPeakR = r;
+    pos.trailPeakAt = at;
+  }
+  if (pos.trailArmedAt !== undefined && r > (pos.trailPeakR ?? -Infinity)) {
+    pos.trailPeakR = r;
+    if (at) pos.trailPeakAt = at;
+  }
   const late = pos.trailArmedAt !== undefined;
   const peak = (late ? pos.trailPeakR : pos.peakR) ?? 0;
   const peakAt = late ? pos.trailPeakAt : pos.peakAt;
@@ -675,7 +984,10 @@ export function trailStop(pos: Position, favourable: number, cfg: PaperConfig, a
       keptR = Math.max(keptR, peak - (atrMult * atrNow) / risk);
     } else {
       const give = giveBackPct(peak, cfg, stalledMin);
-      keptR = Math.max(keptR, give > 0 ? peak * (1 - give / 100) : peak - (cfg.trailDistanceR > 0 ? cfg.trailDistanceR : 1));
+      keptR = Math.max(
+        keptR,
+        give > 0 ? peak * (1 - give / 100) : peak - (cfg.trailDistanceR > 0 ? cfg.trailDistanceR : 1),
+      );
     }
   }
   if (!Number.isFinite(keptR)) return;
@@ -711,19 +1023,34 @@ export function trendSide(closes: number[], len: number): 1 | -1 {
  * 15m signal see where its own 1h candle ends up, which is a look into the future and would make any
  * measurement of this filter worthless.
  */
-export function higherTrend(bars: Array<{ time: number; close: number }>, tfMs: number, htfMs: number, len: number): Array<1 | -1 | undefined> {
+export function higherTrend(
+  bars: Array<{ time: number; close: number }>,
+  tfMs: number,
+  htfMs: number,
+  len: number,
+): Array<1 | -1 | undefined> {
   const k = 2 / (len + 1);
   const out: Array<1 | -1 | undefined> = [];
-  let ema: number | null = null, n = 0, bucket = -1, lastClose = 0, closedEma: number | null = null, closedN = 0;
+  let ema: number | null = null,
+    n = 0,
+    bucket = -1,
+    lastClose = 0,
+    closedEma: number | null = null,
+    closedN = 0;
   for (const b of bars) {
     const slot = Math.floor(b.time / htfMs);
     if (slot !== bucket) {
       // the previous bucket is now complete: it becomes the trend every bar in this bucket sees
-      if (bucket >= 0) { ema = ema === null ? lastClose : lastClose * k + ema * (1 - k); n++; closedEma = ema; closedN = n; }
+      if (bucket >= 0) {
+        ema = ema === null ? lastClose : lastClose * k + ema * (1 - k);
+        n++;
+        closedEma = ema;
+        closedN = n;
+      }
       bucket = slot;
     }
     lastClose = b.close;
-    out.push(closedEma === null || closedN < Math.min(len, 20) ? undefined : (b.close >= closedEma ? 1 : -1));
+    out.push(closedEma === null || closedN < Math.min(len, 20) ? undefined : b.close >= closedEma ? 1 : -1);
   }
   void tfMs;
   return out;
@@ -740,7 +1067,7 @@ export function trendPerBar(bars: Array<{ close: number }>, len: number): Array<
   let ema = bars[0]?.close ?? 0;
   return bars.map((b, i) => {
     ema = i ? b.close * k + ema * (1 - k) : b.close;
-    return i < len ? undefined : (b.close >= ema ? 1 : -1);
+    return i < len ? undefined : b.close >= ema ? 1 : -1;
   });
 }
 
@@ -750,11 +1077,17 @@ export function trendPerBar(bars: Array<{ close: number }>, len: number): Array<
  * `follow` is for scanners that trade continuation; `fade` for the ones designed to buy dips, where
  * agreeing with the trend is the wrong test. An unknown trend (not enough history) never blocks.
  */
-export function trendGateReason(side: 'long' | 'short', trend: 1 | -1 | undefined, mode: TrendGateMode): string | null {
+export function trendGateReason(
+  side: 'long' | 'short',
+  trend: 1 | -1 | undefined,
+  mode: TrendGateMode,
+): string | null {
   if (mode === 'off' || trend === undefined) return null;
   const withTrend = (side === 'long' && trend === 1) || (side === 'short' && trend === -1);
-  if (mode === 'follow' && !withTrend) return `against the trend (${side} while the trend is ${trend === 1 ? 'up' : 'down'})`;
-  if (mode === 'fade' && withTrend) return `with the trend, and this scanner fades it (${side} while the trend is ${trend === 1 ? 'up' : 'down'})`;
+  if (mode === 'follow' && !withTrend)
+    return `against the trend (${side} while the trend is ${trend === 1 ? 'up' : 'down'})`;
+  if (mode === 'fade' && withTrend)
+    return `with the trend, and this scanner fades it (${side} while the trend is ${trend === 1 ? 'up' : 'down'})`;
   return null;
 }
 
@@ -762,7 +1095,13 @@ export function trendGateReason(side: 'long' | 'short', trend: 1 | -1 | undefine
  * Close a profitable trade that has turned: once its peak reached `minR`, a trend flip against the
  * position ends it at market. Nothing happens to trades that are still running, or not yet ahead.
  */
-export function trendExit(pos: Position, trend: 1 | -1 | undefined, price: number, at: number, cfg: PaperConfig): Fill | null {
+export function trendExit(
+  pos: Position,
+  trend: 1 | -1 | undefined,
+  price: number,
+  at: number,
+  cfg: PaperConfig,
+): Fill | null {
   const t = cfg.trendExit;
   if (!t?.enabled || pos.status !== 'open' || trend === undefined || !(price > 0)) return null;
   if ((pos.peakR ?? 0) < t.minR) return null;
@@ -784,7 +1123,7 @@ export function earlyStallExit(pos: Position, price: number, at: number, cfg: Pa
   if (!s || !(s.minutes > 0) || pos.status !== 'open' || !(price > 0)) return null;
   const peak = pos.peakR ?? 0;
   if (!(peak >= s.minR && peak < s.maxR)) return null;
-  if (pos.peakAt === undefined || at - pos.peakAt < s.minutes * 60_000) return null;   // peakAt can legitimately be 0
+  if (pos.peakAt === undefined || at - pos.peakAt < s.minutes * 60_000) return null; // peakAt can legitimately be 0
   return fillExit(pos, price, pos.qtyOpen, 'stalled', at, cfg, true);
 }
 
@@ -793,14 +1132,21 @@ export function earlyCutExit(pos: Position, price: number, at: number, cfg: Pape
   const c = cfg.earlyCut;
   if (!c || !(c.minutes > 0) || pos.status !== 'open' || !(price > 0) || !(pos.riskAmount > 0)) return null;
   if (at - pos.entryAt > c.minutes * 60_000) return null;
-  const base = pos.slOriginal ?? pos.sl; if (base === null) return null;
-  const risk = Math.abs(pos.entryPrice - base); if (!(risk > 0)) return null;
+  const base = pos.slOriginal ?? pos.sl;
+  if (base === null) return null;
+  const risk = Math.abs(pos.entryPrice - base);
+  if (!(risk > 0)) return null;
   const r = ((price - pos.entryPrice) * (pos.side === 'long' ? 1 : -1)) / risk;
   if (r > c.r) return null;
   return fillExit(pos, price, pos.qtyOpen, 'cut', at, cfg, true);
 }
 
-export function staleExit(pos: Position, bar: { time: number; close: number }, cfg: PaperConfig, tfMs: number): Fill | null {
+export function staleExit(
+  pos: Position,
+  bar: { time: number; close: number },
+  cfg: PaperConfig,
+  tfMs: number,
+): Fill | null {
   const bars = cfg.staleBars ?? 0;
   if (!(bars > 0) || pos.status !== 'open' || !(tfMs > 0)) return null;
   if ((bar.time - pos.entryAt) / tfMs < bars) return null;
@@ -808,7 +1154,14 @@ export function staleExit(pos: Position, bar: { time: number; close: number }, c
   return fillExit(pos, bar.close, pos.qtyOpen, 'stale', bar.time, cfg, true);
 }
 
-export interface PriceBar { time: number; open?: number; high: number; low: number; close: number; volume?: number }
+export interface PriceBar {
+  time: number;
+  open?: number;
+  high: number;
+  low: number;
+  close: number;
+  volume?: number;
+}
 
 /** A limit resting before this minute must cross its entry before its adverse stop.
  * A favourable extreme has no such ordering guarantee. Charge only the stop here;
@@ -825,13 +1178,21 @@ export function restingEntryStop(pos: Position, bar: PriceBar, cfg: PaperConfig,
  * OHLC extremes are cumulative; replaying an old low after TP1 must not hit the new BE stop.
  * In an entry minute without a baseline, only the current close is known to be post-entry.
  */
-export function applyLiveBar(pos: Position, bar: PriceBar, cfg: PaperConfig, observedAt: number, atrNow?: number): Fill[] {
+export function applyLiveBar(
+  pos: Position,
+  bar: PriceBar,
+  cfg: PaperConfig,
+  observedAt: number,
+  atrNow?: number,
+): Fill[] {
   const previous = pos.lastPriceBar;
   if (pos.status !== 'open' || observedAt < pos.entryAt || bar.time + 60_000 <= pos.entryAt) return [];
   if (previous && bar.time < previous.time) return [];
   const sameBar = previous?.time === bar.time;
-  if (sameBar && previous.high === bar.high && previous.low === bar.low && previous.close === bar.close) return [];
-  let high = bar.high, low = bar.low;
+  if (sameBar && previous.high === bar.high && previous.low === bar.low && previous.close === bar.close)
+    return [];
+  let high = bar.high,
+    low = bar.low;
   if (sameBar) {
     high = bar.high > previous.high ? Math.max(bar.high, bar.close) : bar.close;
     low = bar.low < previous.low ? Math.min(bar.low, bar.close) : bar.close;
@@ -858,7 +1219,11 @@ export function reversalAllowed(pos: Position, mark: number, cfg: PaperConfig): 
   return min <= 0 || openR(pos, mark) >= min;
 }
 
-export interface TapePrint { time: number; price: number; qty?: number }
+export interface TapePrint {
+  time: number;
+  price: number;
+  qty?: number;
+}
 
 /**
  * Apply one tape print (phase 2). Liquidation is checked against `markPrice` when known (Delta
@@ -867,7 +1232,13 @@ export interface TapePrint { time: number; price: number; qty?: number }
  * level: with `limitFill: 'through'` only once a print goes beyond the level, with `'touch'` on
  * a print at the level. Prints before the entry are ignored.
  */
-export function applyTrade(pos: Position, t: TapePrint, cfg: PaperConfig, markPrice?: number, atrNow?: number): Fill[] {
+export function applyTrade(
+  pos: Position,
+  t: TapePrint,
+  cfg: PaperConfig,
+  markPrice?: number,
+  atrNow?: number,
+): Fill[] {
   if (pos.status !== 'open' || t.time < pos.entryAt || !(t.price > 0)) return [];
   const fills: Fill[] = [];
   const long = pos.side === 'long';
@@ -889,14 +1260,23 @@ export function applyTrade(pos: Position, t: TapePrint, cfg: PaperConfig, markPr
   const through = (cfg.limitFill ?? 'through') === 'through';
   for (let i = 0; i < pos.tp.length; i++) {
     if (pos.tpHit[i] || pos.legs[i] <= 0) continue;
-    const hit = through ? (long ? t.price > pos.tp[i] : t.price < pos.tp[i]) : (long ? t.price >= pos.tp[i] : t.price <= pos.tp[i]);
+    const hit = through
+      ? long
+        ? t.price > pos.tp[i]
+        : t.price < pos.tp[i]
+      : long
+        ? t.price >= pos.tp[i]
+        : t.price <= pos.tp[i];
     if (!hit) break;
     pos.tpHit[i] = true;
     const isLast = i === pos.tp.length - 1;
     const q = isLast ? pos.qtyOpen : Math.min(pos.legs[i], pos.qtyOpen);
     fills.push(fillExit(pos, pos.tp[i], q, `tp${i + 1}`, at, cfg, false));
     if (pos.qtyOpen <= 0) return fills;
-    if (i === 0 && cfg.breakEvenAfterTp1 && !pos.breakEven) { pos.sl = pos.entryPrice; pos.breakEven = true; }
+    if (i === 0 && cfg.breakEvenAfterTp1 && !pos.breakEven) {
+      pos.sl = pos.entryPrice;
+      pos.breakEven = true;
+    }
   }
   // 3. trail and profit floor LAST, as on bars: this print was judged against the stop as it stood,
   // and a stop it raises applies from the next print. Without this, tape mode silently ran without
@@ -909,7 +1289,8 @@ export function applyTrade(pos: Position, t: TapePrint, cfg: PaperConfig, markPr
 export function applyMark(pos: Position, markPrice: number, at: number, cfg: PaperConfig): Fill[] {
   if (pos.status !== 'open' || pos.liqPrice === null || !(markPrice > 0) || at < pos.entryAt) return [];
   const long = pos.side === 'long';
-  if (long ? markPrice <= pos.liqPrice : markPrice >= pos.liqPrice) return [fillExit(pos, pos.liqPrice, pos.qtyOpen, 'liquidation', at, cfg, true)];
+  if (long ? markPrice <= pos.liqPrice : markPrice >= pos.liqPrice)
+    return [fillExit(pos, pos.liqPrice, pos.qtyOpen, 'liquidation', at, cfg, true)];
   return [];
 }
 
@@ -919,9 +1300,17 @@ export function applyMark(pos: Position, markPrice: number, at: number, cfg: Pap
  * fill with reason `funding`; the amount flows through realizedPnl (fees untouched).
  */
 export function applyFunding(pos: Position, ratePct: number, markPrice: number, at: number): Fill | null {
-  if (pos.status !== 'open' || pos.qtyOpen <= 0 || !Number.isFinite(ratePct) || ratePct === 0 || !(markPrice > 0) || at < (pos.openedAt ?? pos.entryAt)) return null;
+  if (
+    pos.status !== 'open' ||
+    pos.qtyOpen <= 0 ||
+    !Number.isFinite(ratePct) ||
+    ratePct === 0 ||
+    !(markPrice > 0) ||
+    at < (pos.openedAt ?? pos.entryAt)
+  )
+    return null;
   // The persisted fills are the settlement ledger: a replay/restart cannot charge a slot twice.
-  if (pos.fills.some(f => f.reason === 'funding' && f.at === at)) return null;
+  if (pos.fills.some((f) => f.reason === 'funding' && f.at === at)) return null;
   const notional = pos.qtyOpen * pos.contractValue * markPrice;
   const pnl = -(ratePct / 100) * notional * (pos.side === 'long' ? 1 : -1);
   pos.realizedPnl += pnl;
@@ -931,26 +1320,60 @@ export function applyFunding(pos: Position, ratePct: number, markPrice: number, 
 }
 
 /** Reconcile a known settlement against exposure AT that time, including later-closed positions. */
-export function applyFundingSettlement(pos: Position, ratePct: number, markPrice: number, at: number): Fill | null {
-  if (!Number.isFinite(ratePct) || !Number.isFinite(markPrice) || markPrice <= 0 || !Number.isFinite(at)
-      || at < (pos.openedAt ?? pos.entryAt) || (pos.exitAt !== null && pos.exitAt !== undefined && at >= pos.exitAt)
-      || pos.fills.some(f => f.reason === 'funding' && f.at === at)) return null;
-  const exited = pos.fills.filter(f => f.at <= at && f.reason !== 'entry' && f.reason !== 'funding').reduce((n,f)=>n+f.qty,0);
-  const entered=pos.basket?pos.fills.filter(f=>f.reason==='entry'&&f.at<=at).reduce((n,f)=>n+f.qty,0):pos.qty;
-  const qty = Math.max(0,entered-exited);
-  if (!(qty>0)) return null;
-  const pnl=-(ratePct/100)*qty*pos.contractValue*markPrice*(pos.side==='long'?1:-1);
-  const fill: Fill={at,price:markPrice,qty:0,reason:'funding',fee:0,pnl};
-  pos.realizedPnl+=pnl;pos.fills.push(fill);return fill;
+export function applyFundingSettlement(
+  pos: Position,
+  ratePct: number,
+  markPrice: number,
+  at: number,
+): Fill | null {
+  if (
+    !Number.isFinite(ratePct) ||
+    !Number.isFinite(markPrice) ||
+    markPrice <= 0 ||
+    !Number.isFinite(at) ||
+    at < (pos.openedAt ?? pos.entryAt) ||
+    (pos.exitAt !== null && pos.exitAt !== undefined && at >= pos.exitAt) ||
+    pos.fills.some((f) => f.reason === 'funding' && f.at === at)
+  )
+    return null;
+  const exited = pos.fills
+    .filter((f) => f.at <= at && f.reason !== 'entry' && f.reason !== 'funding')
+    .reduce((n, f) => n + f.qty, 0);
+  const entered = pos.basket
+    ? pos.fills.filter((f) => f.reason === 'entry' && f.at <= at).reduce((n, f) => n + f.qty, 0)
+    : pos.qty;
+  const qty = Math.max(0, entered - exited);
+  if (!(qty > 0)) return null;
+  const pnl = -(ratePct / 100) * qty * pos.contractValue * markPrice * (pos.side === 'long' ? 1 : -1);
+  const fill: Fill = { at, price: markPrice, qty: 0, reason: 'funding', fee: 0, pnl };
+  pos.realizedPnl += pnl;
+  pos.fills.push(fill);
+  return fill;
 }
 
 /** Script-emitted exit event applied according to the scanner's exit mode. */
-export function applyScriptExit(pos: Position, exitType: ExitType, price: number | undefined, at: number, cfg: PaperConfig, mode: ExitMode, fallbackPrice: number, execution?: { marketPrice: number; quoted: boolean }): Fill[] {
+export function applyScriptExit(
+  pos: Position,
+  exitType: ExitType,
+  price: number | undefined,
+  at: number,
+  cfg: PaperConfig,
+  mode: ExitMode,
+  fallbackPrice: number,
+  execution?: { marketPrice: number; quoted: boolean },
+): Fill[] {
   if (pos.status !== 'open' || mode === 'levels') return [];
   if (exitType === 'stop_update') {
     // An amendment is not a fill. Replay applies it after this bar's management;
     // the live engine uses its durable acknowledgement clock instead.
-    if (price && price > 0 && Number.isFinite(price) && Number.isFinite(at) && at >= pos.entryAt && (pos.sl === null || (pos.side === 'long' ? price > pos.sl : price < pos.sl))) {
+    if (
+      price &&
+      price > 0 &&
+      Number.isFinite(price) &&
+      Number.isFinite(at) &&
+      at >= pos.entryAt &&
+      (pos.sl === null || (pos.side === 'long' ? price > pos.sl : price < pos.sl))
+    ) {
       pos.sl = price;
       if (pos.side === 'long' ? price >= pos.entryPrice : price <= pos.entryPrice) pos.breakEven = true;
     }
@@ -969,13 +1392,37 @@ export function applyScriptExit(pos: Position, exitType: ExitType, price: number
       if (pos.legs[k] <= 0) continue;
       const isLast = k === pos.tp.length - 1;
       const q = isLast ? pos.qtyOpen : Math.min(pos.legs[k], pos.qtyOpen);
-      fills.push(fillExit(pos, execution ? execution.marketPrice : k === i ? px : pos.tp[k], q, `tp${k + 1}`, at, cfg, execution ? execution.quoted ? 'quoted' : true : false));
-      if (k === 0 && cfg.breakEvenAfterTp1 && !pos.breakEven && pos.status === 'open') { pos.sl = pos.entryPrice; pos.breakEven = true; }
+      fills.push(
+        fillExit(
+          pos,
+          execution ? execution.marketPrice : k === i ? px : pos.tp[k],
+          q,
+          `tp${k + 1}`,
+          at,
+          cfg,
+          execution ? (execution.quoted ? 'quoted' : true) : false,
+        ),
+      );
+      if (k === 0 && cfg.breakEvenAfterTp1 && !pos.breakEven && pos.status === 'open') {
+        pos.sl = pos.entryPrice;
+        pos.breakEven = true;
+      }
     }
     return fills;
   }
-  const reason = exitType === 'sl' ? 'sl' : exitType === 'be' ? 'be' : exitType === 'flip' ? 'script_flip' : 'script_exit';
-  return [fillExit(pos, execution?.marketPrice ?? px, pos.qtyOpen, reason, at, cfg, execution?.quoted ? 'quoted' : true)];
+  const reason =
+    exitType === 'sl' ? 'sl' : exitType === 'be' ? 'be' : exitType === 'flip' ? 'script_flip' : 'script_exit';
+  return [
+    fillExit(
+      pos,
+      execution?.marketPrice ?? px,
+      pos.qtyOpen,
+      reason,
+      at,
+      cfg,
+      execution?.quoted ? 'quoted' : true,
+    ),
+  ];
 }
 
 export function rMultiple(pos: Position): number | null {
@@ -986,27 +1433,69 @@ export function rMultiple(pos: Position): number | null {
 // ---------- statistics ----------
 
 export interface TradeStats {
-  trades: number; wins: number; losses: number; winRatePct: number; pnl: number; fees: number; avgR: number | null;
-  profitFactor: number | null; maxDrawdownPct: number; grossProfit: number; grossLoss: number; avgWin: number; avgLoss: number; expectancy: number | null;
+  trades: number;
+  wins: number;
+  losses: number;
+  winRatePct: number;
+  pnl: number;
+  fees: number;
+  avgR: number | null;
+  profitFactor: number | null;
+  maxDrawdownPct: number;
+  grossProfit: number;
+  grossLoss: number;
+  avgWin: number;
+  avgLoss: number;
+  expectancy: number | null;
 }
 
 export function computeStats(closed: Position[], initialEquity: number): TradeStats {
   const sorted = [...closed].sort((a, b) => (a.exitAt ?? 0) - (b.exitAt ?? 0));
-  let wins = 0, losses = 0, gp = 0, gl = 0, fees = 0, rSum = 0, rN = 0;
-  let eq = initialEquity, peak = initialEquity, maxDd = 0;
+  let wins = 0,
+    losses = 0,
+    gp = 0,
+    gl = 0,
+    fees = 0,
+    rSum = 0,
+    rN = 0;
+  let eq = initialEquity,
+    peak = initialEquity,
+    maxDd = 0;
   for (const p of sorted) {
     const net = p.realizedPnl - p.fees;
     fees += p.fees;
-    if (net > 0) { wins++; gp += net; } else { losses++; gl += -net; }
-    const r = rMultiple(p); if (r !== null) { rSum += r; rN++; }
-    eq += net; if (eq > peak) peak = eq;
-    const dd = peak > 0 ? (peak - eq) / peak * 100 : 0; if (dd > maxDd) maxDd = dd;
+    if (net > 0) {
+      wins++;
+      gp += net;
+    } else {
+      losses++;
+      gl += -net;
+    }
+    const r = rMultiple(p);
+    if (r !== null) {
+      rSum += r;
+      rN++;
+    }
+    eq += net;
+    if (eq > peak) peak = eq;
+    const dd = peak > 0 ? ((peak - eq) / peak) * 100 : 0;
+    if (dd > maxDd) maxDd = dd;
   }
   const n = sorted.length;
   return {
-    trades: n, wins, losses, winRatePct: n ? wins / n * 100 : 0, pnl: gp - gl, fees, avgR: rN ? rSum / rN : null,
-    profitFactor: gl > 0 ? gp / gl : (gp > 0 ? Infinity : null), maxDrawdownPct: maxDd, grossProfit: gp, grossLoss: gl,
-    avgWin: wins ? gp / wins : 0, avgLoss: losses ? gl / losses : 0,
+    trades: n,
+    wins,
+    losses,
+    winRatePct: n ? (wins / n) * 100 : 0,
+    pnl: gp - gl,
+    fees,
+    avgR: rN ? rSum / rN : null,
+    profitFactor: gl > 0 ? gp / gl : gp > 0 ? Infinity : null,
+    maxDrawdownPct: maxDd,
+    grossProfit: gp,
+    grossLoss: gl,
+    avgWin: wins ? gp / wins : 0,
+    avgLoss: losses ? gl / losses : 0,
     expectancy: rN ? rSum / rN : null,
   };
 }

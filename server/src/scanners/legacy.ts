@@ -10,8 +10,13 @@ import { SCRIPTS_DIR } from '../config.ts';
 let cached: Set<string> | null = null;
 export function readingLegacy(): Set<string> {
   if (!cached) {
-    try { cached = new Set(JSON.parse(fs.readFileSync(path.join(SCRIPTS_DIR, 'condition-titles-legacy.json'), 'utf8')).ids ?? []); }
-    catch { cached = new Set(); }
+    try {
+      cached = new Set(
+        JSON.parse(fs.readFileSync(path.join(SCRIPTS_DIR, 'condition-titles-legacy.json'), 'utf8')).ids ?? [],
+      );
+    } catch {
+      cached = new Set();
+    }
   }
   return cached;
 }

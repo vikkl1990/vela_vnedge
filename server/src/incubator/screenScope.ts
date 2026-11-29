@@ -5,10 +5,13 @@ export function screenScope(options: {
   rescreenStages: Set<string>;
   explicitCells: boolean;
 }) {
-  const skipStages = new Set(options.shadowOnly
-    ? ['live', 'demote_proposed', 'tracked', 'candidate', 'retired', 'shadow', 'proposed']
-      .filter(stage => !options.rescreenStages.has(stage))
-    : ['live', 'demote_proposed', 'shadow', 'proposed', ...(options.explicitCells ? [] : ['tracked'])]);
+  const skipStages = new Set(
+    options.shadowOnly
+      ? ['live', 'demote_proposed', 'tracked', 'candidate', 'retired', 'shadow', 'proposed'].filter(
+          (stage) => !options.rescreenStages.has(stage),
+        )
+      : ['live', 'demote_proposed', 'shadow', 'proposed', ...(options.explicitCells ? [] : ['tracked'])],
+  );
   return {
     skipStages,
     // The rolling three-market probe belongs to broad library discovery. A

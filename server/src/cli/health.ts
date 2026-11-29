@@ -20,18 +20,26 @@ if (cmd === 'seed') {
   let n = 0;
   for (const r of rows) {
     if (r.ok || !permanentReason(r.error)) continue;
-    health.record(r.id, r.error); if (health.record(r.id, r.error) || health.isQuarantined(r.id)) n++;
+    health.record(r.id, r.error);
+    if (health.record(r.id, r.error) || health.isQuarantined(r.id)) n++;
   }
-  console.log(`quarantined ${n} of ${rows.length} scripts from the compatibility report; run "npm run health" to see why`);
+  console.log(
+    `quarantined ${n} of ${rows.length} scripts from the compatibility report; run "npm run health" to see why`,
+  );
 } else if (cmd === 'release') {
-  console.log(`released ${health.release(like)} script(s)${like ? ` matching "${like}"` : ''}; the next screen will try them again`);
+  console.log(
+    `released ${health.release(like)} script(s)${like ? ` matching "${like}"` : ''}; the next screen will try them again`,
+  );
 } else {
   const reg = new ScannerRegistry();
   const rows = health.list();
-  const q = rows.filter(r => r.quarantined);
+  const q = rows.filter((r) => r.quarantined);
   console.log(`${q.length} quarantined, ${rows.length - q.length} with one strike\n`);
   const byReason = new Map<string, string[]>();
-  for (const r of q) { const g = byReason.get(r.reason ?? '?'); g ? g.push(r.scannerId) : byReason.set(r.reason ?? '?', [r.scannerId]); }
+  for (const r of q) {
+    const g = byReason.get(r.reason ?? '?');
+    g ? g.push(r.scannerId) : byReason.set(r.reason ?? '?', [r.scannerId]);
+  }
   for (const [reason, ids] of [...byReason].sort((a, b) => b[1].length - a[1].length)) {
     console.log(`${String(ids.length).padStart(4)}  ${reason}`);
     for (const id of ids.slice(0, 6)) console.log(`      ${reg.get(id)?.name ?? id}`);

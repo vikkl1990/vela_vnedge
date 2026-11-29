@@ -12,7 +12,13 @@ import type { FlowMinute } from '../orderflow/store.ts';
 const log = logger.scoped('pool');
 
 /** Exchange and alert credentials stay in the parent. A Pine worker only needs the job. */
-const WORKER_SECRET_ENV = ['DELTA_API_KEY', 'DELTA_API_SECRET', 'DELTA_LIVE', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'];
+const WORKER_SECRET_ENV = [
+  'DELTA_API_KEY',
+  'DELTA_API_SECRET',
+  'DELTA_LIVE',
+  'TELEGRAM_BOT_TOKEN',
+  'TELEGRAM_CHAT_ID',
+];
 export function workerEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
   for (const key of WORKER_SECRET_ENV) delete env[key];
@@ -38,25 +44,50 @@ export const WORKER_MAX_RUNS = Number(process.env.VNEDGE_WORKER_MAX_RUNS) || 12;
 /** The memory this process may use: its cgroup limit when one is set (systemd MemoryMax), else the machine's RAM. */
 export function memoryLimitBytes(): number {
   try {
-    const own = fs.readFileSync('/proc/self/cgroup', 'utf8').split('\n').find(l => l.startsWith('0::'))?.slice(3).trim();
+    const own = fs
+      .readFileSync('/proc/self/cgroup', 'utf8')
+      .split('\n')
+      .find((l) => l.startsWith('0::'))
+      ?.slice(3)
+      .trim();
     for (const f of [own ? `/sys/fs/cgroup${own}/memory.max` : null, '/sys/fs/cgroup/memory.max']) {
       if (!f) continue;
-      try { const v = fs.readFileSync(f, 'utf8').trim(); if (v !== 'max' && Number(v) > 0) return Number(v); } catch { /* next */ }
+      try {
+        const v = fs.readFileSync(f, 'utf8').trim();
+        if (v !== 'max' && Number(v) > 0) return Number(v);
+      } catch {
+        /* next */
+      }
     }
-  } catch { /* no cgroup */ }
+  } catch {
+    /* no cgroup */
+  }
   return os.totalmem();
 }
 
 /** What this process and its children use now: the cgroup's figure when one exists (it counts forked workers), else this process's resident size. */
 export function memoryUsedBytes(): number {
   try {
-    const own = fs.readFileSync('/proc/self/cgroup', 'utf8').split('\n').find(l => l.startsWith('0::'))?.slice(3).trim();
+    const own = fs
+      .readFileSync('/proc/self/cgroup', 'utf8')
+      .split('\n')
+      .find((l) => l.startsWith('0::'))
+      ?.slice(3)
+      .trim();
     if (own) {
       // decision 184: `memory.current` counts the page cache; the guard means the heaps, so anonymous memory is read first
-      try { const anon = /^anon (\d+)/m.exec(fs.readFileSync(`/sys/fs/cgroup${own}/memory.stat`, 'utf8'))?.[1]; if (anon && Number(anon) > 0) return Number(anon); } catch { /* fall through */ }
-      const v = Number(fs.readFileSync(`/sys/fs/cgroup${own}/memory.current`, 'utf8').trim()); if (v > 0) return v;
+      try {
+        const anon = /^anon (\d+)/m.exec(fs.readFileSync(`/sys/fs/cgroup${own}/memory.stat`, 'utf8'))?.[1];
+        if (anon && Number(anon) > 0) return Number(anon);
+      } catch {
+        /* fall through */
+      }
+      const v = Number(fs.readFileSync(`/sys/fs/cgroup${own}/memory.current`, 'utf8').trim());
+      if (v > 0) return v;
     }
-  } catch { /* no cgroup */ }
+  } catch {
+    /* no cgroup */
+  }
   return process.memoryUsage().rss;
 }
 
@@ -69,12 +100,22 @@ export function processWorker(index: number, heapMb = WORKER_HEAP_MB): PoolWorke
   const child = fork(WORKER_FILE, [], {
     execArgv: ['--no-warnings=ExperimentalWarning', `--max-old-space-size=${heapMb}`],
     env: workerEnv({ WORKER_INDEX: String(index) }),
-    serialization: 'advanced', stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+    serialization: 'advanced',
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
   return {
     on: (event, listener) => child.on(event, listener),
-    postMessage: job => { child.send(job); },
-    terminate: () => { try { child.kill('SIGKILL'); } catch { /* already gone */ } return Promise.resolve(0); },
+    postMessage: (job) => {
+      child.send(job);
+    },
+    terminate: () => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        /* already gone */
+      }
+      return Promise.resolve(0);
+    },
   };
 }
 
@@ -83,7 +124,11 @@ export function processWorker(index: number, heapMb = WORKER_HEAP_MB): PoolWorke
  * cores (capped at 12). Decision 78: eight workers at 1,536 MB summed to 12 GB against a 10 GB cgroup, and
  * the kernel killed the whole process three times in one night.
  */
-export function workerBudget(limitBytes = memoryLimitBytes(), heapMb = WORKER_HEAP_MB, cpus = os.cpus()?.length ?? 4): { workers: number; heapMb: number; limitMb: number } {
+export function workerBudget(
+  limitBytes = memoryLimitBytes(),
+  heapMb = WORKER_HEAP_MB,
+  cpus = os.cpus()?.length ?? 4,
+): { workers: number; heapMb: number; limitMb: number } {
   const limitMb = Math.floor(limitBytes / 1_048_576);
   const fit = Math.floor((limitMb * 0.6) / heapMb);
   return { workers: Math.max(2, Math.min(12, cpus, fit)), heapMb, limitMb };
@@ -97,7 +142,16 @@ export interface PoolWorker {
 export { readingLegacy as legacyConditionTitles } from '../scanners/legacy.ts';
 import { readingLegacy } from '../scanners/legacy.ts';
 
-interface Pending { job: WorkerJob; resolve: (r: WorkerResult) => void; startedAt?: number; queuedAt: number; deadline?: number; live: boolean; /** Dispatch order inside the live or mirror queue: higher rank first, equal ranks retain arrival order. */ rank?: number; /** Decision 201: the tier it was queued in, so the memory guard can spare the account's own runs. */ priority?: JobPriority }
+interface Pending {
+  job: WorkerJob;
+  resolve: (r: WorkerResult) => void;
+  startedAt?: number;
+  queuedAt: number;
+  deadline?: number;
+  live: boolean;
+  /** Dispatch order inside the live or mirror queue: higher rank first, equal ranks retain arrival order. */ rank?: number;
+  /** Decision 201: the tier it was queued in, so the memory guard can spare the account's own runs. */ priority?: JobPriority;
+}
 /**
  * `live` is a current bar's evaluation, which can open or close a trade; `background` is
  * everything that can wait: backtests, warm-ups, the incubator's shadow runs and research.
@@ -110,7 +164,12 @@ interface Pending { job: WorkerJob; resolve: (r: WorkerResult) => void; startedA
 export type JobPriority = 'live' | 'mirror' | 'shadow' | 'background';
 /** A live job still waiting after this long would act on a signal too old to trade: drop it. */
 export const LIVE_QUEUE_DEADLINE_MS = 240_000;
-interface Slot { w: PoolWorker; busy: Pending | null; index: number; ready: boolean; retiring: boolean   /** Jobs completed by this worker; it is recycled after `WORKER_MAX_RUNS` (decision 68). */
+interface Slot {
+  w: PoolWorker;
+  busy: Pending | null;
+  index: number;
+  ready: boolean;
+  retiring: boolean; /** Jobs completed by this worker; it is recycled after `WORKER_MAX_RUNS` (decision 68). */
   runs: number;
 }
 
@@ -147,18 +206,29 @@ export class PinePool {
    * into queueing (p95 latency doubles from 8 to 16 workers), so oversubscribing is not free.
    */
   readonly maxRuns: number;
-  constructor(size = workerBudget().workers, timeoutMs = 90_000,
-    createWorker: (index: number) => PoolWorker = index => new Worker(WORKER_FILE, {
-      workerData: { index }, execArgv: ['--no-warnings=ExperimentalWarning'],
-      // A script that runs away with memory must fail its own job, not take the machine down:
-      // one did, filling 22 GB until the VM stopped answering. V8 ends the worker at this heap
-      // size, the pool fails the job and replaces the worker.
-      resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB },
-    }), maxRuns = WORKER_MAX_RUNS) {
+  constructor(
+    size = workerBudget().workers,
+    timeoutMs = 90_000,
+    createWorker: (index: number) => PoolWorker = (index) =>
+      new Worker(WORKER_FILE, {
+        workerData: { index },
+        execArgv: ['--no-warnings=ExperimentalWarning'],
+        // A script that runs away with memory must fail its own job, not take the machine down:
+        // one did, filling 22 GB until the VM stopped answering. V8 ends the worker at this heap
+        // size, the pool fails the job and replaces the worker.
+        resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB },
+      }),
+    maxRuns = WORKER_MAX_RUNS,
+  ) {
     this.maxRuns = maxRuns;
-    this.size = size; this.reserved = size >= 4 ? Math.round(size / 4) : 0; this.timeoutMs = timeoutMs; this.createWorker = createWorker;
+    this.size = size;
+    this.reserved = size >= 4 ? Math.round(size / 4) : 0;
+    this.timeoutMs = timeoutMs;
+    this.createWorker = createWorker;
     const b = workerBudget();
-    log.info(`worker pool: ${size} workers × ${WORKER_HEAP_MB} MB heap, recycled after ${maxRuns} runs (memory limit ${b.limitMb} MB fits ${b.workers})`);
+    log.info(
+      `worker pool: ${size} workers × ${WORKER_HEAP_MB} MB heap, recycled after ${maxRuns} runs (memory limit ${b.limitMb} MB fits ${b.workers})`,
+    );
     for (let i = 0; i < size; i++) this.spawn(i);
     this.timeoutTimer = setInterval(() => this.reapTimeouts(), 5_000);
     this.timeoutTimer.unref();
@@ -180,24 +250,33 @@ export class PinePool {
   private memoryTimer: ReturnType<typeof setInterval>;
   memoryRetirements = 0;
   reapMemory(): void {
-    if (!this.workers.some(w => w.busy)) return;
+    if (!this.workers.some((w) => w.busy)) return;
     const rss = this.rssReader();
     if (!(rss > this.memoryGuardBytes)) return;
     const mb = Math.round(rss / 1048576);
     // This is aggregate service memory, including idle workers and retained allocations.
     // Even one busy worker is not evidence that its script caused the pressure.
     // Retire work for safety, but reserve permanent memory verdicts for attributable failures.
-    const busy = this.workers.filter(w => w.busy).length;
+    const busy = this.workers.filter((w) => w.busy).length;
     // decision 201: the guard takes the least urgent work first — background (screens, shadow scans), then the mirror
     // tier (the shadow book's positions), and only then the account's own live runs. It used to retire every busy worker
     // at once, so a burst of shadow work cost the account its bar-close scans (46 memory-shared aborts in one log).
-    const tier = (s: (typeof this.workers)[number]) => (s.busy?.priority === 'live' ? 3 : s.busy?.priority === 'mirror' ? 2 : s.busy?.priority === 'shadow' ? 1 : 0);
-    const lowest = Math.min(...this.workers.filter(w => w.busy).map(tier));
+    const tier = (s: (typeof this.workers)[number]) =>
+      s.busy?.priority === 'live'
+        ? 3
+        : s.busy?.priority === 'mirror'
+          ? 2
+          : s.busy?.priority === 'shadow'
+            ? 1
+            : 0;
+    const lowest = Math.min(...this.workers.filter((w) => w.busy).map(tier));
     for (const slot of this.workers) {
       const p = slot.busy;
       if (!p || tier(slot) !== lowest) continue;
       this.memoryRetirements++;
-      log.warn(`job ${p.job.scannerId} on ${p.job.symbol}: resident ${mb} MB over the ${Math.round(this.memoryGuardBytes / 1048576)} MB guard while it ran with ${busy} busy; terminating worker ${slot.index}`);
+      log.warn(
+        `job ${p.job.scannerId} on ${p.job.symbol}: resident ${mb} MB over the ${Math.round(this.memoryGuardBytes / 1048576)} MB guard while it ran with ${busy} busy; terminating worker ${slot.index}`,
+      );
       this.retire(slot, `memory-shared: resident ${mb} MB over the guard with ${busy} runs in progress`);
     }
   }
@@ -206,8 +285,20 @@ export class PinePool {
   completed = 0;
   get stats() {
     return {
-      size: this.size, reserved: this.reserved, queued: this.queue.length + this.live.length + this.mirror.length + this.shadow.length, queuedLive: this.live.length, queuedMirror: this.mirror.length, queuedShadow:this.shadow.length, expiredShadow:this.expiredShadow, completed: this.completed,
-      busy: this.workers.filter(w => w.busy).length, expiredLive: this.expiredLive, expiredMirror: this.expiredMirror, expiredBackground: this.expiredBackground, recycled: this.recycled, maxRuns: this.maxRuns,
+      size: this.size,
+      reserved: this.reserved,
+      queued: this.queue.length + this.live.length + this.mirror.length + this.shadow.length,
+      queuedLive: this.live.length,
+      queuedMirror: this.mirror.length,
+      queuedShadow: this.shadow.length,
+      expiredShadow: this.expiredShadow,
+      completed: this.completed,
+      busy: this.workers.filter((w) => w.busy).length,
+      expiredLive: this.expiredLive,
+      expiredMirror: this.expiredMirror,
+      expiredBackground: this.expiredBackground,
+      recycled: this.recycled,
+      maxRuns: this.maxRuns,
     };
   }
   private expiredLive = 0;
@@ -217,14 +308,30 @@ export class PinePool {
   private recycleTimes: number[] = [];
   /** Planned recycles within the trailing window, so a crash-loop monitor can leave them out of its respawn count. */
   recyclesWithin(windowMs: number, now = Date.now()): number {
-    const cut = now - windowMs; let i = this.recycleTimes.length - 1, n = 0;
-    while (i >= 0 && this.recycleTimes[i] >= cut) { n++; i--; }
+    const cut = now - windowMs;
+    let i = this.recycleTimes.length - 1,
+      n = 0;
+    while (i >= 0 && this.recycleTimes[i] >= cut) {
+      n++;
+      i--;
+    }
     return n;
   }
 
   private fail(p: Pending, error: string) {
-    p.resolve({ id: p.job.id, ok: false, error, ms: p.startedAt === undefined ? 0 : Date.now() - p.startedAt,
-      bars: p.job.bars.length, lastBarTime: p.job.bars.at(-1)?.time ?? 0, warnings: 0, alerts: [], shapes: [], labels: [], plots: [] });
+    p.resolve({
+      id: p.job.id,
+      ok: false,
+      error,
+      ms: p.startedAt === undefined ? 0 : Date.now() - p.startedAt,
+      bars: p.job.bars.length,
+      lastBarTime: p.job.bars.at(-1)?.time ?? 0,
+      warnings: 0,
+      alerts: [],
+      shapes: [],
+      labels: [],
+      plots: [],
+    });
   }
 
   /**
@@ -236,9 +343,14 @@ export class PinePool {
     let n = 0;
     for (const slot of this.workers) {
       if (!slot || slot.retiring) continue;
-      if (slot.busy) { slot.runs = Math.max(slot.runs, this.maxRuns - 1); continue; }
-      this.recycled++; this.recycleTimes.push(Date.now());
-      this.retire(slot, 'recycled'); n++;
+      if (slot.busy) {
+        slot.runs = Math.max(slot.runs, this.maxRuns - 1);
+        continue;
+      }
+      this.recycled++;
+      this.recycleTimes.push(Date.now());
+      this.retire(slot, 'recycled');
+      n++;
     }
     return n;
   }
@@ -247,13 +359,18 @@ export class PinePool {
     if (slot.retiring) return;
     slot.retiring = true;
     slot.ready = false;
-    if (slot.busy) { this.fail(slot.busy, error); slot.busy = null; }
+    if (slot.busy) {
+      this.fail(slot.busy, error);
+      slot.busy = null;
+    }
     // The eventual exit event replaces this slot exactly once.
-    void slot.w.terminate().catch(e => log.error(`worker ${slot.index} termination failed: ${String(e)}`));
+    void slot.w.terminate().catch((e) => log.error(`worker ${slot.index} termination failed: ${String(e)}`));
     // decision 184: a worker wedged in native code may never exit; after a grace the slot is replaced anyway
     const t = setTimeout(() => {
       if (this.stopped || this.workers[slot.index] !== slot) return;
-      log.error(`worker ${slot.index} did not exit ${RETIRE_GRACE_MS / 1000}s after termination; replacing it`);
+      log.error(
+        `worker ${slot.index} did not exit ${RETIRE_GRACE_MS / 1000}s after termination; replacing it`,
+      );
       this.spawn(slot.index);
     }, RETIRE_GRACE_MS);
     t.unref?.();
@@ -266,28 +383,62 @@ export class PinePool {
     this.workers[index] = slot;
     w.on('message', (msg: WorkerResult & { ready?: boolean }) => {
       if (this.stopped || slot.retiring || this.workers[index] !== slot) return;
-      if (msg.ready) { slot.ready = true; this.pump(); return; }
+      if (msg.ready) {
+        slot.ready = true;
+        this.pump();
+        return;
+      }
       const p = slot.busy;
       if (p && p.job.id === msg.id) {
-        slot.busy = null; slot.runs++; this.completed++; p.resolve(msg);
-        if (slot.runs >= this.maxRuns) { this.recycled++; this.recycleTimes.push(Date.now()); if (this.recycleTimes.length > 1000) this.recycleTimes.splice(0, this.recycleTimes.length - 1000); this.retire(slot, 'recycled'); }
+        slot.busy = null;
+        slot.runs++;
+        this.completed++;
+        p.resolve(msg);
+        if (slot.runs >= this.maxRuns) {
+          this.recycled++;
+          this.recycleTimes.push(Date.now());
+          if (this.recycleTimes.length > 1000) this.recycleTimes.splice(0, this.recycleTimes.length - 1000);
+          this.retire(slot, 'recycled');
+        }
         this.pump();
       }
     });
     w.on('error', (err: Error & { code?: string }) => {
       // name the job that exhausted its heap, so a runaway script identifies itself in the log
-      if (err.code === 'ERR_WORKER_OUT_OF_MEMORY') log.error(`worker ${index} ran out of memory (cap ${WORKER_HEAP_MB} MB) on ${slot.busy?.job.scannerId ?? '?'} ${slot.busy?.job.symbol ?? ''}`);
+      if (err.code === 'ERR_WORKER_OUT_OF_MEMORY')
+        log.error(
+          `worker ${index} ran out of memory (cap ${WORKER_HEAP_MB} MB) on ${slot.busy?.job.scannerId ?? '?'} ${slot.busy?.job.symbol ?? ''}`,
+        );
       log.error(`worker ${index} crashed: ${err.message}`);
       this.retire(slot, 'worker crashed: ' + err.message);
     });
     w.on('exit', (code: number) => {
       if (this.workers[index] !== slot) return;
-      slot.ready = false; slot.retiring = true;
-      if (slot.busy) { this.fail(slot.busy, `worker exited with ${code}`); slot.busy = null; }
+      slot.ready = false;
+      slot.retiring = true;
+      if (slot.busy) {
+        this.fail(slot.busy, `worker exited with ${code}`);
+        slot.busy = null;
+      }
       if (!this.stopped) {
         // decision 184: a spawn that fails (EAGAIN, ENOMEM) is retried rather than thrown out of the exit listener
-        try { this.spawn(index); }
-        catch (e) { log.error(`worker ${index} could not be respawned: ${String(e)}; retrying in ${RETIRE_GRACE_MS / 1000}s`); const t = setTimeout(() => { if (!this.stopped && this.workers[index] === slot) { try { this.spawn(index); } catch (e2) { log.error(`worker ${index} respawn failed again: ${String(e2)}`); } } }, RETIRE_GRACE_MS); t.unref?.(); }
+        try {
+          this.spawn(index);
+        } catch (e) {
+          log.error(
+            `worker ${index} could not be respawned: ${String(e)}; retrying in ${RETIRE_GRACE_MS / 1000}s`,
+          );
+          const t = setTimeout(() => {
+            if (!this.stopped && this.workers[index] === slot) {
+              try {
+                this.spawn(index);
+              } catch (e2) {
+                log.error(`worker ${index} respawn failed again: ${String(e2)}`);
+              }
+            }
+          }, RETIRE_GRACE_MS);
+          t.unref?.();
+        }
       }
     });
   }
@@ -298,17 +449,34 @@ export class PinePool {
    * old to trade costs a worker and produces a signal the engine will reject as stale — the worst of
    * both, and the reason 48% of signals were being discarded on the VM.
    */
-  async run(job: Omit<WorkerJob, 'id'>, opts: { priority?: JobPriority; deadlineMs?: number; rank?: number } = {}): Promise<WorkerResult> {
+  async run(
+    job: Omit<WorkerJob, 'id'>,
+    opts: { priority?: JobPriority; deadlineMs?: number; rank?: number } = {},
+  ): Promise<WorkerResult> {
     const now = Date.now();
     if (job.footprints === undefined && /\brequest\.footprint\s*\(/.test(job.source)) {
-      try { job = { ...job, footprints: await this.footprintLoader?.(job) ?? [] }; }
-      catch { job = { ...job, footprints: [] }; }
+      try {
+        job = { ...job, footprints: (await this.footprintLoader?.(job)) ?? [] };
+      } catch {
+        job = { ...job, footprints: [] };
+      }
     }
-    return new Promise(resolve => {
+    return new Promise((resolve) => {
       const live = (opts.priority ?? 'background') === 'live';
       const ttl = opts.deadlineMs ?? (live ? LIVE_QUEUE_DEADLINE_MS : undefined);
-      const p: Pending = { job: { legacyConditionTitles: readingLegacy().has(job.scannerId), ...job, id: this.nextId++ }, resolve, queuedAt: now, deadline: ttl === undefined ? undefined : now + ttl, live: live || opts.priority === 'mirror', priority: opts.priority ?? 'background', rank: opts.rank };
-      if (this.stopped) { this.fail(p, 'worker pool stopped'); return; }
+      const p: Pending = {
+        job: { legacyConditionTitles: readingLegacy().has(job.scannerId), ...job, id: this.nextId++ },
+        resolve,
+        queuedAt: now,
+        deadline: ttl === undefined ? undefined : now + ttl,
+        live: live || opts.priority === 'mirror',
+        priority: opts.priority ?? 'background',
+        rank: opts.rank,
+      };
+      if (this.stopped) {
+        this.fail(p, 'worker pool stopped');
+        return;
+      }
       if ((live || opts.priority === 'mirror') && p.rank !== undefined) {
         // Decision 268: every bar close of a longer timeframe lands with the closes of the shorter ones (a 4h close is also a
         // 1h and a 15m close), and a plain first-in-first-out queue made the 4h scan wait behind two dozen shorter ones.
@@ -316,9 +484,18 @@ export class PinePool {
         // Mirror ranking serves account exits and qualified copy candidates before
         // shadow-only positions, without moving any job above the live tier.
         const queue = live ? this.live : this.mirror;
-        const at = queue.findIndex(q => (q.rank ?? -Infinity) < p.rank!);
-        if (at < 0) queue.push(p); else queue.splice(at, 0, p);
-      } else (live ? this.live : opts.priority === 'mirror' ? this.mirror : opts.priority === 'shadow' ? this.shadow : this.queue).push(p);
+        const at = queue.findIndex((q) => (q.rank ?? -Infinity) < p.rank!);
+        if (at < 0) queue.push(p);
+        else queue.splice(at, 0, p);
+      } else
+        (live
+          ? this.live
+          : opts.priority === 'mirror'
+            ? this.mirror
+            : opts.priority === 'shadow'
+              ? this.shadow
+              : this.queue
+        ).push(p);
       this.pump();
     });
   }
@@ -333,23 +510,39 @@ export class PinePool {
     const expired = (p: Pending) => p.deadline !== undefined && now > p.deadline;
     while (this.live.length) {
       const p = this.live.shift()!;
-      if (expired(p)) { this.expiredLive++; this.fail(p, `expired after ${Math.round((now - p.queuedAt) / 1000)}s in the queue`); continue; }
+      if (expired(p)) {
+        this.expiredLive++;
+        this.fail(p, `expired after ${Math.round((now - p.queuedAt) / 1000)}s in the queue`);
+        continue;
+      }
       return p;
     }
     while (this.mirror.length) {
       const p = this.mirror.shift()!;
-      if (expired(p)) { this.expiredMirror++; this.fail(p, `dropped after ${Math.round((now - p.queuedAt) / 1000)}s queued: too late to be useful`); continue; }
+      if (expired(p)) {
+        this.expiredMirror++;
+        this.fail(p, `dropped after ${Math.round((now - p.queuedAt) / 1000)}s queued: too late to be useful`);
+        continue;
+      }
       return p;
     }
     if (!canTakeReserved) return undefined;
-    while(this.shadow.length){
-      const p=this.shadow.shift()!;
-      if(expired(p)){this.expiredShadow++;this.fail(p,`dropped after ${Math.round((now-p.queuedAt)/1000)}s queued: too late to be useful`);continue;}
+    while (this.shadow.length) {
+      const p = this.shadow.shift()!;
+      if (expired(p)) {
+        this.expiredShadow++;
+        this.fail(p, `dropped after ${Math.round((now - p.queuedAt) / 1000)}s queued: too late to be useful`);
+        continue;
+      }
       return p;
     }
     while (this.queue.length) {
       const p = this.queue.shift()!;
-      if (expired(p)) { this.expiredBackground++; this.fail(p, `dropped after ${Math.round((now - p.queuedAt) / 1000)}s queued: too late to be useful`); continue; }
+      if (expired(p)) {
+        this.expiredBackground++;
+        this.fail(p, `dropped after ${Math.round((now - p.queuedAt) / 1000)}s queued: too late to be useful`);
+        continue;
+      }
       return p;
     }
     return undefined;
@@ -358,13 +551,26 @@ export class PinePool {
   private pump() {
     if (this.stopped) return;
     for (const slot of this.workers) {
-      if (!slot.ready || slot.retiring || slot.busy || (this.queue.length === 0 && this.live.length === 0 && this.mirror.length === 0 && this.shadow.length === 0)) continue;
-      const busyOnBackground = this.workers.filter(w => w.busy && !w.busy.live).length;
+      if (
+        !slot.ready ||
+        slot.retiring ||
+        slot.busy ||
+        (this.queue.length === 0 &&
+          this.live.length === 0 &&
+          this.mirror.length === 0 &&
+          this.shadow.length === 0)
+      )
+        continue;
+      const busyOnBackground = this.workers.filter((w) => w.busy && !w.busy.live).length;
       const p = this.next(busyOnBackground < this.size - this.reserved);
       if (!p) continue;
-      slot.busy = p; p.startedAt = Date.now();
-      try { slot.w.postMessage(p.job); }
-      catch (e) { this.retire(slot, `worker dispatch failed: ${String(e)}`); }
+      slot.busy = p;
+      p.startedAt = Date.now();
+      try {
+        slot.w.postMessage(p.job);
+      } catch (e) {
+        this.retire(slot, `worker dispatch failed: ${String(e)}`);
+      }
     }
   }
 
@@ -385,7 +591,11 @@ export class PinePool {
     const drop = (q: Pending[], count: () => void, why: string) => {
       for (let i = q.length - 1; i >= 0; i--) {
         const p = q[i];
-        if (p.deadline !== undefined && now > p.deadline) { q.splice(i, 1); count(); this.fail(p, `${why} after ${Math.round((now - p.queuedAt) / 1000)}s in the queue`); }
+        if (p.deadline !== undefined && now > p.deadline) {
+          q.splice(i, 1);
+          count();
+          this.fail(p, `${why} after ${Math.round((now - p.queuedAt) / 1000)}s in the queue`);
+        }
       }
     };
     drop(this.live, () => this.expiredLive++, 'expired');
@@ -398,16 +608,26 @@ export class PinePool {
     this.stopped = true;
     clearInterval(this.timeoutTimer);
     clearInterval(this.memoryTimer);
-    for (const p of [...this.live.splice(0), ...this.mirror.splice(0), ...this.shadow.splice(0), ...this.queue.splice(0)]) this.fail(p, 'worker pool stopped');
+    for (const p of [
+      ...this.live.splice(0),
+      ...this.mirror.splice(0),
+      ...this.shadow.splice(0),
+      ...this.queue.splice(0),
+    ])
+      this.fail(p, 'worker pool stopped');
     for (const slot of this.workers) {
-      slot.retiring = true; slot.ready = false;
-      if (slot.busy) { this.fail(slot.busy, 'worker pool stopped'); slot.busy = null; }
+      slot.retiring = true;
+      slot.ready = false;
+      if (slot.busy) {
+        this.fail(slot.busy, 'worker pool stopped');
+        slot.busy = null;
+      }
     }
     // A worker wedged in native code may never acknowledge terminate(): the nightly job sat two hours on
     // this await (12 Oct). Ten seconds is all a stop waits; the process exit reaps what is left.
     await Promise.race([
-      Promise.all(this.workers.map(s => s.w.terminate().catch(() => undefined))),
-      new Promise<void>(r => setTimeout(r, 10_000).unref()),
+      Promise.all(this.workers.map((s) => s.w.terminate().catch(() => undefined))),
+      new Promise<void>((r) => setTimeout(r, 10_000).unref()),
     ]);
   }
 }

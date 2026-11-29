@@ -21,27 +21,56 @@ export const READER_FIXES = 2;
 /** Explicit source contract for scripts that reuse one label glyph on both sides. */
 export type LabelStyleSides = Record<string, Record<string, Side | 'none'>>;
 export function labelStyleContractError(reader: number | undefined, value: unknown): string | null {
-  if(value==null)return null;
-  if(reader!==2)return 'labelStyles requires reader 2';
-  const record=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x);
-  const keys=(x:Record<string,unknown>)=>Object.keys(x).every(k=>!!k.trim())&&new Set(Object.keys(x).map(k=>k.trim().toLowerCase())).size===Object.keys(x).length;
-  if(!record(value)||!keys(value)||Object.values(value).some(v=>!record(v)||!keys(v)||Object.values(v).some(s=>typeof s!=='string'||!['long','short','none'].includes(s))))return 'labelStyles must map unique label texts and exact styles to long|short|none';
+  if (value == null) return null;
+  if (reader !== 2) return 'labelStyles requires reader 2';
+  const record = (x: unknown): x is Record<string, unknown> =>
+    !!x && typeof x === 'object' && !Array.isArray(x);
+  const keys = (x: Record<string, unknown>) =>
+    Object.keys(x).every((k) => !!k.trim()) &&
+    new Set(Object.keys(x).map((k) => k.trim().toLowerCase())).size === Object.keys(x).length;
+  if (
+    !record(value) ||
+    !keys(value) ||
+    Object.values(value).some(
+      (v) =>
+        !record(v) ||
+        !keys(v) ||
+        Object.values(v).some((s) => typeof s !== 'string' || !['long', 'short', 'none'].includes(s)),
+    )
+  )
+    return 'labelStyles must map unique label texts and exact styles to long|short|none';
   return null;
 }
-export function labelStyleSide(contract: LabelStyleSides | undefined, text: string, style: string | undefined): Side | 'none' | undefined {
-  const entry=Object.entries(contract??{}).find(([k])=>k.trim().toLowerCase()===text.trim().toLowerCase());
+export function labelStyleSide(
+  contract: LabelStyleSides | undefined,
+  text: string,
+  style: string | undefined,
+): Side | 'none' | undefined {
+  const entry = Object.entries(contract ?? {}).find(
+    ([k]) => k.trim().toLowerCase() === text.trim().toLowerCase(),
+  );
   // A known glyph with an absent/unrecognised style must never fall back to generic direction inference.
-  return entry?Object.entries(entry[1]).find(([k])=>k.trim().toLowerCase()===String(style??'').trim().toLowerCase())?.[1]??'none':undefined;
+  return entry
+    ? (Object.entries(entry[1]).find(
+        ([k]) =>
+          k.trim().toLowerCase() ===
+          String(style ?? '')
+            .trim()
+            .toLowerCase(),
+      )?.[1] ?? 'none')
+    : undefined;
 }
 
 /** "Long → Short": the side before the arrow is the trade being closed. */
 export const REVERSAL_ARROW = /\b(LONG|SHORT)\b\s*(?:→|->|=>|⇒|➔|➜)\s*\b(LONG|SHORT)\b/i;
 
 /** A position being closed, in the words scripts use for it. */
-const CLOSES = /\b(?:cierre|cerrar|salida)\s+(?:de\s+)?(long|short|buy|sell|compra|venta)\b|\b(long|short)\s+(?:win|loss)\b/i;
+const CLOSES =
+  /\b(?:cierre|cerrar|salida)\s+(?:de\s+)?(long|short|buy|sell|compra|venta)\b|\b(long|short)\s+(?:win|loss)\b/i;
 
 /** A pattern or state that failed or ended, or a closing word: never an entry, whatever direction word it carries. */
-export const NOT_AN_ENTRY = /\b(?:invalidat\w*|ended|lost|brake|cierre|cerrar|salida)\b|\b(?:long|short)\s+(?:win|loss)\b/i;
+export const NOT_AN_ENTRY =
+  /\b(?:invalidat\w*|ended|lost|brake|cierre|cerrar|salida)\b|\b(?:long|short)\s+(?:win|loss)\b/i;
 
 const sideOf = (w: string): Side => (/^(long|buy|compra)$/i.test(w) ? 'long' : 'short');
 
@@ -58,8 +87,15 @@ export function reversalClosed(text: string): Side | undefined {
 }
 
 /** A direction vocabulary change must not activate the classifier's regime markers. */
-export function readerContractError(scannerId:string,reader:number|undefined,sides:Record<string,string>|undefined):string|null {
-  if(reader!==2||!scannerId.startsWith('machine-learning-rsi-ai-classification-ranking-zeiierman'))return null;
-  const map=new Map(Object.entries(sides??{}).map(([k,v])=>[k.trim().toLowerCase(),v]));
-  return ['st flip up','st flip dn','trend flip up','trend flip down'].every(k=>map.get(k)==='none')?null:'reader 2 requires all ML RSI flip markers mapped to none';
+export function readerContractError(
+  scannerId: string,
+  reader: number | undefined,
+  sides: Record<string, string> | undefined,
+): string | null {
+  if (reader !== 2 || !scannerId.startsWith('machine-learning-rsi-ai-classification-ranking-zeiierman'))
+    return null;
+  const map = new Map(Object.entries(sides ?? {}).map(([k, v]) => [k.trim().toLowerCase(), v]));
+  return ['st flip up', 'st flip dn', 'trend flip up', 'trend flip down'].every((k) => map.get(k) === 'none')
+    ? null
+    : 'reader 2 requires all ML RSI flip markers mapped to none';
 }

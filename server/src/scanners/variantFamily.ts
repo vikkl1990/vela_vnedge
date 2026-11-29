@@ -21,10 +21,15 @@ function families(): Map<string, string> {
   if (cached) return cached;
   cached = new Map();
   try {
-    const rows = JSON.parse(fs.readFileSync(path.join(SCRIPTS_DIR, 'variants.json'), 'utf8')) as Array<{ id?: string; base?: string }>;
+    const rows = JSON.parse(fs.readFileSync(path.join(SCRIPTS_DIR, 'variants.json'), 'utf8')) as Array<{
+      id?: string;
+      base?: string;
+    }>;
     for (const row of rows) {
       if (row.id && row.base) cached.set(row.id, row.base);
     }
-  } catch { /* a missing catalogue means every id is its own family */ }
+  } catch {
+    /* a missing catalogue means every id is its own family */
+  }
   return cached;
 }

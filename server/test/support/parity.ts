@@ -11,7 +11,12 @@ export function canonical(value: unknown): string {
   function ordered(v: unknown): unknown {
     if (typeof v === 'number') assert.ok(Number.isFinite(v), 'non-finite parity value');
     if (Array.isArray(v)) return v.map(ordered);
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b, 'en')).map(([k, x]) => [k, ordered(x)]));
+    if (v && typeof v === 'object')
+      return Object.fromEntries(
+        Object.entries(v)
+          .sort(([a], [b]) => a.localeCompare(b, 'en'))
+          .map(([k, x]) => [k, ordered(x)]),
+      );
     return v;
   }
   return JSON.stringify(ordered(value), null, 2) + '\n';
@@ -21,7 +26,11 @@ export function canonical(value: unknown): string {
 export function assertParity(name: string, value: unknown) {
   assert.match(name, /^[a-z0-9-]+$/);
   const normalized = JSON.parse(canonical(value));
-  const actual = { version: 1, sha256: createHash('sha256').update(canonical(normalized)).digest('hex'), value: normalized };
+  const actual = {
+    version: 1,
+    sha256: createHash('sha256').update(canonical(normalized)).digest('hex'),
+    value: normalized,
+  };
   const file = path.join(fixtures, `${name}.json`);
   if (process.env.VNEDGE_UPDATE_PARITY === '1') {
     assert.ok(!process.env.CI, 'CI must never update replay baselines');
@@ -34,7 +43,15 @@ export function assertParity(name: string, value: unknown) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, `${name}.actual.json`), canonical(actual));
   }
-  assert.equal(expected.sha256, createHash('sha256').update(canonical(expected.value)).digest('hex'), `${name}: baseline checksum invalid`);
-  assert.deepEqual(actual.value, expected.value, `${name}: replay changed; inspect the financial/policy diff before updating the baseline`);
+  assert.equal(
+    expected.sha256,
+    createHash('sha256').update(canonical(expected.value)).digest('hex'),
+    `${name}: baseline checksum invalid`,
+  );
+  assert.deepEqual(
+    actual.value,
+    expected.value,
+    `${name}: replay changed; inspect the financial/policy diff before updating the baseline`,
+  );
   assert.equal(actual.sha256, expected.sha256, `${name}: canonical replay digest changed`);
 }

@@ -1,15 +1,15 @@
-import {chartSource,chartCohorts} from './chartSubjects.ts';
-import {fillComparison} from './fillComparison.ts';
-import {chartReceipt,chartWindow} from '../scanners/chartReceipts.ts';
-import {gatedSignalPage} from '../evidence/gatedSignals.ts';
-import {positionsHealthReader} from './positionsHealth.ts';
-import {paperPositionViews} from './paperPositions.ts';
-import {isAssetGroup,isAssetSector} from '../../../shared/assetClass.ts';
+import { chartSource, chartCohorts } from './chartSubjects.ts';
+import { fillComparison } from './fillComparison.ts';
+import { chartReceipt, chartWindow } from '../scanners/chartReceipts.ts';
+import { gatedSignalPage } from '../evidence/gatedSignals.ts';
+import { positionsHealthReader } from './positionsHealth.ts';
+import { paperPositionViews } from './paperPositions.ts';
+import { isAssetGroup, isAssetSector } from '../../../shared/assetClass.ts';
 import { pineLibraries } from '../pine/libraries.ts';
 import { costAudit } from '../paper/costAudit.ts';
 import { allocationAudit } from '../analytics/allocationAudit.ts';
 import { performanceReport, validatePerformanceFilter } from '../analytics/performance.ts';
-import {reclaimStatus} from '../paper/reclaimAudit.ts';
+import { reclaimStatus } from '../paper/reclaimAudit.ts';
 import http from 'node:http';
 import { flowQuery } from '../orderflow/query.ts';
 import { sourceHash } from '../paper/fingerprint.ts';
@@ -21,7 +21,15 @@ import type { App } from '../app.ts';
 import { DEFAULT_CONFIG, DASHBOARD_DIST, DATA_DIR, SUPPORTED_TIMEFRAMES, TF_SECONDS } from '../config.ts';
 import { logger } from '../log.ts';
 import { AuthStore, can, type User } from '../auth/store.ts';
-import { authRoutes, cookieHeader, createAuth, isSecureRequest, parseCookies, permissionFor, SESSION_COOKIE } from '../auth/routes.ts';
+import {
+  authRoutes,
+  cookieHeader,
+  createAuth,
+  isSecureRequest,
+  parseCookies,
+  permissionFor,
+  SESSION_COOKIE,
+} from '../auth/routes.ts';
 import { signalActivity } from './uiMetrics.ts';
 import { positionView } from '../paper/engine.ts';
 import { LibraryService } from '../library/library.ts';
@@ -34,20 +42,50 @@ import { ContributionService } from '../scanners/contributions.ts';
 import { ReadinessService } from '../scanners/readiness.ts';
 import { ContractRegistry } from '../scanners/contracts.ts';
 import { deltaConnectionRoutes } from '../connections/routes.ts';
-import {telegramRoutes} from '../telegram/routes.ts';
+import { telegramRoutes } from '../telegram/routes.ts';
 import { Journal, journalFilter } from '../analytics/journal.ts';
 import { entryOrigin, entryOriginSql, paperFleet } from '../analytics/paperFleet.ts';
 import { configView, configPatch } from './configView.ts';
-import {singleFlightView} from './cooperativeView.ts';
+import { singleFlightView } from './cooperativeView.ts';
 
 const log = logger.scoped('api');
 
-type Handler = (req: http.IncomingMessage, res: http.ServerResponse, params: Record<string, string>, url: URL, body: any) => Promise<unknown> | unknown;
-interface Route { method: string; pattern: RegExp; keys: string[]; handler: Handler }
+type Handler = (
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  params: Record<string, string>,
+  url: URL,
+  body: any,
+) => Promise<unknown> | unknown;
+interface Route {
+  method: string;
+  pattern: RegExp;
+  keys: string[];
+  handler: Handler;
+}
 
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.map': 'application/json', '.txt': 'text/plain' };
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.map': 'application/json',
+  '.txt': 'text/plain',
+};
 
-class HttpError extends Error { status: number; constructor(status: number, msg: string) { super(msg); this.status = status; } }
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, msg: string) {
+    super(msg);
+    this.status = status;
+  }
+}
 
 export class ApiServer {
   private routes: Route[] = [];
@@ -64,21 +102,49 @@ export class ApiServer {
     this.app = app;
     this.positionViews = paperPositionViews(app);
     // nothing a request does may take the process down: a rejected dispatch answers 500 and is logged
-    this.server = http.createServer((req, res) => { void this.dispatch(req, res).catch((e: any) => { log.error(`${req.method} ${req.url}: ${e?.stack ?? e}`); try { if (!res.headersSent) json(res, 500, { error: 'internal error' }, req); else res.end(); } catch { /* socket gone */ } }); });
+    this.server = http.createServer((req, res) => {
+      void this.dispatch(req, res).catch((e: any) => {
+        log.error(`${req.method} ${req.url}: ${e?.stack ?? e}`);
+        try {
+          if (!res.headersSent) json(res, 500, { error: 'internal error' }, req);
+          else res.end();
+        } catch {
+          /* socket gone */
+        }
+      });
+    });
     this.auth = new AuthStore(app.db);
     this.authCtx = createAuth(this.auth);
-    authRoutes((m, r, h) => this.add(m, r, h), this.authCtx, req => this.userFor(req));
+    authRoutes(
+      (m, r, h) => this.add(m, r, h),
+      this.authCtx,
+      (req) => this.userFor(req),
+    );
     deltaConnectionRoutes((m, r, h) => this.add(m, r, h), app.deltaConnection);
-    telegramRoutes((m,r,h)=>this.add(m,r,h),app.telegram,req=>this.userFor(req));
+    telegramRoutes(
+      (m, r, h) => this.add(m, r, h),
+      app.telegram,
+      (req) => this.userFor(req),
+    );
     this.defineRoutes();
-    for (const ext of EXTENSIONS) ext((method, route, handler) => this.add(method, route, (_r, _s, params, url, body) => handler(params, url, body)), app);
+    for (const ext of EXTENSIONS)
+      ext(
+        (method, route, handler) =>
+          this.add(method, route, (_r, _s, params, url, body) => handler(params, url, body)),
+        app,
+      );
     this.wireEvents();
   }
 
   listen(port: number, host = '127.0.0.1'): Promise<void> {
     return new Promise((resolve, reject) => {
       this.server.once('error', reject);
-      this.server.listen(port, host, () => { this.server.off('error', reject); this.startBackground(); log.info(`listening on http://${host}:${port}`); resolve(); });
+      this.server.listen(port, host, () => {
+        this.server.off('error', reject);
+        this.startBackground();
+        log.info(`listening on http://${host}:${port}`);
+        resolve();
+      });
     });
   }
 
@@ -92,7 +158,13 @@ export class ApiServer {
   /** Broadcast and session sweep start only after the socket is bound. */
   private startBackground() {
     if (this.background.length) return;
-    const sweep = setInterval(() => { try { this.auth.sweep(); } catch { /* ignore */ } }, 3600_000);
+    const sweep = setInterval(() => {
+      try {
+        this.auth.sweep();
+      } catch {
+        /* ignore */
+      }
+    }, 3600_000);
     const stats = setInterval(() => this.broadcastLazy('stats', () => this.app.paper.stats()), 5_000);
     const health = setInterval(() => this.broadcastLazy('health', () => this.app.health()), 10_000);
     for (const timer of [sweep, stats, health]) timer.unref?.();
@@ -108,7 +180,14 @@ export class ApiServer {
 
   private add(method: string, route: string, handler: Handler) {
     const keys: string[] = [];
-    const pattern = new RegExp('^' + route.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '/?$');
+    const pattern = new RegExp(
+      '^' +
+        route.replace(/:(\w+)/g, (_, k) => {
+          keys.push(k);
+          return '([^/]+)';
+        }) +
+        '/?$',
+    );
     this.routes.push({ method, pattern, keys, handler });
   }
 
@@ -128,19 +207,38 @@ export class ApiServer {
     }
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (url.pathname === '/api/events') {
-      if (!this.userFor(req)) { json(res, 401, { error: 'not signed in' }, req); return; }
+      if (!this.userFor(req)) {
+        json(res, 401, { error: 'not signed in' }, req);
+        return;
+      }
       return this.handleSse(req, res);
     }
     // decision 117: a share link signs its visitor in as the read-only guest and lands them on the dashboard
     if (url.pathname.startsWith('/share/')) {
       const token = url.pathname.slice('/share/'.length).replace(/\/$/, '');
       const got = this.auth.redeemShareLink(token);
-      if (!got) { res.writeHead(410, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('This share link is not valid any more.'); return; }
-      res.setHeader('Set-Cookie', cookieHeader(got.session.token, Math.max(60, Math.floor((got.session.expiresAt - Date.now()) / 1000)), isSecureRequest(req)));
+      if (!got) {
+        res.writeHead(410, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('This share link is not valid any more.');
+        return;
+      }
+      res.setHeader(
+        'Set-Cookie',
+        cookieHeader(
+          got.session.token,
+          Math.max(60, Math.floor((got.session.expiresAt - Date.now()) / 1000)),
+          isSecureRequest(req),
+        ),
+      );
       log.warn(`share link #${got.link.id} "${got.link.label}" opened (use ${got.link.uses})`);
-      res.writeHead(302, { Location: '/' }); res.end();
+      res.writeHead(302, { Location: '/' });
+      res.end();
       return;
     }
     if (!url.pathname.startsWith('/api/')) return this.serveStatic(url.pathname, res, req);
@@ -148,10 +246,28 @@ export class ApiServer {
     const needed = permissionFor(req.method ?? 'GET', url.pathname);
     if (needed !== null) {
       const user = this.userFor(req);
-      if (!user) { json(res, 401, { error: this.auth.countUsers() === 0 ? 'not configured: create the first administrator' : 'not signed in' }, req); return; }
+      if (!user) {
+        json(
+          res,
+          401,
+          {
+            error:
+              this.auth.countUsers() === 0
+                ? 'not configured: create the first administrator'
+                : 'not signed in',
+          },
+          req,
+        );
+        return;
+      }
       if (!can(user.role, needed)) {
         log.warn(`${user.username} (${user.role}) denied ${req.method} ${url.pathname}: needs ${needed}`);
-        json(res, 403, { error: `your account may not do this (needs ${needed} access)`, needed, role: user.role }, req);
+        json(
+          res,
+          403,
+          { error: `your account may not do this (needs ${needed} access)`, needed, role: user.role },
+          req,
+        );
         return;
       }
     }
@@ -160,7 +276,13 @@ export class ApiServer {
       const m = url.pathname.match(r.pattern);
       if (!m) continue;
       const params: Record<string, string> = {};
-      r.keys.forEach((k, i) => { try { params[k] = decodeURIComponent(m[i + 1]); } catch { params[k] = m[i + 1]; } });
+      r.keys.forEach((k, i) => {
+        try {
+          params[k] = decodeURIComponent(m[i + 1]);
+        } catch {
+          params[k] = m[i + 1];
+        }
+      });
       try {
         const body = await readBody(req);
         const out = await r.handler(req, res, params, url, body);
@@ -168,7 +290,12 @@ export class ApiServer {
       } catch (e: any) {
         // Any error may carry a `status`; without this an intended 401 or 400 is reported as a crash.
         const carried = Number((e as any)?.status);
-        const status = e instanceof HttpError ? e.status : Number.isInteger(carried) && carried >= 400 && carried <= 599 ? carried : 500;
+        const status =
+          e instanceof HttpError
+            ? e.status
+            : Number.isInteger(carried) && carried >= 400 && carried <= 599
+              ? carried
+              : 500;
         if (status >= 500) log.error(`${req.method} ${url.pathname}: ${e?.stack ?? e}`);
         json(res, status, { error: String(e?.message ?? e) }, req);
       }
@@ -178,20 +305,48 @@ export class ApiServer {
   }
 
   private serveStatic(pathname: string, res: http.ServerResponse, req?: http.IncomingMessage) {
-    if (!fs.existsSync(DASHBOARD_DIST)) { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<h1>VN EDGE server running</h1><p>Dashboard not built yet — run <code>npm run build</code> in the repo root, or use the Vite dev server on :5173.</p><p>API: <a href="/api/health">/api/health</a></p>'); return; }
+    if (!fs.existsSync(DASHBOARD_DIST)) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(
+        '<h1>VN EDGE server running</h1><p>Dashboard not built yet — run <code>npm run build</code> in the repo root, or use the Vite dev server on :5173.</p><p>API: <a href="/api/health">/api/health</a></p>',
+      );
+      return;
+    }
     let file = path.join(DASHBOARD_DIST, path.normalize(pathname).replace(/^(\.\.[/\\])+/, ''));
-    if (!insideDir(file, DASHBOARD_DIST)) { res.writeHead(403); res.end(); return; }
+    if (!insideDir(file, DASHBOARD_DIST)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
       // hashed build assets must never fall back to the SPA shell (stale tabs after a rebuild)
-      if (pathname.startsWith('/assets/')) { res.writeHead(404); res.end(); return; }
+      if (pathname.startsWith('/assets/')) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
       file = path.join(DASHBOARD_DIST, 'index.html');
     }
     const ext = path.extname(file);
     // build assets carry a content hash in their name, so they can never change under the same URL
-    const cache = ext === '.html' ? 'no-cache' : pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
-    const head: Record<string, string> = { 'Content-Type': MIME[ext] ?? 'application/octet-stream', 'Cache-Control': cache, Vary: 'Accept-Encoding' };
+    const cache =
+      ext === '.html'
+        ? 'no-cache'
+        : pathname.startsWith('/assets/')
+          ? 'public, max-age=31536000, immutable'
+          : 'public, max-age=3600';
+    const head: Record<string, string> = {
+      'Content-Type': MIME[ext] ?? 'application/octet-stream',
+      'Cache-Control': cache,
+      Vary: 'Accept-Encoding',
+    };
     const text = ['.html', '.js', '.css', '.svg', '.json', '.webmanifest', '.map', '.txt'].includes(ext);
-    if (text && req && /\bgzip\b/i.test(String(req.headers['accept-encoding'] ?? '')) && fs.statSync(file).size >= COMPRESS_MIN_BYTES) {
+    if (
+      text &&
+      req &&
+      /\bgzip\b/i.test(String(req.headers['accept-encoding'] ?? '')) &&
+      fs.statSync(file).size >= COMPRESS_MIN_BYTES
+    ) {
       head['Content-Encoding'] = 'gzip';
       res.writeHead(200, head);
       fs.createReadStream(file).pipe(zlib.createGzip()).pipe(res);
@@ -204,17 +359,37 @@ export class ApiServer {
   // ---- SSE ----
 
   private handleSse(req: http.IncomingMessage, res: http.ServerResponse) {
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
     res.write(`event: hello\ndata: ${JSON.stringify({ now: Date.now(), health: this.app.health() })}\n\n`);
     this.sse.add(res);
-    const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* ignore */ } }, 15_000);
-    req.on('close', () => { clearInterval(ping); this.sse.delete(res); });
+    const ping = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        /* ignore */
+      }
+    }, 15_000);
+    req.on('close', () => {
+      clearInterval(ping);
+      this.sse.delete(res);
+    });
   }
 
   broadcast(event: string, data: unknown) {
     if (this.sse.size === 0) return;
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const r of this.sse) { try { r.write(payload); } catch { this.sse.delete(r); } }
+    for (const r of this.sse) {
+      try {
+        r.write(payload);
+      } catch {
+        this.sse.delete(r);
+      }
+    }
   }
 
   /** Reporting must not do snapshot work on the execution loop for zero viewers. */
@@ -230,19 +405,30 @@ export class ApiServer {
       this.broadcast('candle', { symbol: e.symbol, tf: e.tf, bar: e.bar, closed: false });
       if (e.tf === '1m') {
         const last = tickThrottle.get(e.symbol) ?? 0;
-        if (Date.now() - last > 500) { tickThrottle.set(e.symbol, Date.now()); this.broadcast('tick', { symbol: e.symbol, price: e.bar.close, time: Date.now() }); }
+        if (Date.now() - last > 500) {
+          tickThrottle.set(e.symbol, Date.now());
+          this.broadcast('tick', { symbol: e.symbol, price: e.bar.close, time: Date.now() });
+        }
       }
     });
-    a.candles.on('closed', (e: any) => this.broadcast('candle', { symbol: e.symbol, tf: e.tf, bar: e.bar, closed: true }));
+    a.candles.on('closed', (e: any) =>
+      this.broadcast('candle', { symbol: e.symbol, tf: e.tf, bar: e.bar, closed: true }),
+    );
     a.scanners.on('signal', (s: any) => this.broadcast('signal', s));
     a.scanners.on('scanner', (s: any) => this.broadcast('scanner', s));
-    a.paper.on('position', (e: any) => this.broadcastLazy('position', () => ({ type: e.type, position: this.positionViews.one(e.position) })));
+    a.paper.on('position', (e: any) =>
+      this.broadcastLazy('position', () => ({ type: e.type, position: this.positionViews.one(e.position) })),
+    );
     a.paper.on('trade', (t: any) => this.broadcast('trade', t));
     a.paper.on('order', (o: any) => this.broadcast('order', o));
-    a.paper.on('pending', (e: {type:string;id?:number;entry?:{id:number};reason?:string}) => this.broadcast('pending', {type:e.type,id:e.id??e.entry?.id,reason:e.reason}));
+    a.paper.on('pending', (e: { type: string; id?: number; entry?: { id: number }; reason?: string }) =>
+      this.broadcast('pending', { type: e.type, id: e.id ?? e.entry?.id, reason: e.reason }),
+    );
     a.paper.on('accounting', (e: any) => this.broadcast('accounting', e));
     a.paper.on('stats', (s: any) => this.broadcast('stats', s));
-    logger.on('entry', (e: any) => { if (e.level !== 'debug') this.broadcast('log', e); });
+    logger.on('entry', (e: any) => {
+      if (e.level !== 'debug') this.broadcast('log', e);
+    });
   }
 
   // ---- routes ----
@@ -253,23 +439,48 @@ export class ApiServer {
       const health = a.health();
       return json(res, health.status === 'ok' ? 200 : 503, health, req);
     });
-    for (const method of ['GET', 'HEAD']) this.add(method, '/api/metrics', (req, res, _p, url) => {
-      const asJson = url.searchParams.get('format') === 'json';
-      let text: string;
-      try { text = asJson ? JSON.stringify(a.ops.metrics.snapshot()) : a.ops.metrics.render(); }
-      catch { throw new HttpError(500, 'Metrics unavailable'); }
-      res.writeHead(200, { 'Content-Type': asJson ? 'application/json; charset=utf-8' : 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(text) });
-      res.end(req.method === 'HEAD' ? undefined : text);
-    });
+    for (const method of ['GET', 'HEAD'])
+      this.add(method, '/api/metrics', (req, res, _p, url) => {
+        const asJson = url.searchParams.get('format') === 'json';
+        let text: string;
+        try {
+          text = asJson ? JSON.stringify(a.ops.metrics.snapshot()) : a.ops.metrics.render();
+        } catch {
+          throw new HttpError(500, 'Metrics unavailable');
+        }
+        res.writeHead(200, {
+          'Content-Type': asJson
+            ? 'application/json; charset=utf-8'
+            : 'text/plain; version=0.0.4; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Content-Length': Buffer.byteLength(text),
+        });
+        res.end(req.method === 'HEAD' ? undefined : text);
+      });
     this.add('GET', '/api/trade-monitor', () => a.tradeMonitor.view());
-    this.add('GET', '/api/trade-monitor/positions/:id', (_r,_s,p) => {const id=Number(p.id);if(!Number.isSafeInteger(id)||id<1)throw new HttpError(400,'Invalid position');return a.tradeMonitor.monitor.detail(id);});
-    this.add('GET', '/api/config', () => ({ ...configView(a.config.get()), resolvedSymbols: a.resolvedSymbols }));
+    this.add('GET', '/api/trade-monitor/positions/:id', (_r, _s, p) => {
+      const id = Number(p.id);
+      if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'Invalid position');
+      return a.tradeMonitor.monitor.detail(id);
+    });
+    this.add('GET', '/api/config', () => ({
+      ...configView(a.config.get()),
+      resolvedSymbols: a.resolvedSymbols,
+    }));
     // decision 119: the measured defaults, so the Settings page can show every value as a diff against them
     this.add('GET', '/api/config/defaults', () => configView(DEFAULT_CONFIG));
     this.add('PUT', '/api/config', async (_r, _s, _p, _u, body) => {
       let next;
-      try { a.assertExecutionUnchanged(body?.execution); } catch (e: any) { throw new HttpError(409, String(e?.message ?? e)); }
-      try { next = a.config.update(configPatch(body ?? {}, a.config.get())); } catch (e: any) { throw new HttpError(400, String(e?.message ?? e)); }
+      try {
+        a.assertExecutionUnchanged(body?.execution);
+      } catch (e: any) {
+        throw new HttpError(409, String(e?.message ?? e));
+      }
+      try {
+        next = a.config.update(configPatch(body ?? {}, a.config.get()));
+      } catch (e: any) {
+        throw new HttpError(400, String(e?.message ?? e));
+      }
       await a.onConfigChanged();
       return { ...configView(next), resolvedSymbols: a.resolvedSymbols };
     });
@@ -281,7 +492,10 @@ export class ApiServer {
     this.add('GET', '/api/ticker', async (_r, _s, _p, url) => {
       const symbol = url.searchParams.get('symbol') ?? a.config.get().symbols[0];
       const price = a.paper.mark(symbol) ?? a.candles.lastPrice(symbol);
-      if (price === undefined) { const t = await a.rest.ticker(symbol); return { symbol, price: t.close, markPrice: Number(t.mark_price), time: Date.now() }; }
+      if (price === undefined) {
+        const t = await a.rest.ticker(symbol);
+        return { symbol, price: t.close, markPrice: Number(t.mark_price), time: Date.now() };
+      }
       return { symbol, price, markPrice: price, time: Date.now() };
     });
     this.add('GET', '/api/candles', async (_r, _s, _p, url) => {
@@ -298,79 +512,169 @@ export class ApiServer {
         const src = tf === '1w' ? '1w' : '1d';
         const secs = tf === '1w' ? 604800 : 86400;
         const want = tf === '1w' ? limit : Math.min(4000, limit * 31 * months);
-        const list = await a.rest.candles(symbol, src, from ? Math.floor(from / 1000) : endSec - secs * (want + 2), endSec, want + 5);
-        const bars = list.map(c => ({ time: c.time * 1000, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }));
+        const list = await a.rest.candles(
+          symbol,
+          src,
+          from ? Math.floor(from / 1000) : endSec - secs * (want + 2),
+          endSec,
+          want + 5,
+        );
+        const bars = list.map((c) => ({
+          time: c.time * 1000,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          volume: c.volume,
+        }));
         return (tf === '1w' ? bars : aggregateMonthly(bars, months)).slice(-limit);
       }
-      if (!(tf in TF_SECONDS)) throw new HttpError(400, `unsupported tf ${tf}; use ${SUPPORTED_TIMEFRAMES.join(',')},1w,1M,3M,12M`);
+      if (!(tf in TF_SECONDS))
+        throw new HttpError(400, `unsupported tf ${tf}; use ${SUPPORTED_TIMEFRAMES.join(',')},1w,1M,3M,12M`);
       if (a.candles.has(symbol, tf) && !from) return a.candles.get(symbol, tf, { limit, from, to });
       // not tracked: fetch on demand from REST (not subscribed)
       const secs = TF_SECONDS[tf];
       const endSec = to ? Math.floor(to / 1000) : Math.floor(Date.now() / 1000);
       const startSec = from ? Math.floor(from / 1000) : endSec - secs * (limit + 2);
       const list = await a.rest.candles(symbol, tf, startSec, endSec, limit + 5);
-      return list.slice(-limit).map(c => ({ time: c.time * 1000, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }));
+      return list.slice(-limit).map((c) => ({
+        time: c.time * 1000,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume,
+      }));
     });
 
     // `?view=lite` returns id/name/status/category/enabled/hidden only; the default shape is unchanged
     // markets today: which pairs the fleet may trade now, and why not (decision 56)
     this.add('GET', '/api/markets/today', () => a.marketGate.today);
-    this.add('POST', '/api/markets/today/refresh', async () => { const own = [...new Set([...a.resolvedSymbols, ...a.incubator.symbols()])]; return a.marketGate.refresh(await a.marketGate.universe(own), undefined, own); });
-    const scannerReport=singleFlightView(()=>a.scannerViews());
-    this.add('GET', '/api/scanners', (_r, _s, _p, url) => (url.searchParams.get('view') === 'lite' ? a.scannerIndex() : scannerReport()));
+    this.add('POST', '/api/markets/today/refresh', async () => {
+      const own = [...new Set([...a.resolvedSymbols, ...a.incubator.symbols()])];
+      return a.marketGate.refresh(await a.marketGate.universe(own), undefined, own);
+    });
+    const scannerReport = singleFlightView(() => a.scannerViews());
+    this.add('GET', '/api/scanners', (_r, _s, _p, url) =>
+      url.searchParams.get('view') === 'lite' ? a.scannerIndex() : scannerReport(),
+    );
     const contracts = new ContractRegistry();
-    const contributions = new ContributionService(a,contracts);
-    const readiness = new ReadinessService(a,contracts);
-    this.add('GET', '/api/scanners/readiness', (_r,_s,_p,url) => readiness.view(Date.now(),url.searchParams.get('refresh')==='1'));
+    const contributions = new ContributionService(a, contracts);
+    const readiness = new ReadinessService(a, contracts);
+    this.add('GET', '/api/scanners/readiness', (_r, _s, _p, url) =>
+      readiness.view(Date.now(), url.searchParams.get('refresh') === '1'),
+    );
     this.add('GET', '/api/scanners/:id/contract', (_r, _s, p, url) => {
-      const detail=readiness.detail(p.id,url.searchParams.get('plan')??undefined);
-      if(!detail)throw new HttpError(404,'unknown scanner or plan');
+      const detail = readiness.detail(p.id, url.searchParams.get('plan') ?? undefined);
+      if (!detail) throw new HttpError(404, 'unknown scanner or plan');
       return detail;
     });
     this.add('GET', '/api/scanners/contributions', () => contributions.view());
-    this.add('GET', '/api/scanners/:id/contribution', (_r, _s, p) => { const detail=contributions.detail(p.id); if(!detail) throw new HttpError(404,'unknown scanner'); return detail; });
+    this.add('GET', '/api/scanners/:id/contribution', (_r, _s, p) => {
+      const detail = contributions.detail(p.id);
+      if (!detail) throw new HttpError(404, 'unknown scanner');
+      return detail;
+    });
     this.add('POST', '/api/scanners/auto-tune', async (_r, _s, _p, _u, body) => {
-      const report = a.scanners.autoTune({ minTrades: Number(body?.minTrades ?? 3), minProfitFactor: Number(body?.minProfitFactor ?? 1) });
-      const applied=!a.config.get().incubator.enabled;
-      if(applied)await a.onConfigChanged();
-      return { applied, tuned: report.length, disabled: applied?report.filter(r => r.disabled).length:0, report };
+      const report = a.scanners.autoTune({
+        minTrades: Number(body?.minTrades ?? 3),
+        minProfitFactor: Number(body?.minProfitFactor ?? 1),
+      });
+      const applied = !a.config.get().incubator.enabled;
+      if (applied) await a.onConfigChanged();
+      return {
+        applied,
+        tuned: report.length,
+        disabled: applied ? report.filter((r) => r.disabled).length : 0,
+        report,
+      };
     });
     // decision 201: before /api/scanners/:id, which would take 'run-health' for an id
-    this.add('GET', '/api/scanners/run-health', (_r, _s, _p, url) => a.scanners.runHealth(Math.min(336, Math.max(1, Number(url.searchParams.get('hours') ?? 24)))));
+    this.add('GET', '/api/scanners/run-health', (_r, _s, _p, url) =>
+      a.scanners.runHealth(Math.min(336, Math.max(1, Number(url.searchParams.get('hours') ?? 24)))),
+    );
     // decision 194: before /api/scanners/:id, which would take 'duplicates' for an id
-    this.add('GET', '/api/scanners/duplicates', () => { const withPairs = new Set(a.incubatorStore.list().map(p => p.scannerId)); return duplicateGroups(a.registry.all(), a.config.get(), id => withPairs.has(id)); });
-    this.add('GET', '/api/scanners/:id', (_r, _s, p) => { const v = a.scannerView(p.id); if (!v) throw new HttpError(404, 'unknown scanner'); return v; });
+    this.add('GET', '/api/scanners/duplicates', () => {
+      const withPairs = new Set(a.incubatorStore.list().map((p) => p.scannerId));
+      return duplicateGroups(a.registry.all(), a.config.get(), (id) => withPairs.has(id));
+    });
+    this.add('GET', '/api/scanners/:id', (_r, _s, p) => {
+      const v = a.scannerView(p.id);
+      if (!v) throw new HttpError(404, 'unknown scanner');
+      return v;
+    });
     this.add('POST', '/api/scanners/:id', async (_r, _s, p, _u, body) => {
-      const s = a.registry.get(p.id); if (!s) throw new HttpError(404, 'unknown scanner');
+      const s = a.registry.get(p.id);
+      if (!s) throw new HttpError(404, 'unknown scanner');
       const patch: any = {};
-      if (typeof body?.enabled === 'boolean') { if (body.enabled && s.status !== 'ok') throw new HttpError(400, `scanner is ${s.status}: ${s.reason}`); patch.enabled = body.enabled; }
+      if (typeof body?.enabled === 'boolean') {
+        if (body.enabled && s.status !== 'ok')
+          throw new HttpError(400, `scanner is ${s.status}: ${s.reason}`);
+        patch.enabled = body.enabled;
+      }
       if (Array.isArray(body?.symbols)) patch.symbols = body.symbols.map(String);
       if (body?.symbols === null) patch.symbols = null;
-      if (Array.isArray(body?.timeframes)) { for (const tf of body.timeframes) if (!(tf in TF_SECONDS)) throw new HttpError(400, `unsupported tf ${tf}`); patch.timeframes = body.timeframes; }
+      if (Array.isArray(body?.timeframes)) {
+        for (const tf of body.timeframes)
+          if (!(tf in TF_SECONDS)) throw new HttpError(400, `unsupported tf ${tf}`);
+        patch.timeframes = body.timeframes;
+      }
       if (body?.timeframes === null) patch.timeframes = null;
-      if (body?.exitMode) { if (!['levels', 'script', 'both'].includes(body.exitMode)) throw new HttpError(400, 'bad exitMode'); patch.exitMode = body.exitMode; }
+      if (body?.exitMode) {
+        if (!['levels', 'script', 'both'].includes(body.exitMode)) throw new HttpError(400, 'bad exitMode');
+        patch.exitMode = body.exitMode;
+      }
       if (body?.entryProtection === null) patch.entryProtection = undefined;
-      else if (body?.entryProtection !== undefined) { if (!['atr','native'].includes(body.entryProtection)) throw new HttpError(400,'entryProtection must be atr|native'); patch.entryProtection = body.entryProtection; }
+      else if (body?.entryProtection !== undefined) {
+        if (!['atr', 'native'].includes(body.entryProtection))
+          throw new HttpError(400, 'entryProtection must be atr|native');
+        patch.entryProtection = body.entryProtection;
+      }
       if (body?.entryLimit === null) patch.entryLimit = undefined;
       else if (body?.entryLimit !== undefined) patch.entryLimit = body.entryLimit;
-      if (typeof body?.hidden === 'boolean') { patch.hidden = body.hidden; if (body.hidden) patch.enabled = false; }
+      if (typeof body?.hidden === 'boolean') {
+        patch.hidden = body.hidden;
+        if (body.hidden) patch.enabled = false;
+      }
       // how the script is read (decision 48)
       if (body?.sources === null) patch.sources = undefined;
       if (body?.labels === null) patch.labels = undefined;
       if (typeof body?.invert === 'boolean') patch.invert = body.invert || undefined;
       if (body?.pairs === null) patch.pairs = undefined;
       if (Array.isArray(body?.pairs)) {
-        const ps = body.pairs.map((x: any) => ({ symbol: String(x?.symbol ?? '').toUpperCase(), tf: String(x?.tf ?? '') })).filter((x: any) => x.symbol && x.tf);
+        const ps = body.pairs
+          .map((x: any) => ({ symbol: String(x?.symbol ?? '').toUpperCase(), tf: String(x?.tf ?? '') }))
+          .filter((x: any) => x.symbol && x.tf);
         if (ps.length > 60) throw new HttpError(400, 'too many pairs');
-        for (const x of ps) if (!/^[A-Z0-9]+USD$/.test(x.symbol) || !['1m', '5m', '15m', '1h', '4h', '1d'].includes(x.tf)) throw new HttpError(400, `bad pair ${x.symbol} ${x.tf}`);
+        for (const x of ps)
+          if (!/^[A-Z0-9]+USD$/.test(x.symbol) || !['1m', '5m', '15m', '1h', '4h', '1d'].includes(x.tf))
+            throw new HttpError(400, `bad pair ${x.symbol} ${x.tf}`);
         patch.pairs = ps.length ? ps : undefined;
       }
-      if (Array.isArray(body?.labels)) { const ls = body.labels.map((x: unknown) => String(x).trim().slice(0, 60)).filter(Boolean); if (ls.length > 40) throw new HttpError(400, 'too many labels'); patch.labels = ls.length ? ls : undefined; }
-      if (Array.isArray(body?.sources)) { const ok = ['alert', 'alertcondition', 'shape', 'derived']; for (const x of body.sources) if (!ok.includes(x)) throw new HttpError(400, `bad source ${x}`); patch.sources = body.sources.length ? body.sources : undefined; }
+      if (Array.isArray(body?.labels)) {
+        const ls = body.labels.map((x: unknown) => String(x).trim().slice(0, 60)).filter(Boolean);
+        if (ls.length > 40) throw new HttpError(400, 'too many labels');
+        patch.labels = ls.length ? ls : undefined;
+      }
+      if (Array.isArray(body?.sources)) {
+        const ok = ['alert', 'alertcondition', 'shape', 'derived'];
+        for (const x of body.sources) if (!ok.includes(x)) throw new HttpError(400, `bad source ${x}`);
+        patch.sources = body.sources.length ? body.sources : undefined;
+      }
       if (body?.timezone === null || body?.timezone === '') patch.timezone = undefined;
-      else if (typeof body?.timezone === 'string') { try { new Intl.DateTimeFormat('en-US', { timeZone: body.timezone }); } catch { throw new HttpError(400, 'not an IANA timezone'); } patch.timezone = body.timezone; }
+      else if (typeof body?.timezone === 'string') {
+        try {
+          new Intl.DateTimeFormat('en-US', { timeZone: body.timezone });
+        } catch {
+          throw new HttpError(400, 'not an IANA timezone');
+        }
+        patch.timezone = body.timezone;
+      }
       if (body?.rule === null) patch.rule = null;
-      else if (typeof body?.rule === 'string') { if (!['trailing', 'oscillator'].includes(body.rule)) throw new HttpError(400, 'bad rule'); patch.rule = body.rule; }
+      else if (typeof body?.rule === 'string') {
+        if (!['trailing', 'oscillator'].includes(body.rule)) throw new HttpError(400, 'bad rule');
+        patch.rule = body.rule;
+      }
       a.config.setScanner(p.id, patch);
       // removal stops new entries; positions already open keep running to their stop/targets (closing them at market gave back profits)
       await a.onConfigChanged();
@@ -378,43 +682,83 @@ export class ApiServer {
     });
     this.add('POST', '/api/scanners/:id/run', (_r, _s, p) => ({ queued: a.scanners.runNow(p.id) }));
     // quarantine is the runtime's verdict; releasing it is the operator's, and the next run re-judges (a repeat failure quarantines again)
-    this.add('POST', '/api/scanners/:id/release', (_r, _s, p) => { if (!a.registry.get(p.id)) throw new HttpError(404, 'unknown scanner'); return { released: a.scanners.health.releaseOne(p.id) }; });
+    this.add('POST', '/api/scanners/:id/release', (_r, _s, p) => {
+      if (!a.registry.get(p.id)) throw new HttpError(404, 'unknown scanner');
+      return { released: a.scanners.health.releaseOne(p.id) };
+    });
     // what the script produces in our runtime, on one market across timeframes (decision 48)
-    this.add('POST', '/api/scanners/:id/profile', async (_r, _s, p, _u, body) => ({ rows: await a.profileScanner(p.id, { market: body?.market ? String(body.market) : undefined, tfs: Array.isArray(body?.tfs) ? body.tfs.map(String) : undefined }) }));
+    this.add('POST', '/api/scanners/:id/profile', async (_r, _s, p, _u, body) => ({
+      rows: await a.profileScanner(p.id, {
+        market: body?.market ? String(body.market) : undefined,
+        tfs: Array.isArray(body?.tfs) ? body.tfs.map(String) : undefined,
+      }),
+    }));
     this.add('GET', '/api/scanners/:id/profile', (_r, _s, p) => ({ rows: a.profiles.forScanner(p.id) }));
     // decision 153: the Library page — every script with its measured record, one script's detail, and each user's favorites
     const library = new LibraryService(a);
-    this.add('GET', '/api/library', (req) => { const u = this.userFor(req); return { ...library.list(), favorites: u ? library.favorites(u.id) : [] }; });
-    this.add('GET', '/api/library/:id', (_r, _s, p) => { const d = library.detail(p.id); if (!d) throw new HttpError(404, 'unknown script'); return d; });
+    this.add('GET', '/api/library', (req) => {
+      const u = this.userFor(req);
+      return { ...library.list(), favorites: u ? library.favorites(u.id) : [] };
+    });
+    this.add('GET', '/api/library/:id', (_r, _s, p) => {
+      const d = library.detail(p.id);
+      if (!d) throw new HttpError(404, 'unknown script');
+      return d;
+    });
     this.add('POST', '/api/library/favorites', (req, _s, _p, _u, body) => {
-      const u = this.userFor(req); if (!u) throw new HttpError(401, 'sign in to keep favorites');
+      const u = this.userFor(req);
+      if (!u) throw new HttpError(401, 'sign in to keep favorites');
       if (!body || typeof body.id !== 'string') throw new HttpError(400, 'id required');
-      try { return { favorites: library.setFavorite(u.id, body.id, body.on !== false) }; } catch (e: any) { throw new HttpError(404, String(e?.message ?? e)); }
+      try {
+        return { favorites: library.setFavorite(u.id, body.id, body.on !== false) };
+      } catch (e: any) {
+        throw new HttpError(404, String(e?.message ?? e));
+      }
     });
     this.add('GET', '/api/pine-library', (_r, _s, _p, url) => {
-      try { return pineLibraries().get(url.searchParams.get('path') ?? '', url.searchParams.get('hash') ?? ''); }
-      catch (error) { throw new HttpError(409, (error as Error).message); }
+      try {
+        return pineLibraries().get(url.searchParams.get('path') ?? '', url.searchParams.get('hash') ?? '');
+      } catch (error) {
+        throw new HttpError(409, (error as Error).message);
+      }
     });
-    this.add('GET','/api/scanners/:id/chart-receipt',(_r,_s,p,url)=>{
-      if(!a.registry.get(p.id)&&!a.db.get("SELECT 1 FROM execution_plan_cohorts WHERE scanner_id=?",p.id))throw new HttpError(404,'unknown scanner or cohort');
-      return chartReceipt(a.db,p.id,url.searchParams.get('symbol')??'',url.searchParams.get('tf')??'');
+    this.add('GET', '/api/scanners/:id/chart-receipt', (_r, _s, p, url) => {
+      if (!a.registry.get(p.id) && !a.db.get('SELECT 1 FROM execution_plan_cohorts WHERE scanner_id=?', p.id))
+        throw new HttpError(404, 'unknown scanner or cohort');
+      return chartReceipt(a.db, p.id, url.searchParams.get('symbol') ?? '', url.searchParams.get('tf') ?? '');
     });
-    this.add('GET','/api/scanners/:id/chart-window',(_r,_s,p,url)=>{
-      if(!a.registry.get(p.id)&&!a.db.get("SELECT 1 FROM execution_plan_cohorts WHERE scanner_id=?",p.id))throw new HttpError(404,'unknown scanner or cohort');
-      const at=Number(url.searchParams.get('barTime'));
-      if(!Number.isSafeInteger(at)||at<=0)throw new HttpError(400,'Invalid closed bar');
-      const window=chartWindow(a.db,p.id,url.searchParams.get('symbol')??'',url.searchParams.get('tf')??'',at);
-      if(!window)throw new HttpError(410,'Captured scanner inputs unavailable; no history reconstructed');
+    this.add('GET', '/api/scanners/:id/chart-window', (_r, _s, p, url) => {
+      if (!a.registry.get(p.id) && !a.db.get('SELECT 1 FROM execution_plan_cohorts WHERE scanner_id=?', p.id))
+        throw new HttpError(404, 'unknown scanner or cohort');
+      const at = Number(url.searchParams.get('barTime'));
+      if (!Number.isSafeInteger(at) || at <= 0) throw new HttpError(400, 'Invalid closed bar');
+      const window = chartWindow(
+        a.db,
+        p.id,
+        url.searchParams.get('symbol') ?? '',
+        url.searchParams.get('tf') ?? '',
+        at,
+      );
+      if (!window) throw new HttpError(410, 'Captured scanner inputs unavailable; no history reconstructed');
       return window;
     });
-    this.add('GET','/api/positions/:id/fill-comparison',(_r,_s,p)=>{
-      const id=Number(p.id);if(!Number.isSafeInteger(id)||id<1)throw new HttpError(400,'Invalid position');
-      const result=fillComparison(a.db,id);if(!result)throw new HttpError(404,'No such position');return result;
+    this.add('GET', '/api/positions/:id/fill-comparison', (_r, _s, p) => {
+      const id = Number(p.id);
+      if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'Invalid position');
+      const result = fillComparison(a.db, id);
+      if (!result) throw new HttpError(404, 'No such position');
+      return result;
     });
-    this.add('GET','/api/chart/cohorts',(_r,_s,_p,url)=>chartCohorts(a.db,url.searchParams.get('symbol')??'',url.searchParams.get('tf')??''));
-    this.add('GET','/api/scanners/:id/source',(_r,_s,p)=>{
-      if(!p.id.startsWith('plan:')&&!a.registry.get(p.id))throw new HttpError(404,'unknown scanner');
-      try{return chartSource(a.db,a.registry,a.config.get(),p.id);}catch(e){throw new HttpError(409,(e as Error).message);}
+    this.add('GET', '/api/chart/cohorts', (_r, _s, _p, url) =>
+      chartCohorts(a.db, url.searchParams.get('symbol') ?? '', url.searchParams.get('tf') ?? ''),
+    );
+    this.add('GET', '/api/scanners/:id/source', (_r, _s, p) => {
+      if (!p.id.startsWith('plan:') && !a.registry.get(p.id)) throw new HttpError(404, 'unknown scanner');
+      try {
+        return chartSource(a.db, a.registry, a.config.get(), p.id);
+      } catch (e) {
+        throw new HttpError(409, (e as Error).message);
+      }
     });
     this.add('GET', '/api/scanners/:id/overlay', (_r, _s, p, url) => {
       const symbol = url.searchParams.get('symbol') ?? a.scanners.symbolsFor(p.id)[0];
@@ -423,32 +767,69 @@ export class ApiServer {
     });
 
     this.add('GET', '/api/execution-plans', () => {
-      const view=a.planComparisons.view(),marks=a.incubatorStore.liveMarks()??{};
-      return {...view,cohorts:view.cohorts.map(p=>({...p,scannerName:a.registry.get(p.sourceScannerId)?.name??p.sourceScannerId})),
-        configured:view.configured.map(p=>({...p,scannerName:a.registry.get(p.scannerId)?.name??p.scannerId,sourceStatus:a.registry.get(p.scannerId)?.status??'missing',
-        lastSourceBar:marks[`${p.scannerId}:${p.symbol}:${p.tf}`]??null})),costs:costAudit(a.db,{...a.config.get(),paper:a.paper.offerConfigFor?.(a.config.get().paper)??a.config.get().paper})};
+      const view = a.planComparisons.view(),
+        marks = a.incubatorStore.liveMarks() ?? {};
+      return {
+        ...view,
+        cohorts: view.cohorts.map((p) => ({
+          ...p,
+          scannerName: a.registry.get(p.sourceScannerId)?.name ?? p.sourceScannerId,
+        })),
+        configured: view.configured.map((p) => ({
+          ...p,
+          scannerName: a.registry.get(p.scannerId)?.name ?? p.scannerId,
+          sourceStatus: a.registry.get(p.scannerId)?.status ?? 'missing',
+          lastSourceBar: marks[`${p.scannerId}:${p.symbol}:${p.tf}`] ?? null,
+        })),
+        costs: costAudit(a.db, {
+          ...a.config.get(),
+          paper: a.paper.offerConfigFor?.(a.config.get().paper) ?? a.config.get().paper,
+        }),
+      };
     });
-    this.add('GET', '/api/decision-trace', () => a.db.all<any>(
-      'SELECT * FROM decision_trace WHERE book=0 ORDER BY id DESC LIMIT 100').map(r=>({...r,snapshot:JSON.parse(r.snapshot)})));
+    this.add('GET', '/api/decision-trace', () =>
+      a.db
+        .all<any>('SELECT * FROM decision_trace WHERE book=0 ORDER BY id DESC LIMIT 100')
+        .map((r) => ({ ...r, snapshot: JSON.parse(r.snapshot) })),
+    );
     this.add('GET', '/api/signals/activity', () => signalActivity(a.db));
     this.add('GET', '/api/signals', (_r, _s, _p, url) => {
       const rows = a.db.signals({
-        limit: Number(url.searchParams.get('limit') ?? 200), scanner: url.searchParams.get('scanner') ?? undefined, symbol: url.searchParams.get('symbol') ?? undefined,
-        kind: url.searchParams.get('kind') ?? undefined, side: url.searchParams.get('side') ?? undefined, tf: url.searchParams.get('tf') ?? undefined, positionId: url.searchParams.has('positionId') ? Number(url.searchParams.get('positionId')) : undefined, since: url.searchParams.get('since') ? Number(url.searchParams.get('since')) : undefined,
+        limit: Number(url.searchParams.get('limit') ?? 200),
+        scanner: url.searchParams.get('scanner') ?? undefined,
+        symbol: url.searchParams.get('symbol') ?? undefined,
+        kind: url.searchParams.get('kind') ?? undefined,
+        side: url.searchParams.get('side') ?? undefined,
+        tf: url.searchParams.get('tf') ?? undefined,
+        positionId: url.searchParams.has('positionId')
+          ? Number(url.searchParams.get('positionId'))
+          : undefined,
+        since: url.searchParams.get('since') ? Number(url.searchParams.get('since')) : undefined,
       });
       // Most scripts signal through a bare alertcondition, which carries a direction and nothing
       // else; the levels are derived from ATR when the position opens. Showing blank columns hides
       // the prices the trade actually used, so fall back to the position they produced.
-      return rows.map(r => {
+      return rows.map((r) => {
         if (!r.positionId || (r.price && r.sl)) return r;
         const p = a.paper.position(r.positionId);
         if (!p) return r;
-        return { ...r, price: r.price ?? p.entryPrice, sl: r.sl ?? p.slOriginal ?? p.sl, tp: r.tp?.length ? r.tp : p.tp, levelsSource: r.levelsSource ?? p.levelsSource, derived: true };
+        return {
+          ...r,
+          price: r.price ?? p.entryPrice,
+          sl: r.sl ?? p.slOriginal ?? p.sl,
+          tp: r.tp?.length ? r.tp : p.tp,
+          levelsSource: r.levelsSource ?? p.levelsSource,
+          derived: true,
+        };
       });
     });
     this.add('GET', '/api/positions', () => this.positionViews.all());
     this.add('GET', '/api/positions/health', positionsHealthReader(a));
-    this.add('POST', '/api/positions/:id/close', (_r, _s, p) => { const pos = a.paper.closeManual(Number(p.id)); if (!pos) throw new HttpError(404, 'no open position'); return this.positionViews.one(pos); });
+    this.add('POST', '/api/positions/:id/close', (_r, _s, p) => {
+      const pos = a.paper.closeManual(Number(p.id));
+      if (!pos) throw new HttpError(404, 'no open position');
+      return this.positionViews.one(pos);
+    });
     // the path a trade took, for the forensic view: samples plus level events (decision 35)
     this.add('GET', '/api/positions/:id/path', (_r, _s, p) => {
       const id = Number(p.id);
@@ -456,61 +837,143 @@ export class ApiServer {
       if (!row) throw new HttpError(404, 'no such position');
       // the levels the path is read against: break even, the stop it opened with, and the targets
       const levels = {
-        id, symbol: row.symbol, side: row.side, entryPrice: row.entry_price, entryAt: row.entry_at,
-        slOriginal: row.sl_original ?? row.sl, sl: row.sl, tp: JSON.parse(row.tp || '[]') as number[],
-        tpHit: JSON.parse(row.tp_hit || '[]') as number[], peakR: row.peak_r ?? null, peakAt: row.peak_at ?? null,
-        worstR: row.worst_r ?? null, exitAt: row.exit_at ?? null, exitPrice: row.exit_price ?? null, exitReason: row.exit_reason ?? null,
+        id,
+        symbol: row.symbol,
+        side: row.side,
+        entryPrice: row.entry_price,
+        entryAt: row.entry_at,
+        slOriginal: row.sl_original ?? row.sl,
+        sl: row.sl,
+        tp: JSON.parse(row.tp || '[]') as number[],
+        tpHit: JSON.parse(row.tp_hit || '[]') as number[],
+        peakR: row.peak_r ?? null,
+        peakAt: row.peak_at ?? null,
+        worstR: row.worst_r ?? null,
+        exitAt: row.exit_at ?? null,
+        exitPrice: row.exit_price ?? null,
+        exitReason: row.exit_reason ?? null,
         // decision 156: what the replay page shows beside the chart
-        tf: row.tf, scannerId: row.scanner_id, scannerName: row.scanner_name, book: [0,-1].includes(row.bt) ? 'paper' : [2,-3].includes(row.bt) ? 'shadow' : 'backtest',
-        status: row.status, levelsSource: row.levels_source ?? null, realizedPnl: row.realized_pnl, fees: row.fees, riskAmount: row.risk_amount,
+        tf: row.tf,
+        scannerId: row.scanner_id,
+        scannerName: row.scanner_name,
+        book: [0, -1].includes(row.bt) ? 'paper' : [2, -3].includes(row.bt) ? 'shadow' : 'backtest',
+        status: row.status,
+        levelsSource: row.levels_source ?? null,
+        realizedPnl: row.realized_pnl,
+        fees: row.fees,
+        riskAmount: row.risk_amount,
       };
-      const engine = [2,-3].includes(row.bt) ? a.shadow : a.paper;
+      const engine = [2, -3].includes(row.bt) ? a.shadow : a.paper;
       const execution = engine.exitExecution.view(id);
-      const reports = a.db.all('SELECT r.at,r.qty,r.price,i.reason,i.trigger_at,i.ready_at FROM paper_exit_reports r JOIN paper_exit_intents i ON i.id=r.intent_id WHERE i.position_id=? ORDER BY r.at,r.id',id);
-      return { position: {...levels,execution,executionReports:reports}, path: a.db.all('SELECT at, price, r, sl, event, note FROM position_path WHERE position_id=? ORDER BY at', id) };
+      const reports = a.db.all(
+        'SELECT r.at,r.qty,r.price,i.reason,i.trigger_at,i.ready_at FROM paper_exit_reports r JOIN paper_exit_intents i ON i.id=r.intent_id WHERE i.position_id=? ORDER BY r.at,r.id',
+        id,
+      );
+      return {
+        position: { ...levels, execution, executionReports: reports },
+        path: a.db.all(
+          'SELECT at, price, r, sl, event, note FROM position_path WHERE position_id=? ORDER BY at',
+          id,
+        ),
+      };
     });
-    this.add('POST', '/api/paper/close-all', () => { const before=a.paper.openPositions().length,requested=a.paper.closeAll();return {requested,closed:before-a.paper.openPositions().length,pending:a.paper.pendingExits().length}; });
+    this.add('POST', '/api/paper/close-all', () => {
+      const before = a.paper.openPositions().length,
+        requested = a.paper.closeAll();
+      return {
+        requested,
+        closed: before - a.paper.openPositions().length,
+        pending: a.paper.pendingExits().length,
+      };
+    });
     this.add('POST', '/api/paper/reset', () => {
       // an exchange-backed book is not reset while the exchange holds anything for it (review finding 3)
-      if (a.executor && !a.executor.transport.dryRun && a.executor.hasExposure()) throw new HttpError(409, 'the exchange still holds positions or resting orders for this book: flatten the exchange account first (Exchange page), then reset');
-      a.paper.reset(); return a.paper.stats();
+      if (a.executor && !a.executor.transport.dryRun && a.executor.hasExposure())
+        throw new HttpError(
+          409,
+          'the exchange still holds positions or resting orders for this book: flatten the exchange account first (Exchange page), then reset',
+        );
+      a.paper.reset();
+      return a.paper.stats();
     });
     const tradeFilter = (url: URL) => {
-      const g = (k: string) => url.searchParams.get(k) || undefined, n = (k: string) => (url.searchParams.get(k) ? Number(url.searchParams.get(k)) : undefined);
-      const group = g('group'), sector = g('sector');
+      const g = (k: string) => url.searchParams.get(k) || undefined,
+        n = (k: string) => (url.searchParams.get(k) ? Number(url.searchParams.get(k)) : undefined);
+      const group = g('group'),
+        sector = g('sector');
       if (group && !isAssetGroup(group)) throw new HttpError(400, 'Invalid asset group.');
       if (sector && !isAssetSector(sector)) throw new HttpError(400, 'Invalid asset sector.');
-      return { scanner: g('scanner'), symbol: g('symbol'), reason: g('reason'), tf: g('tf'), side: g('side'), from: n('from'), to: n('to'), group, sector };
+      return {
+        scanner: g('scanner'),
+        symbol: g('symbol'),
+        reason: g('reason'),
+        tf: g('tf'),
+        side: g('side'),
+        from: n('from'),
+        to: n('to'),
+        group,
+        sector,
+      };
     };
-    this.add('GET', '/api/trades', (_r, _s, _p, url) => a.paper.trades({ limit: Number(url.searchParams.get('limit') ?? 200), ...tradeFilter(url) }));
-    this.add('GET', '/api/trades/page', (_r, _s, _p, url) => a.paper.tradesPage({ limit: Number(url.searchParams.get('limit') ?? 300), offset: Number(url.searchParams.get('offset') ?? 0), ...tradeFilter(url) }));
+    this.add('GET', '/api/trades', (_r, _s, _p, url) =>
+      a.paper.trades({ limit: Number(url.searchParams.get('limit') ?? 200), ...tradeFilter(url) }),
+    );
+    this.add('GET', '/api/trades/page', (_r, _s, _p, url) =>
+      a.paper.tradesPage({
+        limit: Number(url.searchParams.get('limit') ?? 300),
+        offset: Number(url.searchParams.get('offset') ?? 0),
+        ...tradeFilter(url),
+      }),
+    );
     const journal = new Journal(a.db);
     this.add('GET', '/api/paper/fleet', () => {
-      const now = Date.now(), days = 14;
-      const entries = a.db.all<{ scannerId: string; symbol: string; tf: string; fills:string; origin_receipt:string|null }>(`SELECT p.scanner_id scannerId, p.symbol, p.tf, p.fills, ${entryOriginSql} origin_receipt
-        FROM positions p WHERE p.bt=0 AND p.status IN ('open','closed') AND p.qty>0 AND p.scanner_id NOT LIKE 'plan:%' AND p.entry_at>=? AND p.entry_at<=?`, now - days * 86_400_000, now)
-        .map(p => ({...p,...entryOrigin(p.fills,p.origin_receipt)}));
+      const now = Date.now(),
+        days = 14;
+      const entries = a.db
+        .all<{ scannerId: string; symbol: string; tf: string; fills: string; origin_receipt: string | null }>(
+          `SELECT p.scanner_id scannerId, p.symbol, p.tf, p.fills, ${entryOriginSql} origin_receipt
+        FROM positions p WHERE p.bt=0 AND p.status IN ('open','closed') AND p.qty>0 AND p.scanner_id NOT LIKE 'plan:%' AND p.entry_at>=? AND p.entry_at<=?`,
+          now - days * 86_400_000,
+          now,
+        )
+        .map((p) => ({ ...p, ...entryOrigin(p.fills, p.origin_receipt) }));
       return paperFleet(a.config.get(), entries, now, days);
     });
-    this.add('GET', '/api/evidence/gated-signals', (_r, _s, _p, url) => gatedSignalPage(a.db,url.searchParams));
+    this.add('GET', '/api/evidence/gated-signals', (_r, _s, _p, url) =>
+      gatedSignalPage(a.db, url.searchParams),
+    );
     this.add('GET', '/api/journal', (_r, _s, _p, url) => journal.page(journalFilter(url.searchParams)));
     this.add('GET', '/api/journal/export', (_r, res, _p, url) => {
-      const filter = journalFilter(url.searchParams), fills = url.searchParams.get('kind') === 'fills';
+      const filter = journalFilter(url.searchParams),
+        fills = url.searchParams.get('kind') === 'fills';
       const csv = journal.csv(filter, fills);
-      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
-        'Content-Disposition': `attachment; filename="vn-edge-${filter.book}-${fills ? 'fills' : 'journal'}-${new Date().toISOString().slice(0,10)}.csv"` });
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Content-Disposition': `attachment; filename="vn-edge-${filter.book}-${fills ? 'fills' : 'journal'}-${new Date().toISOString().slice(0, 10)}.csv"`,
+      });
       res.end(csv);
     });
-    this.add('GET', '/api/journal/:id', (_r, _s, p, url) => journal.detail(journalFilter(url.searchParams).book, Number(p.id)));
-    this.add('GET', '/api/orders', (_r, _s, _p, url) => a.paper.orders(Number(url.searchParams.get('limit') ?? 200)));
+    this.add('GET', '/api/journal/:id', (_r, _s, p, url) =>
+      journal.detail(journalFilter(url.searchParams).book, Number(p.id)),
+    );
+    this.add('GET', '/api/orders', (_r, _s, _p, url) =>
+      a.paper.orders(Number(url.searchParams.get('limit') ?? 200)),
+    );
     this.add('GET', '/api/stats', () => a.paper.stats());
-    this.add('GET', '/api/equity', (_r, _s, _p, url) => a.paper.equityCurve(url.searchParams.get('scanner'), Number(url.searchParams.get('limit') ?? 2000)));
+    this.add('GET', '/api/equity', (_r, _s, _p, url) =>
+      a.paper.equityCurve(url.searchParams.get('scanner'), Number(url.searchParams.get('limit') ?? 2000)),
+    );
     this.add('GET', '/api/backtest', (_r, _s, _p, url) => {
-      const id = url.searchParams.get('scanner') ?? ''; const symbol = url.searchParams.get('symbol') ?? a.scanners.symbolsFor(id)[0]; const tf = url.searchParams.get('tf') ?? a.scanners.timeframesFor(id)[0];
+      const id = url.searchParams.get('scanner') ?? '';
+      const symbol = url.searchParams.get('symbol') ?? a.scanners.symbolsFor(id)[0];
+      const tf = url.searchParams.get('tf') ?? a.scanners.timeframesFor(id)[0];
       return a.scanners.describeBacktest(id, symbol, tf) ?? { at: null, trades: [], stats: null, equity: [] };
     });
     this.add('POST', '/api/backtest/run', async (_r, _s, _p, _u, body) => {
-      const id = String(body?.scanner ?? ''); const symbol = String(body?.symbol ?? a.scanners.symbolsFor(id)[0]); const tf = String(body?.tf ?? a.scanners.timeframesFor(id)[0]);
+      const id = String(body?.scanner ?? '');
+      const symbol = String(body?.symbol ?? a.scanners.symbolsFor(id)[0]);
+      const tf = String(body?.tf ?? a.scanners.timeframesFor(id)[0]);
       if (!(tf in TF_SECONDS)) throw new HttpError(400, 'bad tf');
       const r = await a.scanners.runBacktestNow(id, symbol, tf);
       if (!r) throw new HttpError(400, 'scanner not runnable');
@@ -520,16 +983,31 @@ export class ApiServer {
     this.add('POST', '/api/dev/script-list', (_r, _s, _p, _u, body) => {
       const author = String(body?.author ?? '').replace(/[^\w-]/g, '');
       if (!author || !Array.isArray(body?.list)) throw new HttpError(400, 'author and list required');
-      const dir = path.join(DATA_DIR, 'imports'); fs.mkdirSync(dir, { recursive: true });
+      const dir = path.join(DATA_DIR, 'imports');
+      fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `${author}.json`);
       fs.writeFileSync(file, JSON.stringify(body.list, null, 1));
       return { file, n: body.list.length };
     });
-    this.add('GET', '/api/analytics/allocations', () => allocationAudit(a.db, a.registry.all().filter(s => a.scanners.isActive(s)).flatMap(s => a.scanners.pairsFor(s.id).map(p => ({ scannerId: s.id, scannerName: s.name, ...p })))));
+    this.add('GET', '/api/analytics/allocations', () =>
+      allocationAudit(
+        a.db,
+        a.registry
+          .all()
+          .filter((s) => a.scanners.isActive(s))
+          .flatMap((s) =>
+            a.scanners.pairsFor(s.id).map((p) => ({ scannerId: s.id, scannerName: s.name, ...p })),
+          ),
+      ),
+    );
     this.add('GET', '/api/analytics', () => a.analytics());
     this.add('GET', '/api/analytics/performance', (_r, _s, _p, url) => {
       const filter = tradeFilter(url);
-      try { validatePerformanceFilter(filter); } catch (e) { throw new HttpError(400, (e as Error).message); }
+      try {
+        validatePerformanceFilter(filter);
+      } catch (e) {
+        throw new HttpError(400, (e as Error).message);
+      }
       return performanceReport(a.db, filter);
     });
     // decision 321: the market at each entry, with the outcome once the trade has closed (research read; observation only)
@@ -538,78 +1016,188 @@ export class ApiServer {
         const v = url.searchParams.get(k);
         if (v === null || v === '') return undefined;
         const x = Number(v);
-        if (!Number.isSafeInteger(x) || x < 0) throw new HttpError(400, `${k} must be a non-negative integer`);
+        if (!Number.isSafeInteger(x) || x < 0)
+          throw new HttpError(400, `${k} must be a non-negative integer`);
         return x;
       };
       const book = n('book') ?? 2;
       if (book !== 0 && book !== 2) throw new HttpError(400, 'book must be 0 (account) or 2 (shadow)');
       const side = url.searchParams.get('side') ?? undefined;
       if (side && side !== 'long' && side !== 'short') throw new HttpError(400, 'side must be long or short');
-      return { at: Date.now(), rows: a.entryState.list({ book, from: n('from'), to: n('to'), symbol: url.searchParams.get('symbol') || undefined, side, limit: n('limit') }) };
+      return {
+        at: Date.now(),
+        rows: a.entryState.list({
+          book,
+          from: n('from'),
+          to: n('to'),
+          symbol: url.searchParams.get('symbol') || undefined,
+          side,
+          limit: n('limit'),
+        }),
+      };
     });
     this.add('GET', '/api/entry-state/status', () => a.entryState.status());
     this.add('GET', '/api/trackers', () => a.trackers());
-    this.add('GET', '/api/incubator/agents', async () => {const {due,...view}=await a.pairAgents.view();return {...view,dueCells:due.length};});
-    this.add('GET', '/api/reclaim-trials', () => reclaimStatus(a.db,a.config.get(),a.paper));
-    this.add('POST', '/api/trackers', (_r, _s, _p, _u, body) => { try { return a.saveTracker(body ?? {}); } catch (e: any) { throw new HttpError(400, String(e?.message ?? e)); } });
+    this.add('GET', '/api/incubator/agents', async () => {
+      const { due, ...view } = await a.pairAgents.view();
+      return { ...view, dueCells: due.length };
+    });
+    this.add('GET', '/api/reclaim-trials', () => reclaimStatus(a.db, a.config.get(), a.paper));
+    this.add('POST', '/api/trackers', (_r, _s, _p, _u, body) => {
+      try {
+        return a.saveTracker(body ?? {});
+      } catch (e: any) {
+        throw new HttpError(400, String(e?.message ?? e));
+      }
+    });
     this.add('DELETE', '/api/trackers/:id', (_r, _s, p) => a.removeTracker(p.id));
-    this.add('GET', '/api/reports/daily', (_r, _s, _p, url) => a.dailyReport(Number(url.searchParams.get('days')) || 30));
-    this.add('GET','/api/policy-health',()=>a.policyHealth());
+    this.add('GET', '/api/reports/daily', (_r, _s, _p, url) =>
+      a.dailyReport(Number(url.searchParams.get('days')) || 30),
+    );
+    this.add('GET', '/api/policy-health', () => a.policyHealth());
     this.add('GET', '/api/learning', () => a.learning());
     this.add('GET', '/api/gates', () => a.gates());
     this.add('GET', '/api/context', () => a.context.latest());
-    this.add('GET', '/api/context/history', (_r, _s, _p, url) => ({ symbol: url.searchParams.get('symbol') ?? '', rows: a.context.history(url.searchParams.get('symbol') ?? '', Number(url.searchParams.get('hours') ?? 168)) }));
-    this.add('POST', '/api/context/refresh', async () => { await a.context.runOnce(); return a.context.latest(); });
-    this.add('GET', '/api/ml', () => ({ ...(a.ml.insights() ?? { trainedAt: null, samples: 0, liveSamples: 0, scannersWithModel: 0, global: null, scanners: [] }), counts: a.ml.count(), config: a.config.get().ml }));
+    this.add('GET', '/api/context/history', (_r, _s, _p, url) => ({
+      symbol: url.searchParams.get('symbol') ?? '',
+      rows: a.context.history(
+        url.searchParams.get('symbol') ?? '',
+        Number(url.searchParams.get('hours') ?? 168),
+      ),
+    }));
+    this.add('POST', '/api/context/refresh', async () => {
+      await a.context.runOnce();
+      return a.context.latest();
+    });
+    this.add('GET', '/api/ml', () => ({
+      ...(a.ml.insights() ?? {
+        trainedAt: null,
+        samples: 0,
+        liveSamples: 0,
+        scannersWithModel: 0,
+        global: null,
+        scanners: [],
+      }),
+      counts: a.ml.count(),
+      config: a.config.get().ml,
+    }));
     this.add('POST', '/api/ml/train', () => a.ml.trainAsync());
-    this.add('GET', '/api/ml/yardstick', (_r, _s, _p, url) => a.mlYardstick(Math.min(180, Math.max(7, Number(url.searchParams.get('days') ?? 60) || 60))));
-    this.add('GET', '/api/ml/scanner/:id', (_r, _s, p) => a.ml.insightFor(p.id) ?? { scannerId: p.id, samples: 0, rules: [], model: null });
-    this.add('GET', '/api/ml/samples', (_r, _s, _p, url) => a.ml.samples(url.searchParams.get('scanner') ?? undefined, Number(url.searchParams.get('limit') ?? 500)));
+    this.add('GET', '/api/ml/yardstick', (_r, _s, _p, url) =>
+      a.mlYardstick(Math.min(180, Math.max(7, Number(url.searchParams.get('days') ?? 60) || 60))),
+    );
+    this.add(
+      'GET',
+      '/api/ml/scanner/:id',
+      (_r, _s, p) => a.ml.insightFor(p.id) ?? { scannerId: p.id, samples: 0, rules: [], model: null },
+    );
+    this.add('GET', '/api/ml/samples', (_r, _s, _p, url) =>
+      a.ml.samples(
+        url.searchParams.get('scanner') ?? undefined,
+        Number(url.searchParams.get('limit') ?? 500),
+      ),
+    );
     // Fill quality: what the cost assumption was worth against the book actually quoted.
     // incubator: reading is open to every account; deciding needs trade access (default-deny POST)
-    const incubatorReport=singleFlightView(()=>a.incubatorView());
+    const incubatorReport = singleFlightView(() => a.incubatorView());
     this.add('GET', '/api/incubator', () => incubatorReport());
     // decision 194: one strategy under several ids, and shadow pairs that trade the same moves
-    this.add('GET', '/api/incubator/overlap', (_r, _s, _p, url) => overlapClusters(a.db, { since: Date.now() - Math.min(180, Math.max(1, Number(url.searchParams.get('days') ?? 30))) * 86_400_000 }));
+    this.add('GET', '/api/incubator/overlap', (_r, _s, _p, url) =>
+      overlapClusters(a.db, {
+        since:
+          Date.now() - Math.min(180, Math.max(1, Number(url.searchParams.get('days') ?? 30))) * 86_400_000,
+      }),
+    );
     // decision 197: the early profit lock, measured on the books' own trades while it stays off
     const lockCache = new Map<string, { at: number; v: unknown }>();
     this.add('GET', '/api/research/lock', (_r, _s, _p, url) => {
       const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days') ?? 14)));
-      const atR = Number(url.searchParams.get('at') ?? 0.3), keepR = Number(url.searchParams.get('keep') ?? 0.1);
+      const atR = Number(url.searchParams.get('at') ?? 0.3),
+        keepR = Number(url.searchParams.get('keep') ?? 0.1);
       if (!(atR > 0 && keepR >= 0 && keepR < atR)) throw new HttpError(400, 'need 0 ≤ keep < at');
-      const k = `${days}|${atR}|${keepR}`, hit = lockCache.get(k);
+      const k = `${days}|${atR}|${keepR}`,
+        hit = lockCache.get(k);
       if (hit && Date.now() - hit.at < 10 * 60_000) return hit.v;
       const v = lockStudy(a.db, a.config.get().paper, { since: Date.now() - days * 86_400_000, atR, keepR });
       lockCache.set(k, { at: Date.now(), v });
       return v;
     });
-    this.add('GET', '/api/execution-quality', () => ({ at: Date.now(), mode: a.config.get().execution.mode, fillSource: a.config.get().paper.fillSource, quotes: a.marks.quoteSummary(a.config.get().paper.quoteMaxAgeMs), funding: a.fundingJournal.summary(), depth: a.depthRecorder.summary(), replay: a.replayArchive.status(), timing:a.executionTiming?.view(), account: a.accountAudit.summary(), observer: a.accountObserver.summary() }));
-    this.add('GET', '/api/tape-audit', (_r, _s, _p, url) => a.tapeAudit.summary(Date.now() - Math.min(90, Math.max(1, Number(url.searchParams.get('days') ?? 14))) * 86_400_000));
-    for (const route of ['/api/order-flow', '/api/footprints']) this.add('GET', route, (_r, _s, _p, url) => {
-      let q; try { q = flowQuery(url.searchParams); } catch (e: any) { throw new HttpError(400, e.message); }
-      const view = a.orderFlow.view(q.symbol, q.duration, q.from, q.to);
-      if (route === '/api/footprints') return view.bars.filter(b => b.covered).slice(-q.limit).map(({ openTime, levels }) => ({ openTime, levels }));
-      // The table needs only the latest bar's largest 15 rows. Full footprints use
-      // the dedicated endpoint; don't transfer days of price levels every 10 seconds.
-      return { ...view, bars: view.bars.slice(-q.limit).map((bar, i, all) => ({ ...bar,
-        levels: i === all.length - 1 ? [...bar.levels].sort((a,b) => b.buyVolume+b.sellVolume-a.buyVolume-a.sellVolume).slice(0,15) : [],
-      })) };
-    });
-    this.add('GET', '/api/radar', (_r, _s, _p, url) => a.radarView(Math.min(168, Math.max(1, Number(url.searchParams.get('hours') ?? 24)))));
-    this.add('POST', '/api/incubator/evaluate', (r) => a.incubatorEvaluate(this.userFor(r)?.username ?? 'unknown'));
+    this.add('GET', '/api/execution-quality', () => ({
+      at: Date.now(),
+      mode: a.config.get().execution.mode,
+      fillSource: a.config.get().paper.fillSource,
+      quotes: a.marks.quoteSummary(a.config.get().paper.quoteMaxAgeMs),
+      funding: a.fundingJournal.summary(),
+      depth: a.depthRecorder.summary(),
+      replay: a.replayArchive.status(),
+      timing: a.executionTiming?.view(),
+      account: a.accountAudit.summary(),
+      observer: a.accountObserver.summary(),
+    }));
+    this.add('GET', '/api/tape-audit', (_r, _s, _p, url) =>
+      a.tapeAudit.summary(
+        Date.now() - Math.min(90, Math.max(1, Number(url.searchParams.get('days') ?? 14))) * 86_400_000,
+      ),
+    );
+    for (const route of ['/api/order-flow', '/api/footprints'])
+      this.add('GET', route, (_r, _s, _p, url) => {
+        let q;
+        try {
+          q = flowQuery(url.searchParams);
+        } catch (e: any) {
+          throw new HttpError(400, e.message);
+        }
+        const view = a.orderFlow.view(q.symbol, q.duration, q.from, q.to);
+        if (route === '/api/footprints')
+          return view.bars
+            .filter((b) => b.covered)
+            .slice(-q.limit)
+            .map(({ openTime, levels }) => ({ openTime, levels }));
+        // The table needs only the latest bar's largest 15 rows. Full footprints use
+        // the dedicated endpoint; don't transfer days of price levels every 10 seconds.
+        return {
+          ...view,
+          bars: view.bars.slice(-q.limit).map((bar, i, all) => ({
+            ...bar,
+            levels:
+              i === all.length - 1
+                ? [...bar.levels]
+                    .sort((a, b) => b.buyVolume + b.sellVolume - a.buyVolume - a.sellVolume)
+                    .slice(0, 15)
+                : [],
+          })),
+        };
+      });
+    this.add('GET', '/api/radar', (_r, _s, _p, url) =>
+      a.radarView(Math.min(168, Math.max(1, Number(url.searchParams.get('hours') ?? 24)))),
+    );
+    this.add('POST', '/api/incubator/evaluate', (r) =>
+      a.incubatorEvaluate(this.userFor(r)?.username ?? 'unknown'),
+    );
     // decision 174: screening on demand
     this.add('GET', '/api/incubator/screen', () => a.screenQueue.list());
-    this.add('POST', '/api/incubator/screen', (r, _s, _p, _u, body) => a.screenNow(body ?? {}, this.userFor(r)?.username ?? 'unknown'));
-    this.add('DELETE', '/api/incubator/screen/:id', (r, _s, p) => a.screenQueue.cancel(p.id, this.userFor(r)?.username ?? 'unknown'));
+    this.add('POST', '/api/incubator/screen', (r, _s, _p, _u, body) =>
+      a.screenNow(body ?? {}, this.userFor(r)?.username ?? 'unknown'),
+    );
+    this.add('DELETE', '/api/incubator/screen/:id', (r, _s, p) =>
+      a.screenQueue.cancel(p.id, this.userFor(r)?.username ?? 'unknown'),
+    );
     this.add('POST', '/api/incubator/:id/:action', async (r, _s, p, _u, body) => {
-      if (p.action !== 'approve' && p.action !== 'reject' && p.action !== 'demote') throw new HttpError(404, 'unknown action');
+      if (p.action !== 'approve' && p.action !== 'reject' && p.action !== 'demote')
+        throw new HttpError(404, 'unknown action');
       const id = Number(p.id);
       if (!Number.isInteger(id)) throw new HttpError(400, 'bad id');
       const note = typeof body?.note === 'string' ? body.note.slice(0, 500) : null;
       return a.incubatorDecide(id, p.action, this.userFor(r)?.username ?? 'unknown', note);
     });
-    this.add('GET', '/api/fills/quality', (_r, _s, _p, url) => a.fillQuality(Number(url.searchParams.get('limit') ?? 500)));
-    this.add('GET', '/api/logs', (_r, _s, _p, url) => logger.tail(Number(url.searchParams.get('limit') ?? 200), (url.searchParams.get('level') as any) ?? undefined));
+    this.add('GET', '/api/fills/quality', (_r, _s, _p, url) =>
+      a.fillQuality(Number(url.searchParams.get('limit') ?? 500)),
+    );
+    this.add('GET', '/api/logs', (_r, _s, _p, url) =>
+      logger.tail(
+        Number(url.searchParams.get('limit') ?? 200),
+        (url.searchParams.get('level') as any) ?? undefined,
+      ),
+    );
   }
 }
 
@@ -623,17 +1211,28 @@ function compressible(req: http.IncomingMessage | undefined, bytes: number): boo
 }
 
 export function json(res: http.ServerResponse, status: number, data: unknown, req?: http.IncomingMessage) {
-  const body = Buffer.from(JSON.stringify(data, (_k, v) => (typeof v === 'number' && !Number.isFinite(v) ? null : v)));
-  const head: Record<string, string> = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' };
+  const body = Buffer.from(
+    JSON.stringify(data, (_k, v) => (typeof v === 'number' && !Number.isFinite(v) ? null : v)),
+  );
+  const head: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+    Vary: 'Accept-Encoding',
+  };
   if (compressible(req, body.length)) {
     // Compression of multi-megabyte reports must not block price/exit callbacks.
-    return new Promise<void>(resolve=>{
-      zlib.gzip(body,(error,gz)=>{
-        try{
-          if(res.destroyed||res.writableEnded)return;
-          if(!error)head['Content-Encoding']='gzip';
-          res.writeHead(status,head);res.end(error?body:gz);
-        }catch{res.destroy();}finally{resolve();}
+    return new Promise<void>((resolve) => {
+      zlib.gzip(body, (error, gz) => {
+        try {
+          if (res.destroyed || res.writableEnded) return;
+          if (!error) head['Content-Encoding'] = 'gzip';
+          res.writeHead(status, head);
+          res.end(error ? body : gz);
+        } catch {
+          res.destroy();
+        } finally {
+          resolve();
+        }
       });
     });
   }
@@ -650,9 +1249,26 @@ export function insideDir(file: string, dir: string): boolean {
 function readBody(req: http.IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
     if (req.method === 'GET' || req.method === 'HEAD') return resolve(undefined);
-    const chunks: Buffer[] = []; let received = 0;
-    req.on('data', c => { received += c.length; if (received > 5_000_000) { reject(new HttpError(413, 'body too large')); req.destroy(); return; } chunks.push(c); });
-    req.on('end', () => { const raw = Buffer.concat(chunks).toString('utf8'); if (!raw) return resolve(undefined); try { resolve(JSON.parse(raw)); } catch { reject(new HttpError(400, 'invalid JSON')); } });
+    const chunks: Buffer[] = [];
+    let received = 0;
+    req.on('data', (c) => {
+      received += c.length;
+      if (received > 5_000_000) {
+        reject(new HttpError(413, 'body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw) return resolve(undefined);
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new HttpError(400, 'invalid JSON'));
+      }
+    });
     req.on('error', reject);
   });
 }

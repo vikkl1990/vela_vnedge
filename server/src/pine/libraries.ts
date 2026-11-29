@@ -2,10 +2,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { SCRIPTS_DIR } from '../config.ts';
-import { importPaths, readLibraryLock, LIBRARY_PATH, LIBRARY_HASH, LOCK_PREFIX, type LibraryLock } from '../../../shared/pineLibraries.ts';
+import {
+  importPaths,
+  readLibraryLock,
+  LIBRARY_PATH,
+  LIBRARY_HASH,
+  LOCK_PREFIX,
+  type LibraryLock,
+} from '../../../shared/pineLibraries.ts';
 
-interface LibraryEntry { path: string; sha256: string; file: string; url: string }
-interface LibrarySource { path: string; sha256: string; source: string }
+interface LibraryEntry {
+  path: string;
+  sha256: string;
+  file: string;
+  url: string;
+}
+interface LibrarySource {
+  path: string;
+  sha256: string;
+  source: string;
+}
 
 /** Reviewed local sources only. Runtime resolution never downloads or substitutes a newer version. */
 export class PineLibraries {
@@ -13,25 +29,37 @@ export class PineLibraries {
   constructor(root: string) {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8')) as LibraryEntry[];
     for (const entry of manifest) {
-      if (!LIBRARY_PATH.test(entry.path) || !LIBRARY_HASH.test(entry.sha256) || !/^[\w-]+\.pine$/.test(entry.file) || this.entries.has(entry.path)) throw new Error('Invalid Pine library manifest entry');
+      if (
+        !LIBRARY_PATH.test(entry.path) ||
+        !LIBRARY_HASH.test(entry.sha256) ||
+        !/^[\w-]+\.pine$/.test(entry.file) ||
+        this.entries.has(entry.path)
+      )
+        throw new Error('Invalid Pine library manifest entry');
       const source = fs.readFileSync(path.join(root, entry.file), 'utf8');
-      if (createHash('sha256').update(source).digest('hex') !== entry.sha256) throw new Error(`Pine library integrity failure: ${entry.path}`);
+      if (createHash('sha256').update(source).digest('hex') !== entry.sha256)
+        throw new Error(`Pine library integrity failure: ${entry.path}`);
       this.entries.set(entry.path, { path: entry.path, sha256: entry.sha256, source });
     }
   }
 
   get(library: string, expectedHash: string): LibrarySource {
-    if (!LIBRARY_PATH.test(library) || !LIBRARY_HASH.test(expectedHash)) throw new Error('Invalid Pine library path or hash');
+    if (!LIBRARY_PATH.test(library) || !LIBRARY_HASH.test(expectedHash))
+      throw new Error('Invalid Pine library path or hash');
     const entry = this.entries.get(library);
     if (!entry) throw new Error(`Pine library not installed: ${library}`);
-    if (entry.sha256 !== expectedHash) throw new Error(`Pine library version mismatch: ${library}; refresh the scanner source`);
+    if (entry.sha256 !== expectedHash)
+      throw new Error(`Pine library version mismatch: ${library}; refresh the scanner source`);
     return { ...entry };
   }
 
   pin(source: string): string {
     if (!importPaths(source).length) return source;
     // An archived source already has an identity; never rewrite it using today's dependencies.
-    if (source.split('\n').some(line => line.startsWith(LOCK_PREFIX))) { readLibraryLock(source); return source; }
+    if (source.split('\n').some((line) => line.startsWith(LOCK_PREFIX))) {
+      readLibraryLock(source);
+      return source;
+    }
     const lock: LibraryLock = {};
     const visiting = new Set<string>();
     const visit = (library: string) => {
@@ -68,7 +96,7 @@ export class PineLibraries {
       sources.set(library, entry.source);
     };
     for (const library of importPaths(source)) visit(library);
-    return library => {
+    return (library) => {
       const resolved = sources.get(library);
       if (!resolved) throw new Error(`Pine library outside pinned dependency closure: ${library}`);
       return resolved;
@@ -77,4 +105,6 @@ export class PineLibraries {
 }
 
 let installed: PineLibraries | undefined;
-export function pineLibraries(): PineLibraries { return installed ??= new PineLibraries(path.join(SCRIPTS_DIR, 'libraries')); }
+export function pineLibraries(): PineLibraries {
+  return (installed ??= new PineLibraries(path.join(SCRIPTS_DIR, 'libraries')));
+}
