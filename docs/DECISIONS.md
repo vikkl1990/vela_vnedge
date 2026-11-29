@@ -8972,3 +8972,16 @@ what PBO 64% (decision 343) said of the library; it holds for the cells already 
 
 **What.** Recorded; the live set is the operator's call (next decision). From here a cell goes live only after it
 holds on archive windows it was not chosen on.
+
+## 351. Library screen on 1h: nothing added (29 November 2026)
+
+**Test.** 436 scanners × 10 markets × 4,000 1h bars (`data/reports/p3-1h.jsonl`), followed and faded, trend gate on and
+off, spread and the stop charge paid: 1,710 candidates, 1,680 with 20+ trades.
+
+**Result.** PBO 51% over 252 splits of 10 time blocks: an in-sample winner is as likely as not to land in the bottom
+half out of sample. 34 candidates pass pooled; none clears a Deflated Sharpe of 95% against the best of 1,710
+skill-less tries (per-trade Sharpe 0.323). The best, Scott Barclay's Three Musketeers, reaches 58% on 41 trades.
+
+**What.** Nothing is added. After decision 350 a pooled pass on one stretch is not evidence, and a long 1h run drops
+the older signals of scripts that draw them (8AM's 4,000 bars held 48 days of trades), so these 1,710 were judged on
+unequal histories. A candidate from this list is worth a look only on the archive windows it was not ranked on.
