@@ -13,18 +13,36 @@ export function IntrabarProtectionStudy({
   return (
     <Section title={title} hint="Shadow comparison · no paper exit changes">
       <p className="small muted">{study.description}</p>
+      {study.profiles && (
+        <details>
+          <summary>Frozen scanner hypotheses</summary>
+          <ul>
+            {study.profiles.map((p) => (
+              <li key={p.rule}>
+                <b>{p.name}</b>: {p.description}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <DataTable
         rows={study.groups}
         rowKey={(g) => g.key}
         caption="Intrabar protection versus current exits"
         pageSize={10}
-        emptyLabel="Collecting future shadow entries. A comparison needs verified entry depth and later closed outcomes; existing positions are not backfilled."
+        emptyLabel={
+          study.profiles
+            ? 'Collecting future verified paper or shadow controls. A comparison needs verified entry depth and later closed outcomes; existing positions are not backfilled.'
+            : 'Collecting future shadow entries. A comparison needs verified entry depth and later closed outcomes; existing positions are not backfilled.'
+        }
         columns={[
           {
             key: 'cell',
             header: 'Cell / policy',
             render: (g) => (
               <>
+                {g.profile && <div>{g.profile}</div>}
+                {g.profile && g.controlBook && <small>{g.controlBook} control</small>}
                 <b>
                   {g.symbol} · {g.tf}
                 </b>

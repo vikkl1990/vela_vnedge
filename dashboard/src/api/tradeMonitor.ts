@@ -54,14 +54,18 @@ export interface MonitorTrial {
 }
 export interface TradeMonitorView {
   earlyProfitStudy?: TradeMonitorView['intrabarStudy']
+  scannerProfitStudy?: TradeMonitorView['intrabarStudy']
   intrabarStudy?: {
     rule: string
     startedAt: number
     mode: 'shadow-advisory'
     promotionEligible: false
     description: string
+    profiles?: Array<{ name: string; rule: string; description: string }>
     groups: Array<{
       key: string
+      profile?: string
+      controlBook?: 'paper' | 'shadow'
       scanner: string
       symbol: string
       tf: string

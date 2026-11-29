@@ -301,6 +301,12 @@ export function TradeMonitor() {
                       study={d.earlyProfitStudy}
                     />
                   )}
+                  {d.scannerProfitStudy && (
+                    <IntrabarProtectionStudy
+                      title="Scanner-specific protection below 0.5R"
+                      study={d.scannerProfitStudy}
+                    />
+                  )}
                   {d.scannerExitStudy && <ScannerExitStudy study={d.scannerExitStudy} />}
                   {d.invalidationStudy && (
                     <Section

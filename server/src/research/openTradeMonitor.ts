@@ -1,3 +1,4 @@
+import { SCANNER_PROFIT_PROFILES } from './scannerProfitProfiles.ts';
 import { createHash } from 'node:crypto';
 import type { Db } from '../db.ts';
 import { TF_SECONDS, type PaperConfig } from '../config.ts';
@@ -180,6 +181,7 @@ export class OpenTradeMonitor {
   readonly scannerExits: ScannerEarlyExitStudy;
   readonly intrabar: IntrabarProtectionStudy;
   readonly earlyProfit: IntrabarProtectionStudy;
+  readonly scannerProfit: IntrabarProtectionStudy[];
   private lastMaintenance = 0;
   private lastTick = 0;
   constructor(db: Db, now = Date.now()) {
@@ -206,14 +208,20 @@ export class OpenTradeMonitor {
     this.scannerExits = new ScannerEarlyExitStudy(db, now);
     this.intrabar = new IntrabarProtectionStudy(db, now);
     this.earlyProfit = new IntrabarProtectionStudy(db, now, 'retreat');
+    this.scannerProfit = SCANNER_PROFIT_PROFILES.map(
+      (p) => new IntrabarProtectionStudy(db, now, 'retreat', p),
+    );
   }
   observeIntrabar(input: WatchInput, flow: IntrabarFlowSnapshot, book: ExitBook | null, now = Date.now()) {
-    if (!this.intrabar.eligible(input, now)) return;
+    const studies = [this.intrabar, this.earlyProfit, ...this.scannerProfit].filter((s) =>
+      s.eligible(input, now),
+    );
+    if (!studies.length) return;
     const pendingBefore = new Map(this.pending),
       netR = estimateExit(input, book, now).netR;
     try {
       this.db.transaction(() => {
-        for (const study of [this.intrabar, this.earlyProfit])
+        for (const study of studies)
           if (study.observe(input, flow, book, netR, now)) {
             this.trigger(input, study.rule, now, { extraLatencyMs: 0, maxWaitMs: 30000, slippageBps: 0 });
             this.trigger(input, study.stressRule, now, {
@@ -227,6 +235,7 @@ export class OpenTradeMonitor {
       this.pending = pendingBefore;
       this.intrabar.rollback(input.position);
       this.earlyProfit.rollback(input.position);
+      for (const study of this.scannerProfit) study.rollback(input.position);
       throw error;
     }
   }
@@ -612,6 +621,7 @@ export class OpenTradeMonitor {
     this.scannerExits.reconcile(now);
     this.intrabar.reconcile(now);
     this.earlyProfit.reconcile(now);
+    for (const study of this.scannerProfit) study.reconcile(now);
     this.db.run(
       "UPDATE advisory_exits SET status='censored',delta=NULL,error='Actual position unavailable or reset' WHERE status='filled' AND actual_net IS NULL AND NOT EXISTS(SELECT 1 FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at)",
     );
@@ -647,6 +657,27 @@ export class OpenTradeMonitor {
       scannerExitStudy: this.scannerExits.view(),
       intrabarStudy: this.intrabar.view(),
       earlyProfitStudy: this.earlyProfit.view(),
+      scannerProfitStudy: this.scannerProfitView(),
+    };
+  }
+  private scannerProfitView() {
+    const studies = this.scannerProfit.map((s) => ({ study: s, view: s.view() }));
+    return {
+      rule: 'scanner-subhalf-suite-v1',
+      startedAt: Math.min(...studies.map((s) => s.view.startedAt)),
+      mode: 'shadow-advisory' as const,
+      promotionEligible: false as const,
+      description:
+        'Fixed scanner-specific hypotheses below 0.5R. Every arm uses the actual unchanged paper or ordinary-shadow trade as control, verified taker entry depth, full costs and delayed/stressed exit depth. No backfilled entries or promotion samples. Historical generic-rule results are discovery only; these new versions collect prospective evidence.',
+      profiles: studies.map((s) => ({
+        name: s.study.profile!.name,
+        rule: s.view.rule,
+        description: s.view.description,
+      })),
+      groups: studies.flatMap((s) =>
+        s.view.groups.map((g) => ({ ...g, key: `${s.view.rule}:${g.key}`, profile: s.study.profile!.name })),
+      ),
+      recent: studies.flatMap((s) => s.view.recent).slice(0, 30),
     };
   }
   detail(id: number) {
