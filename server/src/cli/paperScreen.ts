@@ -76,6 +76,14 @@ const POLICIES: Record<string, Partial<typeof cfg.paper>> = process.env.POLICY_S
   rrWide: { fallbackRR: [1, 2.5, 5] },
   runner: { tpSplit: [0.25, 0.25, 0.5] },
   stale36: { staleBars: 36, staleMinR: 0.25 },
+} : process.env.POLICY_SET === 'trend' ? {
+  // POLICY_SET=trend: the configured trend gate (EMA200 follow on 1h/4h, and on Trend Pulse 5m) against it off, on
+  // every timeframe, and on a shorter EMA (decision 346). A scanner's own trendGateTfs still replaces the tfs.
+  current: {},
+  gateOff: { trendGate: { ...cfg.paper.trendGate!, enabled: false } },
+  gateAllTf: { trendGate: { ...cfg.paper.trendGate!, enabled: true, tfs: ['5m', '15m', '1h', '4h'] } },
+  ema100: { trendGate: { ...cfg.paper.trendGate!, emaLen: 100 } },
+  ema50: { trendGate: { ...cfg.paper.trendGate!, emaLen: 50 } },
 } : process.env.POLICY_SET === 'gate' ? {
   // POLICY_SET=gate: the configured rules with the EMA200 follow gate on every timeframe (`current`, as the
   // reader-4 screen ran it) and off (`noTrendGate`), whatever timeframes the live gate now covers

@@ -8814,3 +8814,31 @@ level within noise. Trailing stops lose in both readings.
 
 **What.** Nothing changes. The break-even after TP1 earns its keep by freeing slots for the next trade. The exit
 study stays in the screen for the next re-check.
+
+## 346. Entry filters re-checked: Trend Pulse 5m loses its trend gate; maker entries stay off (29 November 2026)
+
+**Why.** Since decision 344 the live refusals are the cost rule (Breakout Retest 280 refused, 7 opened) and the trend
+gate (69 Trend Pulse signals). The cost rule was settled by decision 344; this checks the two other ways to more
+entries: a cheaper entry, and the gate.
+
+**Maker entries.** The unrecorded run of 27 November (`data/reports/maker-5m.jsonl`: resting limits 0/0.1/0.25 ATR
+back, 2 bars to fill) admits more trades and loses on every cell it tested: Trend Pulse 29R → 1–10R, RSI Ladder
+14R → −9 to −20R, BOS 5m 27R → 4–8R, the holdout negative in every variant. Fills come mostly from price going against
+the trade. Entries stay at market.
+
+**Trend gate.** `POLICY_SET=trend` on the 7 live cells (`data/reports/trend-*.jsonl`):
+
+| cell | as configured | gate off | gate on every tf | EMA100 | EMA50 |
+|---|---|---|---|---|---|
+| Trend Pulse 5m (own follow gate) | 155 / 25R / hold 15 | 271 / 44R / hold 24 | = | 84 / 14R | 25 / 3R |
+| 8AM 1h | 317 / 55R | 528 / −38R | = | 16R | 15R |
+| BOS 1h | 73 / 21R | 194 / 3R | = | 22R | 15R |
+| BOS 4h | 268 / 41R | 646 / −58R | = | 15R | 3R |
+| ATR Trailing, Breakout Retest, RSI Ladder 5m (ungated) | 17R, 110R, 20R | = | −0R, 45R, 5R | = | = |
+
+The EMA200 follow gate is essential on 1h and 4h and must stay off the ungated 5m cells. Trend Pulse 5m earns the
+same per trade without its gate (+0.162R against +0.161R) on 75% more trades, better on 7 of 10 markets and in the
+holdout. Through the account's rules: 143R → 150R, max drawdown 17.9R → 18.9R, return over drawdown level.
+
+**What.** `trend-pulse` loses its own `trendGate: follow` / `trendGateTfs: [5m]`; the fleet gate (EMA200, 1h and 4h)
+is unchanged. Config backup `data/config.json.before-tpgate`.
