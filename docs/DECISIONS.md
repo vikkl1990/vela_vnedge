@@ -9022,3 +9022,30 @@ left out), 5m, spread and the stop charge paid, the account's own entry and exit
 **Why this shape.** 1,706 candidates have trades on w0 and 354 are positive there (21%). At that rate about 16 pass
 three windows by luck, so passing selection is not a result; the two untouched windows are the test, and they are
 asked about a handful of candidates, not 1,706.
+
+**Result (30 November).** `data/reports/sel-w{1,2,3,4}-5m.jsonl`; every stage ran in full (2,079, 855, 100 and 90
+cells; AKE, listed 22 July, is in w0 and w1 only).
+
+- *Selection.* w0: 354 of 1,706 candidates positive on 30+ trades. w2: 124 of those 354. w4: 12 of those 124, from 10
+  scanners. w4 was hostile to the whole set: 31 of 373 candidates with trades were positive there.
+- *Confirmation.* **None of the 12 is confirmed.** Together they made −47.3R on 2,143 trades (−0.022 a trade) on w1 and
+  w3. Four are positive in both windows; the luck benchmark for the best of 12 is a per-trade Sharpe of 0.125 and the
+  best reaches 0.094 (Deflated Sharpe 36%).
+
+| candidate (pooled R a trade, trades) | selection (3 windows) | w1 | w3 | w1 + w3 | DSR |
+|---|---|---|---|---|---|
+| VuManChu WT Zero Cross, faded, gate on | +0.063 (289) | +0.086 (83) | +0.079 (50) | +0.083 (133) | 36% |
+| VuManChu WT Zero Cross, faded, gate off | +0.038 (545) | +0.097 (155) | +0.068 (87) | +0.086 (242) | 30% |
+| Asia Sweep Reversals, faded | +0.056 (409) | +0.007 (127) | +0.088 (69) | +0.035 (196) | 9% |
+| Donchian Width, faded | +0.057 (347) | +0.008 (99) | +0.037 (51) | +0.018 (150) | 9% |
+| the other eight | +0.015 to +0.085 | six negative | five negative | −0.118 to −0.018 | ≤ 3% |
+
+**Reading.** Twelve survivors is about what luck alone gives, and they behave like it on unseen data: as a group they
+lose their costs. One scanner positive in all five windows (VuManChu, whose two readings share most of their trades)
+is also within what 1,706 tries produce by chance, and +0.08R a trade on 133 trades is not distinguishable from zero.
+This is the third test to say the same thing after PBO 64% (decision 343) and the live cells' out-of-sample record
+(decision 350): at the account's costs, the library on 5m has no edge that carries from one period to the next.
+
+**What.** Nothing is added to the account or the shadow book; the rule set before the run decides. The 5m library
+search ends here. What is left to test is where cost is a smaller share of the stop: 4h, the one timeframe whose live
+cell held up, on exchange history longer than the archive.
