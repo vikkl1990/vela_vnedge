@@ -8985,3 +8985,40 @@ skill-less tries (per-trade Sharpe 0.323). The best, Scott Barclay's Three Muske
 **What.** Nothing is added. After decision 350 a pooled pass on one stretch is not evidence, and a long 1h run drops
 the older signals of scripts that draw them (8AM's 4,000 bars held 48 days of trades), so these 1,710 were judged on
 unequal histories. A candidate from this list is worth a look only on the archive windows it was not ranked on.
+
+## 352. Six cells paused; BOS 4h alone trades the account (29 November 2026)
+
+**Why.** Decision 350: on the four 60-day windows before the period they were chosen on, the six cells made −163R
+over 3,054 trades. The operator's call, asked after that test: pause them.
+
+**What.** Switched off in `data/config.json` (backup `config.json.before-pause6`): Breakout Retest 5m, Trend Pulse 5m,
+RSI Volume Ladder 5m, ATR Trailing Stop 5m, 8AM 1h Range Breaks. BOS Adaptive Structure keeps its seven 4h pairs
+(BTC, ETH, SOL, XRP, DOGE, ADA, BNB) and drops the seven 1h pairs. Their settings (inversion, cost ratios) stay in the
+file, so a cell that later passes comes back by `enabled` alone. Positions open at the switch (8AM DOGE and AKE,
+Breakout Retest ARIA) run to their own stops and targets; no new entries follow them.
+
+**Expect.** BOS 4h on seven markets trades a few times a week, not many times a day; a quiet account is the intended
+state, not a fault. Its own record is thin (positive in 7 of 9 sixty-day periods, +32.2R before the recent window, on
+a screen that also chose it), so it is the one cell left on, not a proven one.
+
+**Next.** A cell returns, or a new one joins, only by the rule of decision 350: chosen on some archive windows, then
+held on windows it was not chosen on.
+
+## 353. Select on three archive windows, confirm on two others (29 November 2026)
+
+**Rule, set before the run.** A candidate is a library scanner × followed or faded × EMA200 trend gate on or off,
+pooled over ten markets (BTC, ETH, SOL, XRP, DOGE, EVAA, BLESS, AKE, LISTA, ZEC; a market not yet listed in a window is
+left out), 5m, spread and the stop charge paid, the account's own entry and exit rules.
+
+- *Selection.* 30 or more trades and a positive mean R in each of three 60-day windows spread over the archive:
+  w0 30 September–28 November (`p2-5m-60d.jsonl`, already screened), w2 31 May–30 July, w4 2 February–1 April. Each
+  window screens only the scanners still alive, which gives the same survivors as screening all of them on all three.
+- *Confirmation.* The survivors, and nothing else, on w1 30 July–28 September and w3 1 April–31 May. A candidate is
+  confirmed when its mean R is positive in each of the two windows on 20 or more trades, and its pooled per-trade
+  Sharpe over both clears the Deflated Sharpe at 95% against the best of K skill-less tries, K being the number of
+  survivors (the only candidates these two windows are asked about).
+- One reading per scanner goes forward (the best on selection), to a watch on the shadow book first, not the account.
+
+**Why this shape.** 1,706 candidates have trades on w0 and 354 are positive there (21%). At that rate about 16 pass
+three windows by luck, so passing selection is not a result; the two untouched windows are the test, and they are
+asked about a handful of candidates, not 1,706.
