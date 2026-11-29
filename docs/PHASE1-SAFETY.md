@@ -18,6 +18,8 @@ These are owned synthetic scenarios, not a captured account feed or exhaustive p
 
 Canonicalization sorts object keys only. Prices, precision, timestamps, row IDs, ordered fills, quantities, fees and policy/cohort/source/evidence identities remain significant. No elapsed-time or financial tolerance masks a changed outcome. Guard tests deliberately change quantity, fees and policy identity and require a failure.
 
+The audit configuration fingerprint also includes the deployment commit. Owned replay fixtures supply a fixed `unknown` build label through a scoped test-only metadata read, before any trade, so the same inputs work in both a worktree and a normal CI checkout. The read mock is restored immediately; a subprocess regression tests a normal checkout layout. All actual fingerprint fields are still compared, and policy/source/cohort/evidence identities are not normalized or omitted. Production fingerprinting has no test switch and is unchanged.
+
 Baseline updates must be intentional and reviewed:
 
 ```sh

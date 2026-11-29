@@ -3,6 +3,22 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mock } from 'node:test';
+import { repoSha } from '../../src/paper/fingerprint.ts';
+
+// Audit fingerprints intentionally include the deployment commit. Supply a fixed
+// build input for owned fixtures, rather than removing any fingerprint from output.
+// The scoped mock is restored before the replay starts; production has no test hook.
+const readFile = fs.readFileSync;
+const metadata = mock.method(fs, 'readFileSync', (...args: Parameters<typeof fs.readFileSync>) => {
+  if (String(args[0]).endsWith(`${path.sep}.git${path.sep}HEAD`)) return 'unknown';
+  return Reflect.apply(readFile, fs, args);
+});
+try {
+  assert.equal(repoSha(), 'unknown', 'replay audit build input must be fixed before any trade');
+} finally {
+  metadata.mock.restore();
+}
 
 const fixtures = fileURLToPath(new URL('../fixtures/parity/', import.meta.url));
 
