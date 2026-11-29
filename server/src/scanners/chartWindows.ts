@@ -30,7 +30,7 @@ export function pruneChartWindows(db:Db,at:number){
  const sourceSize=db.get<{n:number;bytes:number}>('SELECT count(*) n,coalesce(sum(bytes),0) bytes FROM chart_input_sources')!;
  if(sourceSize.n>CHART_SOURCE_LIMITS.sources||sourceSize.bytes>CHART_SOURCE_LIMITS.bytes){
   const rows=db.all<{source_hash:string;bytes:number}>(`SELECT source_hash,bytes FROM chart_input_sources s
-   ORDER BY EXISTS(SELECT 1 FROM chart_signal_receipts r WHERE json_extract(r.payload,'$.sourceHash')=s.source_hash),at,source_hash`);
+   ORDER BY coalesce(source_hash IN (SELECT json_extract(payload,'$.sourceHash') FROM chart_signal_receipts),0),at,source_hash`);
   for(const row of rows){if(sourceSize.n<=CHART_SOURCE_LIMITS.sources&&sourceSize.bytes<=CHART_SOURCE_LIMITS.bytes)break;
    db.run('DELETE FROM chart_input_sources WHERE source_hash=?',row.source_hash);sourceSize.n--;sourceSize.bytes-=row.bytes;}
  }
@@ -41,7 +41,7 @@ export function pruneChartWindows(db:Db,at:number){
  // Prefer obsolete inputs; if all remaining windows are referenced, evict oldest
  // and let that receipt explicitly remain unverified. Never synthesize a replacement.
  const rows=db.all<{history_hash:string;bytes:number}>(`SELECT history_hash,bytes FROM chart_input_windows w
-  ORDER BY EXISTS(SELECT 1 FROM chart_signal_receipts r WHERE json_extract(r.payload,'$.historyHash')=w.history_hash),at,history_hash`);
+  ORDER BY coalesce(history_hash IN (SELECT json_extract(payload,'$.historyHash') FROM chart_signal_receipts),0),at,history_hash`);
  for(const row of rows){
   if(size.n<=CHART_WINDOW_LIMITS.windows&&size.bytes<=CHART_WINDOW_LIMITS.bytes)break;
   db.run('DELETE FROM chart_input_windows WHERE history_hash=?',row.history_hash);size.n--;size.bytes-=row.bytes;

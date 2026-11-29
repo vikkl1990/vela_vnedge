@@ -13,7 +13,7 @@ import {chartHistoryText} from '../../../shared/chartVerification.ts';
 export const chartReadingHash=(id:string,sc:Partial<ScannerConfig>|undefined)=>createHash('sha256').update(stablePolicy([id,policyReading(sc)])).digest('hex');
 const initialized=new WeakSet<Db>();
 
-export function initChartReceipts(db:Db){if(initialized.has(db))return;db.run('CREATE TABLE IF NOT EXISTS chart_signal_receipts(scanner_id TEXT NOT NULL,symbol TEXT NOT NULL,tf TEXT NOT NULL,at INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(scanner_id,symbol,tf))');initChartWindows(db);db.afterCommit(()=>initialized.add(db));}
+export function initChartReceipts(db:Db){if(initialized.has(db))return;db.run('CREATE TABLE IF NOT EXISTS chart_signal_receipts(scanner_id TEXT NOT NULL,symbol TEXT NOT NULL,tf TEXT NOT NULL,at INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(scanner_id,symbol,tf))');db.run("CREATE INDEX IF NOT EXISTS idx_chart_receipts_history ON chart_signal_receipts(json_extract(payload,'$.historyHash'))");db.run("CREATE INDEX IF NOT EXISTS idx_chart_receipts_source ON chart_signal_receipts(json_extract(payload,'$.sourceHash'))");initChartWindows(db);db.afterCommit(()=>initialized.add(db));}
 /** One bounded latest-bar receipt per cell, from the existing run; never runs Pine or changes admission. */
 export function recordChartReceipt(db:Db,id:string,symbol:string,tf:string,source:string,sc:Partial<ScannerConfig>|undefined,bars:Bar[],res:WorkerResult,events:ScanEvent[],cohort?:SignalReceipt['cohort']){
  try{

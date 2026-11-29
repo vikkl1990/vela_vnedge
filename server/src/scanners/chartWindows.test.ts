@@ -74,3 +74,13 @@ test('diagnostic sources are immutable, bounded and independent from the executi
  assert.equal(db.get<any>('SELECT count(*) n FROM scanner_source_versions')!.n,0);
  assert.equal(loadChartSource(db,'s1'),undefined,'an invalid source checksum is never executable');
 });
+
+test('full retention uses indexed receipt references instead of repeatedly decoding the entire receipt fleet',t=>{
+ const db=new Db(':memory:');t.after(()=>db.db.close());record(db);
+ for(const [table,key,field] of [['chart_input_windows','history_hash','historyHash'],['chart_input_sources','source_hash','sourceHash']]){
+  const plan=db.all<any>(`EXPLAIN QUERY PLAN SELECT ${key},bytes FROM ${table} w ORDER BY coalesce(${key} IN (SELECT json_extract(payload,'$.${field}') FROM chart_signal_receipts),0),at,${key}`);
+  assert.ok(plan.some(p=>/USING.*INDEX idx_chart_receipts_/.test(p.detail)),JSON.stringify(plan));
+  assert.ok(!plan.some(p=>/CORRELATED/.test(p.detail)),JSON.stringify(plan));
+  assert.ok(!plan.some(p=>p.detail==='SCAN r'),'retention must not rescan all payloads for each cache row');
+ }
+});
