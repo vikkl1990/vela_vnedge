@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useMemo, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useConfig, useConfigDefaults, useMarkets, useStats, useUpdateConfig } from '../api/queries'
 import type { ConfigPatch } from '../api/types'
 import { useAuth } from '../auth/AuthGate'
@@ -673,33 +673,6 @@ const show = (v: unknown) =>
             : String(v)
           : String(v)
 
-/** Which section is under the top of the viewport, for the left list. `ready` flips once the sections exist in the DOM. */
-function useScrollSpy(ids: string[], ready: boolean): [string, (id: string) => void] {
-  const [active, setActive] = useState(ids[0] ?? '')
-  const key = ids.join('|')
-  useEffect(() => {
-    if (!ready || typeof IntersectionObserver === 'undefined') return
-    const list = key.split('|')
-    const els = list.map((id) => document.getElementById(id)).filter((el): el is HTMLElement => !!el)
-    if (!els.length) return
-    const visible = new Set<string>()
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) visible.add(e.target.id)
-          else visible.delete(e.target.id)
-        }
-        const current = [...list].reverse().find((id) => visible.has(id))
-        if (current) setActive(current)
-      },
-      { rootMargin: '-110px 0px -72% 0px' },
-    )
-    els.forEach((el) => io.observe(el))
-    return () => io.disconnect()
-  }, [key, ready])
-  return [active, setActive]
-}
-
 export function Settings() {
   const { canTrade, isAdmin } = useAuth()
   const stats = useStats()
@@ -764,18 +737,10 @@ export function Settings() {
     ],
     [isAdmin],
   )
-  const [activeId, setActiveId] = useScrollSpy(navIds, !!form && !!server)
-  // arriving with a #hash (for example from the Exchange page): scroll there once the sections exist
   const hash = useLocation().hash
-  const ready = !!form && !!server
-  useEffect(() => {
-    if (!ready || !hash) return
-    const el = document.getElementById(hash.slice(1))
-    if (el) {
-      el.scrollIntoView({ block: 'start' })
-      if (navIds.includes(el.id)) setActiveId(el.id)
-    }
-  }, [ready, hash, navIds, setActiveId])
+  const navigate = useNavigate()
+  const activeId = navIds.includes(hash.slice(1)) ? hash.slice(1) : navIds[0]
+  const setActiveId = (id: string) => navigate({ hash: `#${id}` })
 
   if (config.isLoading && !config.data)
     return (
@@ -913,6 +878,9 @@ export function Settings() {
     )
   }
 
+  const invalidSections = SECTIONS.filter(
+    (sec) => sec.fields.some((f) => errors[f.path]) || (sec.key === 'data' && errors.symbols),
+  )
   const editedKeys = new Set(changes.map((c) => c.section.key))
   const editedTitles = SECTIONS.filter((sec) => editedKeys.has(sec.key)).map((sec) => sec.title)
   const riskGroups = (['high', 'medium', 'low'] as Risk[]).map((risk) => ({
@@ -925,7 +893,10 @@ export function Settings() {
         href={`#${id}`}
         className={`settings-nav-link ${activeId === id ? 'on' : ''}`}
         aria-current={activeId === id ? 'location' : undefined}
-        onClick={() => setActiveId(id)}
+        onClick={(e) => {
+          e.preventDefault()
+          setActiveId(id)
+        }}
       >
         <span className="settings-nav-label">{label}</span>
         {extra}
@@ -1004,7 +975,7 @@ export function Settings() {
             disabled={!canTrade || update.isPending}
             aria-label="Trading settings"
           >
-            {SECTIONS.map((sec) => (
+            {SECTIONS.filter((sec) => `settings-${sec.key}` === activeId).map((sec) => (
               <section
                 key={sec.key}
                 id={`settings-${sec.key}`}
@@ -1076,29 +1047,33 @@ export function Settings() {
             ))}
           </fieldset>
 
-          <DeltaConnectionPanel />
-          <TelegramConnectionPanel />
-          <Disclosure
-            id="fee-audit"
-            title="Effective fees and scalper eligibility"
-            hint="Read the active offer status and recent position fee breakdown"
-          >
-            <CostAudit />
-          </Disclosure>
-          <section id="scanner-overrides" className="settings-group" aria-label="Per-scanner overrides">
-            <Section
-              variant="panel"
-              title="Per-scanner overrides"
-              actions={
-                <span className="muted small">edited on each scanner's page and on the Scanners page</span>
-              }
+          {isAdmin && activeId === 'delta-connection' && <DeltaConnectionPanel />}
+          {isAdmin && activeId === 'telegram-connection' && <TelegramConnectionPanel />}
+          {activeId === 'fee-audit' && (
+            <Disclosure
+              id="fee-audit"
+              title="Effective fees and scalper eligibility"
+              hint="Read the active offer status and recent position fee breakdown"
             >
-              <div className="muted small">
-                {Object.keys(config.data?.scanners ?? {}).length} scanner override(s) stored: reading, exit
-                mode, pairs, inputs. They layer over the groups above.
-              </div>
-            </Section>
-          </section>
+              <CostAudit />
+            </Disclosure>
+          )}
+          {activeId === 'scanner-overrides' && (
+            <section id="scanner-overrides" className="settings-group" aria-label="Per-scanner overrides">
+              <Section
+                variant="panel"
+                title="Per-scanner overrides"
+                actions={
+                  <span className="muted small">edited on each scanner's page and on the Scanners page</span>
+                }
+              >
+                <div className="muted small">
+                  {Object.keys(config.data?.scanners ?? {}).length} scanner override(s) stored: reading, exit
+                  mode, pairs, inputs. They layer over the groups above.
+                </div>
+              </Section>
+            </section>
+          )}
         </div>
       </div>
 
@@ -1114,6 +1089,11 @@ export function Settings() {
               {highRisk.length ? ` · ${highRisk.length} in a group that can lose money` : ''}
             </span>
           </div>
+          {invalidSections.length > 0 && (
+            <button className="btn" onClick={() => setActiveId(`settings-${invalidSections[0].key}`)}>
+              Fix {Object.keys(errors).length} invalid field{Object.keys(errors).length === 1 ? '' : 's'}
+            </button>
+          )}
           <div className="settings-savebar-actions">
             <button className="btn" onClick={() => setDraft(null)} disabled={update.isPending}>
               Revert

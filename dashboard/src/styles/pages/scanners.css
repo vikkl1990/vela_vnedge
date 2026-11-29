@@ -79,7 +79,7 @@
   border-color: color-mix(in srgb, var(--accent-2) 55%, transparent);
 }
 .sc-chip-n {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--muted-2);
 }
 
@@ -330,4 +330,14 @@
   .sd-stats-3 .stat-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+.sc-status {
+  min-width: 180px;
+  width: 26%;
+}
+.sc-status .sc-sub {
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

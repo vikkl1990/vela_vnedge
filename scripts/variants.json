@@ -172,5 +172,11 @@
     "base": "trend-impulse-channels-zeiierman",
     "name": "Trend Impulse Channels | SOL maker filter-off research",
     "why": "Isolated SOL input experiment: same continuation reading, entry and exits; only author TrendFilter=false. Not an ordinary paper allocation or promotion candidate."
+  },
+  {
+    "id": "fisher-wpr-filtered-cross-v1",
+    "base": "fisher-wpr-upstream-v2",
+    "name": "Fisher Williams %R \u00b7 filtered cross reader v1",
+    "why": "Exact confirmed filtered cross alerts only; divergences are context, oscillator plots and backdated labels cannot become orders. New prospective identity; legacy readings unchanged."
   }
 ]

@@ -100,7 +100,7 @@
   background: var(--gradient-accent);
 }
 .tab-count {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--muted);
   font-weight: 500;
 }
@@ -413,7 +413,7 @@
   font-weight: 750;
 }
 .needs-count {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   padding: 1px 7px;
   border-radius: var(--pill);
   background: color-mix(in srgb, var(--warn) 22%, transparent);
@@ -535,7 +535,7 @@
   box-shadow: var(--shadow-1);
 }
 .book-seg-state {
-  font: 700 9.5px/1 var(--font-mono);
+  font: 700 var(--fs-2xs)/1 var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted-2);
@@ -554,7 +554,7 @@
   background: transparent;
   color: var(--book-ml);
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -653,7 +653,7 @@
 .book-card-head h2 {
   margin: 0;
   flex: 1 1 auto;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 800;
   letter-spacing: 0.12em;
   color: var(--book-color);
@@ -722,4 +722,53 @@
   .book-seg-state {
     display: none;
   }
+}
+
+/* Searchable catalogue: selected scripts stay visible; the complete list is available on demand. */
+.script-picker {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.script-picker summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.script-picker-panel {
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  display: grid;
+  gap: 10px;
+}
+.script-picker-results {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.script-picker-results .check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  overflow-wrap: anywhere;
+}
+.empty-state p {
+  text-align: inherit;
+}
+
+.table .row-empty .empty-hint {
+  margin-inline: auto;
+  text-align: center;
+}
+.script-picker .chip {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-height: 32px;
+}
+.script-picker-results input {
+  flex: none;
 }

@@ -125,11 +125,11 @@ test('Grouped signals expose one inspector and real filter buttons', async ({ pa
   void faults
   await page.goto('/signals')
   await expect(page.getByRole('group', { name: 'View', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: /View 1 signals/ })).toHaveCount(
+  await expect(page.getByRole('button', { name: /View 1 signal$/ })).toHaveCount(
     info.project.name === 'phone' ? 10 : 25,
   )
   await page
-    .getByRole('button', { name: /View 1 signals/ })
+    .getByRole('button', { name: /View 1 signal$/ })
     .first()
     .click()
   await expect(page.locator('#signal-cell-details')).toHaveCount(1)

@@ -1,5 +1,5 @@
 import { ENTRY_CONTRACTS, contractRuntimeHash } from './entryContracts.ts';
-import { sourceReader, PRECISION_NATIVE, sourcePinError } from './sourceReaders.ts';
+import { sourceReader, PRECISION_NATIVE, FISHER_FILTERED, sourcePinError } from './sourceReaders.ts';
 import { plotLifecycle, ML_RSI_NATIVE, TREND_CONTINUATION, STEALTH_NATIVE } from './plotLifecycle.ts';
 import { upstreamLifecycle, BAR_BALANCE_V1 } from './upstreamLifecycle.ts';
 import { createHash } from 'node:crypto';
@@ -94,6 +94,15 @@ export function scannerContract(
       'Up to three entries within one $150 basket',
       'Shared stop and target',
       'Durable partial exits',
+    );
+  } else if (s.id === FISHER_FILTERED && reader === 2 && !sourcePinError(s.id, s.source)) {
+    adapter = 'Fisher filtered cross v1';
+    capabilities.push(
+      'Exact confirmed filtered cross conditions; oscillator values are not prices',
+      'Confirmed divergences are context; pivot labels are never backdated entries',
+    );
+    gaps.push(
+      'Author provides no stop or target: current bot ATR protection and exits apply. Prospective profitability and paper evidence are not established.',
     );
   } else if (sourceReader(s.id) && reader === 2 && !sourcePinError(s.id, s.source)) {
     adapter = s.id === PRECISION_NATIVE ? 'Precision v2.3 native batch' : 'IndicatorNeo v4 native bracket';

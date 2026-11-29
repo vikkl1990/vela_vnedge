@@ -9,7 +9,7 @@
 }
 .position-health-details {
   text-align: left;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .position-health-button {
   align-self: flex-start;
@@ -86,12 +86,12 @@
     gap: 12px;
   }
   .position-layout .position-metrics dt {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--muted);
   }
   .position-layout .position-metrics dd {
     margin: 4px 0 0;
-    font-size: 14px;
+    font-size: var(--fs-md);
     font-variant-numeric: tabular-nums;
   }
 }

@@ -755,7 +755,7 @@ export function GroupedSignals({ signals }: { signals: Signal[] }) {
           aria-controls="signal-cell-details"
           onClick={() => setSelected(selected === g.key ? null : g.key)}
         >
-          View {g.list.length} signals
+          View {g.list.length} signal{g.list.length === 1 ? '' : 's'}
         </button>
       ),
     },

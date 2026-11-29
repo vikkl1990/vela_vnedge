@@ -72,10 +72,18 @@ one, never a page of its own.
 - Rule for every new number: it says which book it comes from, and it comes from an existing hook. Where the data does
   not exist yet the page says so instead of showing a placeholder.
 
-The sidebar groups the pages as **Work** (Home, Workspace, Strategies, Decisions, Trades), **Markets** (Signals, Radar,
-Trade health, Chart), **Lab** (Lab, Scanners, Library, Incubator, Trackers, Performance, Daily, Learn) and **Control**
-(Live control, Gates, Exchange, Settings, Logs). Strategies is the front door to the Scanners, Library and Incubator
-views of the same script.
+The sidebar groups canonical hubs as **Work** (Home, Workspace, Strategies, Trades), **Markets** (Signals,
+Trade health, Chart), **Lab** (Lab, Performance) and **Control** (Live control, Exchange, Settings).
+Strategies owns Scanners, Library, Incubator, Trackers and Decisions; Signals owns Radar and Gates; Performance
+owns Daily; Lab owns Learn; Settings owns Logs. Breadcrumbs use the owning hub's group. Old URLs remain redirects.
+Hub navigation and a page's local filters are different levels; do not flatten them into one ambiguous tab set.
+
+Settings displays one group at a time while retaining the complete unsaved draft and validating every changed
+field before saving. Chart overlays use a searchable full-catalogue picker with bounded visible results and selected
+chips; presentation pagination never caps scripts or scanner execution. Phone scanner cards start at ten rows.
+Use type tokens with an 11px label floor, sans for navigation/controls, and monospace for numeric data. Compact
+shell equity may omit cents; account detail views retain cents and identify USD. Component breakpoints may differ
+where content needs it: changing every width to three arbitrary values is not a correctness fix.
 
 ## Moving around
 

@@ -1,4 +1,4 @@
-import { legacyPath } from '../../lib/routeHubs.ts'
+import { legacyPath, canonicalPath, HUBS } from '../../lib/routeHubs.ts'
 /** The navigation as data: no React, no icons, so it can be tested and reused. Icons are attached in nav.ts. */
 export type NavItem = {
   to: string
@@ -225,7 +225,7 @@ export function routeMeta(pathname: string, scannerName?: string): RouteMeta {
   if (m)
     return {
       title: scannerName ?? decodeURIComponent(m[1]),
-      section: 'Lab',
+      section: 'Work',
       parent: { label: 'Scanners', to: '/scanners' },
     }
   const r = /^\/trades\/(\d+)\/replay/.exec(pathname)
@@ -234,7 +234,15 @@ export function routeMeta(pathname: string, scannerName?: string): RouteMeta {
   const seg = pathname === '/' ? '/' : `/${pathname.replace(/^\//, '').split('/')[0]}`
   const group = GROUPS.find((g) => g.items.some((n) => n.to === seg))
   const nav = group?.items.find((n) => n.to === seg)
-  if (nav) return { title: nav.label, section: group!.label }
+  if (nav) {
+    const hub = HUBS.find((h) => canonicalPath(pathname).startsWith(`${h.root}/`))
+    const parentGroup = hub && GROUPS.find((g) => g.items.some((n) => n.to === hub.root))
+    return {
+      title: nav.label,
+      section: parentGroup?.label ?? group!.label,
+      ...(hub ? { parent: { label: hub.label, to: hub.root } } : {}),
+    }
+  }
   const acct = ACCOUNT_PAGES.find((n) => n.to === seg)
   return acct ? { title: acct.label, section: 'Account' } : { title: 'Not found', section: null }
 }

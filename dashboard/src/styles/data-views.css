@@ -92,11 +92,11 @@
   pointer-events: none;
 }
 .pair-cell .pair-symbol {
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 650;
 }
 .pair-cell .pair-value {
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 .pair-inspector {
   margin-top: 12px;
@@ -143,14 +143,14 @@
   .input,
   .select {
     min-height: 44px;
-    font-size: 16px;
+    font-size: var(--fs-lg);
   }
   .data-card {
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .data-card .small,
   .data-card .pill {
-    font-size: 11px;
+    font-size: var(--fs-2xs);
   }
   .pagination {
     padding: 12px 0;

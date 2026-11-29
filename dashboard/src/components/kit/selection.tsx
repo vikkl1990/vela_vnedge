@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 
 export function ChipSelect({
   options,
@@ -149,6 +149,90 @@ export function SymbolPicker({
         ))}
       </datalist>
       {value.length === 0 && <span className="muted small">none</span>}
+    </div>
+  )
+}
+
+/** Search the full catalogue without rendering it as hundreds of tiny chips. No script-count limit. */
+export function SearchMultiSelect({
+  options,
+  value,
+  onChange,
+  label,
+  emptyLabel = 'none selected',
+}: {
+  options: string[]
+  value: string[]
+  onChange: (next: string[]) => void
+  label: string
+  emptyLabel?: string
+}) {
+  const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(20)
+  const details = useRef<HTMLDetailsElement>(null)
+  const matches = options.filter((o) => o.toLowerCase().includes(query.toLowerCase()))
+  const toggle = (o: string) => onChange(value.includes(o) ? value.filter((v) => v !== o) : [...value, o])
+  return (
+    <div className="script-picker" role="group" aria-label={label}>
+      <details
+        ref={details}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            details.current!.open = false
+            details.current?.querySelector('summary')?.focus()
+          }
+        }}
+      >
+        <summary className="btn">
+          {label} · {value.length} selected
+        </summary>
+        <div className="script-picker-panel">
+          <label className="field">
+            <span>Search scripts</span>
+            <input
+              className="input"
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setLimit(20)
+              }}
+            />
+          </label>
+          <div className="script-picker-results" aria-label="Matching scripts">
+            {matches.slice(0, limit).map((o) => (
+              <label className="check" key={o}>
+                <input type="checkbox" checked={value.includes(o)} onChange={() => toggle(o)} />
+                <span>{o}</span>
+              </label>
+            ))}
+          </div>
+          <span className="small muted" role="status">
+            {Math.min(limit, matches.length)} of {matches.length} scripts
+          </span>
+          {matches.length > limit && (
+            <button type="button" className="btn" onClick={() => setLimit((n) => n + 20)}>
+              Show more scripts
+            </button>
+          )}
+        </div>
+      </details>
+      {value.length === 0 && <span className="muted small">{emptyLabel}</span>}
+      {value.length > 0 && (
+        <div className="chips" aria-label="Selected scripts">
+          {value.map((o) => (
+            <button
+              key={o}
+              className="chip chip-on"
+              type="button"
+              onClick={() => toggle(o)}
+              aria-label={`Remove ${o}`}
+            >
+              {o} ×
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

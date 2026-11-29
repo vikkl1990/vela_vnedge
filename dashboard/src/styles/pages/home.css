@@ -129,7 +129,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   letter-spacing: 0.1em;
 }
@@ -164,7 +164,7 @@
 
 .overview-page .home-stuck-title {
   padding: 2px 0 6px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;

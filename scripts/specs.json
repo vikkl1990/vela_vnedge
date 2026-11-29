@@ -2792,5 +2792,12 @@
   },
   "fisher-wpr-upstream-v2": {
     "enabled": false
+  },
+  "fisher-wpr-filtered-cross-v1": {
+    "enabled": false,
+    "reader": 2,
+    "exitMode": "both",
+    "entryProtection": "atr",
+    "sources": ["alertcondition"]
   }
 }

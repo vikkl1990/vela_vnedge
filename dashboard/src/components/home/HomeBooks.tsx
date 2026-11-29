@@ -134,7 +134,7 @@ export function BookCards() {
         <BookCard
           book="paper"
           state={!mode ? 'Unknown' : risk.data?.halted ? 'Halted' : mode === 'paper' ? 'Running' : 'Mirrored'}
-          headline={s ? fmtMoney(s.equity, 2) : '–'}
+          headline={s ? `$${fmtMoney(s.equity, 2)}` : '–'}
           sub={
             s ? (
               <span>
@@ -322,8 +322,15 @@ export function PromotionLadder() {
           <div className="home-stuck-row muted">
             {stages
               ? 'Nothing is waiting on a decision, and no shadow cell has been quiet for 30 days.'
-              : 'Loading the ladder'}
+              : inc.isError
+                ? 'The ladder could not be loaded.'
+                : 'Loading the ladder'}
           </div>
+        )}
+        {inc.isError && (
+          <button className="btn btn-sm" onClick={() => void inc.refetch()}>
+            Retry ladder
+          </button>
         )}
         {stuck.map((r) => (
           <div key={r.key} className="home-stuck-row">
