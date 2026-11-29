@@ -24,6 +24,10 @@ export async function evaluateArchive(
   now = Date.now(),
 ) {
   const step = (TF_SECONDS[tf] ?? 0) * 1000;
+  if (/\brequest\s*(?:\.|_)\s*\w+\s*\(|\bimport\s+/.test(scanner.patched))
+    throw Error(
+      'archive preview requires primary-series scripts; external requests/imports need captured companion inputs',
+    );
   if (step < 300000 || periods.length < 2 || periods.length > 12)
     throw Error('at least two bounded archive periods and timeframe >=5m required');
   if (

@@ -116,6 +116,11 @@ test('S6: what never coalesces, and what makes two jobs different', () => {
   assert.equal(coalesceKey({ ...job, ledger: true }), null, 'strategy ledgers');
   assert.equal(coalesceKey({ ...job, footprints: [] }), null, 'footprint data');
   assert.equal(coalesceKey({ ...job, source: 'x = request.footprint(1)' }), null, 'footprint scripts');
+  assert.equal(
+    coalesceKey({ ...job, source: 'import author/Library/1 as lib' }),
+    null,
+    'libraries may fetch companion inputs',
+  );
   const k = coalesceKey(job);
   assert.ok(k);
   for (const changed of [

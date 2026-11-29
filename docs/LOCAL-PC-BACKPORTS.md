@@ -8,7 +8,7 @@ Pine engine startup has one in-flight initialization and bounded retries (2, 5 a
 
 ## Identical in-flight scans
 
-The key hashes every WorkerJob field, source, inputs and candle values. Request/footprint scripts, external series, strategy ledgers, unbounded history and background work do not share. Each consumer receives independent result arrays. Settled results are never cached.
+The key hashes every WorkerJob field, source, inputs and candle values. Imported libraries, request/footprint scripts, external series, strategy ledgers, unbounded history and background work do not share. Each consumer receives independent result arrays. Settled results are never cached.
 
 A live caller cannot join lower-priority work; same-tier rank is preserved. Each consumer has its own absolute queue deadline. Dispatch checks that deadline even if the event loop delayed its timer. A consumer expiring does not cancel the owner. Shared failures may retry once independently with the original remaining queue budget. Reserved lanes, queue limits and expiry rules do not change. Pool health reports unique/shared runs and expired consumers.
 
@@ -30,7 +30,7 @@ node --no-warnings=ExperimentalWarning src/cli/archive-oos.ts \
   2026-10-01T00:00:00Z 2026-10-15T00:00:00Z
 ```
 
-This example succeeds only after the archive actually covers both periods plus the configured warmup. It fails on gaps or forming/overlapping windows. Every result carries main's source/reader/input/policy/cost/market/window-content provenance. Current full product fees are a declared scenario; present Scalper enrollment is not retroactive. Funding and tick/depth queues are unavailable in this preview. It writes no journal rows, allocations, live configuration or promotion evidence. Do not tune on the holdout and call it independent evidence.
+This example succeeds only after the archive actually covers both periods plus the configured warmup. It fails on gaps or forming/overlapping windows. This archive preview supports primary-series scripts; imported libraries and external requests require captured companion inputs and are explicitly refused by this CLI rather than fetched silently. The existing backtest tools are unchanged. Every result carries main's source/reader/input/policy/cost/market/window-content provenance. Current full product fees are a declared scenario; present Scalper enrollment is not retroactive. Funding and tick/depth queues are unavailable in this preview. It writes no journal rows, allocations, live configuration or promotion evidence. Do not tune on the holdout and call it independent evidence.
 
 ## Fee-in-R diagnostics
 

@@ -25,6 +25,7 @@ export function scanShareKey(job: Job, opts: Options): string | null {
     job.tailBars === 'all' ||
     job.ledger ||
     job.footprints !== undefined ||
+    /\bimport\s+/.test(job.source) ||
     /\brequest\s*(?:\.|_)\s*\w+\s*\(/.test(job.source)
   )
     return null;

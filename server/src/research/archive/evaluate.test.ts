@@ -105,4 +105,35 @@ test('incomplete history, overlapping windows and future windows fail closed bef
     /closed/,
   );
   assert.equal(runs, 0);
+  await assert.rejects(
+    () =>
+      evaluateArchive(
+        store,
+        { ...scanner, patched: 'request.security("BTCUSD", "60", close)' },
+        cfg,
+        'BTCUSD',
+        '15m',
+        market,
+        periods,
+        run,
+        now,
+      ),
+    /companion inputs/,
+  );
+  await assert.rejects(
+    () =>
+      evaluateArchive(
+        store,
+        { ...scanner, patched: 'import author/Library/1 as lib' },
+        cfg,
+        'BTCUSD',
+        '15m',
+        market,
+        periods,
+        run,
+        now,
+      ),
+    /companion inputs/,
+  );
+  assert.equal(runs, 0);
 });
