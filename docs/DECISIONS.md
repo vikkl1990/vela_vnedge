@@ -9038,7 +9038,7 @@ cells; AKE, listed 22 July, is in w0 and w1 only).
 | VuManChu WT Zero Cross, faded, gate off | +0.038 (545) | +0.097 (155) | +0.068 (87) | +0.086 (242) | 30% |
 | Asia Sweep Reversals, faded | +0.056 (409) | +0.007 (127) | +0.088 (69) | +0.035 (196) | 9% |
 | Donchian Width, faded | +0.057 (347) | +0.008 (99) | +0.037 (51) | +0.018 (150) | 9% |
-| the other eight | +0.015 to +0.085 | six negative | five negative | −0.118 to −0.018 | ≤ 3% |
+| the other eight | +0.015 to +0.085 | six negative | five negative | −0.118 to −0.022 | ≤ 3% |
 
 **Reading.** Twelve survivors is about what luck alone gives, and they behave like it on unseen data: as a group they
 lose their costs. One scanner positive in all five windows (VuManChu, whose two readings share most of their trades)
