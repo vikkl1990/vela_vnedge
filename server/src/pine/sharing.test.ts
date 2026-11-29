@@ -188,3 +188,25 @@ test('a delayed event loop cannot admit a short-budget joiner after its deadline
   workers[0].finish();
   assert.equal((await owner).ok, true);
 });
+
+test('queued shared scans and independent retries retain the candle/input snapshot hashed at receipt', async (t) => {
+  const { pool, workers } = setup(1);
+  t.after(() => pool.stop());
+  const input = structuredClone(job),
+    busy = pool.run({ ...job, scannerId: 'busy' });
+  const owner = pool.run(input, { priority: 'live' }),
+    joined = pool.run(input, { priority: 'shadow' });
+  input.bars[0].close = 999;
+  input.inputs!.a = 999;
+  workers[0].finish();
+  await busy;
+  await new Promise((r) => setImmediate(r));
+  assert.equal(workers[0].jobs.at(-1)!.bars[0].close, job.bars[0].close);
+  assert.equal(workers[0].jobs.at(-1)!.inputs!.a, 1);
+  workers[0].fail();
+  assert.equal((await owner).ok, false);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(workers[0].jobs.at(-1)!.bars[0].close, job.bars[0].close);
+  workers[0].finish();
+  assert.equal((await joined).ok, true);
+});

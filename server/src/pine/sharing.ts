@@ -76,6 +76,8 @@ export class ScanSharing {
       this.stats.unique++;
       return this.run(job, opts, at);
     }
+    // Bind dispatch and any retry to the inputs just hashed, not the caller's mutable arrays.
+    job = structuredClone(job);
     const tier = tiers[opts.priority!],
       rank = opts.rank ?? -Infinity,
       old = this.inflight.get(key);
