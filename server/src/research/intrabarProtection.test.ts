@@ -139,11 +139,6 @@ async function fixture(
   );
   assert.equal(d.action, 'opened', d.reason);
   const p = d.position!;
-  db.run(
-    'UPDATE positions SET evidence_scope=? WHERE id=?',
-    options.controlBook === 0 ? 'paper' : 'shadow',
-    p.id,
-  );
   let monitor = new OpenTradeMonitor(db, T - 1);
   const input = () => ({
     position: p,
@@ -707,6 +702,10 @@ test('paper trades provide independent read-only controls; their candidate exits
   const profile = SCANNER_PROFIT_PROFILES[0],
     ids = scannerProfitRules(profile),
     x = await fixture(t, 'long', 'PARTIUSD', { scannerId: profile.scanners[0], controlBook: 0 });
+  assert.equal(
+    x.db.get<any>('SELECT evidence_scope FROM positions WHERE id=?', x.p.id).evidence_scope,
+    'account',
+  );
   const before = JSON.stringify(x.p),
     orders = x.db.all('SELECT * FROM orders'),
     cfg = JSON.stringify(x.cfg),

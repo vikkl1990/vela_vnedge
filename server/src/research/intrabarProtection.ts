@@ -182,7 +182,7 @@ export class IntrabarProtectionStudy {
       if (
         !stored ||
         stored.bt !== input.book ||
-        stored.evidence_scope !== input.scope ||
+        stored.evidence_scope !== (input.book === 0 ? 'account' : input.scope) ||
         stored.entry_at !== p.entryAt
       )
         reason = 'Control book or scope mismatch';
@@ -606,7 +606,7 @@ export class IntrabarProtectionStudy {
         this.profile &&
         ((c.book !== 0 && c.book !== 2) ||
           row.actual_book !== c.book ||
-          row.actual_scope !== (c.book === 0 ? 'paper' : 'shadow') ||
+          row.actual_scope !== (c.book === 0 ? 'account' : 'shadow') ||
           row.actual_policy !== c.policyId ||
           row.actual_qty !== c.qty ||
           row.actual_adopted !== null ||
