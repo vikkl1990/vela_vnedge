@@ -8929,3 +8929,46 @@ the same way still wait. Unset, the gate is unchanged. Config backup `data/confi
 **Limits.** One 60-day window; about ten variants were tried to find this one; the first third is slightly negative
 in every reading (−1.3R to −3.9R); a refused trade still blocks its cell's later signals in the replay. To be judged
 on live agreement trades.
+
+## 350. Out-of-sample test on eight older months: the live cells' edge does not hold (29 November 2026)
+
+**Why.** Decision 347's first gap: no live cell clears the library's luck benchmark, and every 5m screen had used the
+same last 60 days. Delta serves 5m candles far further back than the archive's 60-day first sync (250 days and more
+on markets that old), so the cells could be run, rules fixed as they are today, on a period nothing was chosen on.
+
+**Built.** `CandleArchive.backfill` and `cli/archiveBackfill.ts` (back from the oldest archived bar to the market's
+listing); `ARCHIVE_TO=ISO` in the paper screen (only archive bars before that time); markets with under `MIN_BARS`
+bars in the period are skipped. Archived: 5m back to 2 February 2026 for 16 markets, AIOT and ARIA from 14 April,
+PIEVERSE 22 April, AKE 22 July, BTW from 1 October only.
+
+**Test.** Four 60-day windows before the screened period, `POLICY_SET=live`, today's config (cost rule 16×/12×, stop
+charge, spreads, trend gate, inverted readings as live), `data/reports/oos-w*-*.jsonl`. R per trade (trades):
+
+| cell | 30 Sep–29 Nov (chosen on) | w1 30 Jul–28 Sep | w2 31 May–30 Jul | w3 1 Apr–31 May | w4 2 Feb–1 Apr | all four |
+|---|---|---|---|---|---|---|
+| Breakout Retest 5m | +0.156 (703) | +0.010 (288) | −0.023 (479) | −0.101 (292) | −0.109 (99) | **−48.3R** on 1,158, PSR 10% |
+| Trend Pulse 5m | +0.162 (271) | −0.024 (104) | −0.018 (151) | +0.082 (109) | −0.005 (25) | **+3.6R** on 389, PSR 56% |
+| RSI Ladder 5m | +0.137 (149) | −0.139 (63) | −0.104 (59) | −0.173 (59) | +0.351 (9) | **−22.0R** on 190, PSR 5% |
+| ATR Trailing 5m | +0.135 (129) | +0.021 (46) | −0.067 (75) | +0.030 (35) | −0.371 (2) | **−3.8R** on 158, PSR 38% |
+| 8AM 1h | +0.173 (317) | −0.006 (265) | −0.176 (262) | −0.222 (206) | +0.125 (242) | **−63.5R** on 975, PSR 4% |
+| BOS 1h | +0.287 (73, from 16 June) | +0.414 (30) | −0.012 (53) | −0.419 (10) | −0.397 (91) | **−28.6R** on 184, PSR 3% |
+
+Six cells, 3,054 trades, −163R, against +267R on the 60 days they were chosen on.
+
+**Checked.** The 5m windows run the same code path as the in-sample screens; only the dates differ, and trades are
+spread evenly through each window. The 1h windows use 1h bars built from the 5m archive, 1,440 at a time: on the recent
+period that path reproduces the exchange-candle screens (8AM 317 trades both ways, 54.7R against 57.3R; BOS 1h 23
+trades both ways, 3.1R against 3.0R; BOS 1h 16 June–28 September 49 trades +18.9R against 43 trades +19.4R).
+
+**Also found.** The in-sample profit sits in its last 40 days (from 20 October, when the small coins turned volatile);
+its first third was flat. 8AM 1h's "4,000-bar" screen produced trades only from 12 October: the older part of a long
+run loses its signals, so that cell had 48 days behind it, not 166. BOS 1h was seen from 16 June and earns there
+(+19R); before that, unseen, it loses 40R. BOS 4h is not in the test (its screen already spans 500 days): by 60-day
+period it is positive in 7 of 9, +32.2R before the recent window.
+
+**Reading.** The rules of this fleet — which scanners, which inverted, the cost ratio, the gates — were all chosen on
+one 60-day stretch, and it was an unusual one. Outside it the same rules pay roughly their costs or lose. This is
+what PBO 64% (decision 343) said of the library; it holds for the cells already live.
+
+**What.** Recorded; the live set is the operator's call (next decision). From here a cell goes live only after it
+holds on archive windows it was not chosen on.
