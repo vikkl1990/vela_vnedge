@@ -116,3 +116,41 @@ test('Workspace uses the shared header and readable labels without overflowing',
   await page.screenshot({ path: info.outputPath('workspace.png'), fullPage: true })
   expect(writes).toEqual([])
 })
+
+test('Hidden invalid Settings drafts stay blocked and point back to the field', async ({
+  page,
+  faults,
+  writes,
+}) => {
+  void faults
+  await page.goto('/settings#settings-sizing')
+  await page.getByLabel('Margin budget per trade (USD)', { exact: false }).fill('0')
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Funding protection' })
+    .click()
+  await expect(page.getByRole('button', { name: 'Review and save' }).first()).toBeDisabled()
+  await page.getByRole('button', { name: 'Fix 1 invalid field', exact: true }).click()
+  await expect(page.getByLabel('Margin budget per trade (USD)', { exact: false })).toHaveValue('0')
+  await expect(page.locator('.field-err')).toBeVisible()
+  expect(writes).toEqual([])
+})
+
+test('Empty position title and hint share a centre', async ({ page, faults, writes }, info) => {
+  void faults
+  await page.goto('/overview')
+  const td = page.locator('.row-empty td').filter({ hasText: 'No open positions' })
+  if (info.project.name === 'desktop') {
+    await expect(td).toBeVisible()
+    const bounds = await td.evaluate((el) => {
+      const hint = el.querySelector('.empty-hint')!.getBoundingClientRect(),
+        cell = el.getBoundingClientRect()
+      return { hint: hint.x + hint.width / 2, cell: cell.x + cell.width / 2 }
+    })
+    expect(Math.abs(bounds.hint - bounds.cell)).toBeLessThan(2)
+  } else
+    await expect(
+      page.getByText('No open positions', { exact: true }).filter({ visible: true }).first(),
+    ).toBeVisible()
+  expect(writes).toEqual([])
+})

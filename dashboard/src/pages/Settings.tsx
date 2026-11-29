@@ -878,6 +878,9 @@ export function Settings() {
     )
   }
 
+  const invalidSections = SECTIONS.filter(
+    (sec) => sec.fields.some((f) => errors[f.path]) || (sec.key === 'data' && errors.symbols),
+  )
   const editedKeys = new Set(changes.map((c) => c.section.key))
   const editedTitles = SECTIONS.filter((sec) => editedKeys.has(sec.key)).map((sec) => sec.title)
   const riskGroups = (['high', 'medium', 'low'] as Risk[]).map((risk) => ({
@@ -1086,6 +1089,11 @@ export function Settings() {
               {highRisk.length ? ` · ${highRisk.length} in a group that can lose money` : ''}
             </span>
           </div>
+          {invalidSections.length > 0 && (
+            <button className="btn" onClick={() => setActiveId(`settings-${invalidSections[0].key}`)}>
+              Fix {Object.keys(errors).length} invalid field{Object.keys(errors).length === 1 ? '' : 's'}
+            </button>
+          )}
           <div className="settings-savebar-actions">
             <button className="btn" onClick={() => setDraft(null)} disabled={update.isPending}>
               Revert

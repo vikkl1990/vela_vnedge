@@ -757,3 +757,18 @@
 .empty-state p {
   text-align: inherit;
 }
+
+.table .row-empty .empty-hint {
+  margin-inline: auto;
+  text-align: center;
+}
+.script-picker .chip {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-height: 32px;
+}
+.script-picker-results input {
+  flex: none;
+}
