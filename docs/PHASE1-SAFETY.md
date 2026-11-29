@@ -39,7 +39,9 @@ After removing debt, run `npm run architecture:update --workspace=server` and co
 
 ## Formatting, coverage and persistence
 
-Use `npm run lint --workspace=server` and `npm run format:check --workspace=server`. Formatting is isolated in a mechanical commit; third-party Pine and golden JSON are excluded. Lint begins with correctness checks and warning-only import boundaries; strict typing stays enforced by TypeScript. Existing `any`/style debt is not represented as resolved.
+Use `npm run lint --workspace=server` and `npm run format:check --workspace=server` after the repository's root `npm ci`. Server checks reuse the existing locked workspace ESLint/TypeScript/Prettier installation; no dependency or lockfile update is needed. Formatting is isolated in a mechanical commit; third-party Pine and golden JSON are excluded. Lint begins with correctness checks and warning-only import boundaries; strict typing stays enforced by TypeScript. Existing `any`/style debt is not represented as resolved.
+
+Eight TypeScript files are also excluded from Prettier: `ml/features.ts`; Pine `worker.ts`, `provider.ts`, `strategyLedger.ts`, `libraries.ts`; and scanner `extractor.ts`, `reading.ts`, `rules.ts`. Existing ML feature and scanner certification identities hash their raw bytes, and scanner certification additionally hashes the entire root lockfile. Preserve all nine files byte-for-byte during this phase, even when emitted programs would be equivalent. A committed identity guard checks `FEATURE_SCHEMA` and `SCANNER_RUNTIME` against the pre-refactor baseline during parity and full tests. Future intentional source/runtime changes require an evaluated identity migration; do not silently reinterpret old evidence. Correctness lint still covers the excluded TS files.
 
 `npm run test:coverage --workspace=server` runs the full server suite with Node's experimental coverage support, prints the report and writes LCOV to `server/.test-artifacts/coverage.lcov`. CI collects it on Node 24 with no minimum threshold. Test/support files are excluded from coverage; V8 coverage under native TypeScript stripping remains diagnostic, not a source of evidence eligibility.
 

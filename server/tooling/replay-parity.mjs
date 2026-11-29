@@ -15,6 +15,7 @@ const result = spawnSync(
     '--test-concurrency=2',
     'test/integration.test.ts',
     'test/execution-parity.test.ts',
+    'test/runtime-identities.test.ts',
     'src/paper/readingComparisons.test.ts',
   ],
   {

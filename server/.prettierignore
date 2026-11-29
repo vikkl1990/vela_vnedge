@@ -1,3 +1,14 @@
 # Canonical, checksummed replay data; update only through the explicit replay command.
 test/fixtures/parity/
 .test-artifacts/
+
+# Existing evidence identities hash these exact bytes. Format only after an
+# explicitly evaluated/versioned identity migration, never during housekeeping.
+src/ml/features.ts
+src/pine/worker.ts
+src/pine/provider.ts
+src/pine/strategyLedger.ts
+src/pine/libraries.ts
+src/scanners/extractor.ts
+src/scanners/reading.ts
+src/scanners/rules.ts
