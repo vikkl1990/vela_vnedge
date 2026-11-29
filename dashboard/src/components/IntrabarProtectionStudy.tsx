@@ -30,7 +30,11 @@ export function IntrabarProtectionStudy({
         rowKey={(g) => g.key}
         caption="Intrabar protection versus current exits"
         pageSize={10}
-        emptyLabel="Collecting future shadow entries. A comparison needs verified entry depth and later closed outcomes; existing positions are not backfilled."
+        emptyLabel={
+          study.profiles
+            ? 'Collecting future verified paper or shadow controls. A comparison needs verified entry depth and later closed outcomes; existing positions are not backfilled.'
+            : 'Collecting future shadow entries. A comparison needs verified entry depth and later closed outcomes; existing positions are not backfilled.'
+        }
         columns={[
           {
             key: 'cell',

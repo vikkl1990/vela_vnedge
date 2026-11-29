@@ -25,6 +25,7 @@ test('scanner-specific shadow protection shows net benefit, stress and winner ha
           groups: [
             {
               key: 'owned:policy',
+              controlBook: 'paper',
               profile: 'Trend Impulse · continuation protection',
               scanner: 'trend-impulse-channels-zeiierman',
               symbol: 'INITUSD',
@@ -70,6 +71,7 @@ test('scanner-specific shadow protection shows net benefit, stress and winner ha
   await page.goto('/monitor')
   await page.getByRole('tab', { name: /what-if exits/i }).click()
   await expect(page.getByRole('heading', { name: 'Scanner-specific protection below 0.5R' })).toBeVisible()
+  await expect(page.getByText('paper control', { exact: true })).toBeVisible()
   await expect(page.getByText('6 / 8 / 10', { exact: true })).toBeVisible()
   await expect(page.getByText('4 → 2', { exact: true })).toBeVisible()
   await expect(page.getByText('1 / 2 / 0', { exact: true })).toBeVisible()
@@ -102,8 +104,6 @@ test('a new scanner hypothesis waits for prospective evidence instead of claimin
   await page.goto('/monitor')
   await page.getByRole('tab', { name: /what-if exits/i }).click()
   await expect(page.getByRole('heading', { name: 'Scanner-specific protection below 0.5R' })).toBeVisible()
-  await expect(
-    page.getByText(/A comparison needs verified entry depth and later closed outcomes/),
-  ).toBeVisible()
+  await expect(page.getByText(/Collecting future verified paper or shadow controls/)).toBeVisible()
   expect(writes).toEqual([])
 })
