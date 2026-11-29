@@ -141,11 +141,13 @@ export interface PoolWorker {
 }
 export { readingLegacy as legacyConditionTitles } from '../scanners/legacy.ts';
 import { readingLegacy } from '../scanners/legacy.ts';
+import { ScanSharing } from './sharing.ts';
 
 interface Pending {
   job: WorkerJob;
   resolve: (r: WorkerResult) => void;
   startedAt?: number;
+  onDispatch?: () => void;
   queuedAt: number;
   deadline?: number;
   live: boolean;
@@ -179,6 +181,10 @@ interface Slot {
  * trading decision.
  */
 export class PinePool {
+  private sharing = new ScanSharing(
+    (job, opts, at, observe) => this.runFresh(job, opts, at, observe),
+    LIVE_QUEUE_DEADLINE_MS,
+  );
   /** Attach recorded data only for footprint scripts; ordinary scans do no extra DB work. */
   footprintLoader?: (job: Omit<WorkerJob, 'id'>) => FlowMinute[] | Promise<FlowMinute[]>;
   private workers: Slot[] = [];
@@ -299,6 +305,7 @@ export class PinePool {
       expiredBackground: this.expiredBackground,
       recycled: this.recycled,
       maxRuns: this.maxRuns,
+      sharing: { ...this.sharing.stats },
     };
   }
   private expiredLive = 0;
@@ -453,7 +460,15 @@ export class PinePool {
     job: Omit<WorkerJob, 'id'>,
     opts: { priority?: JobPriority; deadlineMs?: number; rank?: number } = {},
   ): Promise<WorkerResult> {
-    const now = Date.now();
+    return this.sharing.execute({ legacyConditionTitles: readingLegacy().has(job.scannerId), ...job }, opts);
+  }
+
+  private async runFresh(
+    job: Omit<WorkerJob, 'id'>,
+    opts: { priority?: JobPriority; deadlineMs?: number; rank?: number },
+    now: number,
+    observe?: (pending: Pending) => void,
+  ): Promise<WorkerResult> {
     if (job.footprints === undefined && /\brequest\.footprint\s*\(/.test(job.source)) {
       try {
         job = { ...job, footprints: (await this.footprintLoader?.(job)) ?? [] };
@@ -477,6 +492,7 @@ export class PinePool {
         this.fail(p, 'worker pool stopped');
         return;
       }
+      observe?.(p);
       if ((live || opts.priority === 'mirror') && p.rank !== undefined) {
         // Decision 268: every bar close of a longer timeframe lands with the closes of the shorter ones (a 4h close is also a
         // 1h and a 15m close), and a plain first-in-first-out queue made the 4h scan wait behind two dozen shorter ones.
@@ -566,6 +582,7 @@ export class PinePool {
       if (!p) continue;
       slot.busy = p;
       p.startedAt = Date.now();
+      p.onDispatch?.();
       try {
         slot.w.postMessage(p.job);
       } catch (e) {

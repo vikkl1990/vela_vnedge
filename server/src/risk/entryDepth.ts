@@ -357,6 +357,7 @@ export class EntryDepthGate {
         }
       : {
           reject: `risk market: fresh depth ${result.reason}${result.costPct !== null ? ` (${result.costPct.toFixed(3)}% for $${result.notional!.toFixed(0)})` : ''}`,
+          ...('crossingPct' in result ? { crossingPct: result.crossingPct } : {}),
         };
   }
 }

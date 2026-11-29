@@ -13,6 +13,7 @@ import { withScriptTimezones } from './scriptTimezone'
 import { scriptContextKey, settledTrades, type AuthorLedger } from './tradeComparison'
 import { venueSymbol, type ChartVenue } from './venues'
 import { POSITION_LEVELS, positionLevelsIndicator, type PositionOverlay } from './positionOverlay'
+import { pineStartup } from './pineStartup'
 
 export interface ChartScript {
   cohort?: ChartCohort
@@ -149,6 +150,7 @@ export function VelaChart({
     let cancelled = false
     let chart: VelaType | null = null
     let pineEngine: InstanceType<PineModule['PineWorkerEngine']> | null = null
+    let stopPineStartup: (() => void) | undefined
     let firstBar: (id: string) => number | null = () => null
     let history: ReturnType<typeof withScriptTimezones>['history'] = () => null
     let verifyClosed: ReturnType<typeof withScriptTimezones>['closedProof'] = async () => null
@@ -266,11 +268,11 @@ export function VelaChart({
           }
           // Candles do not wait for the Pine addon or spawn a worker unless a
           // scanner is selected. One in-flight load belongs to this chart only.
-          let pineLoading: Promise<void> | null = null
-          ensurePineRef.current = () =>
-            (pineLoading ??= import('@luxalgo/vela-pinets')
-              .then((pine) => {
-                if (cancelled || !chart) return
+          const startup = pineStartup(
+            async () => {
+              const pine = await import('@luxalgo/vela-pinets')
+              if (cancelled || !chart) return
+              try {
                 pineEngine = new pine.PineWorkerEngine({
                   props: 'none',
                   importResolver: createLibraryResolver(() => librarySourcesRef.current, api.pineLibrary),
@@ -283,17 +285,31 @@ export function VelaChart({
                   pineEngine,
                   (id) => scriptsRef.current.find((s) => `vn:${s.id}` === id)?.timezone,
                 )
+                chart.registerEngine('pine', adapter.engine)
                 firstBar = adapter.firstBar
                 history = adapter.history
                 verifyClosed = adapter.closedProof
-                chart.registerEngine('pine', adapter.engine)
                 setPineReady(true)
-              })
-              .catch((e: unknown) => {
-                if (cancelled) return
+              } catch (error) {
+                pineEngine?.terminate()
+                pineEngine = null
+                throw error
+              }
+            },
+            {
+              active: () => !cancelled && !!chart && scriptsRef.current.length > 0,
+              failed: (e, final) => {
                 console.warn('[vela] registerEngine failed', e)
-                toastExternal('warn', 'Pine engine unavailable', (e as Error).message)
-              }))
+                toastExternal(
+                  'warn',
+                  final ? 'Pine engine unavailable' : 'Retrying Pine engine',
+                  (e as Error).message,
+                )
+              },
+            },
+          )
+          ensurePineRef.current = startup.run
+          stopPineStartup = startup.stop
           chartRef.current = chart
           if (import.meta.env.DEV) (window as unknown as { __vnChart?: VelaType }).__vnChart = chart
           const offStart = chart.on('load:start', () => {
@@ -492,6 +508,7 @@ export function VelaChart({
 
     return () => {
       cancelled = true
+      stopPineStartup?.()
       generation++
       collectRef.current = null
       ensurePineRef.current = null

@@ -1,5 +1,7 @@
 import { chartSource, chartCohorts } from './chartSubjects.ts';
 import { fillComparison } from './fillComparison.ts';
+import { signalFees } from './signalFees.ts';
+import { productFees } from '../paper/productFees.ts';
 import { chartReceipt, chartWindow } from '../scanners/chartReceipts.ts';
 import { gatedSignalPage } from '../evidence/gatedSignals.ts';
 import { positionsHealthReader } from './positionsHealth.ts';
@@ -809,7 +811,16 @@ export class ApiServer {
       // Most scripts signal through a bare alertcondition, which carries a direction and nothing
       // else; the levels are derived from ATR when the position opens. Showing blank columns hides
       // the prices the trade actually used, so fall back to the position they produced.
-      return rows.map((r) => {
+      const budgets = signalFees(
+        a.db,
+        rows,
+        a.config.get(),
+        (symbol) => a.marks.markState(symbol),
+        Date.now(),
+        (symbol) => productFees(a.rest.cachedProduct(symbol)),
+      );
+      return rows.map((row) => {
+        const r = { ...row, feeBudget: budgets.get(row.id) ?? null };
         if (!r.positionId || (r.price && r.sl)) return r;
         const p = a.paper.position(r.positionId);
         if (!p) return r;

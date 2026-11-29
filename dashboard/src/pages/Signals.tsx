@@ -151,6 +151,28 @@ export function SignalsTable({
         ),
       },
       {
+        key: 'feeR',
+        mobile: 'detail',
+        header: 'Cost / risk',
+        numeric: true,
+        value: (s) => s.feeBudget?.feeR,
+        render: (s) => {
+          const f = s.feeBudget
+          if (!f || f.feeR == null) return <span className="muted small">Not recorded</span>
+          const recorded = f.basis === 'recorded-admission'
+          return (
+            <span
+              className={`mono small ${recorded && f.limitR != null && f.feeR > f.limitR ? 'loss' : 'muted'}`}
+              title={`${recorded ? 'Recorded admission budget' : 'Current taker estimate; not the historical decision'}. ${f.maker ? 'Maker' : 'Taker'} entry, taker exit; crossing ${f.crossingPct.toFixed(4)}%. ${f.phase}. Includes GST, excludes any prospective offer waiver.`}
+            >
+              {f.feeR.toFixed(3)}R{f.limitR == null ? '' : ` / ${f.limitR.toFixed(3)}R`}
+              <br />
+              {recorded ? 'Recorded' : 'Estimate'} · {f.maker ? 'maker' : 'taker'}
+            </span>
+          )
+        },
+      },
+      {
         key: 'tp',
         mobile: 'detail',
         header: 'TP1 / 2 / 3',

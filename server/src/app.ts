@@ -1,4 +1,5 @@
 import { SubscriptionScope } from './subscriptions.ts';
+import { CandleArchive } from './research/archive/runtime.ts';
 import type { GoLiveVerdict } from './analytics/golive.ts';
 import { ProductionReadiness } from './execution/readiness.ts';
 import { startResearchTasks, stopResearchTasks, runResearchTask } from './research/tasks.ts';
@@ -205,6 +206,7 @@ export class App {
   readonly rest: DeltaRest;
   readonly feed: DeltaFeed;
   readonly candles: CandleStore;
+  readonly candleArchive = new CandleArchive();
   readonly pool: PinePool;
   readonly registry: ScannerRegistry;
   readonly paper: PaperEngine;
@@ -756,6 +758,10 @@ export class App {
     this.feed.start();
     // positions of removed scanners keep running to their levels (the engine manages exits regardless of scanner state)
     await this.resolveUniverse();
+    this.candleArchive.start(path.join(DATA_DIR, 'candle-archive.db'), this.candles, () => {
+      const p = this.pool.stats;
+      return p.queuedLive > 0 || p.busy > 0;
+    });
     this.feed.subscribe('v2/ticker', this.resolvedSymbols);
     // decision 184: a position outlives its pair (a demoted cell, a retired shadow pair, a narrowed universe); after a
     // restart its symbol may be in no tracked set, and without 1m bars its stop, trail and targets are never evaluated
@@ -911,6 +917,7 @@ export class App {
         subscriptions: this.feed.subscriptions,
       },
       candles: this.candles.tracked(),
+      candleArchive: this.candleArchive.status,
       scanners: {
         total: all.length,
         runnable: all.filter((s) => s.status === 'ok').length,
@@ -2518,6 +2525,7 @@ export class App {
 
   async stop() {
     this.quiesce();
+    await this.candleArchive.stop();
     await this.ops.monitor.stop();
     await stopResearchTasks();
     await this.ml.stop();

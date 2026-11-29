@@ -55,6 +55,7 @@ import { makeTradePolicy, saveTradePolicy, loadTradePolicy, type TradePolicy } f
 import { scannerExitPolicy } from './policy.ts';
 import { applyFundingSettlement, restingEntryStop } from './logic.ts';
 import { recordFillBudget, fillBudget } from './decisionTrace.ts';
+import { feeBudget, recordFeeBudget, type FeeContext } from './feeBudget.ts';
 import { depthBookKey } from './depthLiquidity.ts';
 import { depthPlan } from './depthPlan.ts';
 import {
@@ -532,6 +533,8 @@ export class PaperEngine extends EventEmitter {
       market: MarketInfo;
       score?: number;
       executionPlan?: ExecutionPlanSnapshot;
+      signalId?: number | null;
+      id?: number;
     },
     evidence?: EntryFillEvidence,
   ): string | null {
@@ -546,11 +549,44 @@ export class PaperEngine extends EventEmitter {
       ...cell,
       fees: cfg,
     });
-    if (d?.reject) return d.reject;
+    if (d?.reject) {
+      if (d.crossingPct !== undefined)
+        recordFeeBudget(
+          this.db,
+          this.book,
+          { ...cell, symbol, at },
+          feeBudget(price, sl, cfg, symbol, d.crossingPct, { maker }, this.now(), 'depth-cost-refusal'),
+        );
+      return d.reject;
+    }
     if (evidence && d?.admissionDepth) evidence.admissionDepth = d.admissionDepth;
     return d?.crossingPct !== undefined
-      ? checkRiskVsFees(price, sl, cfg, symbol, d.crossingPct, { maker })
+      ? this.feeCheck(
+          [price, sl, cfg, symbol, d.crossingPct, { maker }],
+          { ...cell, symbol, at },
+          'depth-admission',
+          true,
+        )
       : null;
+  }
+
+  private feeCheck(
+    args: Parameters<typeof checkRiskVsFees>,
+    context: FeeContext,
+    phase: string,
+    passed = false,
+  ) {
+    const refusal = checkRiskVsFees(...args);
+    if (passed || refusal) {
+      const [price, stop, cfg, symbol, crossing = 0, execution = {}] = args;
+      recordFeeBudget(
+        this.db,
+        this.book,
+        context,
+        feeBudget(price, stop, cfg, symbol ?? context.symbol ?? '', crossing, execution, this.now(), phase),
+      );
+    }
+    return refusal;
   }
 
   /** Keep an accepted paper order through a temporary data gap, without executing
@@ -2021,13 +2057,11 @@ export class PaperEngine extends EventEmitter {
       levels.source !== 'atr-fallback'
     )
       return refused("the scanner's own stop: the account takes only the ATR stop (decision 146)");
-    const feeErr = checkRiskVsFees(
-      price,
-      levels.sl,
-      cfg,
-      ctx.symbol,
-      this.spreadPct(ctx.symbol, cfg, ctx.at),
-      { maker: willRestLimit },
+    const feeErr = this.feeCheck(
+      [price, levels.sl, cfg, ctx.symbol, this.spreadPct(ctx.symbol, cfg, ctx.at), { maker: willRestLimit }],
+      ctx,
+      'initial-admission',
+      true,
     );
     if (feeErr) return refused(feeErr);
     // portfolio risk layer: kill switches, position caps, cooldowns, regime filter, drawdown scaling
@@ -2979,9 +3013,20 @@ export class PaperEngine extends EventEmitter {
     );
     if ('error' in levels) return cancel(`limit filled past its levels (${levels.error})`);
     // a maker entry crosses no spread; the exit still pays it, as checkRiskVsFees counts
-    const feeErr = checkRiskVsFees(L.price, levels.sl, cfg, pe.symbol, this.spreadPct(pe.symbol, cfg, at), {
-      maker: true,
-    });
+    const feeErr = this.feeCheck(
+      [
+        L.price,
+        levels.sl,
+        cfg,
+        pe.symbol,
+        this.spreadPct(pe.symbol, cfg, at),
+        {
+          maker: true,
+        },
+      ],
+      pe,
+      'maker-fill-refusal',
+    );
     if (feeErr) return cancel(feeErr);
     const positionCap = this.positionCap(cfg);
     if (positionCap > 0 && this.open.size - (held ? 1 : 0) >= positionCap)
@@ -3351,12 +3396,10 @@ export class PaperEngine extends EventEmitter {
       levels.tp,
     );
     if (roundedNativeError) return cancel(roundedNativeError);
-    const feeErr = checkRiskVsFees(
-      price,
-      levels.sl,
-      cfg,
-      pe.symbol,
-      this.spreadPct(pe.symbol, cfg, receivedAt),
+    const feeErr = this.feeCheck(
+      [price, levels.sl, cfg, pe.symbol, this.spreadPct(pe.symbol, cfg, receivedAt)],
+      pe,
+      'market-fill-refusal',
     );
     if (feeErr) return cancel(feeErr);
     // decision 186: a reversal's held position is still open; it is closed only if this entry fills
