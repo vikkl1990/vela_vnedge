@@ -4,6 +4,7 @@ import type { ScannerStats } from './scanner.ts'
 // ---------- Signals, positions, trades ----------
 
 export interface Signal {
+  feeBudget?: import('../../../../shared/signalFees.ts').FeeBudget | null
   /** True when price/SL/TP came from the resulting position because the script sent none. */
   derived?: boolean
   id: number
