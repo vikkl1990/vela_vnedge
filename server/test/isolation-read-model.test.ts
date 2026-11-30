@@ -243,3 +243,21 @@ test('position event snapshots read committed stop changes without a policy rewr
   assert.equal(model.db.readOnly, true);
   source.db.run('UPDATE positions SET sl=? WHERE id=?', previous, p.id);
 });
+
+test('optional candle seeding contains a source gap after asynchronous refresh', async () => {
+  const replay = model.app.replayArchive as any;
+  const original = replay.refresh;
+  client.lastStateAt = Date.now();
+  replay.refresh = async () => {
+    client.lastStateAt = Date.now() - 10000;
+  };
+  try {
+    await model.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(client.fresh, false);
+    assert.equal(model.app.health().status, 'degraded');
+  } finally {
+    replay.refresh = original;
+    client.lastStateAt = Date.now();
+  }
+});

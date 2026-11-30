@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { setImmediate as yieldToTransport, setTimeout as delay } from 'node:timers/promises';
 import type { EngineFrame } from './protocol.ts';
 import { FRAME_BYTES, MIRROR_STALE_MS } from './protocol.ts';
 
@@ -25,6 +26,14 @@ export class EngineClient {
   }
   assertFresh() {
     if (!this.fresh) throw unavailable();
+  }
+  /** A long report may have queued fresh frames behind its CPU work. Drain real
+   * transport input before judging freshness; never renew a frame's source clock. */
+  async waitFresh(timeoutMs = 2000) {
+    await yieldToTransport();
+    const deadline = Date.now() + timeoutMs;
+    while (!this.fresh && !this.closed && Date.now() < deadline) await delay(20);
+    this.assertFresh();
   }
   async get(path: string, limit = 8 * 1024 * 1024): Promise<any> {
     const result = await this.send('GET', path, {}, undefined, 5000, limit);

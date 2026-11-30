@@ -39,7 +39,7 @@ const api = new ApiServer(model.app, {
   beforeRead: async (url) => {
     // Health explicitly reports disconnection. No other read can disguise stale runtime state.
     if (url.pathname.match(/^\/api\/scanners\/[^/]+\/overlay$/)) {
-      client.assertFresh();
+      await client.waitFresh();
       const id = decodeURIComponent(url.pathname.split('/')[3]);
       const symbol = url.searchParams.get('symbol') ?? model.app.config.get().symbols[0];
       const tf = url.searchParams.get('tf') ?? model.app.scanners.timeframesFor(id)[0];
