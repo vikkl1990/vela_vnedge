@@ -32,6 +32,8 @@ import {
   nextReclaimMinute,
   type ReclaimCheckpoint,
 } from './reclaimRecovery.ts';
+import { SymbolMap } from './symbolMap.ts';
+import { priceTimeRefusal } from '../execution/observationTime.ts';
 import { isExecutableTrade } from '../execution/tradeFreshness.ts';
 import {
   quoteMakerCell,
@@ -386,7 +388,7 @@ export class PaperEngine extends EventEmitter {
   private readonly kvPrefix: string;
   private db: Db;
   private cfgRef: () => AppConfig;
-  private open = new Map<number, Position>();
+  private open = new SymbolMap<Position>();
   private closedCache: Position[] | null = null;
   private marks = new Map<string, number>();
   private markTimes = new Map<string, number>();
@@ -402,7 +404,7 @@ export class PaperEngine extends EventEmitter {
   /** Wall-clock time of the last tape print per symbol (decides the 1m-candle fallback). */
   private lastTradeAt = new Map<string, number>();
   private lastTradeTime = new Map<string, number>();
-  private pending = new Map<number, PendingEntry>();
+  private pending = new SymbolMap<PendingEntry>();
   /** Portfolio risk layer; set by the composition root (app.ts). */
   risk: RiskGate | null = null;
   alignmentBars?: (symbol: string, tf: string) => import('../data/candleStore.ts').Bar[];
@@ -3713,7 +3715,7 @@ export class PaperEngine extends EventEmitter {
       this.marks.set(symbol, price);
     }
     const filled = new Set<number>();
-    for (const pe of [...this.pending.values()]) {
+    for (const pe of this.pending.forSymbol(symbol)) {
       const cfg = this.configFor(pe),
         makerTape = !!pe.limit && this.makerTape(pe, cfg);
       // V2 matches fresh public executions in receipt order. A slightly reordered
@@ -3799,7 +3801,7 @@ export class PaperEngine extends EventEmitter {
     }
     if (reordered) return;
     const mark = this.markPrices.get(symbol)?.price;
-    for (const pos of [...this.open.values()]) {
+    for (const pos of this.open.forSymbol(symbol)) {
       if (pos.symbol === symbol && this.causal(pos) && !filled.has(pos.id) && time >= pos.entryAt) {
         this.causalPrice(pos, price, observedAt, qty, time, tradeId);
         continue;
@@ -3832,12 +3834,13 @@ export class PaperEngine extends EventEmitter {
   }
 
   /** Exchange mark price update: liquidation reference (tape mode), otherwise informational. */
-  onMarkPrice(symbol: string, price: number, at = this.now()): void {
-    if (!(price > 0)) return;
+  onMarkPrice(symbol: string, price: number, at = this.now(), receivedAt = this.now()): void {
+    if (!Number.isFinite(price) || !(price > 0) || !Number.isFinite(at) || at <= 0) return;
+    if (this.causalExits && priceTimeRefusal(at, Math.max(receivedAt, this.now()))) return;
     const prev = this.markPrices.get(symbol);
     if (prev && at < prev.at) return;
     this.markPrices.set(symbol, { price, at });
-    for (const pos of [...this.open.values()]) {
+    for (const pos of this.open.forSymbol(symbol)) {
       if (pos.symbol === symbol && this.causal(pos)) {
         const probe = structuredClone(pos),
           fills = applyMark(probe, price, at, this.configFor(pos));

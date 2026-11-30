@@ -306,6 +306,7 @@ test("decision 190: as wired, the print that fills a tape limit is counted as th
   wireRealtime({
     db,
     feed,
+    candles: new EE(),
     paper,
     shadow,
     pool: {},

@@ -18,6 +18,8 @@ import { depthFill } from '../paper/entryExecution.ts';
  */
 import { TradingStatus } from '../delta/tradingStatus.ts';
 import { toMs, isExecutableTrade } from '../delta/ws.ts';
+import { wireExecutionReplay } from './replayCapture.ts';
+import { priceTimeRefusal } from './observationTime.ts';
 import { tradeRefusal } from './tradeFreshness.ts';
 import type { App } from '../app.ts';
 import type { WsFunding, WsMark, WsTrade } from '../delta/ws.ts';
@@ -190,9 +192,7 @@ export function wireRealtime(app: App): void {
   }));
   depth.disconnect();
   const replay = (app.replayArchive = new FocusedReplay({ dir: path.join(DATA_DIR, 'replay') }));
-  depth.setCapture((symbol, kind, payload, at) => {
-    if (symbol === 'SOLUSD') replay.record(symbol, kind, payload, at, 'maker-execution-depth');
-  });
+  const stopReplayCapture = wireExecutionReplay({ feed: app.feed, candles: app.candles, depth, replay });
   app.tradeMonitor = new MonitorRuntime(app, app.advisoryFeedFactory);
   app.tradeMonitor.depth.recorder.setCapture((symbol, kind, payload, at) => {
     replay.record(symbol, kind, payload, at, 'advisory-depth');
@@ -209,8 +209,7 @@ export function wireRealtime(app: App): void {
       model === 'tick-depth-v2' && b === app.shadow
         ? app.tradeMonitor.depth.recorder.bookAt(symbol, at, 1000)
         : depth.bookAt(symbol, at, 1000);
-  app.feed.on('depth', (m: unknown) => {
-    const at = Date.now();
+  app.feed.on('depth', (m: unknown, at = Date.now()) => {
     depth.onDepth(m, at);
     const packet = m as { sy?: string; symbol?: string } | null;
     const symbol = String(packet?.sy ?? packet?.symbol ?? '');
@@ -287,6 +286,7 @@ export function wireRealtime(app: App): void {
       log.warn(`audit shutdown flush: ${e.message}`);
     }
     timing.flush();
+    stopReplayCapture();
     await replay.close();
   };
   const status = app.exchangeStatus ?? new TradingStatus();
@@ -408,8 +408,8 @@ export function wireRealtime(app: App): void {
   for (const b of books) b.quotes = app.marks; // spread-crossing fills (paper.useSpread)
   // decision 190: the audit sees each print before the books do, so the print that fills a limit is counted as its through
   app.feed.on('trade', (t: WsTrade) => {
-    depth.onTrade(t);
-    const receivedAt = Date.now();
+    const receivedAt = t.receivedAt ?? Date.now();
+    depth.onTrade(t, receivedAt);
     replay.record(t.symbol, 'trade', t, receivedAt, 'execution-feed');
     if (isExecutableTrade(t, receivedAt)) {
       app.tapeAudit.onTrade(t);
@@ -430,10 +430,16 @@ export function wireRealtime(app: App): void {
     }
   });
   app.feed.on('mark', (m: WsMark) => {
-    replay.record(m.symbol, 'mark', m, Date.now(), 'execution-feed');
+    const receivedAt = m.receivedAt ?? Date.now();
+    replay.record(m.symbol, 'mark', m, receivedAt, 'execution-feed');
+    const reason = priceTimeRefusal(m.timeMs, receivedAt);
+    if (reason) {
+      replay.record(m.symbol, 'mark_rejected', { reason, eventAt: m.timeMs }, receivedAt, 'execution-feed');
+      return;
+    }
     funding.mark(m);
     app.marks.onWsMark(m);
-    for (const b of books) b.onMarkPrice(m.symbol, m.markPrice, m.timeMs);
+    for (const b of books) b.onMarkPrice(m.symbol, m.markPrice, m.timeMs, receivedAt);
   });
   app.feed.on('funding', (f: WsFunding) => {
     replay.record(f.symbol, 'funding', f, Date.now(), 'execution-feed');

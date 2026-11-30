@@ -294,3 +294,29 @@ test('arrival age is bounded without treating quiet markets as stale trades', ()
   // There is no minimum trading frequency: a new print after a quiet hour is fresh.
   assert.equal(isExecutableTrade({ ...good, timeMs: T + 3600000 }, T + 3600100), true);
 });
+
+test('candle and mark clocks normalize seconds/milliseconds/microseconds without substituting receipt time', () => {
+  for (const timestamp of [T / 1000, T, T * 1000]) {
+    const c = read(
+      {
+        type: 'candlestick_1m',
+        symbol: 'BTCUSD',
+        candle_start_time: timestamp,
+        last_updated: timestamp,
+        open: 100,
+        high: 101,
+        low: 99,
+        close: 100,
+        volume: 2,
+      },
+      'candle',
+    )[0];
+    assert.equal(c.candleStartMs, T);
+    assert.equal(c.updatedMs, T);
+    const m = read({ type: 'mark_price', symbol: 'MARK:BTCUSD', price: 100, timestamp }, 'mark')[0];
+    assert.equal(m.timeMs, T);
+    assert.ok(Number.isFinite(m.receivedAt));
+  }
+  const missing = read({ type: 'mark_price', symbol: 'MARK:BTCUSD', price: 100 }, 'mark')[0];
+  assert.equal(missing.timeMs, 0, 'unknown source time is explicit, never locally invented');
+});

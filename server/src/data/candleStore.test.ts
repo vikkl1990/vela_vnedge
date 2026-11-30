@@ -230,3 +230,86 @@ test('scan readiness requires loaded history, connected feed and completed repai
   await f.cs.resync('BTCUSD', '1m');
   assert.equal(f.cs.scanReadiness('BTCUSD', '1m'), null);
 });
+
+test('source order, not arrival order, owns candle close and volume, including microseconds', (t) => {
+  const f = recoveryFixture(t);
+  const observation: any[] = [];
+  f.cs.on('observation', (e) => observation.push(e));
+  const emit = (updatedUs: number, close: number, volume: number) =>
+    f.feed.emit('candle', {
+      symbol: 'BTCUSD',
+      resolution: '1m',
+      candleStartMs: f.open,
+      open: 100,
+      high: 106,
+      low: 99,
+      close,
+      volume,
+      updatedMs: Math.floor(updatedUs / 1000),
+      updatedUs,
+    });
+  emit((f.open + 59999) * 1000 + 900, 105, 20);
+  emit((f.open + 59999) * 1000 + 100, 102, 8);
+  assert.equal(f.series.bars[0].close, 105);
+  assert.equal(f.series.bars[0].volume, 20);
+  assert.equal(observation.at(-1).reason, 'out-of-order candle update');
+  assert.equal(f.cs.announceDueCloses(f.now), 1);
+  assert.equal(f.closed[0].bar.close, 105);
+});
+
+test('late final correction is historical, keeps the announced snapshot and never emits a second close', (t) => {
+  const f = recoveryFixture(t);
+  const revisions: any[] = [],
+    bars: any[] = [];
+  f.cs.on('revision', (e) => revisions.push(e));
+  f.cs.on('bar', (e) => bars.push(e));
+  f.cs.announceDueCloses(f.now);
+  f.feed.emit('candle', {
+    symbol: 'BTCUSD',
+    resolution: '1m',
+    candleStartMs: f.open,
+    open: 100,
+    high: 106,
+    low: 99,
+    close: 105,
+    volume: 20,
+    updatedMs: f.open + 59999,
+  });
+  assert.equal(f.series.bars[0].close, 105, 'future scans see the corrected source');
+  assert.equal(f.closed[0].bar.close, 100, 'the original decision input cannot change');
+  assert.equal(f.closed.length, 1);
+  assert.equal(bars.at(-1).historical, true, 'late correction cannot fill a live pending order');
+  assert.equal(revisions[0].announced.close, 100);
+  assert.equal(revisions[0].bar.close, 105);
+  f.cs.announceDueCloses(f.now);
+  assert.equal(f.closed.length, 1);
+});
+
+test('unknown, future and malformed candle clocks cannot advance series or recovery watermarks', (t) => {
+  const f = recoveryFixture(t);
+  const before = structuredClone(f.series.bars);
+  const valid = {
+    symbol: 'BTCUSD',
+    resolution: '1m',
+    candleStartMs: f.open,
+    open: 100,
+    high: 101,
+    low: 99,
+    close: 100,
+    volume: 20,
+    updatedMs: f.open + 59999,
+  };
+  for (const patch of [
+    { updatedMs: 0 },
+    { updatedMs: NaN },
+    { updatedMs: f.now + 2001 },
+    { candleStartMs: f.open + 1 },
+    { close: Infinity },
+    { volume: -1 },
+    { high: 98 },
+  ]) {
+    f.feed.emit('candle', { ...valid, ...patch });
+    assert.deepEqual(f.series.bars, before);
+  }
+  assert.equal((f.cs as any).wsRevision, 0);
+});

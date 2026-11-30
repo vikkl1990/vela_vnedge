@@ -1,12 +1,12 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { gzip, gunzip } from 'node:zlib';
+import { gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
+import { ReplaySealer } from './replaySeal.ts';
 import type { ReplayCoverage } from '../../../shared/positionHealth.ts';
 
-const compress = promisify(gzip),
-  decompress = promisify(gunzip);
+const decompress = promisify(gunzip);
 const DAY = 86400000,
   GiB = 1024 ** 3;
 const NAME = /^segment-\d+-[a-f0-9-]+$/;
@@ -47,7 +47,7 @@ export interface ReplayArchiveOptions {
 type Active = {
   id: string;
   handle: Awaited<ReturnType<typeof fs.open>>;
-  rows: ReplayEvent[];
+  rows: string[];
   bytes: number;
   openedAt: number;
 };
@@ -79,6 +79,7 @@ export class ReplayArchive {
   private writeGap = 0;
   private closing: Promise<void> | null = null;
   private closed = false;
+  private sealer = new ReplaySealer();
   constructor(o: ReplayArchiveOptions) {
     this.dir = o.dir;
     this.cfg = {
@@ -164,33 +165,22 @@ export class ReplayArchive {
     }
     await fs.rename(file + '.part', file);
   }
-  private async seal(id: string, rows: ReplayEvent[], recovered = false) {
+  private async seal(id: string, rows: Array<ReplayEvent | string>, recovered = false) {
     if (!rows.length) {
       await fs.unlink(path.join(this.dir, id + '.open')).catch(() => {});
       return;
     }
-    const raw = Buffer.from(rows.map((r) => JSON.stringify(r) + '\n').join('')),
-      data = await compress(raw);
-    const checkpoints: Record<string, number> = {};
-    for (const r of rows)
-      if (['snapshot', 'checkpoint'].includes(r.kind))
-        checkpoints[r.symbol] = (checkpoints[r.symbol] ?? 0) + 1;
+    const { data, ...encoded } = await this.sealer.seal(rows);
     const m: ReplaySegment = {
       version: 1,
       id,
       ordinal: this.nextOrdinal + 1,
-      from: rows.reduce((v, r) => Math.min(v, r.receivedAt), Infinity),
-      to: rows.reduce((v, r) => Math.max(v, r.receivedAt), 0),
       events: rows.length,
       bytes: data.length,
-      rawBytes: raw.length,
-      sha256: createHash('sha256').update(data).digest('hex'),
-      symbols: [...new Set(rows.map((r) => r.symbol))].sort(),
-      checkpoints,
-      gaps: rows.filter((r) => r.kind === 'gap').length,
+      ...encoded,
       recovered,
     };
-    await this.atomic(path.join(this.dir, id + '.ndjson.gz'), data);
+    await this.atomic(path.join(this.dir, id + '.ndjson.gz'), Buffer.from(data));
     await this.atomic(path.join(this.dir, id + '.json'), JSON.stringify(m) + '\n');
     // A committed manifest is authoritative if a crash leaves its old .open journal behind.
     const dir = await fs.open(this.dir, 'r');
@@ -353,21 +343,21 @@ export class ReplayArchive {
               };
             }
             const batch: string[] = [],
-              rows: ReplayEvent[] = [];
+              rows: string[] = [];
             let bytes = 0;
             while (i < lines.length) {
               const line = lines[i],
                 n = Buffer.byteLength(line);
               if (batch.length && this.active.bytes + bytes + n > this.cfg.maxSegmentBytes) break;
               batch.push(line);
-              rows.push(JSON.parse(line));
+              rows.push(line);
               bytes += n;
               i++;
             }
             await this.active.handle.writeFile(batch.join(''));
             for (const row of rows) this.active.rows.push(row);
             this.active.bytes += bytes;
-            this.lastEventAt = rows.at(-1)!.receivedAt;
+            this.lastEventAt = JSON.parse(rows.at(-1)!).receivedAt;
             if (i < lines.length) await this.closeSegment();
           }
           if (this.active) await this.active.handle.sync();
@@ -395,7 +385,14 @@ export class ReplayArchive {
     await a.handle.sync();
     await a.handle.close();
     this.active = null;
-    await this.seal(a.id, a.rows);
+    try {
+      await this.seal(a.id, a.rows);
+    } catch (e) {
+      // A failed encoder/manifest write leaves the durable .open journal intact.
+      // Recover it before any later segment can claim the next ordinal.
+      this.initialized = false;
+      throw e;
+    }
     await this.prune();
   }
   close(): Promise<void> {
@@ -431,6 +428,7 @@ export class ReplayArchive {
       }
       this.hasLock = false;
     }
+    await this.sealer.close();
     this.closed = true;
   }
   /** Manifest inventory only: it cannot certify per-symbol continuity or executable replay. */
@@ -451,6 +449,7 @@ export class ReplayArchive {
     const ordered = [...this.segments].sort((a, b) => a.from - b.from);
     return {
       enabled: true,
+      encoder: this.sealer.status(),
       ready: this.initialized,
       symbols: [...this.selected].sort(),
       queuedBytes: this.queueBytes,

@@ -1,3 +1,4 @@
+import { priceTimeRefusal } from './execution/observationTime.ts';
 import { peakCaptures } from './analytics/peakCapture.ts';
 import { SubscriptionScope } from './subscriptions.ts';
 import { CandleArchive } from './research/archive/runtime.ts';
@@ -511,6 +512,19 @@ export class App {
       },
     );
     this.feed.on('ticker', (t: WsTicker) => {
+      const receivedAt = t.receivedAt ?? Date.now();
+      this.replayArchive?.record(t.symbol, 'ticker', t, receivedAt, 'execution-feed');
+      const reason = priceTimeRefusal(t.timeMs, receivedAt);
+      if (reason) {
+        this.replayArchive?.record(
+          t.symbol,
+          'ticker_rejected',
+          { reason, eventAt: t.timeMs },
+          receivedAt,
+          'execution-feed',
+        );
+        return;
+      }
       this.paper.setMark(t.symbol, t.price);
       this.shadow.setMark(t.symbol, t.price);
       this.marks.onWsTicker(t);
