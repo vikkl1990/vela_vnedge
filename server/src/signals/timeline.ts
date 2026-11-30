@@ -118,16 +118,16 @@ export function signalTimeline(db: Db, id: number): SignalTimeline | null {
       stage(
         'order-placed',
         orderContext?.placedAt,
-        'Pending order placed',
+        'Pending entry/setup recorded',
         orderContext?.resting
           ? 'Resting order; execution still requires a later valid observation.'
-          : 'Pending market order; not a fill.',
+          : 'Pending entry or setup; not a fill.',
       ),
       stage(
         'order-ready',
         orderContext?.readyAt,
-        'Earliest order execution',
-        'Scheduled latency deadline. A later fresh executable price is required.',
+        'Pending due-time',
+        'Stored due-time, not execution. Setup confirmation and fresh executable observations may still be required.',
         true,
       ),
       stage(
