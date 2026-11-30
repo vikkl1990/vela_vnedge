@@ -580,9 +580,14 @@ export class RiskManager extends EventEmitter implements RiskGate {
     log.warn('risk state reset');
   }
 
+  refreshReadModel(): void {
+    if (!this.db.readOnly) throw Error('read model requires a read-only journal');
+    this.st = this.db.kvGet<RiskState>(KV_KEY) ?? this.st;
+  }
+
   state() {
     const now = this.now();
-    this.tick(now);
+    if (!this.db.readOnly) this.tick(now);
     const eq = this.paper.equity();
     const c = this.cfg;
     const period = (p: Period, limitPct: number) => ({

@@ -183,6 +183,7 @@ export class AuthStore {
   private db: Db;
   constructor(db: Db) {
     this.db = db;
+    if (db.readOnly) return;
     this.db.db.exec(SCHEMA);
     this.hashLegacySessions();
   }
@@ -312,7 +313,7 @@ export class AuthStore {
     const r = this.db.get<any>('SELECT * FROM sessions WHERE token=?', sessionKey(token));
     if (!r) return null;
     if (r.expires_at <= at) {
-      this.revoke(token);
+      if (!this.db.readOnly) this.revoke(token);
       return null;
     }
     const user = this.getUser(r.user_id);

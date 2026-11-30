@@ -113,6 +113,8 @@ const log = logger.scoped('app');
 
 /** Optional replacements for the network/file-backed collaborators (integration tests inject recorded feeds). */
 export interface AppDeps {
+  /** Isolated report bootstrap uses a disposable in-memory journal, never the live writer. */
+  db?: Db;
   advisoryFeedFactory?: () => DeltaFeed;
   rest?: DeltaRest;
   feed?: DeltaFeed;
@@ -204,7 +206,9 @@ export class App {
   }
   readonly startedAt = Date.now();
   readonly config = new ConfigStore();
-  readonly db = new Db();
+  readonly db: Db;
+  /** Optional isolated control-plane identities; financial rows remain in db. */
+  controlAuthDb?: Db;
   readonly rest: DeltaRest;
   readonly feed: DeltaFeed;
   readonly candles: CandleStore;
@@ -274,6 +278,7 @@ export class App {
   readonly planComparisons: PlanComparisons;
   readonly entryDepth: EntryDepthGate;
   constructor(deps: AppDeps = {}) {
+    this.db = deps.db ?? new Db();
     startResearchTasks();
     const cfg = () => this.config.get();
     this.rest = deps.rest ?? new DeltaRest();
@@ -631,7 +636,10 @@ export class App {
       fallbackTarget: () => telegramFromEnv(cfg().alerts.telegram),
       ownerActive: (id) => {
         try {
-          return !!this.db.get("SELECT 1 FROM users WHERE id=? AND role='admin' AND disabled=0", id);
+          return !!(this.controlAuthDb ?? this.db).get(
+            "SELECT 1 FROM users WHERE id=? AND role='admin' AND disabled=0",
+            id,
+          );
         } catch {
           return false;
         }
@@ -749,6 +757,7 @@ export class App {
   }
 
   startExecutionLoops(): void {
+    if (this.db.readOnly) throw Error('reporting process cannot start execution loops');
     if (this.executionLoopsStarted) return;
     // Hydrate the persisted journals before feeds/timers can deliver a close.
     // Subsequent closes update one cached row; a cold shadow journal otherwise
@@ -761,6 +770,7 @@ export class App {
   }
 
   async start(): Promise<void> {
+    if (this.db.readOnly) throw Error('reporting process cannot start execution');
     if (this.executor?.transport.host === 'production' && !this.executor.transport.dryRun) {
       await this.refreshProductionReadiness();
       this.productionReadinessTimer = setInterval(() => void this.refreshProductionReadiness(), 30_000);

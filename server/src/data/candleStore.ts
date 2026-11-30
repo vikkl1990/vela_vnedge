@@ -264,6 +264,47 @@ export class CandleStore extends EventEmitter {
     return bars.map((b) => ({ ...b }));
   }
 
+  /** A dashboard mirror cannot emit scanner closes, trade or repair history. */
+  hydrateReadModel(
+    symbol: string,
+    tf: string,
+    bars: Bar[],
+    meta?: {
+      lastClosedBarTime?: number | null;
+      lastClosedAt?: number | null;
+      loadedAt?: number | null;
+      dormant?: boolean;
+      recovering?: boolean;
+    },
+  ): void {
+    const key = CandleStore.key(symbol, tf),
+      previous = this.series.get(key);
+    this.series.set(key, {
+      symbol,
+      tf,
+      bars: bars.map((b) => ({ ...b })),
+      loaded: true,
+      loading: null,
+      maxBars: this.maxBars,
+      lastClosedEmitted: meta?.lastClosedBarTime ?? previous?.lastClosedEmitted ?? 0,
+      lastClosedAt: meta?.lastClosedAt ?? previous?.lastClosedAt ?? 0,
+      loadedAt: meta?.loadedAt ?? previous?.loadedAt ?? Date.now(),
+      unfillable: new Set(),
+      dormant: meta?.dormant ?? false,
+      backfilling: null,
+    });
+    if (meta?.recovering)
+      this.recovery.set(key, {
+        generation: this.connectionGeneration,
+        from: bars.at(-1)?.time ?? Date.now(),
+      });
+    else this.recovery.delete(key);
+  }
+  mirrorReadModelBar(symbol: string, tf: string, bar: Bar): void {
+    const s = this.series.get(CandleStore.key(symbol, tf));
+    if (s) this.merge(s, { ...bar }, 'rest', true);
+  }
+
   lastPrice(symbol: string): number | undefined {
     for (const s of this.series.values())
       if (s.symbol === symbol && s.tf === '1m' && s.bars.length) return s.bars.at(-1)!.close;

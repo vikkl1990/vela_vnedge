@@ -47,7 +47,7 @@ export function telegramActions(app: App): TelegramActions {
   return {
     mode: () => (app.executor ? 'exchange' : app.config.get().execution.mode),
     read(command) {
-      const stats = app.paper.stats(),
+      const stats = app.paper.operationalStats(),
         risk = app.risk.state();
       if (command === 'status')
         return `VN EDGE · ${app.config.get().execution.mode.toUpperCase()}\nEquity ${money(stats.equity)}\nOpen ${app.paper.openPositions().length} · pending entries ${app.paper.pendingEntries().length}\nEntries: ${risk.halted ? 'PAUSED · ' + risk.haltReason : 'running'}\nDelta feed: ${app.feed.connected ? 'connected' : 'disconnected'}`;

@@ -275,7 +275,18 @@ export class Db {
   errors = 0;
   lastError: { at: number; message: string } | null = null;
 
-  constructor(file = path.join(DATA_DIR, 'vnedge.db')) {
+  readonly readOnly: boolean;
+  constructor(
+    file = path.join(DATA_DIR, 'vnedge.db'),
+    options: { readOnly?: boolean; schema?: boolean } = {},
+  ) {
+    this.readOnly = options.readOnly === true;
+    if (this.readOnly) {
+      this.file = file;
+      this.db = new DatabaseSync(file, { readOnly: true });
+      this.db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=250');
+      return;
+    }
     this.file = file;
     if (file !== ':memory:') {
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -297,6 +308,7 @@ export class Db {
     this.db.exec(
       'PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;',
     );
+    if (options.schema === false) return;
     this.db.exec(SCHEMA);
     // additive migrations
     const cols = this.db.prepare('PRAGMA table_info(signals)').all() as Array<{ name: string }>;
@@ -374,7 +386,7 @@ export class Db {
       // on its read-to-write upgrade despite busy_timeout. Wait here, before any
       // callback mutates engine state; never replay a callback with side effects.
       try {
-        this.db.exec(depth ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE');
+        this.db.exec(depth ? `SAVEPOINT ${savepoint}` : this.readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
       } catch (e) {
         this.noteError(e);
         throw e;

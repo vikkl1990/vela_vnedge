@@ -66,7 +66,7 @@ export function opsRoutes(add: RouteAdder, app: App): void {
       return { evaluated: true, ...ops.alerts.status() };
     }
     if (body?.summary) {
-      const text = ops.monitor.dailySummary();
+      const text = await ops.monitor.dailySummaryAsync();
       const delivered = await ops.alerts.notify(text);
       return { delivered, text };
     }

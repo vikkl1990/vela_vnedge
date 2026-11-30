@@ -32,6 +32,7 @@ export interface OpsDeps {
   };
   paper: {
     stats(): any;
+    operationalStats?(): any;
     trades(opts: { limit: number }): any[];
     openPositions(): any[];
     priceSource: { quote: number; slippage: number; rejectedNoQuote: number };
@@ -67,6 +68,17 @@ export class OpsService {
   private d: OpsDeps;
 
   constructor(d: OpsDeps) {
+    const paper = d.paper;
+    d = {
+      ...d,
+      paper: {
+        stats: () => paper.operationalStats?.() ?? paper.stats(),
+        trades: paper.trades.bind(paper),
+        openPositions: paper.openPositions.bind(paper),
+        priceSource: paper.priceSource,
+        on: paper.on.bind(paper),
+      },
+    };
     this.d = d;
     const cfg = d.cfg();
     this.workers = d.workers;
@@ -157,6 +169,31 @@ export class OpsService {
         monitor: { ...this.monitor.state },
         shuttingDown: this.shuttingDown,
       },
+    };
+  }
+
+  /** Execution-owned counters only; never sample paper history or a report gauge. */
+  runtimeMetrics() {
+    const backup = this.backups.status(),
+      research = researchTaskStatus();
+    return {
+      research_queue_depth: research.queued,
+      research_worker_busy: research.active,
+      worker_respawns: this.workers.respawns,
+      script_runs_per_minute: this.runRate.perMinute(),
+      script_errors_per_minute: this.errRate.perMinute(),
+      entries_priced_on_quote_total: this.d.paper.priceSource.quote,
+      entries_priced_on_slippage_total: this.d.paper.priceSource.slippage,
+      entries_rejected_no_quote_total: this.d.paper.priceSource.rejectedNoQuote,
+      paper_drawdown_from_peak_pct: this.monitor.state.drawdownPct,
+      process_rss_bytes: process.memoryUsage().rss,
+      process_memory_limit_bytes: memoryLimitBytes(),
+      alerts_sent_total: this.alerts.sent,
+      alerts_active: this.alerts.status().active.length,
+      backup_last_timestamp_seconds: backup.lastAt ? backup.lastAt / 1000 : null,
+      backup_failures_total: backup.failures,
+      db_errors_total: this.d.db.errors,
+      log_file_bytes: logger.fileStats().bytes,
     };
   }
 

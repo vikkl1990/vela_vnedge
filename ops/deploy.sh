@@ -25,6 +25,7 @@ if ! git diff --quiet "$OLD" "$SHA" -- package-lock.json server/package.json das
 (cd dashboard && npm run build >/tmp/dashboard-build.log 2>&1) || { echo "dashboard build FAILED, not restarting"; tail -20 /tmp/dashboard-build.log; exit 1; }
 tail -1 /tmp/dashboard-build.log
 sudo systemctl restart vnedge
+if systemctl cat vnedge-api.service >/dev/null 2>&1; then sudo systemctl restart vnedge-api; fi
 for i in $(seq 1 24); do sleep 5; code=$(curl -s -o /dev/null -w '%{http_code}' -m 3 http://127.0.0.1:8787/api/health || true); [ "$code" = "401" ] || [ "$code" = "200" ] && break; done
 systemctl is-active vnedge && echo "api $code"
 [ "$code" = "401" ] || [ "$code" = "200" ] || { echo "API did not come up"; exit 1; }

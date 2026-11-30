@@ -30,6 +30,11 @@ export class DepthRecorder {
   private retry: (symbol: string) => void;
   private raw: boolean;
   private capture?: DepthCapture;
+  private observers = new Set<DepthCapture>();
+  addCapture(observer: DepthCapture): () => void {
+    this.observers.add(observer);
+    return () => this.observers.delete(observer);
+  }
   private checkpointAt = new Map<string, number>();
   constructor(
     db: Db,
@@ -58,6 +63,7 @@ export class DepthRecorder {
     // Research capture must never throw into the price/execution feed.
     try {
       this.capture?.(symbol, kind, value, now);
+      for (const observer of this.observers) observer(symbol, kind, value, now);
     } catch {
       this.failures++;
     }
@@ -179,7 +185,11 @@ export class DepthRecorder {
     if (this.capture && (m.action === 'snapshot' || now - (this.checkpointAt.get(symbol) ?? 0) >= 60000)) {
       // A checkpoint is the verified book AFTER this event; never assign it an earlier receipt time.
       try {
-        this.capture(
+        const checkpoint = (symbol: string, kind: string, payload: unknown, at: number) => {
+          this.capture?.(symbol, kind, payload, at);
+          for (const observer of this.observers) observer(symbol, kind, payload, at);
+        };
+        checkpoint(
           symbol,
           'checkpoint',
           {

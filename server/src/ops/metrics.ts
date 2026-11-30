@@ -82,6 +82,31 @@ export class MetricsRegistry {
     });
   }
 
+  /** Execution-owned counters and cheap process measurements; no report gauges are sampled. */
+  mirror() {
+    const snapshot = {
+      counters: [...this.counters].map(([name, c]) => [name, { help: c.help, values: [...c.values] }]),
+      runtime: {
+        process_resident_memory_bytes: process.memoryUsage().rss,
+        process_heap_used_bytes: process.memoryUsage().heapUsed,
+        process_cpu_percent: this.sampleCpu(),
+        process_uptime_seconds: process.uptime(),
+        event_loop_lag_p50_ms: this.loop ? this.loop.percentile(50) / 1e6 : 0,
+        event_loop_lag_p99_ms: this.loop ? this.loop.percentile(99) / 1e6 : 0,
+        event_loop_lag_max_ms: this.loop ? this.loop.max / 1e6 : 0,
+      },
+    };
+    this.loop?.reset();
+    return snapshot;
+  }
+  installMirror(m: any) {
+    this.counters = new Map(
+      m.counters.map(([name, c]: [string, any]) => [name, { help: c.help, values: new Map(c.values) }]),
+    );
+    for (const [name, value] of Object.entries(m.runtime))
+      this.gauge(name, 'Execution process measurement', () => (value === null ? null : Number(value)));
+  }
+
   /** Increment a counter (creates it on first use). */
   inc(name: string, help: string, labels: Labels = {}, by = 1) {
     let c = this.counters.get(name);

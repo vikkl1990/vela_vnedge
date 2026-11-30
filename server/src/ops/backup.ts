@@ -3,6 +3,7 @@
  * retention, plus on-demand runs for `POST /api/ops/backup`.
  */
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import type { Db, BackupResult } from '../db.ts';
 import { logger } from '../log.ts';
 
@@ -55,7 +56,33 @@ export class BackupService {
     if (this.running) return this.running;
     const p = (async () => {
       try {
-        const r = this.db.backup(this.dir, this.cfg().keepDays);
+        const r =
+          this.db.file === ':memory:'
+            ? this.db.backup(this.dir, this.cfg().keepDays)
+            : await new Promise<BackupResult>((resolve, reject) => {
+                const worker = new Worker(new URL('./backupWorker.ts', import.meta.url), {
+                  workerData: { file: this.db.file, dir: this.dir, keepDays: this.cfg().keepDays },
+                  env: { PATH: process.env.PATH },
+                  resourceLimits: { maxOldGenerationSizeMb: 128 },
+                });
+                const timeout = setTimeout(() => {
+                  void worker.terminate();
+                  reject(Error('snapshot worker timed out'));
+                }, 300000);
+                worker.once('message', (m) => {
+                  clearTimeout(timeout);
+                  if (m.result) resolve(m.result);
+                  else reject(Error(m.error));
+                });
+                worker.once('error', (e) => {
+                  clearTimeout(timeout);
+                  reject(e);
+                });
+                worker.once('exit', (code) => {
+                  clearTimeout(timeout);
+                  reject(Error(`snapshot worker exited before completion (${code})`));
+                });
+              });
         this.state.lastAt = r.at;
         this.state.lastFile = r.file;
         this.state.lastBytes = r.bytes;

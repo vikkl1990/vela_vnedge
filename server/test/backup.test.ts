@@ -75,3 +75,29 @@ test('BackupService: on-demand runs share in-flight work, persist lastAt and com
   assert.equal(broken.status().failures, 1);
   assert.ok(broken.status().lastError);
 });
+
+test('isolated authentication and original session restore beside the financial snapshot', async (t) => {
+  const { AuthStore } = await import('../src/auth/store.ts');
+  const { authDatabase } = await import('../src/isolation/authDatabase.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vnedge-auth-backup-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const db = new Db(path.join(dir, 'vnedge.db'));
+  t.after(() => db.db.close());
+  const original = new AuthStore(db),
+    u = original.createUser({ username: 'owner', password: 'owned-backup-fixture-123', role: 'admin' }),
+    session = original.startSession(u.id);
+  authDatabase(db, dir);
+  db.kvSet('protected-paper-state', { mode: 'paper', riskPct: 1 });
+  const svc = new BackupService(db, path.join(dir, 'backups'), () => ({ hourUtc: 2, keepDays: 3 }));
+  const r = await svc.run();
+  const authFile = r.file.replace(/\.db$/, '.auth.db'),
+    marker = r.file.replace(/\.db$/, '.auth-migration.json');
+  const restored = new Db(authFile, { readOnly: true });
+  t.after(() => restored.db.close());
+  assert.equal(new AuthStore(restored).resolve(session.token)?.id, u.id);
+  assert.equal(JSON.parse(fs.readFileSync(marker, 'utf8')).version, 1);
+  assert.equal(fs.statSync(authFile).mode & 0o777, 0o600);
+  const financial = new Db(r.file, { readOnly: true });
+  t.after(() => financial.db.close());
+  assert.deepEqual(financial.kvGet('protected-paper-state'), { mode: 'paper', riskPct: 1 });
+});

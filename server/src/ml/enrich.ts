@@ -49,6 +49,12 @@ export class FeatureEnricher {
     this.cache = db.kvGet<Cache>(ENRICH_KV) ?? {};
   }
 
+  refreshReadModel(): void {
+    if (!this.db.readOnly) throw Error('read model requires a read-only journal');
+    this.cache = this.db.kvGet<Cache>(ENRICH_KV) ?? {};
+    this.dirty = false;
+  }
+
   /** The trade's own features when it carries them, else the cached or freshly computed ones; null when the bars are gone. */
   featuresFor(t: EnrichTrade): Features | null {
     if (t.features && Object.keys(t.features).length) return t.features as Features;
@@ -100,7 +106,7 @@ export class FeatureEnricher {
         .slice(0, keys.length - MAX_CACHE))
         delete this.cache[k];
     }
-    this.db.kvSet(ENRICH_KV, this.cache);
+    if (!this.db.readOnly) this.db.kvSet(ENRICH_KV, this.cache);
     this.dirty = false;
   }
 }

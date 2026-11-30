@@ -58,6 +58,9 @@ export class FocusedReplay {
   async close() {
     await Promise.all([this.broad.close(), this.study.close()]);
   }
+  runtimeStatus() {
+    return { ...this.broad.runtimeStatus(), entryInvalidationStudy: this.study.runtimeStatus() };
+  }
   status() {
     return { ...this.broad.status(), entryInvalidationStudy: this.study.status() };
   }
