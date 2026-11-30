@@ -229,12 +229,17 @@ export function TradeJournal({
     },
     {
       key: 'r',
-      header: 'Net R / recorded peak R',
+      header: 'Net R / sampled net high',
       numeric: true,
       render: (r) => (
         <span>
           {r.r === null ? '—' : fmtR(r.r)}
-          <div className="small muted">{r.peakR === null ? 'Unknown' : fmtR(r.peakR)}</div>
+          <div
+            className="small muted"
+            title="Sampled marked-net high; sparse marks are not an executable peak. Closing costs enter at the actual exit."
+          >
+            {r.peakCapture?.peakR == null ? 'Unverified high' : fmtR(r.peakCapture.peakR)}
+          </div>
         </span>
       ),
     },
@@ -603,9 +608,11 @@ export function TradeJournal({
                       </div>
                       <p className="jf-pad small muted">
                         Paper and shadow fills are simulations. Their recorded source is shown at entry;
-                        candle touches and public trades do not prove exchange queue fills. Recorded peak R
-                        can combine a price-only trail peak with marked P&amp;L samples. It is not a net
-                        close-now return, and comparing it with net R does not measure profit retained.
+                        candle touches and public trades do not prove exchange queue fills. Sampled net highs
+                        use marked P&amp;L after costs incurred, on the same dollar-risk basis as final net R.
+                        Sparse marks omit the closing fee until exit and cannot establish an executable peak.
+                        Missing or changed risk bases show unverified; legacy mixed peaks remain in exports
+                        only.
                       </p>
                       <details className="jf-notes jf-pad">
                         <summary>How these totals are counted</summary>

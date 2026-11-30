@@ -54,29 +54,33 @@ export function TradePath({
       padY = 26
     const t0 = path[0].at,
       t1 = path[path.length - 1].at || t0 + 1
-    // every level in R, so the stop, break even and the targets share one axis with the result
-    const risk = Math.abs(lv.entryPrice - (lv.slOriginal ?? lv.entryPrice))
+    // Price levels are gross P&L / modeled dollar risk; the curve is net marked P&L
+    // on that same denominator. Missing exposure means levels cannot be projected honestly.
+    const scale =
+      lv.fixedExposure && lv.riskAmount && lv.riskAmount > 0 && lv.qty && lv.contractValue
+        ? (lv.qty * lv.contractValue) / lv.riskAmount
+        : null
     const rOf = (price: number) =>
-      risk > 0 ? (lv.side === 'long' ? price - lv.entryPrice : lv.entryPrice - price) / risk : 0
-    const targets = lv.tp.map((p, i) => ({ i, price: p, r: rOf(p), hit: (lv.tpHit?.[i] ?? 0) > 0 }))
+      scale === null ? NaN : (lv.side === 'long' ? price - lv.entryPrice : lv.entryPrice - price) * scale
+    const targets = lv.tp
+      .map((p, i) => ({ i, price: p, r: rOf(p), hit: (lv.tpHit?.[i] ?? 0) > 0 }))
+      .filter((t) => Number.isFinite(t.r))
+    const originalStopR = lv.slOriginal === null ? NaN : rOf(lv.slOriginal)
     const rs = path.map((p) => p.r)
     const lo = Math.min(-1.25, ...rs)
     const hi = Math.max(1.25, ...rs, ...targets.filter((t) => t.r <= 8).map((t) => t.r))
     const x = (t: number) => padL + ((t - t0) / Math.max(1, t1 - t0)) * (w - padL - padR)
     const y = (r: number) => h - padY - ((r - lo) / Math.max(0.01, hi - lo)) * (h - padY * 2)
-    // the peak the position itself recorded, which sees intra-bar highs the minute samples miss —
-    // otherwise the marker and the figure under the chart disagree
+    // Plot only the same net-marked series; never splice legacy price R into it.
     const sampled = path.reduce((a, p) => (p.r > a.r ? p : a), path[0])
-    const peak =
-      lv.peakR != null && lv.peakR >= sampled.r
-        ? { at: lv.peakAt ?? sampled.at, r: lv.peakR, fromSamples: false }
-        : { at: sampled.at, r: sampled.r, fromSamples: true }
+    const peak = { at: sampled.at, r: sampled.r }
     // the stop as it actually stood, stepped: this is the floor and the trail ratcheting
-    const withStop = path.filter((p) => p.sl != null)
+    const withStop = path.filter((p) => p.sl != null && Number.isFinite(rOf(p.sl)))
     const stopLine = withStop.map((p) => `${x(p.at)},${y(rOf(p.sl!))}`).join(' ')
     // where the stop stands now — the number that matters, not the one it opened with
     const stopNow = lv.sl ?? (withStop.length ? withStop[withStop.length - 1].sl! : null)
-    const lastStop = stopNow != null ? { price: stopNow, r: rOf(stopNow) } : null
+    const lastStop =
+      stopNow != null && Number.isFinite(rOf(stopNow)) ? { price: stopNow, r: rOf(stopNow) } : null
     // keep its label clear of the fixed level labels sharing the right margin
     const taken = [0, -1, ...targets.filter((t) => t.r >= lo && t.r <= hi).map((t) => t.r)].map(y)
     let stopLabelY = lastStop ? y(lastStop.r) : 0
@@ -92,6 +96,7 @@ export function TradePath({
       hi,
       peak,
       targets,
+      originalStopR,
       rOf,
       stopLine,
       lastStop,
@@ -131,24 +136,30 @@ export function TradePath({
                 0R
               </text>
               <text x={chart.w - chart.padR + 6} y={chart.y(0) + 4} className="axis-label level-be">
-                entry · 0R
+                entry · gross 0R
               </text>
             </g>
-            <g>
-              <line
-                x1={chart.padL}
-                x2={chart.w - chart.padR}
-                y1={chart.y(-1)}
-                y2={chart.y(-1)}
-                className="level-stop"
-              />
-              <text x={4} y={chart.y(-1) + 4} className="axis-label">
-                −1R
-              </text>
-              <text x={chart.w - chart.padR + 6} y={chart.y(-1) + 4} className="axis-label level-stop-label">
-                initial stop {lv?.slOriginal != null ? fmtPrice(lv.slOriginal) : ''}
-              </text>
-            </g>
+            {Number.isFinite(chart.originalStopR) && (
+              <g>
+                <line
+                  x1={chart.padL}
+                  x2={chart.w - chart.padR}
+                  y1={chart.y(chart.originalStopR)}
+                  y2={chart.y(chart.originalStopR)}
+                  className="level-stop"
+                />
+                <text x={4} y={chart.y(chart.originalStopR) + 4} className="axis-label">
+                  {chart.originalStopR.toFixed(2)}R
+                </text>
+                <text
+                  x={chart.w - chart.padR + 6}
+                  y={chart.y(chart.originalStopR) + 4}
+                  className="axis-label level-stop-label"
+                >
+                  initial stop {lv?.slOriginal != null ? fmtPrice(lv.slOriginal) : ''}
+                </text>
+              </g>
+            )}
             {/* the targets, in R, marked when they filled */}
             {chart.targets
               .filter((t) => t.r >= chart.lo && t.r <= chart.hi)
@@ -178,7 +189,7 @@ export function TradePath({
                 className="axis-label level-stop-label"
               >
                 stop {fmtPrice(chart.lastStop.price)} · {chart.lastStop.r >= 0 ? '+' : ''}
-                {chart.lastStop.r.toFixed(2)}R{chart.lastStop.r > 0 && lv?.exitAt == null ? ' locked' : ''}
+                {chart.lastStop.r.toFixed(2)}R gross
               </text>
             )}
             <polyline points={chart.line} className="path-line" />
@@ -192,7 +203,7 @@ export function TradePath({
               ))}
             <circle cx={chart.x(chart.peak.at)} cy={chart.y(chart.peak.r)} r={5} className="path-peak" />
             <text x={chart.x(chart.peak.at) + 8} y={chart.y(chart.peak.r) - 6} className="axis-label">
-              peak {chart.peak.r.toFixed(2)}R · {mins(path[0].at, chart.peak.at)}m
+              sampled high {chart.peak.r.toFixed(2)}R · {mins(path[0].at, chart.peak.at)}m
             </text>
           </svg>
 
@@ -242,10 +253,9 @@ export function TradePath({
             </p>
           )}
           <p className="muted small">
-            {path.length} samples · one a minute plus every level event
-            {lv?.peakR != null && ` · peak ${lv.peakR.toFixed(2)}R`}
-            {chart.peak.fromSamples && lv?.peakR != null && ' (intra-bar)'}
-            {lv?.worstR != null && ` · worst ${lv.worstR.toFixed(2)}R`}
+            {path.length} recorded marks · net P&amp;L / modeled dollar risk; closing costs enter at exit.
+            Stop and target lines show gross P&amp;L on the same risk basis. Sparse marks are not executable
+            peaks. Missing or changed exposure omits price-level projections.
             {lv?.exitReason && ` · exited ${lv.exitReason}`}
           </p>
         </div>

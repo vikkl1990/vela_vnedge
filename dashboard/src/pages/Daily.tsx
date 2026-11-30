@@ -230,6 +230,10 @@ export function Daily() {
                           </td>
                           <td className="mono" data-label="Trail kept">
                             {keeps(d.account.trailKeeps)}
+                            <span className="small muted">
+                              {' '}
+                              · {d.account.trailCaptureSamples ?? 0}/{d.account.trails}
+                            </span>
                           </td>
                           <td className="mono" data-label="Realized balance">
                             {d.equity.toFixed(2)}
@@ -247,7 +251,9 @@ export function Daily() {
               </Section>
               <p className="muted small daily-note">
                 Realized balance is starting capital plus closed trades; the equity in the top bar also counts
-                open positions. Trail kept is the share of the peak a trailing exit kept.
+                open positions. Trail kept compares final net R with the positive sampled net-marked high on
+                the same dollar-risk basis. Sparse marks omit the closing fee until exit and cannot establish
+                the executable peak.
               </p>
             </TabPanel>
             <TabPanel idPrefix="daily" id="lock" value={tab}>
@@ -307,6 +313,10 @@ export function Daily() {
                           })}
                           <td className="mono" data-label="Trail kept">
                             {keeps(d.shadow.trailKeeps)}
+                            <span className="small muted">
+                              {' '}
+                              · {d.shadow.trailCaptureSamples ?? 0}/{d.shadow.trails}
+                            </span>
                           </td>
                           <td className="mono" data-label="Admitted">
                             {d.incubator.admitted}

@@ -25,6 +25,7 @@ export interface LearnExit {
   avgR: number
   medianPeakR: number | null
   giveBackR: number | null
+  peakSamples?: number
   sumR: number
 }
 export interface LearnBucket {
@@ -47,7 +48,13 @@ export interface BookLearning {
   grossUsd: number
   feesUsd: number
   netUsd: number
-  stops: { n: number; neverMoved: number; firstBar: number; medianMinutes: number | null }
+  stops: {
+    n: number
+    peakSamples?: number
+    neverMoved: number
+    firstBar: number
+    medianMinutes: number | null
+  }
   exits: LearnExit[]
   byScanner: EdgeRow[]
   byPair: EdgeRow[]

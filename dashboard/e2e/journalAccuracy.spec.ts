@@ -64,7 +64,17 @@ test('journal makes archive scope and simulated fills visible without changing h
             slOriginal: 99,
             targets: [102, 104, 106],
             r: 0.4,
-            peakR: 0.7,
+            peakR: 99,
+            peakCapture: {
+              basis: 'sampled-marked-net-r-v1',
+              coverage: 'sampled',
+              peakR: 0.55,
+              peakAt: Date.now() - 30000,
+              netR: 0.4,
+              givebackR: 0.15,
+              kept: 0.4 / 0.55,
+              reason: null,
+            },
             commission: 0.2,
             funding: 0,
             mlProbability: null,
@@ -90,7 +100,9 @@ test('journal makes archive scope and simulated fills visible without changing h
   await expect(page.getByText('Candle model · tick/queue unverified')).toBeVisible()
   await expect(page.getByText('Copy ⅓', { exact: true })).toBeVisible()
   await expect(page.getByText('Copy ½', { exact: true })).toHaveCount(0)
-  await expect(page.getByText(/comparing it with net R does not measure profit retained/)).toBeVisible()
+  await expect(page.getByText(/cannot establish an executable peak/)).toBeVisible()
+  await expect(page.getByText('+0.55R', { exact: true })).toBeVisible()
+  await expect(page.getByText('+99.00R', { exact: true })).toHaveCount(0)
   await history.selectOption('all')
   await expect(page.getByRole('note', { name: 'Journal history scope' })).toContainText(
     'totals include retained trades',

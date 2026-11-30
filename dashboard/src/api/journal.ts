@@ -1,3 +1,4 @@
+import type { PeakCapture } from '../../../shared/peakCapture.ts'
 import type { TradeQuery } from './types'
 export type JournalBook = 'paper' | 'shadow'
 export interface JournalQuery extends TradeQuery {
@@ -60,6 +61,7 @@ export interface JournalRow {
   grossTrading: number | null
   r: number | null
   peakR: number | null
+  peakCapture?: PeakCapture | null
   worstR: number | null
   exitReason: string | null
   mlProbability: number | null

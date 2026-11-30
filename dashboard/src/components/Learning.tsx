@@ -159,11 +159,20 @@ export function LearningSection() {
             />
             <Stat
               label="Stops that never moved"
-              value={stops.n ? `${Math.round((stops.neverMoved / stops.n) * 100)}%` : '–'}
-              tone={stops.n && stops.neverMoved / stops.n > 0.5 ? 'loss' : 'neutral'}
+              value={
+                (stops.peakSamples ?? 0) > 0
+                  ? `${Math.round((stops.neverMoved / stops.peakSamples!) * 100)}%`
+                  : '–'
+              }
+              tone={
+                (stops.peakSamples ?? 0) > 0 && stops.neverMoved / stops.peakSamples! > 0.5
+                  ? 'loss'
+                  : 'neutral'
+              }
               sub={
                 <span className="muted">
-                  {stops.neverMoved} of {stops.n} stops · {stops.firstBar} inside the first bar · median life{' '}
+                  {stops.neverMoved} of {stops.peakSamples ?? 0} sampled stops ({stops.n} total) ·{' '}
+                  {stops.firstBar} inside the first bar · median life{' '}
                   {stops.medianMinutes == null ? '–' : `${Math.round(stops.medianMinutes)}m`}
                 </span>
               }
@@ -190,7 +199,12 @@ export function LearningSection() {
               variant="panel"
               title="Where the R goes"
               pad={false}
-              actions={<span className="muted small">give-back = peak R − realised R</span>}
+              actions={
+                <span className="muted small">
+                  Sampled marked-net high − final net R; closing costs included at exit. Sparse marks are not
+                  an executable peak.
+                </span>
+              }
             >
               <table className="table small">
                 <thead>
@@ -198,7 +212,7 @@ export function LearningSection() {
                     <th>exit</th>
                     <th className="num">trades</th>
                     <th className="num">avg R</th>
-                    <th className="num">median peak</th>
+                    <th className="num">sampled net high</th>
                     <th className="num">give-back</th>
                     <th className="num">ΣR</th>
                   </tr>
@@ -209,7 +223,12 @@ export function LearningSection() {
                       <td className="mono">{e.reason}</td>
                       <td className="num">{e.n}</td>
                       <td className={`num ${e.avgR >= 0 ? 'gain' : 'loss'}`}>{r(e.avgR)}</td>
-                      <td className="num">{r(e.medianPeakR)}</td>
+                      <td className="num">
+                        {r(e.medianPeakR)}{' '}
+                        <span className="muted small">
+                          ({e.peakSamples ?? 0}/{e.n})
+                        </span>
+                      </td>
                       <td className="num">{r(e.giveBackR)}</td>
                       <td className={`num ${e.sumR >= 0 ? 'gain' : 'loss'}`}>{r(e.sumR, 1)}</td>
                     </tr>

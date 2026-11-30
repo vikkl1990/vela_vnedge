@@ -256,6 +256,7 @@ CREATE TABLE IF NOT EXISTS position_path (
   sl REAL, event TEXT, note TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_position_path ON position_path(position_id, at);
+CREATE INDEX IF NOT EXISTS idx_position_path_net_peak ON position_path(position_id, r DESC, at);
 `;
 
 export interface BackupResult {

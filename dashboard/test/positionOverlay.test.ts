@@ -16,8 +16,8 @@ const position = {
   tpHit: [false, false, false],
 } as Position
 
-test('native position levels preserve stop, risk, target sizes and short-side peak', () => {
-  const p = positionOverlay(position, 0.4)
+test('native position levels preserve stop and targets without projecting a mixed-basis legacy peak', () => {
+  const p = positionOverlay({ ...position, peakR: 0.4 })
   assert.deepEqual(
     p.levels.map((l) => [l.price, l.label]),
     [
@@ -27,7 +27,6 @@ test('native position levels preserve stop, risk, target sizes and short-side pe
       [90, 'TP1 +1.0R (no size)'],
       [80, 'TP2 +2.0R (no size)'],
       [70, 'TP3 +3.0R'],
-      [96, 'peak +0.40R'],
     ],
   )
   assert.equal(
