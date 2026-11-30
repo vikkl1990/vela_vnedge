@@ -300,8 +300,8 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
       });
   };
   let refreshTask: Promise<void> | null = null;
-  const refresh = (requireFresh = true) => {
-    if (requireFresh) client.assertFresh();
+  const refresh = async (requireFresh = true) => {
+    if (requireFresh) await client.waitFresh();
     if (!refreshTask)
       refreshTask = refreshNow(requireFresh).finally(() => {
         refreshTask = null;

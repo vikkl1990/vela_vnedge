@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import http from 'node:http';
 import { fork, type ChildProcess } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -149,7 +150,7 @@ test(
         JSON.stringify(responses.filter((r) => r.status !== 200)),
       );
       const blocked = waitMessage(api, (m) => m.blocked);
-      api.send({ command: 'block', ms: 3000 });
+      api.send({ command: 'block', ms: 6000 });
       await blocked;
       await delay(500);
       const stopped = await command(engine, 'stop-price');
@@ -158,7 +159,26 @@ test(
       const during = await command(engine, 'status');
       assert.ok(during.ticks > before.ticks + 10);
       assert.ok(during.maxGap < 1500, `execution loop gap ${during.maxGap}ms`);
+      // Fresh connections avoid the client's pooled five-second idle sockets during a six-second stall.
+      const recoveryReads = Promise.all(
+        ['stats', 'learning', 'scanners/readiness'].map(
+          (route) =>
+            new Promise<number>((resolve, reject) => {
+              const request = http.get(base + '/api/' + route, { headers, agent: false }, (response) => {
+                response.resume();
+                response.on('end', () => resolve(response.statusCode ?? 0));
+              });
+              request.on('error', reject);
+              request.setTimeout(20000, () => request.destroy(Error('recovery read timed out')));
+            }),
+        ),
+      );
       await waitMessage(api, (m) => m.unblocked);
+      assert.deepEqual(
+        await recoveryReads,
+        [200, 200, 200],
+        'queued reads drain actual fresh frames after an API stall',
+      );
       const scans = await scan;
       assert.equal(scans.ok, 100, JSON.stringify(scans));
       assert.equal(scans.pool.expiredLive, 0);

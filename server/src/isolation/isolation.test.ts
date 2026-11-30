@@ -249,3 +249,23 @@ test('a new account connection revision invalidates the public bootstrap without
   assert.ok(next.revision > first.revision);
   assert.equal(f.app.config.get(), cfg);
 });
+
+test('report freshness waits for actual new input without relabelling buffered stale state', async () => {
+  const client = new EngineClient('/unused-private-socket');
+  client.state = { ready: true };
+  const old = Date.now() - 10000;
+  client.lastStateAt = old;
+  await assert.rejects(client.waitFresh(30), /Execution state unavailable/);
+  assert.equal(client.lastStateAt, old);
+  const timer = setTimeout(() => {
+    client.lastStateAt = Date.now();
+  }, 30);
+  try {
+    await client.waitFresh(200);
+  } finally {
+    clearTimeout(timer);
+    client.close();
+  }
+  assert.equal(client.fresh, false);
+  await assert.rejects(client.waitFresh(30), /Execution state unavailable/);
+});
