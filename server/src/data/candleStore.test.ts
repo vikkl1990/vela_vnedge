@@ -334,3 +334,32 @@ test('source candle anchors are preserved rather than imposing a new UTC timefra
   });
   assert.equal(f.cs.get('BTCUSD', '1h').at(-1)?.time, start);
 });
+
+test('live first-minute publish clocks may precede the source anchor within the existing two-second skew tolerance', (t) => {
+  const f = recoveryFixture(t);
+  const observations: any[] = [];
+  f.cs.on('observation', (e) => observations.push(e));
+  const start = f.open + 60000;
+  const packet = {
+    symbol: 'BTCUSD',
+    resolution: '1m',
+    candleStartMs: start,
+    open: 100,
+    high: 101,
+    low: 99,
+    close: 100,
+    volume: 8,
+  };
+  for (const skew of [184, 47, 0]) {
+    f.feed.emit('candle', { ...packet, updatedMs: start - skew, updatedUs: (start - skew) * 1000 + 418 });
+    assert.equal(observations.at(-1).accepted, true);
+    assert.equal(f.cs.get('BTCUSD', '1m').at(-1)?.time, start, 'retain the author/exchange candle anchor');
+  }
+  f.feed.emit('candle', { ...packet, updatedMs: start - 2001 });
+  assert.equal(
+    observations.at(-1).accepted,
+    false,
+    'a source clock genuinely outside the tolerance still fails closed',
+  );
+  assert.equal(observations.at(-1).reason, 'candle update predates period');
+});

@@ -727,21 +727,23 @@ export class CandleStore extends EventEmitter {
       c.candleStartMs <= 0
         ? 'invalid candle start'
         : !Number.isFinite(c.updatedMs) ||
-            c.updatedMs < c.candleStartMs ||
+            c.updatedMs <= 0 ||
             !Number.isSafeInteger(order) ||
             Math.floor(order / 1000) !== c.updatedMs
           ? 'unknown candle update time'
-          : c.updatedMs > receivedAt + 2000 || c.candleStartMs > receivedAt + 2000
-            ? 'future candle time'
-            : ![c.open, c.high, c.low, c.close, c.volume].every(Number.isFinite) ||
-                Math.min(c.open, c.high, c.low, c.close) <= 0 ||
-                c.volume < 0 ||
-                c.high < Math.max(c.open, c.close, c.low) ||
-                c.low > Math.min(c.open, c.close)
-              ? 'invalid candle prices or volume'
-              : order < (updates.get(c.candleStartMs) ?? 0)
-                ? 'out-of-order candle update'
-                : null;
+          : c.updatedMs < c.candleStartMs - 2000
+            ? 'candle update predates period'
+            : c.updatedMs > receivedAt + 2000 || c.candleStartMs > receivedAt + 2000
+              ? 'future candle time'
+              : ![c.open, c.high, c.low, c.close, c.volume].every(Number.isFinite) ||
+                  Math.min(c.open, c.high, c.low, c.close) <= 0 ||
+                  c.volume < 0 ||
+                  c.high < Math.max(c.open, c.close, c.low) ||
+                  c.low > Math.min(c.open, c.close)
+                ? 'invalid candle prices or volume'
+                : order < (updates.get(c.candleStartMs) ?? 0)
+                  ? 'out-of-order candle update'
+                  : null;
     this.emit('observation', {
       symbol: s.symbol,
       tf: s.tf,
