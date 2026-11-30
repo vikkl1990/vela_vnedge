@@ -50,6 +50,7 @@ import { telegramRoutes } from '../telegram/routes.ts';
 import { Journal, journalFilter } from '../analytics/journal.ts';
 import { entryOrigin, entryOriginSql, paperFleet } from '../analytics/paperFleet.ts';
 import { configView, configPatch } from './configView.ts';
+import { ReportLane } from './reportLane.ts';
 import { singleFlightView } from './cooperativeView.ts';
 
 const log = logger.scoped('api');
@@ -115,6 +116,7 @@ export class ApiServer {
   private authCtx: ReturnType<typeof createAuth>;
   private server: http.Server;
   private app: App;
+  private reports = new ReportLane();
   private reportCache = new Map<string, { at: number; expiresAt: number; task: Promise<unknown> }>();
   private positionViews: ReturnType<typeof paperPositionViews>;
 
@@ -177,6 +179,7 @@ export class ApiServer {
   }
 
   close() {
+    this.reports.close();
     for (const timer of this.background) clearInterval(timer);
     this.background = [];
     for (const r of this.sse) r.end();
@@ -363,10 +366,19 @@ export class ApiServer {
             now = Date.now();
           let cached = this.reportCache.get(key);
           if (!cached || now > cached.expiresAt) {
-            const task = Promise.resolve().then(() => r.handler(req, res, params, url, body));
-            cached = { at: now, expiresAt: Infinity, task };
+            const entry: { at: number; expiresAt: number; task: Promise<unknown> } = {
+              at: now,
+              expiresAt: Infinity,
+              task: Promise.resolve(),
+            };
+            const task = this.reports.run(async () => {
+              await this.options.beforeRead!(url);
+              entry.at = Date.now();
+              return r.handler(req, res, params, url, body);
+            });
+            entry.task = task;
+            cached = entry;
             this.reportCache.set(key, cached);
-            const entry = cached;
             void task.then(
               () => {
                 entry.expiresAt = Date.now() + 2000;
@@ -377,8 +389,8 @@ export class ApiServer {
             );
             while (this.reportCache.size > 16) this.reportCache.delete(this.reportCache.keys().next().value!);
           }
-          res.setHeader('X-VNEdge-Report-At', String(cached.at));
           out = await cached.task;
+          res.setHeader('X-VNEdge-Report-At', String(cached.at));
         } else out = await r.handler(req, res, params, url, body);
         if (!res.headersSent) json(res, 200, out ?? { ok: true }, req);
       } catch (e: any) {
