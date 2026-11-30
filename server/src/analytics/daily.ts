@@ -3,9 +3,10 @@
  * event log, so any past day is available at once and today reads as it happens. Nothing is stored.
  *
  * Trades count on the day they closed. R is net of fees over the risk taken. "Trail keeps" is the share of the
- * peak a trail exit banked, the number decision 124 moved.
+ * sampled marked-net high retained at the final fill; it is not an executable intrabar maximum.
  */
 import type { Db } from '../db.ts';
+import { peakCapture } from './peakCapture.ts';
 import { ACCOUNT_AND_SHADOW_EVIDENCE } from './scope.ts';
 import { classOf } from '../markets/classes.ts';
 import { groupLabel } from '../../../shared/assetClass.ts';
@@ -20,8 +21,9 @@ export interface BookDay {
   wins: number;
   stops: number;
   trails: number;
-  /** Mean of (R kept ÷ peak R) over trail exits, null when none. */
+  /** Mean final net R / positive sampled marked-net high, on a common dollar-risk basis. */
   trailKeeps: number | null;
+  trailCaptureSamples: number;
   byTf: Record<string, { trades: number; sumR: number }>;
   /** The same trades by the asset class of their market (majors, large_alts, alts, meme, tradfi, other). */
   byGroup: Record<string, { trades: number; sumR: number; net: number }>;
@@ -67,6 +69,7 @@ function marginWeight(x: { ep: number; sl: number | null; fills: string | null }
 
 function book(db: Db, bt: number, from: number, to: number): BookDay {
   const rows = db.all<{
+    id: number;
     scanner_name: string;
     symbol: string;
     tf: string;
@@ -74,18 +77,18 @@ function book(db: Db, bt: number, from: number, to: number): BookDay {
     pnl: number;
     fees: number;
     risk: number;
-    peak: number | null;
     ep: number;
     sl: number | null;
     fills: string | null;
   }>(
-    `SELECT scanner_name, symbol, tf, exit_reason, realized_pnl pnl, fees, risk_amount risk, peak_r peak, entry_price ep, sl_original sl, fills FROM positions p WHERE p.scanner_id NOT LIKE 'plan:%' AND bt=? AND status='closed' AND exit_at>=? AND exit_at<? AND ${ACCOUNT_AND_SHADOW_EVIDENCE}`,
+    `SELECT id, scanner_name, symbol, tf, exit_reason, realized_pnl pnl, fees, risk_amount risk, entry_price ep, sl_original sl, fills FROM positions p WHERE p.scanner_id NOT LIKE 'plan:%' AND bt=? AND status='closed' AND exit_at>=? AND exit_at<? AND ${ACCOUNT_AND_SHADOW_EVIDENCE}`,
     bt,
     from,
     to,
   );
   const r = (x: (typeof rows)[number]) => (x.risk > 0 ? (x.pnl - x.fees) / x.risk : 0);
-  const trails = rows.filter((x) => x.exit_reason === 'trail' && x.risk > 0 && (x.peak ?? 0) > 0);
+  const trails = rows.filter((x) => x.exit_reason === 'trail');
+  const captures = trails.map((x) => peakCapture(db, x.id).kept).filter((x): x is number => x !== null);
   const byTf: BookDay['byTf'] = {};
   const byGroup: BookDay['byGroup'] = {};
   const byScanner = new Map<string, number>();
@@ -111,9 +114,8 @@ function book(db: Db, bt: number, from: number, to: number): BookDay {
     wins: rows.filter((x) => x.pnl - x.fees > 0).length,
     stops: rows.filter((x) => x.exit_reason === 'sl').length,
     trails: trails.length,
-    trailKeeps: trails.length
-      ? trails.reduce((a, x) => a + r(x) / (x.peak as number), 0) / trails.length
-      : null,
+    trailKeeps: captures.length ? captures.reduce((a, x) => a + x, 0) / captures.length : null,
+    trailCaptureSamples: captures.length,
     marginSumR,
     byTf,
     byGroup,
@@ -179,7 +181,7 @@ export function dailyText(rows: DailyRow[]): string {
     inc = d.incubator;
   return [
     `📊 VN EDGE daily report ${d.day} (UTC)`,
-    `Account: ${a.trades} trades, net ${sign(a.net)} (fees ${a.fees.toFixed(2)}), ${sign(a.avgR, 3)}R a trade, ${a.stops} stopped, ${a.trails} trailed${a.trailKeeps !== null ? `, trail kept ${Math.round(a.trailKeeps * 100)}% of the peak` : ''}. Equity ${d.equity.toFixed(2)}.`,
+    `Account: ${a.trades} trades, net ${sign(a.net)} (fees ${a.fees.toFixed(2)}), ${sign(a.avgR, 3)}R a trade, ${a.stops} stopped, ${a.trails} trailed${a.trailKeeps !== null ? `, trail kept ${Math.round(a.trailKeeps * 100)}% of sampled net highs (${a.trailCaptureSamples}/${a.trails} covered)` : ''}. Equity ${d.equity.toFixed(2)}.`,
     a.trades
       ? `By class, account: ${Object.entries(a.byGroup)
           .map(([g, v]) => `${groupLabel(g)} ${sign(v.sumR, 1)}R/${v.trades}`)

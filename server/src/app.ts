@@ -1,3 +1,4 @@
+import { peakCapture } from './analytics/peakCapture.ts';
 import { SubscriptionScope } from './subscriptions.ts';
 import { CandleArchive } from './research/archive/runtime.ts';
 import type { GoLiveVerdict } from './analytics/golive.ts';
@@ -1818,6 +1819,11 @@ export class App {
   }
 
   learning() {
+    const peaks = new Map<number, number | null>();
+    const sampledPeak = (id: number) => {
+      if (!peaks.has(id)) peaks.set(id, peakCapture(this.db, id).peakR);
+      return peaks.get(id) ?? null;
+    };
     const toLearn = (book: number) => (t: any) => ({
       scannerId: t.scannerId,
       scannerName: t.scannerName,
@@ -1831,6 +1837,7 @@ export class App {
       rMultiple: t.rMultiple,
       exitReason: t.exitReason ?? null,
       peakR: t.peakR ?? null,
+      sampledPeakR: sampledPeak(t.id),
       riskAmount: t.riskAmount,
       configFp: t.configFp ?? null,
       features: this.featuresOf(book, t),

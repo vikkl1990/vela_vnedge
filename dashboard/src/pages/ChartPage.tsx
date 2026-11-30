@@ -251,8 +251,8 @@ export function ChartPage() {
   const peakR = position?.peakR ?? null
 
   const positionLevels = useMemo(
-    () => (showPosition && position && !comparisonActive ? positionOverlay(position, peakR) : null),
-    [showPosition, position, peakR, comparisonActive],
+    () => (showPosition && position && !comparisonActive ? positionOverlay(position) : null),
+    [showPosition, position, comparisonActive],
   )
 
   const [allSignalFrames, setAllSignalFrames] = useState(false)
@@ -531,7 +531,7 @@ export function ChartPage() {
                 {peakR != null && (
                   <span className="muted small">
                     {' '}
-                    · peak {peakR >= 0 ? '+' : ''}
+                    · legacy peak (mixed basis) {peakR >= 0 ? '+' : ''}
                     {peakR.toFixed(2)}R
                   </span>
                 )}

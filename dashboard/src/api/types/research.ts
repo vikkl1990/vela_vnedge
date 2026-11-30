@@ -1,3 +1,4 @@
+import type { PeakCapture } from '../../../../shared/peakCapture.ts'
 import type { PaperExecution } from './trading.ts'
 
 /** The levels a path is read against: break even, the stop it opened with, and the targets. */
@@ -21,6 +22,10 @@ export interface PathLevels {
   realizedPnl?: number
   fees?: number
   riskAmount?: number
+  qty?: number
+  contractValue?: number
+  fixedExposure?: boolean
+  peakCapture?: PeakCapture
   id: number
   symbol: string
   side: 'long' | 'short'
@@ -95,6 +100,7 @@ export interface BookDay {
   stops: number
   trails: number
   trailKeeps: number | null
+  trailCaptureSamples?: number
   byTf: Record<string, { trades: number; sumR: number }>
   byGroup: Record<string, { trades: number; sumR: number; net: number }>
   best: { scanner: string; sumR: number } | null

@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts';
+import { peakCapture, type PeakCapture } from './peakCapture.ts';
 import { fundingOf, validatePerformanceFilter, type PerformanceFilter } from './performance.ts';
 import { classClause, classOf, matchesClass } from '../markets/classes.ts';
 import { entryOrigin, entryOriginSql, type TradeSource } from './paperFleet.ts';
@@ -138,6 +139,7 @@ export function journalRow(r: Raw) {
     grossTrading: funded !== null && realized !== null ? realized - funded : null,
     r: r.status === 'closed' && net !== null && risk !== null && risk > 0 ? net / risk : null,
     peakR: finite(r.peak_r) ?? finite(meta?.peakR),
+    peakCapture: null as PeakCapture | null,
     worstR: finite(r.worst_r),
     exitReason: r.exit_reason ?? null,
     mlProbability: finite(meta?.mlProb),
@@ -325,7 +327,9 @@ export class Journal {
         total: rows.length,
         offset: f.offset,
         limit: f.limit,
-        rows: rows.slice(f.offset, f.offset + f.limit),
+        rows: rows
+          .slice(f.offset, f.offset + f.limit)
+          .map((r) => ({ ...r, peakCapture: peakCapture(this.db, r.id) })),
         summary: {
           archived: rows.filter((r) => r.archived).length,
           closed: closed.length,
@@ -356,6 +360,7 @@ export class Journal {
     if (!Number.isSafeInteger(id) || id < 1) throw new JournalError('Invalid journal ID.');
     const f = journalFilter(new URLSearchParams({ book, status: 'all', history: 'all' }));
     const row = this.records(f, id)[0];
+    if (row) row.peakCapture = peakCapture(this.db, id);
     if (!row) {
       const e = new JournalError('Trade not found in this book.');
       e.status = 404;
@@ -503,7 +508,13 @@ export class Journal {
             'closed_net_usd',
             'realized_net_usd',
             'net_r',
-            'peak_r',
+            'sampled_peak_basis',
+            'sampled_peak_coverage',
+            'sampled_peak_reason',
+            'sampled_peak_at_utc',
+            'sampled_peak_r',
+            'sampled_giveback_r',
+            'legacy_mixed_peak_r',
             'worst_r',
             'exit_reason',
             'ml_probability',
@@ -529,6 +540,7 @@ export class Journal {
           orders.set(o.position_id, group);
         }
       for (const r of rows) {
+        const capture = fills ? null : peakCapture(this.db, r.id);
         if (fills) {
           const recorded = orders.get(r.id) ?? [],
             matched = new Set<number>();
@@ -628,6 +640,12 @@ export class Journal {
               r.net,
               r.realizedNet,
               r.r,
+              capture?.basis,
+              capture?.coverage,
+              capture?.reason,
+              utc(capture?.peakAt ?? null),
+              capture?.peakR,
+              capture?.givebackR,
               r.peakR,
               r.worstR,
               r.exitReason,

@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "asOf": 1796007157142,
+  "since": 1795402357142,
+  "baselineCommit": "3e60620921b575bbf5d157014388161fca1806c4",
+  "inputSha256": "47ffdba89fd1a04d2b9d2a11572a1f36b179a296bddb1c178fcfbe380c26b80a",
+  "scope": "Fixed-entry prospective advisory comparisons, split by scanner, control book, source and frozen policy. No new promotion evidence.",
+  "validation": "Replayed recorded hypothetical fill reports through unchanged fillExit, recomputed cash fees/discounts and funding, checked depth causality/freshness, full quantities and paired control identities. Entry maker queue accuracy is unverified; outcomes do not certify candle-model entries.",
+  "paperHalfStop": {
+    "ai-predictive-flow-zeiierman": {
+      "matched": 6,
+      "actual": -38.94561840205728,
+      "after": -35.679452696,
+      "stress": -34.991399551544816,
+      "slBefore": 3,
+      "slAfter": 0,
+      "lossesBefore": 3,
+      "lossesAfter": 4,
+      "winnersCut": 1,
+      "winnersLost": 1,
+      "delta": 3.2661657060572793,
+      "stressDelta": 3.9542188505124614,
+      "passesUserConditions": false
+    },
+    "supertrend-cluster-zeiierman": {
+      "matched": 13,
+      "actual": 12.910614341795796,
+      "after": 18.423165436690347,
+      "stress": 12.07448829104673,
+      "slBefore": 4,
+      "slAfter": 0,
+      "lossesBefore": 4,
+      "lossesAfter": 5,
+      "winnersCut": 1,
+      "winnersLost": 1,
+      "delta": 5.512551094894551,
+      "stressDelta": -0.8361260507490655,
+      "passesUserConditions": false
+    }
+  },
+  "ordinaryShadow": {
+    "covered": 1,
+    "note": "One unchanged AI winner; virtual dollars excluded from paper totals. Other shadow market tracking is not a prospective control cohort."
+  },
+  "exclusions": {
+    "trackerOnly": 77,
+    "paperUnverified": 10,
+    "reasons": [
+      "Observation gap exceeds 15 seconds"
+    ]
+  },
+  "conditionalProfiles": [
+    {
+      "rule": "scanner-profit-ai-predictive-flow-v1:1dad187800914010",
+      "positionId": 31903,
+      "status": "unverified",
+      "reason": "Entry lacks exact taker depth; maker models remain separate",
+      "samples": 0,
+      "usable": 0
+    },
+    {
+      "rule": "scanner-profit-supertrend-cluster-v1:28265071bf25b501",
+      "positionId": 31950,
+      "status": "unverified",
+      "reason": "Entry lacks exact taker depth; maker models remain separate",
+      "samples": 0,
+      "usable": 0
+    }
+  ],
+  "metricCheck": {
+    "asOf": 1796005648389,
+    "since": 1795919248389,
+    "trades": 55,
+    "trails": 35,
+    "covered": 35,
+    "legacyMixedMeanRetention": 0.6792106279947298,
+    "sampledNetMeanRetention": 0.7892156701919949,
+    "basis": "sampled-marked-net-r-v1",
+    "disclaimer": "Sampled marked P&L high; not continuous executable peak. Costs incurred at observation, closing costs at final exit."
+  },
+  "decision": "No paper exit change: half-stop cuts eventual winners; conditional profit profiles have no usable completed comparisons. No gap-filled or candle-touch evidence substituted.",
+  "limitations": [
+    "Candle-model entry fills remain queue-unverified; fresh hypothetical exit depth does not repair entry proof.",
+    "Fewer labelled original stops is not fewer losing trades; each scanner adds one losing trade by cutting a winner.",
+    "Policy cohorts are small and not interchangeable. No holdout or live eligibility rule has been relaxed.",
+    "Sampled marked-net highs are not maximum executable profit; sparse marks and closing costs limit interpretation."
+  ]
+}

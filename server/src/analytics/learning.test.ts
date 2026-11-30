@@ -36,7 +36,8 @@ test('learnBook: breakeven win rate, cost share, stop anatomy, give-back and the
         pnl: 9,
         fees: 1,
         rMultiple: 0.3,
-        peakR: 0.8,
+        peakR: 8,
+        sampledPeakR: 0.8,
         exitReason: 'trail',
       }),
     ),
@@ -47,7 +48,8 @@ test('learnBook: breakeven win rate, cost share, stop anatomy, give-back and the
         pnl: -29,
         fees: 1,
         rMultiple: -1,
-        peakR: i < 3 ? 0.05 : 0.5,
+        peakR: 99,
+        sampledPeakR: i < 3 ? 0.05 : 0.5,
         exitReason: 'sl',
       }),
     ),
@@ -119,4 +121,14 @@ test('learnBook: R by regime at entry and by session (decision 108)', () => {
     [1, 1, 1, 1],
   );
   assert.equal(L.sessions[2].avgR, 1);
+});
+
+test('legacy mixed peaks never become giveback or observed stop evidence', () => {
+  const book = learnBook([mk({ peakR: 10, rMultiple: -1, exitReason: 'sl' })]);
+  assert.equal(book.exits[0].medianPeakR, null);
+  assert.equal(book.exits[0].giveBackR, null);
+  assert.equal(book.exits[0].peakSamples, 0);
+  assert.equal(book.stops.neverMoved, 0);
+  assert.equal(book.stops.peakSamples, 0);
+  assert.equal(book.sumR, -1);
 });

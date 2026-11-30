@@ -28,7 +28,7 @@ const ROLE_COLOR: Record<Level['role'], string> = {
  * and the stop is drawn twice when the floor or the trail has moved it: where it started, and where
  * it now stands.
  */
-export function positionOverlay(p: Position, peakR?: number | null): PositionOverlay {
+export function positionOverlay(p: Position): PositionOverlay {
   const dir = p.side === 'long' ? 1 : -1
   const original = p.slOriginal ?? p.sl ?? p.entryPrice
   const risk = Math.abs(p.entryPrice - original) || 1
@@ -54,13 +54,7 @@ export function positionOverlay(p: Position, peakR?: number | null): PositionOve
       dashed: !funded,
     })
   })
-  if (peakR != null && peakR > 0.05)
-    levels.push({
-      price: p.entryPrice + dir * peakR * risk,
-      label: `peak +${peakR.toFixed(2)}R`,
-      role: 'peak',
-      dashed: true,
-    })
+  // Legacy peakR mixes price and net-risk units; it cannot be projected to a price.
 
   return {
     id: `position-${p.id}`,

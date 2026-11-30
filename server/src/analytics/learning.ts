@@ -20,6 +20,8 @@ export interface LearnTrade {
   rMultiple: number;
   exitReason: string | null;
   peakR?: number | null;
+  /** Reporting-only sampled net-marked high; never substitute legacy mixed-basis peakR. */
+  sampledPeakR?: number | null;
   riskAmount?: number;
   /** Fingerprint of the settings that produced the trade (decision 90). */
   configFp?: string | null;
@@ -45,6 +47,7 @@ export interface ExitRow {
   avgR: number;
   medianPeakR: number | null;
   giveBackR: number | null;
+  peakSamples: number;
   sumR: number;
 }
 export interface Bucket {
@@ -67,7 +70,13 @@ export interface BookLearning {
   grossUsd: number;
   feesUsd: number;
   netUsd: number;
-  stops: { n: number; neverMoved: number; firstBar: number; medianMinutes: number | null };
+  stops: {
+    n: number;
+    peakSamples: number;
+    neverMoved: number;
+    firstBar: number;
+    medianMinutes: number | null;
+  };
   exits: ExitRow[];
   byScanner: EdgeRow[];
   byPair: EdgeRow[];
@@ -181,7 +190,8 @@ export function learnBook(trades: LearnTrade[]): BookLearning {
       : null;
   const stops = ts.filter((t) => t.exitReason === 'sl');
   const firstBar = stops.filter((t) => t.exitAt - t.entryAt <= (TF_SECONDS[t.tf] ?? 900) * 1000).length;
-  const neverMoved = stops.filter((t) => (t.peakR ?? 0) < 0.3).length;
+  const sampledStops = stops.filter((t) => t.sampledPeakR != null && Number.isFinite(t.sampledPeakR));
+  const neverMoved = sampledStops.filter((t) => t.sampledPeakR! < 0.3).length;
   const exitsBy = new Map<string, LearnTrade[]>();
   for (const t of ts) {
     const k = t.exitReason ?? 'unknown';
@@ -190,16 +200,17 @@ export function learnBook(trades: LearnTrade[]): BookLearning {
   const exits: ExitRow[] = [...exitsBy]
     .map(([reason, g]) => {
       const peaks = g
-        .map((t) => t.peakR)
+        .map((t) => t.sampledPeakR)
         .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
       const gb = g
-        .filter((t) => typeof t.peakR === 'number' && Number.isFinite(t.peakR!))
-        .map((t) => t.peakR! - R(t));
+        .filter((t) => typeof t.sampledPeakR === 'number' && Number.isFinite(t.sampledPeakR!))
+        .map((t) => Math.max(0, t.sampledPeakR! - R(t)));
       return {
         reason,
         n: g.length,
         avgR: mean(g.map(R)),
         medianPeakR: median(peaks),
+        peakSamples: peaks.length,
         giveBackR: gb.length ? mean(gb) : null,
         sumR: g.reduce((a, t) => a + R(t), 0),
       };
@@ -235,6 +246,7 @@ export function learnBook(trades: LearnTrade[]): BookLearning {
     stops: {
       n: stops.length,
       neverMoved,
+      peakSamples: sampledStops.length,
       firstBar,
       medianMinutes: median(stops.map((t) => (t.exitAt - t.entryAt) / 60_000)),
     },

@@ -136,11 +136,21 @@ export function JournalDetailPanel({ book, id, onClose }: { book: string; id: nu
                       <dd>{r.realizedNet === null ? 'Unknown' : <Pnl value={r.realizedNet} />}</dd>
                     </div>
                     <div>
-                      <dt>Net R / peak R / worst R</dt>
+                      <dt title="Sampled marked P&L includes costs incurred at each observation, not a hypothetical closing fee. This is not an executable peak.">
+                        Net R / sampled net high / legacy worst R
+                      </dt>
                       <dd>
                         {r.r === null ? 'Unknown' : fmtR(r.r)} /{' '}
-                        {r.peakR === null ? 'Unknown' : fmtR(r.peakR)} /{' '}
+                        {r.peakCapture?.peakR == null ? 'Unknown' : fmtR(r.peakCapture.peakR)} /{' '}
                         {r.worstR === null ? 'Unknown' : fmtR(r.worstR)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Observed giveback</dt>
+                      <dd>
+                        {r.peakCapture?.givebackR == null
+                          ? (r.peakCapture?.reason ?? 'Unverified')
+                          : fmtR(r.peakCapture.givebackR)}
                       </dd>
                     </div>
                     <div>

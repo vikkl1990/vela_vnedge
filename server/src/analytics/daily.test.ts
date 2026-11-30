@@ -44,7 +44,8 @@ test('the daily report counts each book on the day its trades closed, net of fee
   assert.equal(y.account.net, -5);
   assert.equal(y.account.stops, 1);
   assert.equal(y.account.trails, 1);
-  assert.equal(Math.round(y.account.trailKeeps! * 100), 50, 'the trail exit banked 0.5R of a 1R peak');
+  assert.equal(y.account.trailKeeps, null, 'a legacy price peak cannot establish net profit retained');
+  assert.equal(y.account.trailCaptureSamples, 0);
   assert.equal(y.shadow.byTf['4h'].sumR, 2);
   assert.equal(y.incubator.admitted, 1);
   assert.equal(y.equity, 995);
