@@ -1,3 +1,5 @@
+import { CandidateSelectionStudy, restingSelection } from '../research/candidateSelection.ts';
+import { feeBudget } from '../paper/feeBudget.ts';
 import { currentResearch, researchProvenance } from '../validation/provenance.ts';
 import { runResearchTask } from '../research/tasks.ts';
 import { recordChartReceipt } from './chartReceipts.ts';
@@ -142,6 +144,7 @@ export class ScannerEngine extends EventEmitter {
   private paper: PaperEngine;
   private db: Db;
   readonly inbox: SignalInbox;
+  readonly selectionStudy: CandidateSelectionStudy;
   readonly entryCoordinator: EntryCoordinator;
   private inboxTimer: ReturnType<typeof setInterval> | null = null;
   private processingReceipts = new Set<string>();
@@ -205,6 +208,7 @@ export class ScannerEngine extends EventEmitter {
     this.db = deps.db;
     this.rest = deps.rest;
     this.inbox = new SignalInbox(this.db);
+    this.selectionStudy = new CandidateSelectionStudy(this.db);
     this.entryCoordinator = new EntryCoordinator(this.db, () =>
       this.cfgRef().execution.mode === 'paper' ? (this.cfgRef().paper.entryBatchMs ?? 250) : 0,
     );
@@ -1303,6 +1307,7 @@ export class ScannerEngine extends EventEmitter {
           }
           return true;
         });
+        const readerAt = Date.now();
         recordChartReceipt(this.db, s.id, symbol, tf, s.patched, cfg.scanners[s.id], bars, liveRes, events);
         if (since < lastBar.time && events.some((ev) => ev.barTime < lastBar.time))
           log.info(
@@ -1314,7 +1319,19 @@ export class ScannerEngine extends EventEmitter {
               (drops['entry: queue overload'] ?? 0) + (ev.kind === 'entry' ? 1 : 0);
             continue;
           }
-          await this.handleLiveEvent(s, symbol, tf, ev, bars, market, exitMode, lastBar);
+          await this.handleLiveEvent(
+            s,
+            symbol,
+            tf,
+            ev,
+            bars,
+            market,
+            exitMode,
+            lastBar,
+            false,
+            undefined,
+            readerAt,
+          );
         }
         this.marks.advance(key, lastBar.time);
         const acts = this.db
@@ -1411,12 +1428,91 @@ export class ScannerEngine extends EventEmitter {
   }
   async recoverSignals(): Promise<void> {
     if (this.stopping) return;
+    try {
+      this.selectionStudy.seal();
+    } catch {
+      /* research-only checkpoint */
+    }
     for (const row of this.inbox.pending()) {
       try {
         await this.processReceipt(row, true);
       } catch (e) {
         log.warn(`signal #${row.signal_id} recovery pending: ${(e as Error).message}`);
       }
+    }
+  }
+
+  /** Observation only; failure cannot refuse the authoritative account decision. */
+  private observeSelection(d: Delivery, row: InboxRow, at: number) {
+    if (this.cfgRef().execution.mode !== 'paper' || d.ev.kind !== 'entry' || !d.ev.side) return;
+    try {
+      const cfg = this.cfgRef(),
+        policy = this.paper.policyForCell({
+          scannerId: d.scannerId,
+          symbol: d.symbol,
+          tf: d.tf,
+          market: d.market,
+          exitMode: d.exitMode,
+        });
+      const q = this.paper.quotes?.markState?.(d.symbol),
+        bid = q?.bestBid,
+        ask = q?.bestAsk,
+        qt = q?.quoteAt;
+      const price = d.ev.side === 'long' ? ask : bid;
+      const plan = protectEntry(d.ev, policy.reading.entryProtection);
+      const atr = lastAtr(d.bars, 14);
+      const levels =
+        price && atr
+          ? resolveLevels(
+              { side: d.ev.side, price, sl: plan.sl, tp: plan.tp, atr },
+              policy.paper,
+              d.market.tickSize,
+            )
+          : null;
+      let unavailable: string | null = null;
+      if (restingSelection(policy.paper, { scannerId: d.scannerId, symbol: d.symbol, tf: d.tf }))
+        unavailable = 'resting/reclaim execution needs later tape and depth';
+      else if (!qt || at - qt > 2000 || qt > at || !bid || !ask || ask < bid)
+        unavailable = 'missing/stale quote';
+      else if (!levels || 'error' in levels) unavailable = 'unavailable entry geometry';
+      const cost =
+        !unavailable && price && levels && !('error' in levels)
+          ? feeBudget(
+              price,
+              levels.sl,
+              policy.paper,
+              d.symbol,
+              ((ask! - bid!) / ((ask! + bid!) / 2)) * 100,
+              { maker: false },
+              at,
+              'selection-estimate',
+            ).feeR
+          : null;
+      const feeRatio = policy.paper.minRiskFeeRatioBySymbol?.[d.symbol] ?? policy.paper.minRiskFeeRatio;
+      if (cost !== null && feeRatio > 0 && cost > 1 / feeRatio)
+        unavailable = 'estimated cost already exceeds the existing fee floor';
+      const closeAt = d.ev.barTime + (TF_SECONDS[d.tf] ?? 0) * 1000;
+      this.selectionStudy.collect({
+        key: row.event_key,
+        signalId: row.signal_id,
+        scannerId: d.scannerId,
+        symbol: d.symbol,
+        tf: d.tf,
+        side: d.ev.side,
+        closeAt,
+        receivedAt: row.received_at,
+        readyAt: at,
+        deadline: Math.min(closeAt + (cfg.paper.maxSignalAgeSec || 300) * 1000, row.received_at + 60000),
+        environment: sourceHash(stablePolicy([cfg.paper, cfg.risk, d.accountResetAt]))!,
+        policyId: policy.id,
+        sourceHash: d.sourceHash ?? null,
+        fingerprint: d.fingerprint,
+        feeR: cost,
+        unavailable,
+        inputs: { policy, event: d.ev, market: d.market, quote: q ?? null },
+      });
+    } catch {
+      /* Advisory collection cannot change a financial outcome. */
     }
   }
 
@@ -1439,6 +1535,7 @@ export class ScannerEngine extends EventEmitter {
     lastBar: Bar,
     copied = false,
     targets?: MirroredReceipt,
+    readerAt?: number,
   ) {
     if (this.stopping) throw new Error('scanner is stopping before signal receipt');
     const now = targets?.receivedAt ?? Date.now();
@@ -1460,6 +1557,7 @@ export class ScannerEngine extends EventEmitter {
         Boolean(this.cfgRef().incubator.mirror?.pilot),
       fingerprint: this.deliveryFingerprint(s, tf),
       sourceHash: sourceHash(s.patched),
+      readerAt: readerAt ?? targets?.readerAt,
       accountResetAt: this.db.kvGet<number>('paper.resetAt') ?? null,
       targetPositionId: targets
         ? targets.targetPositionId
@@ -1650,11 +1748,28 @@ export class ScannerEngine extends EventEmitter {
                 fees: null,
               },
             });
-          this.inbox.complete(row, result.action, result.positionId);
+          const pending =
+            result.positionId == null
+              ? undefined
+              : this.paper.pendingEntries().find((p) => p.id === result.positionId);
+          this.inbox.complete(
+            row,
+            result.action,
+            result.positionId,
+            pending
+              ? {
+                  placedAt: pending.at,
+                  readyAt: pending.dueAt,
+                  expiresAt: pending.limit?.expiresAt ?? null,
+                  resting: !!pending.limit,
+                }
+              : undefined,
+          );
           return result;
         });
-      if (delivery.ev.kind === 'entry' && !blocked)
-        await this.entryCoordinator.enqueue(
+      if (delivery.ev.kind === 'entry' && !blocked) {
+        const readyAt = Date.now();
+        const decision = this.entryCoordinator.enqueue(
           {
             key: row.event_key,
             scannerId: delivery.scannerId,
@@ -1664,7 +1779,10 @@ export class ScannerEngine extends EventEmitter {
           },
           decide,
         );
-      else decide();
+        this.inbox.ready(row, readyAt);
+        this.observeSelection(delivery, row, readyAt);
+        await decision;
+      } else decide();
       const sig = this.db.signalById(row.signal_id);
       if (sig) {
         this.emit('signal', sig);

@@ -1,3 +1,4 @@
+import { SignalTimelineButton, SelectionStudyPanel } from '../components/SignalTimeline'
 import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useHealth, useMarkets, useScannerIndex, useSignalActivity, useSignals } from '../api/queries'
@@ -204,6 +205,13 @@ export function SignalsTable({
           const outcome = gateOf(s.action)
           return outcome.key === 'exit-requested' || outcome.key === 'stop-update' ? outcome.label : s.action
         },
+      },
+      {
+        key: 'timeline',
+        header: 'Flow',
+        sortable: false,
+        mobile: 'detail',
+        render: (s) => <SignalTimelineButton id={s.id} />,
       },
       {
         key: 'msg',
@@ -653,7 +661,10 @@ export function Signals() {
 
       <TabPanel id="trace" value={tab} idPrefix="sig">
         <div className="sig-stack" id="signal-diagnostics">
-          <DecisionTrace />
+          <>
+            <SelectionStudyPanel />
+            <DecisionTrace />
+          </>
           <ScannerPipelinePanel />
         </div>
       </TabPanel>
