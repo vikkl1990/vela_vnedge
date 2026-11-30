@@ -227,3 +227,25 @@ test('reporting stream errors detach without escaping into execution', (t) => {
   assert.doesNotThrow(() => res.emit('error', Error('reporting process exited')));
   assert.equal(f.bridge.status().connected, false);
 });
+
+test('a new account connection revision invalidates the public bootstrap without changing trading config', (t) => {
+  const f = bridgeFixture();
+  t.after(() => f.bridge.close());
+  let revision = 'old';
+  const cfg = { alerts: { telegram: { botToken: 'private-fixture-token' } } };
+  f.app.config = { get: () => cfg };
+  f.app.rest = { productCache: new Map() };
+  f.app.deltaConnection = { observationRevision: () => ({ environment: 'production', revision }) };
+  const b = f.bridge as any;
+  b.config();
+  const first = JSON.parse(b.bootstrap);
+  assert.equal(first.connectionRevision.revision, 'old');
+  assert.equal(first.config.alerts.telegram.botToken, undefined);
+  revision = 'new';
+  b.connectionAt = 0;
+  b.config();
+  const next = JSON.parse(b.bootstrap);
+  assert.equal(next.connectionRevision.revision, 'new');
+  assert.ok(next.revision > first.revision);
+  assert.equal(f.app.config.get(), cfg);
+});

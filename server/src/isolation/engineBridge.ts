@@ -30,6 +30,7 @@ export class EngineBridge {
   private productsRef: unknown;
   private connectionRevision: any = null;
   private connectionAt = 0;
+  private bootstrapConnectionRevision: string | null = null;
   private bootstrap = '';
   private replayAt = 0;
   private metricsAt = 0;
@@ -164,9 +165,17 @@ export class EngineBridge {
     const productsRef = (this.app.rest as any).productCache;
     if (Date.now() - this.connectionAt > 5000) {
       this.connectionAt = Date.now();
-      this.connectionRevision = this.app.deltaConnection.observationRevision();
+      try {
+        this.connectionRevision = this.app.deltaConnection.observationRevision();
+      } catch {
+        this.connectionRevision = null;
+      }
     }
-    if (c !== this.configRef || productsRef !== this.productsRef) {
+    if (
+      c !== this.configRef ||
+      productsRef !== this.productsRef ||
+      this.bootstrapConnectionRevision !== (this.connectionRevision?.revision ?? null)
+    ) {
       const products = [...((this.app.rest as any).productCache?.values() ?? [])];
       const payload = JSON.stringify({
         generation: this.generation,
@@ -179,6 +188,7 @@ export class EngineBridge {
       this.bootstrap = payload;
       this.configRef = c;
       this.productsRef = productsRef;
+      this.bootstrapConnectionRevision = this.connectionRevision?.revision ?? null;
     }
   }
   private state() {

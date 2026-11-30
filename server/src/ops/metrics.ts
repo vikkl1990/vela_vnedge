@@ -84,7 +84,7 @@ export class MetricsRegistry {
 
   /** Execution-owned counters and cheap process measurements; no report gauges are sampled. */
   mirror() {
-    return {
+    const snapshot = {
       counters: [...this.counters].map(([name, c]) => [name, { help: c.help, values: [...c.values] }]),
       runtime: {
         process_resident_memory_bytes: process.memoryUsage().rss,
@@ -96,6 +96,8 @@ export class MetricsRegistry {
         event_loop_lag_max_ms: this.loop ? this.loop.max / 1e6 : 0,
       },
     };
+    this.loop?.reset();
+    return snapshot;
   }
   installMirror(m: any) {
     this.counters = new Map(
