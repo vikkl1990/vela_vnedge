@@ -13,14 +13,25 @@ export class ReadReplay {
     coverage: (symbol: string, from: number, to: number) => this.coverage(symbol, from, to),
   };
   private dir: string;
-  constructor(dir: string) {
+  private study?: ReadReplay;
+  constructor(dir: string, study = true) {
     this.dir = dir;
+    if (study) this.study = new ReadReplay(path.join(dir, 'entry-invalidation-v1'), false);
   }
   setStatus(status: any) {
     this.source = status;
+    if (status.entryInvalidationStudy) this.study?.setStatus(status.entryInvalidationStudy);
   }
-  status() {
-    return this.source;
+  status(): Record<string, any> {
+    return {
+      ...this.source,
+      segments: this.segments.length,
+      bytes: this.segments.reduce((n, s) => n + s.bytes, 0),
+      oldest: this.segments.length ? Math.min(...this.segments.map((s) => s.from)) : null,
+      newest: this.segments.length ? Math.max(...this.segments.map((s) => s.to)) : null,
+      inventoryAt: this.lastAt,
+      ...(this.study ? { entryInvalidationStudy: this.study.status() } : {}),
+    };
   }
   async refresh() {
     if (Date.now() - this.lastAt < 30000) return;
@@ -46,6 +57,7 @@ export class ReadReplay {
       }),
     );
     this.segments = [...this.files.values()];
+    await this.study?.refresh();
   }
   private coverage(symbol: string, from: number, to: number): ReplayCoverage {
     const xs = this.segments.filter((s) => s.to >= from && s.from <= to && s.symbols.includes(symbol));

@@ -445,6 +445,30 @@ export class ReplayArchive {
       dropped: this.dropped,
     };
   }
+  /** Cheap writer state for the reporting process; manifest inventory stays there. */
+  runtimeStatus() {
+    return {
+      enabled: true,
+      encoder: this.sealer.status(),
+      ready: this.initialized,
+      symbols: [...this.selected].sort(),
+      queuedBytes: this.queueBytes,
+      dropped: this.dropped,
+      failures: this.failures,
+      lastError: this.lastError,
+      lastSyncAt: this.lastSyncAt,
+      lastEventAt: this.lastEventAt,
+      openEvents: this.active?.rows.length ?? 0,
+      prunedSegments: this.pruned,
+      retention: {
+        targetDays: this.cfg.keepDays,
+        maxBytes: this.cfg.maxBytes,
+        minFreeBytes: this.cfg.minFreeBytes,
+      },
+      coverage:
+        'Observed events only; check checkpoints and gap records. Retained ranges do not prove continuous coverage.',
+    };
+  }
   status() {
     const ordered = [...this.segments].sort((a, b) => a.from - b.from);
     return {

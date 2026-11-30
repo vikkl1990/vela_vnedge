@@ -105,6 +105,11 @@ function bridgeFixture() {
       symbols: ['BTCUSD'],
       requestCheckpoint: () => checkpoints++,
     },
+    tradeMonitor: {
+      depth: {
+        recorder: { addCapture: () => () => {}, symbols: ['BTCUSD'], requestCheckpoint: () => checkpoints++ },
+      },
+    },
     marks: { readSnapshot: () => ({}) },
     ops: { metrics: { mirror: () => ({}) } },
   };
@@ -212,4 +217,13 @@ test('an unfinished authentication migration cannot reuse stale roles or reopen 
   fs.writeFileSync(path.join(dir, 'auth.db'), 'partial migration');
   assert.throws(() => authDatabase(db, dir), /unfinished authentication migration/);
   assert.equal(fs.existsSync(path.join(dir, 'auth-migration.json')), false);
+});
+
+test('reporting stream errors detach without escaping into execution', (t) => {
+  const f = bridgeFixture();
+  t.after(() => f.bridge.close());
+  const res = new Response();
+  f.bridge.handle({ method: 'GET' } as any, res as any, new URL('http://local/internal/stream'));
+  assert.doesNotThrow(() => res.emit('error', Error('reporting process exited')));
+  assert.equal(f.bridge.status().connected, false);
 });

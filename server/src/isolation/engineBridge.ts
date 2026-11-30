@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { logger } from '../log.ts';
 import { randomUUID } from 'node:crypto';
+import { isExecutableTrade } from '../delta/ws.ts';
 import { priceTimeRefusal } from '../execution/observationTime.ts';
 import type { App } from '../app.ts';
 import { repoSha } from '../paper/fingerprint.ts';
@@ -44,7 +45,9 @@ export class EngineBridge {
       if (!priceTimeRefusal(t.timeMs, at))
         this.offer('price', t.symbol, { symbol: t.symbol, price: t.price, at });
     };
-    on(app.feed, 'trade', price);
+    on(app.feed, 'trade', (t) => {
+      if (isExecutableTrade(t, t.receivedAt ?? Date.now())) price(t);
+    });
     on(app.feed, 'ticker', price);
     on(app.feed, 'mark', (m) => {
       if (!priceTimeRefusal(m.timeMs, m.receivedAt ?? Date.now()))
@@ -52,9 +55,10 @@ export class EngineBridge {
     });
     on(app.feed, 'quote', (q) => this.offer('quote', q.symbol, q));
     on(app.feed, 'funding', (f) => this.offer('funding', f.symbol, f));
-    const bar = (e: any) => this.offer('candle', `${e.symbol}:${e.tf}`, e);
+    const bar = (e: any) => this.offer('candle', `${e.symbol}:${e.tf}:${e.bar.time}`, e);
     on(app.candles, 'bar', bar);
     on(app.candles, 'closed', bar);
+    on(app.candles, 'revision', bar);
     on(logger, 'entry', (e) => {
       if (e.level !== 'debug') this.offer('event', `log:${e.time}:${e.scope}`, { event: 'log', data: e });
     });
@@ -85,7 +89,12 @@ export class EngineBridge {
     }
     this.detach.push(
       app.depthRecorder.addCapture((symbol, kind, payload, at) =>
-        this.offer('depth', `${symbol}:${kind}`, { symbol, kind, payload, at }),
+        this.offer('depth', `${symbol}:${kind}`, { symbol, kind, payload, at, feed: 'execution' }),
+      ),
+    );
+    this.detach.push(
+      app.tradeMonitor.depth.recorder.addCapture((symbol, kind, payload, at) =>
+        this.offer('depth', `advisory:${symbol}:${kind}`, { symbol, kind, payload, at, feed: 'advisory' }),
       ),
     );
     this.timer = setInterval(() => {
@@ -178,7 +187,7 @@ export class EngineBridge {
     this.config();
     if (Date.now() - this.replayAt > 5000) {
       this.replayAt = Date.now();
-      this.replay = a.replayArchive.status();
+      this.replay = a.replayArchive.runtimeStatus();
     }
     // Already computed, bounded runtime state only. Never health(), learning(), gates(),
     // journal aggregation, policy evaluation, ledger/history, or a dashboard report here.
@@ -207,8 +216,14 @@ export class EngineBridge {
       marketToday: a.marketGate.today,
       ops: a.ops.status(),
       entryDepth: a.entryDepth.stats,
-      entryCoordinator: a.scanners.entryCoordinator.status(),
+      entryCoordinator: a.scanners.entryCoordinator.runtimeState(),
       recovery: a.scanners.recovery.counts,
+      depthSymbols: a.depthRecorder.symbols,
+      depthCounters: {
+        failures: (a.depthRecorder as any).failures,
+        dropped: (a.depthRecorder as any).dropped,
+        queued: (a.depthRecorder as any).queue.length,
+      },
       execution: a.executor?.status() ?? null,
       replay: this.replay,
       monitoring: {
@@ -236,7 +251,8 @@ export class EngineBridge {
         )
       )
         this.blocked = true;
-      for (const s of this.app.depthRecorder.symbols) this.app.depthRecorder.requestCheckpoint(s);
+      for (const r of [this.app.depthRecorder, this.app.tradeMonitor.depth.recorder])
+        for (const s of r.symbols) r.requestCheckpoint(s);
     }
     if (Date.now() - this.metricsAt >= 5000) {
       this.metricsAt = Date.now();
@@ -289,14 +305,16 @@ export class EngineBridge {
         this.blocked = false;
         this.flush();
       });
-      res.on('close', () => {
+      const detached = () => {
         if (this.response === res) {
           this.response = null;
           this.pending.clear();
           this.queuedBytes = 0;
           this.blocked = false;
         }
-      });
+      };
+      res.on('close', detached);
+      res.on('error', detached);
       this.flush();
       return;
     }

@@ -91,10 +91,15 @@ export class EntryCoordinator {
       /* source receipts and decisions remain authoritative */
     }
   }
-  status() {
+  runtimeState() {
     return {
       pending: [...this.windows.values()].reduce((n, g) => n + g.tasks.length, 0),
       widthMs: this.delay(),
+    };
+  }
+  status() {
+    return {
+      ...this.runtimeState(),
       recent: this.db.all(
         'SELECT id,at,window_at,width_ms,candidates,outcomes FROM entry_batches ORDER BY id DESC LIMIT 10',
       ),

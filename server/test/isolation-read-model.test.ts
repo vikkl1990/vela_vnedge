@@ -184,3 +184,20 @@ test('dashboard GET routes use the read-only projection without recovery, writes
   assert.deepEqual(source.db.all('SELECT k,v FROM kv ORDER BY k'), before);
   assert.equal(source.db.get<any>('SELECT count(*) n FROM exchange_orders')!.n, 0);
 });
+
+test('execution runtime mirror samples no journal reports or SQL', () => {
+  const all = source.db.all,
+    get = source.db.get;
+  source.db.all = () => {
+    throw Error('journal query on execution observer');
+  };
+  source.db.get = () => {
+    throw Error('journal query on execution observer');
+  };
+  try {
+    assert.equal((bridge as any).state().ready, true);
+  } finally {
+    source.db.all = all;
+    source.db.get = get;
+  }
+});

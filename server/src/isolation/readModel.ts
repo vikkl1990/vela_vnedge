@@ -2,6 +2,7 @@ import path from 'node:path';
 import { repoSha } from '../paper/fingerprint.ts';
 import { App } from '../app.ts';
 import { Db } from '../db.ts';
+import { DepthRecorder } from '../execution/depthRecorder.ts';
 import { DeltaFeed } from '../delta/ws.ts';
 import { ReadReplay } from './readReplay.ts';
 import { EngineClient, unavailable } from './client.ts';
@@ -66,6 +67,11 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
   (app.rest as any).productCache = new Map((bootstrap.products ?? []).map((p: any) => [p.symbol, p]));
   (app.rest as any).productCacheAt = Date.now();
   app.deltaConnection.observationRevision = () => bootstrap.connectionRevision;
+  const depth = new DepthRecorder(db, [], () => {}, false),
+    advisoryDepth = new DepthRecorder(db, [], () => {}, false);
+  x.depthRecorder = depth;
+  (app.tradeMonitor.depth as any).recorder = advisoryDepth;
+  const originalEntryStatus = app.scanners.entryCoordinator.status.bind(app.scanners.entryCoordinator);
   const replay = new ReadReplay(path.join(dataDir, 'replay'));
   x.replayArchive = replay;
   const originalHealth = app.health.bind(app);
@@ -116,6 +122,7 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
     if (f.kind === 'invalidate') {
       app.marks.invalidateQuotes();
       app.depthRecorder.disconnect(f.at);
+      advisoryDepth.disconnect(f.at);
       windowVersions.clear();
       return;
     }
@@ -155,18 +162,21 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
         configurable: true,
         get: () => client.state?.entryDepth,
       });
-      app.scanners.entryCoordinator.status = () => client.state?.entryCoordinator;
+      app.scanners.entryCoordinator.status = () => ({
+        ...originalEntryStatus(),
+        ...client.state?.entryCoordinator,
+      });
       Object.defineProperty(app.scanners.recovery, 'counts', {
         configurable: true,
         get: () => client.state?.recovery,
       });
-      app.depthRecorder.setSymbols(d.replay?.symbols ?? []);
+      app.depthRecorder.setSymbols(d.depthSymbols ?? []);
+      advisoryDepth.setSymbols(d.monitoring.symbols ?? []);
       replay.setStatus(d.replay);
       (app.tradeMonitor as any).markets = new Map(d.monitoring.markets);
       (app.tradeMonitor as any).symbols = d.monitoring.symbols;
       (app.tradeMonitor as any).lastTick = d.monitoring.lastTick;
       app.tradeMonitor.depth.summary = () => client.state?.monitoring.depth;
-      (app.tradeMonitor.depth as any).recorder = app.depthRecorder;
     }
     // Existing SSE handlers may broadcast visual bar/quote changes; no engine listener remains.
     // Event hints invalidate dashboard queries only; never manufacture a trade event.
