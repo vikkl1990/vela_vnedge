@@ -295,9 +295,14 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
     }
     await replay.refresh();
     if (!windowTask)
-      windowTask = seedWindows().finally(() => {
-        windowTask = null;
-      });
+      windowTask = seedWindows()
+        .catch(() => {
+          // Optional chart-cache recovery retries on the next refresh. A stale source
+          // still fails runtime reads; it must not become an unhandled API rejection.
+        })
+        .finally(() => {
+          windowTask = null;
+        });
   };
   let refreshTask: Promise<void> | null = null;
   const refresh = async (requireFresh = true) => {
