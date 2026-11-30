@@ -1,0 +1,186 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vne-report-test-'));
+process.env.VNEDGE_DATA_DIR = dir;
+process.env.VNEDGE_WORKERS = '1';
+process.env.VNEDGE_LOG_FILE = '0';
+fs.writeFileSync(
+  path.join(dir, 'config.json'),
+  JSON.stringify({
+    symbols: ['BTCUSD'],
+    timeframes: ['15m'],
+    historyBars: 240,
+    risk: { enabled: false },
+    paper: {
+      fillSource: 'tape',
+      useSpread: false,
+      requireQuote: false,
+      latencyMs: 0,
+      minRiskFeeRatio: 0,
+      skipScriptStops: false,
+      limitEntry: { enabled: false, tfs: [], atr: 0, bars: 1, books: [] },
+    },
+  }),
+);
+const { App } = await import('../src/app.ts');
+const { DeltaFeed } = await import('../src/delta/ws.ts');
+const { ApiServer } = await import('../src/api/server.ts');
+const { EngineBridge } = await import('../src/isolation/engineBridge.ts');
+const { EngineClient } = await import('../src/isolation/client.ts');
+const { createReadModel } = await import('../src/isolation/readModel.ts');
+const { authDatabase } = await import('../src/isolation/authDatabase.ts');
+const { Db } = await import('../src/db.ts');
+const feed = new DeltaFeed();
+feed.start = () => {};
+const source = new App({ feed });
+await source.stop();
+source.paper.entryDepthGate = () => ({});
+const now = Date.now();
+source.exchangeStatus.connection(true, now);
+source.exchangeStatus.systemUpdate('live', now, now);
+source.exchangeStatus.product('BTCUSD', 'operational', now);
+const entry = source.paper.onEntry(
+  {
+    kind: 'entry',
+    side: 'long',
+    price: 100,
+    sl: 98,
+    tp: [102, 104, 106],
+    source: 'alert',
+    label: 'owned test',
+    message: '',
+    barTime: now - 900000,
+    barIndex: 0,
+  },
+  {
+    scannerId: 'owned-fixture',
+    scannerName: 'Owned fixture',
+    symbol: 'BTCUSD',
+    tf: '15m',
+    market: { contractValue: 1, tickSize: 0.01 },
+    atr: 1,
+    refPrice: 100,
+    at: now,
+    signalId: null,
+    exitMode: 'both',
+  },
+);
+assert.ok(['opened', 'pending'].includes(entry.action), JSON.stringify(entry));
+source.paper.onTrade('BTCUSD', 100, 1000, now + 1, now + 1);
+const controlAuth = new Db(authDatabase(source.db, dir), { schema: false });
+const bridge = new EngineBridge(source);
+bridge.setReady();
+const client = new EngineClient(path.join(dir, 'never-listens.sock'));
+client.state = (bridge as any).state();
+client.lastStateAt = Date.now();
+const bootstrap = JSON.parse((bridge as any).bootstrap);
+const before = source.db.all('SELECT k,v FROM kv ORDER BY k');
+const model = await createReadModel(dir, client, bootstrap);
+client.state = (bridge as any).state();
+client.lastStateAt = Date.now();
+await model.refresh();
+client.onFrame({
+  version: 1,
+  generation: 'test',
+  sequence: 1,
+  at: Date.now(),
+  kind: 'event',
+  data: {
+    event: 'market-state',
+    data: {
+      marks: source.marks.readSnapshot(),
+      paper: [...(source.paper as any).marks],
+      shadow: [...(source.shadow as any).marks],
+    },
+  },
+});
+const api = new ApiServer(model.app, {
+  authDb: controlAuth,
+  beforeRead: async () => {
+    client.lastStateAt = Date.now();
+    await model.refresh();
+  },
+  forward: client.forward.bind(client),
+});
+await api.listen(0);
+const base = `http://127.0.0.1:${(api as any).server.address().port}`;
+const auth = api.auth;
+const user = auth.createUser({ username: 'owner', password: 'private-fixture-password-123', role: 'admin' });
+const cookie = `vnedge_session=${auth.startSession(user.id).token}`;
+// Use the application's actual cookie name rather than a transport-specific test shortcut.
+const { SESSION_COOKIE } = await import('../src/auth/routes.ts');
+const headers = { cookie: `${SESSION_COOKIE}=${cookie.split('=')[1]}` };
+after(() => {
+  api.close();
+  model.close();
+  bridge.close();
+  controlAuth.db.close();
+  source.db.db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('passive report composition has no producers, cannot restart execution, and does not mutate financial or evidence rows', async () => {
+  assert.equal(model.db.readOnly, true);
+  assert.deepEqual(
+    model.app.paper
+      .openPositions()
+      .map((p) => ({ id: p.id, policy: p.policy?.id, qty: p.qtyOpen, sl: p.sl })),
+    source.paper.openPositions().map((p) => ({ id: p.id, policy: p.policy?.id, qty: p.qtyOpen, sl: p.sl })),
+  );
+  assert.deepEqual(model.app.paper.stats(), source.paper.stats());
+  await assert.rejects(model.app.start(), /cannot start/);
+  assert.throws(() => model.app.startExecutionLoops(), /cannot start/);
+  assert.throws(() => model.db.kvSet('paper.initialEquity', 1), /readonly/);
+  assert.deepEqual(source.db.all('SELECT k,v FROM kv ORDER BY k'), before);
+});
+
+test('dashboard GET routes use the read-only projection without recovery, writes, or analytics RPC to execution', async () => {
+  const endpoints = [
+    'health',
+    'config',
+    'stats',
+    'positions',
+    'positions/health',
+    'risk',
+    'ops',
+    'execution-quality',
+    'journal',
+    'trades/page',
+    'paper/fleet',
+    'scanners',
+    'scanners/readiness',
+    'incubator',
+    'gates',
+    'learning',
+    'analytics',
+    'reports/daily',
+    'context',
+    'ml',
+    'trade-monitor',
+    'execution-plans',
+    'policy-health',
+    'funding-guard',
+    'scanner-pipeline',
+    'entry-depth',
+    'entry-state/status',
+    'tape-audit',
+    'ops/backups',
+    'metrics?format=json',
+  ];
+  // Public market discovery is replaced only in this test. Production uses Delta India REST
+  // in the reporting process, never an execution RPC or an independent execution feed.
+  model.app.markets = async () => [];
+  const failures = [];
+  for (const endpoint of endpoints) {
+    client.lastStateAt = Date.now();
+    const r = await fetch(`${base}/api/${endpoint}`, { headers });
+    if (!r.ok) failures.push({ endpoint, status: r.status, body: (await r.text()).slice(0, 240) });
+    else await r.arrayBuffer();
+  }
+  assert.deepEqual(failures, []);
+  assert.deepEqual(source.db.all('SELECT k,v FROM kv ORDER BY k'), before);
+  assert.equal(source.db.get<any>('SELECT count(*) n FROM exchange_orders')!.n, 0);
+});

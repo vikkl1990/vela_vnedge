@@ -6,6 +6,7 @@ import { TradeNotifications } from './tradeNotifications.ts';
  */
 import { dailyReport, dailyText } from '../analytics/daily.ts';
 import fs from 'node:fs';
+import { Worker } from 'node:worker_threads';
 import { TF_SECONDS, type AppConfig } from '../config.ts';
 import type { Db } from '../db.ts';
 import { logger } from '../log.ts';
@@ -382,9 +383,44 @@ export class Monitor {
           } catch {
             /* ignore */
           }
-          await a.notify(this.dailySummary(now), now);
+          await a.notify(await this.dailySummaryAsync(now), now);
         }
       }
+    }
+  }
+
+  /** Heavy daily analytics never run on the execution event loop. */
+  async dailySummaryAsync(now = this.now()): Promise<string> {
+    const plain = this.plainSummary(now);
+    if (this.d.db.file === ':memory:') return this.dailySummary(now);
+    try {
+      const text = await new Promise<string>((resolve, reject) => {
+        const worker = new Worker(new URL('./summaryWorker.ts', import.meta.url), {
+          workerData: { file: this.d.db.file, initialEquity: this.d.paper.stats().initialEquity, now },
+          env: { PATH: process.env.PATH },
+          resourceLimits: { maxOldGenerationSizeMb: 256 },
+        });
+        const timer = setTimeout(() => {
+          void worker.terminate();
+          reject(Error('summary timeout'));
+        }, 30000);
+        worker.once('message', (m) => {
+          clearTimeout(timer);
+          if (m.text) resolve(m.text);
+          else reject(Error('summary unavailable'));
+        });
+        worker.once('error', (e) => {
+          clearTimeout(timer);
+          reject(e);
+        });
+        worker.once('exit', (code) => {
+          clearTimeout(timer);
+          reject(Error(`summary worker exited before completion (${code})`));
+        });
+      });
+      return `${plain}\n\n${text}`;
+    } catch {
+      return plain;
     }
   }
 

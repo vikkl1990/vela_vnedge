@@ -147,6 +147,20 @@ export class MlService {
     }
   }
 
+  /** Reporting reads stored fitted models; never fits, recovers or installs one. */
+  refreshReadModel(): void {
+    if (!this.db.readOnly) throw Error('read model requires a read-only journal');
+    const saved = this.db.kvGet<any>('ml.model');
+    if (saved?.version === TRAINING_VERSION) {
+      this.globalModel = saved.global;
+      this.models = new Map(Object.entries(saved.models ?? {}));
+      this.timeframeModels = new Map(Object.entries(saved.timeframeModels ?? {}));
+      this.snapshot = saved.snapshot;
+      this.modelEvidence = saved.evidence ?? null;
+    }
+    this.liveFeatures = this.db.kvGet<Array<{ at: number; f: Features }>>('ml.liveFeatures') ?? [];
+  }
+
   recoverClosedSamples(limit = 50) {
     const n = this.closeConsumer.consume((event, p) => {
       if (

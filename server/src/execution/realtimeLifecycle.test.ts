@@ -6,6 +6,7 @@ import { App } from '../app.ts';
 test('execution startup hydrates both journals before arming any live loop', () => {
   const calls: string[] = [];
   const app = {
+    db: { readOnly: false },
     executionLoopsStarted: false,
     paper: { closedPositions: () => calls.push('paper') },
     shadow: { closedPositions: () => calls.push('shadow') },
@@ -20,6 +21,7 @@ test('execution startup hydrates both journals before arming any live loop', () 
 test('journal load failure leaves execution unarmed and propagates startup failure', () => {
   let armed = 0;
   const app = {
+    db: { readOnly: false },
     executionLoopsStarted: false,
     paper: { closedPositions: () => [] },
     shadow: {

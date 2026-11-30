@@ -135,7 +135,7 @@ export class ScannerEngine extends EventEmitter {
   /** Recovery must requalify copied entries against the current shared evidence, not the receipt's old approval. */
   copyRecoveryRefusal?: (cell: { scannerId: string; symbol: string; tf: string }) => string | null;
   private registry: ScannerRegistry;
-  readonly health: ScriptHealth;
+  health: ScriptHealth;
   private cfgRef: () => AppConfig;
   private candles: CandleStore;
   private pool: PinePool;
@@ -149,6 +149,7 @@ export class ScannerEngine extends EventEmitter {
   /** Decision 125: the last bar each live pair acted on, so a deferred or skipped bar's exits are still read. */
   private marks: BarWatermark;
   private rest: DeltaRest;
+  private reportBacktestAt: number | null = null;
   private lastRun = new Map<string, RunInfo>();
   private overlays = new Map<string, Overlay>();
   private markets = new Map<string, MarketInfo>();
@@ -348,6 +349,36 @@ export class ScannerEngine extends EventEmitter {
     const m = marketSpec(p);
     this.markets.set(symbol, m);
     return m;
+  }
+
+  /** Passive API projection. No scanner scheduling or summary migration. */
+  refreshReadModel(): void {
+    if (!this.db.readOnly) throw Error('read model requires a read-only journal');
+    this.lastRun.clear();
+    for (const r of this.db.all<any>('SELECT * FROM scanner_runs'))
+      this.lastRun.set(`${r.scanner_id}:${r.symbol}:${r.tf}`, {
+        at: r.at,
+        ms: r.ms,
+        symbol: r.symbol,
+        tf: r.tf,
+        error: r.error,
+        barTime: r.bar_time,
+      });
+    const newest = this.db.get<{ at: number }>('SELECT max(at) at FROM backtests')?.at ?? 0;
+    if (newest !== this.reportBacktestAt) {
+      this.backtests.clear();
+      for (const r of this.db.all<any>('SELECT * FROM backtests')) {
+        try {
+          const result = JSON.parse(r.result);
+          if (result.version === SIMULATION_VERSION)
+            this.backtests.set(`${r.scanner_id}:${r.symbol}:${r.tf}`, result);
+        } catch {
+          /* same historical exclusion as startup */
+        }
+      }
+      this.reportBacktestAt = newest;
+    }
+    this.health = new ScriptHealth(this.db);
   }
 
   getLastRun(id: string): RunInfo | null {

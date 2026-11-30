@@ -434,6 +434,20 @@ export class ShadowRunner {
     };
   }
 
+  /** Read model only. Active membership comes from execution; no admission is performed here. */
+  refreshReadModel(activeIds: number[]): void {
+    if (!this.deps.store.decisionDb.readOnly) throw Error('read model requires a read-only journal');
+    const active = new Set(activeIds);
+    this.pairs = this.deps.store.list().filter((p) => active.has(p.id));
+    this.funnel = new Map(Object.entries(this.deps.store.shadowFunnel()));
+    this.marks = new BarWatermark({
+      load: () => this.deps.store.liveMarks(),
+      save: () => {
+        throw Error('read-only watermark');
+      },
+    });
+  }
+
   get active(): PairRow[] {
     return this.pairs;
   }

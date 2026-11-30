@@ -62,6 +62,16 @@ export class MarkStore extends EventEmitter {
   private quotes = new Map<string, QuoteState>();
   private fundingBySymbol = new Map<string, FundingState>();
 
+  /** Reporting copy retains both source and receipt clocks, including stale observations. */
+  readSnapshot() {
+    return { marks: [...this.marks], quotes: [...this.quotes], funding: [...this.fundingBySymbol] };
+  }
+  installReadSnapshot(snapshot: ReturnType<MarkStore['readSnapshot']>) {
+    this.marks = new Map(snapshot.marks);
+    this.quotes = new Map(snapshot.quotes);
+    this.fundingBySymbol = new Map(snapshot.funding);
+  }
+
   /** Record a top-of-book snapshot. Crossed, zero or out-of-order quotes are ignored. */
   setQuotes(
     symbol: string,

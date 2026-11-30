@@ -1019,11 +1019,14 @@ export class PaperEngine extends EventEmitter {
     }
     this.peak = peak;
     this.maxDd = dd;
-    this.db.kvSet('paper.peakEquity', peak);
-    this.db.kvSet('paper.maxDrawdownPct', dd);
+    if (!this.db.readOnly) {
+      this.db.kvSet('paper.peakEquity', peak);
+      this.db.kvSet('paper.maxDrawdownPct', dd);
+    }
   }
 
   private observeEquity(eq: number) {
+    if (this.db.readOnly) return;
     if (!Number.isFinite(eq)) return;
     if (eq > this.peak) {
       this.peak = eq;
@@ -3904,7 +3907,7 @@ export class PaperEngine extends EventEmitter {
     }
     if (n) {
       this.recordEquity(true);
-      this.emit('stats', this.stats());
+      this.publishStats();
       this.emit('accounting', { at: this.now(), reason: 'funding', symbol, settledAt: at });
     }
     return n;
@@ -4507,7 +4510,7 @@ export class PaperEngine extends EventEmitter {
     }
     if (pos.status === 'closed') {
       this.refreshClosedPosition(pos.id);
-      this.emit('stats', this.stats());
+      this.publishStats();
     } else this.emit('position', { type: 'updated', position: pos });
     this.recordEquity(true);
     this.logInfo(
@@ -4602,11 +4605,64 @@ export class PaperEngine extends EventEmitter {
     this.db.kvSet('paper.peakEquity', this.peak);
     this.db.kvSet('paper.maxDrawdownPct', 0);
     this.recordEquity(true);
-    this.emit('stats', this.stats());
+    this.publishStats();
     log.warn('paper account reset');
   }
 
   // ---- stats ----
+
+  private publishStats() {
+    if (this.listenerCount('stats')) this.emit('stats', this.stats());
+  }
+
+  /** Operational totals without rebuilding dashboard groupings on the price loop. */
+  operationalStats(): any {
+    const closed = this.closedPositions(),
+      initial = this.initialEquity;
+    const g = computeStats(closed, initial);
+    const open = [...this.open.values()];
+    const closedPnl = closed.reduce((n, p) => n + p.realizedPnl - p.fees, 0);
+    return {
+      ...g,
+      profitFactor: fin(g.profitFactor),
+      equity: this.equity(),
+      initialEquity: initial,
+      closedPnl,
+      closedFees: g.fees,
+      openPnl: open.reduce(
+        (n, p) => n + p.realizedPnl - p.fees + unrealized(p, this.marks.get(p.symbol) ?? p.entryPrice),
+        0,
+      ),
+      openFees: open.reduce((n, p) => n + p.fees, 0),
+      peakEquity: this.peakEquity(),
+      drawdownPct: this.drawdownPct(),
+      maxDrawdownPct: this.maxDrawdownPct(),
+      openPositions: this.open.size,
+      pendingEntries: this.pending.size,
+    };
+  }
+
+  /** Passive projection only: no recovery, admission, fill, amendment or observer callback. */
+  refreshReadModel(): void {
+    if (!this.db.readOnly) throw Error('read model requires a read-only journal');
+    this.open.clear();
+    this.pending.clear();
+    this.closedCache = null;
+    this.loadPeak();
+    for (const row of this.db.all<any>(
+      'SELECT * FROM positions WHERE bt=? AND status IN (?,?)',
+      this.book,
+      'open',
+      'pending',
+    )) {
+      if (row.status === 'open') this.open.set(row.id, this.readPosition(row));
+      else {
+        const j = safe(row.fills, {});
+        const entry = j.limitEntry ?? j.reclaimSetup ?? j.pendingEntry;
+        if (entry) this.pending.set(row.id, { ...entry, id: row.id });
+      }
+    }
+  }
 
   stats(): any {
     const closed = this.closedPositions();
@@ -4962,7 +5018,7 @@ export class PaperEngine extends EventEmitter {
         `${this.book ? 'INCUBATOR ' : ''}CLOSE ${pos.side.toUpperCase()} ${pos.symbol} x${pos.qty} ${pos.exitReason} pnl ${(pos.realizedPnl - pos.fees).toFixed(2)} [${pos.scannerId}]`,
       );
       this.recordEquity(true);
-      this.emit('stats', this.stats());
+      this.publishStats();
     } else {
       this.emit('position', { type: 'updated', position: pos });
     }

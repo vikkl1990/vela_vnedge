@@ -1,0 +1,40 @@
+[Unit]
+Description=VN EDGE isolated dashboard and analytics
+After=network.target vnedge.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/vnedge/server
+RuntimeDirectory=vnedge-api
+RuntimeDirectoryMode=0700
+Environment=TMPDIR=/run/vnedge-api
+Environment=NODE_ENV=production
+Environment=VNEDGE_DATA_DIR=/opt/vnedge/data
+Environment=VNEDGE_LOG_FILE=0
+Environment=PORT=8787
+Environment=HOST=127.0.0.1
+Environment="PATH=@RUNTIME@/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+ExecStart=@RUNTIME@/bin/node --max-old-space-size=1024 --no-warnings=ExperimentalWarning src/isolation/apiIndex.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+KillMode=control-group
+UMask=0077
+# Dashboard CPU saturation and OOM are confined to this service. It cannot restart
+# execution. Do not put it in the execution service's cgroup or add BindsTo/PartOf.
+CPUQuota=100%
+Nice=10
+IOWeight=10
+IOSchedulingClass=idle
+MemoryHigh=1280M
+MemoryMax=1536M
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

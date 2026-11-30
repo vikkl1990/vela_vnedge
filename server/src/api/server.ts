@@ -23,6 +23,7 @@ import { URL } from 'node:url';
 import type { App } from '../app.ts';
 import { DEFAULT_CONFIG, DASHBOARD_DIST, DATA_DIR, SUPPORTED_TIMEFRAMES, TF_SECONDS } from '../config.ts';
 import { logger } from '../log.ts';
+import type { Db } from '../db.ts';
 import { AuthStore, can, type User } from '../auth/store.ts';
 import {
   authRoutes,
@@ -90,6 +91,21 @@ class HttpError extends Error {
   }
 }
 
+export interface ApiServerOptions {
+  authDb?: Db;
+  controlOnly?: boolean;
+  internal?: (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => Promise<void> | void;
+  forward?: (req: http.IncomingMessage, res: http.ServerResponse, url: URL, body: unknown) => Promise<void>;
+  beforeRead?: (url: URL) => Promise<void>;
+  logView?: (n: number, level?: string) => unknown;
+}
+export const engineReadRoutes = new Set([
+  '/api/connections/delta',
+  '/api/connections/telegram',
+  '/api/ops/alerts',
+]);
+const localAuthPath = (p: string) => /^\/api\/(auth|users|share)(?:\/|$)/.test(p);
+
 export class ApiServer {
   private routes: Route[] = [];
   private sse = new Set<http.ServerResponse>();
@@ -99,9 +115,12 @@ export class ApiServer {
   private authCtx: ReturnType<typeof createAuth>;
   private server: http.Server;
   private app: App;
+  private reportCache = new Map<string, { at: number; expiresAt: number; task: Promise<unknown> }>();
   private positionViews: ReturnType<typeof paperPositionViews>;
 
-  constructor(app: App) {
+  private options: ApiServerOptions;
+  constructor(app: App, options: ApiServerOptions = {}) {
+    this.options = options;
     this.app = app;
     this.positionViews = paperPositionViews(app);
     // nothing a request does may take the process down: a rejected dispatch answers 500 and is logged
@@ -109,14 +128,20 @@ export class ApiServer {
       void this.dispatch(req, res).catch((e: any) => {
         log.error(`${req.method} ${req.url}: ${e?.stack ?? e}`);
         try {
-          if (!res.headersSent) json(res, 500, { error: 'internal error' }, req);
+          if (!res.headersSent)
+            json(
+              res,
+              Number(e?.status) === 503 ? 503 : 500,
+              { error: Number(e?.status) === 503 ? String(e.message) : 'internal error' },
+              req,
+            );
           else res.end();
         } catch {
           /* socket gone */
         }
       });
     });
-    this.auth = new AuthStore(app.db);
+    this.auth = new AuthStore(options.authDb ?? app.db);
     this.authCtx = createAuth(this.auth);
     authRoutes(
       (m, r, h) => this.add(m, r, h),
@@ -136,7 +161,7 @@ export class ApiServer {
           this.add(method, route, (_r, _s, params, url, body) => handler(params, url, body)),
         app,
       );
-    this.wireEvents();
+    if (!options.controlOnly) this.wireEvents();
   }
 
   listen(port: number, host = '127.0.0.1'): Promise<void> {
@@ -158,9 +183,20 @@ export class ApiServer {
     this.server.close();
   }
 
+  listenSocket(file: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.server.once('error', reject);
+      this.server.listen(file, () => {
+        this.server.off('error', reject);
+        fs.chmodSync(file, 0o600);
+        resolve();
+      });
+    });
+  }
+
   /** Broadcast and session sweep start only after the socket is bound. */
   private startBackground() {
-    if (this.background.length) return;
+    if (this.options.controlOnly || this.background.length) return;
     const sweep = setInterval(() => {
       try {
         this.auth.sweep();
@@ -198,6 +234,18 @@ export class ApiServer {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
     const url = new URL(req.url ?? '/', 'http://localhost');
+    if (this.options.internal && url.pathname.startsWith('/internal/')) {
+      await this.options.internal(req, res, url);
+      return;
+    }
+    if (
+      this.options.controlOnly &&
+      (localAuthPath(url.pathname) ||
+        (!['POST', 'PUT', 'DELETE'].includes(req.method ?? '') && !engineReadRoutes.has(url.pathname)))
+    ) {
+      json(res, 404, { error: 'execution control endpoint only' }, req);
+      return;
+    }
     // The Prometheus alias goes through exactly the same session/role checks as the API.
     if (/^\/metrics\/?$/.test(url.pathname)) url.pathname = '/api/metrics';
     // Session cookies travel on this API, so the origin cannot be a wildcard. Only a local
@@ -274,6 +322,17 @@ export class ApiServer {
         return;
       }
     }
+    if (
+      this.options.forward &&
+      !localAuthPath(url.pathname) &&
+      (!['GET', 'HEAD'].includes(req.method ?? '') || engineReadRoutes.has(url.pathname))
+    ) {
+      const body = await readBody(req);
+      await this.options.forward(req, res, url, body);
+      return;
+    }
+    if (['GET', 'HEAD'].includes(req.method ?? '') && this.options.beforeRead && !localAuthPath(url.pathname))
+      await this.options.beforeRead(url);
     for (const r of this.routes) {
       if (r.method !== req.method) continue;
       const m = url.pathname.match(r.pattern);
@@ -288,7 +347,39 @@ export class ApiServer {
       });
       try {
         const body = await readBody(req);
-        const out = await r.handler(req, res, params, url, body);
+        const cacheable =
+          this.options.beforeRead &&
+          req.method === 'GET' &&
+          [
+            '/api/gates',
+            '/api/learning',
+            '/api/incubator',
+            '/api/scanners',
+            '/api/scanners/readiness',
+          ].includes(url.pathname);
+        let out: unknown;
+        if (cacheable) {
+          const key = url.pathname + url.search,
+            now = Date.now();
+          let cached = this.reportCache.get(key);
+          if (!cached || now > cached.expiresAt) {
+            const task = Promise.resolve().then(() => r.handler(req, res, params, url, body));
+            cached = { at: now, expiresAt: Infinity, task };
+            this.reportCache.set(key, cached);
+            const entry = cached;
+            void task.then(
+              () => {
+                entry.expiresAt = Date.now() + 2000;
+              },
+              () => {
+                if (this.reportCache.get(key) === entry) this.reportCache.delete(key);
+              },
+            );
+            while (this.reportCache.size > 16) this.reportCache.delete(this.reportCache.keys().next().value!);
+          }
+          res.setHeader('X-VNEdge-Report-At', String(cached.at));
+          out = await cached.task;
+        } else out = await r.handler(req, res, params, url, body);
         if (!res.headersSent) json(res, 200, out ?? { ok: true }, req);
       } catch (e: any) {
         // Any error may carry a `status`; without this an intended 401 or 400 is reported as a crash.
@@ -362,6 +453,10 @@ export class ApiServer {
   // ---- SSE ----
 
   private handleSse(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (this.sse.size >= 50) {
+      json(res, 503, { error: 'event stream capacity reached' }, req);
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -388,6 +483,11 @@ export class ApiServer {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const r of this.sse) {
       try {
+        if (r.writableLength > 1024 * 1024) {
+          r.destroy();
+          this.sse.delete(r);
+          continue;
+        }
         r.write(payload);
       } catch {
         this.sse.delete(r);
@@ -1211,7 +1311,7 @@ export class ApiServer {
       a.fillQuality(Number(url.searchParams.get('limit') ?? 500)),
     );
     this.add('GET', '/api/logs', (_r, _s, _p, url) =>
-      logger.tail(
+      (this.options.logView ?? logger.tail.bind(logger))(
         Number(url.searchParams.get('limit') ?? 200),
         (url.searchParams.get('level') as any) ?? undefined,
       ),

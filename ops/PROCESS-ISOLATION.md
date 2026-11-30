@@ -1,0 +1,32 @@
+# Isolated API operations
+
+Render `ops/systemd/vnedge-api.service.in` with the pinned runtime path. Install it
+alongside the existing execution unit, and install `vnedge.api-isolation.conf`
+as a `vnedge.service.d` drop-in. The drop-in changes process topology only;
+`data/config.json` must not be edited. Keep the API in a separate systemd cgroup.
+It must not have `PartOf`, `BindsTo`, or a restart hook targeting execution.
+
+The first execution start copies existing authentication identities and sessions
+to `data/auth.db`, checkpoints/fsyncs it and publishes `auth-migration.json`
+atomically. Start/restart execution first, then the API. Nginx stays on localhost
+8787. The private engine socket is `data/engine-control.sock` (0600).
+
+`/api/health` exposes mirror freshness, execution generation, and candle-window
+seed progress. Other runtime reads return 503 when the engine mirror is stale;
+a disconnected API is never a reason to stop execution. A slow consumer loses
+only its reporting mirror. Depth remains unavailable until actual new verified
+checkpoints arrive. Do not relabel buffered depth or reconstructed candles as
+fresh execution observations.
+
+Backups are a bundle: `vnedge-<stamp>.db`, `vnedge-<stamp>.auth.db`, and
+`vnedge-<stamp>.auth-migration.json`. Restore all three with both services stopped.
+A missing migrated auth file requires recovery, never deleting the marker to
+reopen first-admin setup. Preserve the newest financial journal on code rollback.
+To roll back to pre-isolation code, stop both services, transactionally copy the
+current users/sessions/share_links from auth.db back into the existing financial
+journal, remove only the isolation drop-in, and disable vnedge-api before starting
+the old combined service. Do not restore an old journal over subsequent trades.
+
+Test the exact staged build first, including `server/test/process-isolation.test.ts`.
+During production verification use bounded dashboard traffic and the ordinary
+scan burst. Never suspend or kill the execution service as a load-test technique.

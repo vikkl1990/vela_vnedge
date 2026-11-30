@@ -32,6 +32,7 @@ export interface OpsDeps {
   };
   paper: {
     stats(): any;
+    operationalStats?(): any;
     trades(opts: { limit: number }): any[];
     openPositions(): any[];
     priceSource: { quote: number; slippage: number; rejectedNoQuote: number };
@@ -67,6 +68,17 @@ export class OpsService {
   private d: OpsDeps;
 
   constructor(d: OpsDeps) {
+    const paper = d.paper;
+    d = {
+      ...d,
+      paper: {
+        stats: () => paper.operationalStats?.() ?? paper.stats(),
+        trades: paper.trades.bind(paper),
+        openPositions: paper.openPositions.bind(paper),
+        priceSource: paper.priceSource,
+        on: paper.on.bind(paper),
+      },
+    };
     this.d = d;
     const cfg = d.cfg();
     this.workers = d.workers;
