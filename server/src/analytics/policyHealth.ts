@@ -221,7 +221,7 @@ export function policyHealth(db: Db, paper: PaperEngine, shadow: PaperEngine, no
     haltEvents:
       db.get<{ n: number }>('SELECT COUNT(*) n FROM risk_halts WHERE at>=?', now - 30 * 86400000)?.n ?? 0,
     qualification:
-      'Current source, scanner interpretation, execution, fees and risk caps. Readiness can retain expanded account or market count limits, unrelated-cell maker settings, and recorded entries whose quantity and stop risk replay identically after removal of drawdown sizing. Promotion and leverage qualification are unchanged.',
+      'Current source, scanner interpretation, execution, fees and risk caps. Readiness can retain removed burst admission throttles, expanded account or market count limits, unrelated-cell maker settings, and recorded entries whose quantity and stop risk replay identically after removal of drawdown sizing. Promotion and leverage qualification are unchanged.',
     limitations: [
       'Execution replay covers recorded inputs. Historical depth and order queues are not reconstructed.',
       'Compatible trades retain their actual returns and observed frequency. They do not establish performance at higher concurrency.',
