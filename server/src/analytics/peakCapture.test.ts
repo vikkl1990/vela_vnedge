@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Db } from '../db.ts';
-import { peakCapture, peakCaptures } from './peakCapture.ts';
+import { peakCapture, peakCaptures, fixedPathExposure } from './peakCapture.ts';
 import { dailyReport } from './daily.ts';
 import { Journal, journalFilter } from './journal.ts';
 
@@ -124,4 +124,13 @@ test('batched capture preserves per-trade coverage and caps SQLite parameter bat
   assert.equal(captures.get(405)?.kept, 0.625);
   assert.equal(captures.has(999), false);
   db.db.close();
+});
+
+test('legacy malformed fill metadata and partial exits omit price projections instead of breaking paths', () => {
+  for (const value of [null, 'null', 'bad-json', '{}', '[null]', '{"fills":{}}'])
+    assert.equal(fixedPathExposure(value, null), false);
+  const events = [{ reason: 'entry' }, { reason: 'funding' }, { reason: 'trail' }];
+  assert.equal(fixedPathExposure(JSON.stringify({ fills: events }), null), true);
+  assert.equal(fixedPathExposure(JSON.stringify({ fills: events }), 123), false);
+  assert.equal(fixedPathExposure(JSON.stringify({ fills: [...events, { reason: 'tp1' }] }), null), false);
 });

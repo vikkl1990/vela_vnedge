@@ -100,3 +100,21 @@ function captureOf(p: PeakRow | undefined): PeakCapture {
     kept: peakR > 0 ? netR / peakR : null,
   };
 }
+
+/** A full-position price line is only comparable before any partial exit or add-on. */
+export function fixedPathExposure(fills: string | null, adoptedAt: number | null): boolean {
+  if (adoptedAt != null) return false;
+  try {
+    const meta = JSON.parse(fills ?? 'null');
+    const events = Array.isArray(meta) ? meta : meta?.fills;
+    return (
+      !meta?.basket &&
+      Array.isArray(events) &&
+      events.every((f) => f && typeof f.reason === 'string') &&
+      events.filter((f) => f.reason === 'entry').length === 1 &&
+      events.filter((f) => !['entry', 'funding'].includes(f.reason)).length <= 1
+    );
+  } catch {
+    return false;
+  }
+}

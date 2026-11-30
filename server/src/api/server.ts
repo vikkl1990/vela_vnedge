@@ -1,4 +1,4 @@
-import { peakCapture } from '../analytics/peakCapture.ts';
+import { peakCapture, fixedPathExposure } from '../analytics/peakCapture.ts';
 import { chartSource, chartCohorts } from './chartSubjects.ts';
 import { fillComparison } from './fillComparison.ts';
 import { signalFees } from './signalFees.ts';
@@ -848,13 +848,7 @@ export class ApiServer {
       const row = a.db.get<any>('SELECT * FROM positions WHERE id=?', id);
       if (!row) throw new HttpError(404, 'no such position');
       // A full-size price level cannot represent the P&L path after partial exits or add-ons.
-      const metadata = JSON.parse(row.fills || '{}');
-      const fills = Array.isArray(metadata) ? metadata : (metadata.fills ?? []);
-      const fixedExposure =
-        !metadata.basket &&
-        row.policy_adopted_at == null &&
-        fills.filter((f: { reason: string }) => f.reason === 'entry').length === 1 &&
-        fills.filter((f: { reason: string }) => !['entry', 'funding'].includes(f.reason)).length <= 1;
+      const fixedExposure = fixedPathExposure(row.fills, row.policy_adopted_at);
       // the levels the path is read against: break even, the stop it opened with, and the targets
       const levels = {
         id,
