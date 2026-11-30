@@ -4642,6 +4642,19 @@ export class PaperEngine extends EventEmitter {
     };
   }
 
+  /** Exact committed row for coalesced reporting events; never recovers or adopts policy. */
+  readModelPosition(id: number): Position | undefined {
+    if (!this.db.readOnly) throw Error('read model requires a read-only journal');
+    const row = this.db.get<any>(
+      'SELECT * FROM positions WHERE id=? AND bt=? AND status IN (?,?)',
+      id,
+      this.book,
+      'open',
+      'closed',
+    );
+    return row ? this.readPosition(row) : undefined;
+  }
+
   /** Passive projection only: no recovery, admission, fill, amendment or observer callback. */
   refreshReadModel(): void {
     if (!this.db.readOnly) throw Error('read model requires a read-only journal');

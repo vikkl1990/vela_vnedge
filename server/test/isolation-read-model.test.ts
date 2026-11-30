@@ -230,3 +230,16 @@ test('readiness reads execution alert configuration without loading its credenti
     client.state.ops.alerts.configured = previous;
   }
 });
+
+test('position event snapshots read committed stop changes without a policy rewrite or history reload', () => {
+  const p = source.paper.openPositions()[0];
+  assert.ok(p);
+  const previous = p.sl,
+    policy = p.policy?.id;
+  source.db.run('UPDATE positions SET sl=? WHERE id=?', 99, p.id);
+  const view = model.app.paper.readModelPosition(p.id)!;
+  assert.equal(view.sl, 99);
+  assert.equal(view.policy?.id, policy);
+  assert.equal(model.db.readOnly, true);
+  source.db.run('UPDATE positions SET sl=? WHERE id=?', previous, p.id);
+});

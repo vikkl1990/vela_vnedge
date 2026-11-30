@@ -22,6 +22,7 @@ const cfg = structuredClone(bootstrap.config);
 cfg.execution = { ...cfg.execution, mode: 'paper', allowProduction: false };
 fs.writeFileSync(path.join(temporary, 'config.json'), JSON.stringify(cfg), { mode: 0o600 });
 const { createReadModel } = await import('./readModel.ts');
+const { paperPositionViews } = await import('../api/paperPositions.ts');
 const { ApiServer } = await import('../api/server.ts');
 const { Db } = await import('../db.ts');
 const model = await createReadModel(dataDir, client, bootstrap);
@@ -51,11 +52,42 @@ const api = new ApiServer(model.app, {
     await model.refresh(url.pathname !== '/api/health');
   },
 });
+const positionViews = paperPositionViews(model.app);
+const changedPositions = new Map<number, string>();
+const positionTimer = setInterval(() => {
+  if (!client.fresh) return;
+  for (const [id, type] of changedPositions) {
+    changedPositions.delete(id);
+    try {
+      const p = model.app.paper.readModelPosition(id);
+      if (p)
+        api.broadcast('position', {
+          type: p.status === 'closed' ? 'closed' : type,
+          position: positionViews.one(p),
+        });
+      else api.broadcast('accounting', { at: Date.now() });
+    } catch {
+      api.broadcast('accounting', { at: Date.now() });
+    }
+  }
+}, 500);
+positionTimer.unref();
 model.setEventHandler((d) => {
-  if (d.event === 'log' || d.event === 'signal' || d.event === 'trade' || d.event === 'accounting')
+  if (d.event === 'position' && d.book === 0) {
+    if (d.type !== 'updated') model.app.paper.refreshReadModel();
+    changedPositions.set(d.id, d.type);
+    if (changedPositions.size > 512) {
+      changedPositions.clear();
+      api.broadcast('accounting', { at: Date.now() });
+    }
+  } else if (d.event === 'pending' && d.book === 0) {
+    model.app.paper.refreshReadModel();
+    api.broadcast('pending', { type: d.type, id: d.id });
+  } else if (d.event === 'trade' && d.book === 0) {
+    model.app.paper.refreshReadModel();
+    api.broadcast('trade', d.data);
+  } else if (d.event === 'log' || d.event === 'signal' || d.event === 'accounting')
     api.broadcast(d.event, d.data);
-  else if (d.event === 'pending') api.broadcast('pending', { type: d.type, id: d.id });
-  else if (d.event === 'position' && d.type !== 'updated') api.broadcast('accounting', { at: Date.now() });
 });
 client.start();
 await api.listen(Number(process.env.PORT ?? 8787), process.env.HOST ?? '127.0.0.1');
@@ -63,6 +95,7 @@ let stopping = false;
 const stop = (fatal = false) => {
   if (stopping) return;
   stopping = true;
+  clearInterval(positionTimer);
   api.close();
   model.close();
   authDb.db.close();
