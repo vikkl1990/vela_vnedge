@@ -720,13 +720,11 @@ export class CandleStore extends EventEmitter {
     const receivedAt = c.receivedAt ?? Date.now();
     const updates = this.sourceUpdates.get(s) ?? new Map<number, number>();
     const order = c.updatedUs ?? c.updatedMs * 1000;
-    const barMs = TF_SECONDS[s.tf] * 1000;
     const reason =
       !Number.isFinite(receivedAt) ||
       receivedAt <= 0 ||
-      !Number.isFinite(c.candleStartMs) ||
-      c.candleStartMs <= 0 ||
-      c.candleStartMs % barMs !== 0
+      !Number.isSafeInteger(c.candleStartMs) ||
+      c.candleStartMs <= 0
         ? 'invalid candle start'
         : !Number.isFinite(c.updatedMs) ||
             c.updatedMs < c.candleStartMs ||

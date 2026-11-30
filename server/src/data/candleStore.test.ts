@@ -303,7 +303,7 @@ test('unknown, future and malformed candle clocks cannot advance series or recov
     { updatedMs: 0 },
     { updatedMs: NaN },
     { updatedMs: f.now + 2001 },
-    { candleStartMs: f.open + 1 },
+    { candleStartMs: f.open + 0.5 },
     { close: Infinity },
     { volume: -1 },
     { high: 98 },
@@ -312,4 +312,25 @@ test('unknown, future and malformed candle clocks cannot advance series or recov
     assert.deepEqual(f.series.bars, before);
   }
   assert.equal((f.cs as any).wsRevision, 0);
+});
+
+test('source candle anchors are preserved rather than imposing a new UTC timeframe grid', (t) => {
+  const f = recoveryFixture(t);
+  (f.cs as any).series.delete('BTCUSD:1m');
+  f.series.tf = '1h';
+  f.series.bars = [];
+  (f.cs as any).series.set('BTCUSD:1h', f.series);
+  const start = f.open - 15 * 60000;
+  f.feed.emit('candle', {
+    symbol: 'BTCUSD',
+    resolution: '1h',
+    candleStartMs: start,
+    open: 100,
+    high: 101,
+    low: 99,
+    close: 100,
+    volume: 2,
+    updatedMs: f.now,
+  });
+  assert.equal(f.cs.get('BTCUSD', '1h').at(-1)?.time, start);
 });
