@@ -434,6 +434,7 @@ export const api = {
         scopeCompatible?: number
         sizingCompatible?: number
         executionCompatible?: number
+        burstCompatible?: number
         totalClosed?: number
         outsideWindow?: number
         exclusions?: Array<{ reason: string; label: string; trades: number }>

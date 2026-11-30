@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { DEFAULT_CONFIG } from '../config.ts';
 import { resolveTradePolicy, tradePolicyIdFor, type TradePolicy } from '../paper/tradePolicy.ts';
 import { strategyIdFor } from '../paper/strategyIdentity.ts';
-import { capacityExpansionCompatible, additionalReadinessCompatibility } from './readinessCompatibility.ts';
+import {
+  capacityExpansionCompatible,
+  additionalReadinessCompatibility,
+  removedBurstReadinessBaseline,
+} from './readinessCompatibility.ts';
 
 function policies() {
   const cfg = structuredClone(DEFAULT_CONFIG),
@@ -214,4 +218,35 @@ test('missing, adopted, invalid and tampered policy snapshots fail closed', () =
   const missing = structuredClone(old);
   delete (missing.paper as Partial<TradePolicy['paper']>).maxOpenPositions;
   assert.equal(capacityExpansionCompatible(reidentify(missing), current), false);
+});
+
+test('burst removal comparison preserves identities and refuses tightening, partial reduction and invalid snapshots', () => {
+  const cfg = structuredClone(DEFAULT_CONFIG),
+    cell = { scannerId: 's', symbol: 'BTCUSD', tf: '1h' };
+  cfg.risk.burstWindowSec = 120;
+  const previous = resolveTradePolicy(cfg, cell, 'source');
+  cfg.risk.burstWindowSec = 0;
+  const current = resolveTradePolicy(cfg, cell, 'source');
+  const before = JSON.stringify([previous, current]);
+  assert.equal(removedBurstReadinessBaseline(previous, current)?.id, previous.id);
+  assert.equal(JSON.stringify([previous, current]), before);
+  assert.equal(removedBurstReadinessBaseline(current, previous), null);
+  for (const seconds of [-1, 60, 120, NaN, Infinity]) {
+    const p = structuredClone(current);
+    p.risk.burstWindowSec = seconds;
+    assert.equal(removedBurstReadinessBaseline(previous, reidentify(p)), null);
+  }
+  assert.equal(removedBurstReadinessBaseline({ ...previous, id: 'corrupt' }, current), null);
+  assert.equal(removedBurstReadinessBaseline(previous, { ...current, adoptedAt: 1 }), null);
+  for (const [name, change] of Object.entries(changes)) {
+    const p = structuredClone(current);
+    change(p);
+    reidentify(p);
+    const baseline = removedBurstReadinessBaseline(previous, p);
+    if (baseline) {
+      assert.notEqual(baseline.id, previous.id, name);
+      assert.equal(capacityExpansionCompatible(previous, baseline), false, name);
+      assert.equal(additionalReadinessCompatibility(previous, baseline), null, name);
+    }
+  }
 });

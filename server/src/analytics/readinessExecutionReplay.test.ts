@@ -346,3 +346,26 @@ test('offline receipt import is atomic and idempotent and never overwrites trade
     /subject changed/,
   );
 });
+
+for (const kind of ['loss', 'winner', 'changed'] as const)
+  test(`burst removal retains required execution receipt checks for ${kind}`, (t) => {
+    const x = fixture(t, kind);
+    // Fixture defaults retain the configured throttle; the receipt was certified
+    // for the original target before the operator removed that throttle.
+    assert.ok(x.previous.risk.burstWindowSec > 0);
+    const result = x.run();
+    const current = structuredClone(x.current);
+    current.risk.burstWindowSec = 0;
+    current.strategyId = strategyIdFor(current);
+    current.id = tradePolicyIdFor(current);
+    const engine = { policyForCell: () => current } as any;
+    assert.equal(currentPolicyEvidence(x.db, engine).ids.size, 0, 'missing replay fails closed');
+    recordExecutionReplay(x.db, result);
+    const evidence = currentPolicyEvidence(x.db, engine);
+    assert.equal(evidence.burstCompatibleIds.has(x.p.id), kind !== 'changed');
+    if (kind !== 'changed') {
+      assert.equal(evidence.burstProofs.get(x.p.id), 'identical execution replay');
+      x.db.run('UPDATE positions SET fees=fees+1 WHERE id=?', x.p.id);
+      assert.equal(currentPolicyEvidence(x.db, engine).ids.size, 0, 'ledger corrections invalidate receipt');
+    }
+  });

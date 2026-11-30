@@ -5,6 +5,7 @@ import {
   capacityExpansionCompatible,
   additionalReadinessCompatibility,
   validReadinessPolicy,
+  removedBurstReadinessBaseline,
 } from './readinessCompatibility.ts';
 import { proveSameReadinessSize } from './readinessSizing.ts';
 import { executionReplayEvidence } from './readinessExecutionReplay.ts';
@@ -21,6 +22,8 @@ export function currentPolicyEvidence(db: Db, paper: PaperEngine, book = 0, sinc
   const scopeCompatibleIds = new Set<number>(),
     sizingCompatibleIds = new Set<number>(),
     executionCompatibleIds = new Set<number>(),
+    burstCompatibleIds = new Set<number>(),
+    burstProofs = new Map<number, string>(),
     excludedReasons = new Map<number, string>();
   for (const r of db.all<{
     id: number;
@@ -45,7 +48,6 @@ export function currentPolicyEvidence(db: Db, paper: PaperEngine, book = 0, sinc
       ids.add(r.id);
       exactIds.add(r.id);
     } else if (book === 0) {
-      const matchKey = `${r.policyId}|${policy.id}`;
       let previous = saved.get(r.policyId);
       if (previous === undefined) {
         previous = null;
@@ -67,11 +69,25 @@ export function currentPolicyEvidence(db: Db, paper: PaperEngine, book = 0, sinc
         excludedReasons.set(r.id, 'invalid-policy');
         continue;
       }
-      if (previous.sim !== policy.sim) {
-        const replay = executionReplayEvidence(db, r.id, previous, policy);
+      // Only the removed burst field is normalised in this temporary comparison.
+      // Every remaining policy/provenance/replay check below is still mandatory.
+      const baseline = removedBurstReadinessBaseline(previous, policy) ?? policy;
+      const burstRemoved = baseline !== policy;
+      const accept = (basis: string, bucket: Set<number>) => {
+        ids.add(r.id);
+        if (burstRemoved) {
+          burstCompatibleIds.add(r.id);
+          burstProofs.set(r.id, basis);
+        } else bucket.add(r.id);
+      };
+      if (burstRemoved && previous.id === baseline.id) {
+        accept('exact execution terms', burstCompatibleIds);
+        continue;
+      }
+      if (previous.sim !== baseline.sim) {
+        const replay = executionReplayEvidence(db, r.id, previous, baseline);
         if (replay === 'identical') {
-          ids.add(r.id);
-          executionCompatibleIds.add(r.id);
+          accept('identical execution replay', executionCompatibleIds);
         } else
           excludedReasons.set(
             r.id,
@@ -83,24 +99,22 @@ export function currentPolicyEvidence(db: Db, paper: PaperEngine, book = 0, sinc
           );
         continue;
       }
+      const matchKey = `${r.policyId}|${baseline.id}`;
       let match = compatible.get(matchKey);
       if (match === undefined) {
-        match = capacityExpansionCompatible(previous, policy)
+        match = capacityExpansionCompatible(previous, baseline)
           ? 'capacity'
-          : additionalReadinessCompatibility(previous, policy);
+          : additionalReadinessCompatibility(previous, baseline);
         compatible.set(matchKey, match);
       }
       if (match === 'capacity') {
-        ids.add(r.id);
-        capacityCompatibleIds.add(r.id);
+        accept('capacity expansion', capacityCompatibleIds);
       } else if (match === 'scope') {
-        ids.add(r.id);
-        scopeCompatibleIds.add(r.id);
+        accept('unrelated-cell settings', scopeCompatibleIds);
       } else if (match === 'sizing-proof') {
-        const proof = proveSameReadinessSize(db, r.id, previous, policy);
+        const proof = proveSameReadinessSize(db, r.id, previous, baseline);
         if (proof.ok) {
-          ids.add(r.id);
-          sizingCompatibleIds.add(r.id);
+          accept('same-size proof', sizingCompatibleIds);
         } else excludedReasons.set(r.id, proof.reason);
       } else excludedReasons.set(r.id, 'policy-changed');
     }
@@ -112,6 +126,8 @@ export function currentPolicyEvidence(db: Db, paper: PaperEngine, book = 0, sinc
     scopeCompatibleIds,
     sizingCompatibleIds,
     executionCompatibleIds,
+    burstCompatibleIds,
+    burstProofs,
     excludedReasons,
   };
 }
@@ -141,6 +157,7 @@ export function policyHealth(db: Db, paper: PaperEngine, shadow: PaperEngine, no
       scopeCompatibleIds,
       sizingCompatibleIds,
       executionCompatibleIds,
+      burstCompatibleIds,
       excludedReasons,
     } = currentPolicyEvidence(db, paper, engine.book, now - 30 * 86400000);
     const count = { matching: 0, changed: 0, legacy: 0, quarantined: 0 };
@@ -189,6 +206,7 @@ export function policyHealth(db: Db, paper: PaperEngine, shadow: PaperEngine, no
       scopeCompatible: scopeCompatibleIds.size,
       sizingCompatible: sizingCompatibleIds.size,
       executionCompatible: executionCompatibleIds.size,
+      burstCompatible: burstCompatibleIds.size,
       open: engine.openPositions().length,
       boundOpen: positions.filter((p) => !!p.policy).length,
       adoptedOpen: positions.filter((p) => !!p.policy?.adoptedAt).length,

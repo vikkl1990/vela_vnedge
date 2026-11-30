@@ -1931,12 +1931,13 @@ export class App {
     const executionCompatible = liveTrades.filter((t) =>
       policyEvidence.executionCompatibleIds.has(t.id),
     ).length;
-    if (capacityCompatible || scopeCompatible || sizingCompatible || executionCompatible)
+    const burstCompatible = liveTrades.filter((t) => policyEvidence.burstCompatibleIds.has(t.id)).length;
+    if (capacityCompatible || scopeCompatible || sizingCompatible || executionCompatible || burstCompatible)
       golive.advisories.push({
         key: 'capacity-evidence',
         label: 'Readiness evidence in the last 30 days',
-        value: `${liveTrades.length - capacityCompatible - scopeCompatible - sizingCompatible - executionCompatible} exact + ${capacityCompatible} capacity-compatible${scopeCompatible ? ` + ${scopeCompatible} unrelated-cell settings` : ''}${sizingCompatible ? ` + ${sizingCompatible} same-size replay` : ''}${executionCompatible ? ` + ${executionCompatible} identical execution replay` : ''} trades`,
-        note: 'Compatible history is verified against saved policies. Same-size replays must reproduce the recorded contracts, entry price and stop risk using saved orders, quotes and depth; profits are never scaled up. All other settings and evidence exclusions must match. This history does not establish performance at higher concurrency; promotion and leverage rules are unchanged.',
+        value: `${liveTrades.length - capacityCompatible - scopeCompatible - sizingCompatible - executionCompatible - burstCompatible} exact + ${capacityCompatible} capacity-compatible${scopeCompatible ? ` + ${scopeCompatible} unrelated-cell settings` : ''}${sizingCompatible ? ` + ${sizingCompatible} same-size replay` : ''}${executionCompatible ? ` + ${executionCompatible} identical execution replay` : ''}${burstCompatible ? ` + ${burstCompatible} burst-removal compatible` : ''} trades`,
+        note: 'Compatible history is verified against saved policies. Same-size replays must reproduce the recorded contracts, entry price and stop risk using saved orders, quotes and depth; profits are never scaled up. All other settings and evidence exclusions must match. Burst-removal compatibility only removes that admission throttle from the comparison and still requires every existing execution/sizing proof. It infers no extra trades or performance at higher concurrency; promotion and leverage rules are unchanged.',
       });
     return { at: Date.now(), live, current, shadow: { ...shadow, windowDays: 30 }, funnel, golive };
   }
