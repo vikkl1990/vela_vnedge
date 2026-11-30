@@ -1,5 +1,5 @@
 import type { Db } from '../db.ts';
-import { peakCapture, type PeakCapture } from './peakCapture.ts';
+import { peakCapture, peakCaptures, type PeakCapture } from './peakCapture.ts';
 import { fundingOf, validatePerformanceFilter, type PerformanceFilter } from './performance.ts';
 import { classClause, classOf, matchesClass } from '../markets/classes.ts';
 import { entryOrigin, entryOriginSql, type TradeSource } from './paperFleet.ts';
@@ -321,15 +321,18 @@ export class Journal {
       const wins = known.filter((r) => r.net! > 0),
         losses = known.filter((r) => r.net! < 0),
         loss = losses.reduce((n, r) => n - r.net!, 0);
+      const visible = rows.slice(f.offset, f.offset + f.limit);
+      const captures = peakCaptures(
+        this.db,
+        visible.map((r) => r.id),
+      );
       return {
         at: Date.now(),
         book: f.book,
         total: rows.length,
         offset: f.offset,
         limit: f.limit,
-        rows: rows
-          .slice(f.offset, f.offset + f.limit)
-          .map((r) => ({ ...r, peakCapture: peakCapture(this.db, r.id) })),
+        rows: visible.map((r) => ({ ...r, peakCapture: captures.get(r.id) ?? null })),
         summary: {
           archived: rows.filter((r) => r.archived).length,
           closed: closed.length,
@@ -539,8 +542,14 @@ export class Journal {
           group.push(o);
           orders.set(o.position_id, group);
         }
+      const captures = fills
+        ? null
+        : peakCaptures(
+            this.db,
+            rows.map((r) => r.id),
+          );
       for (const r of rows) {
-        const capture = fills ? null : peakCapture(this.db, r.id);
+        const capture = captures?.get(r.id);
         if (fills) {
           const recorded = orders.get(r.id) ?? [],
             matched = new Set<number>();

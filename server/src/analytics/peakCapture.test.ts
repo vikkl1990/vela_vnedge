@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Db } from '../db.ts';
-import { peakCapture } from './peakCapture.ts';
+import { peakCapture, peakCaptures } from './peakCapture.ts';
 import { dailyReport } from './daily.ts';
 import { Journal, journalFilter } from './journal.ts';
 
@@ -102,5 +102,26 @@ test('missing policies, changed entry prices and unsettled accounting cannot cla
     "INSERT INTO execution_accounting(source_order_id,scope,position_id,expected_qty,state,updated_at) VALUES(1,'paper',1,2,'pending',1000)",
   );
   assert.equal(peakCapture(db, 1).reason, 'Execution accounting incomplete');
+  db.db.close();
+});
+
+test('batched capture preserves per-trade coverage and caps SQLite parameter batches', () => {
+  const { db } = fixture();
+  db.run(`WITH RECURSIVE n(id) AS (SELECT 2 UNION ALL SELECT id+1 FROM n WHERE id<405)
+    INSERT INTO positions(id,status,scanner_id,scanner_name,symbol,tf,side,qty,qty_open,contract_value,entry_price,entry_at,exit_at,realized_pnl,fees,risk_amount,exit_reason,peak_r,bt,policy_id,fills)
+    SELECT n.id,p.status,p.scanner_id,p.scanner_name,p.symbol,p.tf,p.side,p.qty,p.qty_open,p.contract_value,p.entry_price,p.entry_at,p.exit_at,p.realized_pnl,p.fees,p.risk_amount,p.exit_reason,p.peak_r,p.bt,p.policy_id,p.fills FROM positions p CROSS JOIN n WHERE p.id=1`);
+  db.run('INSERT INTO position_path(position_id,at,price,r) SELECT id,200,100,0.8 FROM positions');
+  const read = db.all.bind(db);
+  let calls = 0;
+  db.all = <T>(sql: string, ...params: any[]): T[] => {
+    calls++;
+    assert.ok(params.length <= 400);
+    return read<T>(sql, ...params);
+  };
+  const captures = peakCaptures(db, [1, 1, -1, 999, ...Array.from({ length: 405 }, (_, i) => i + 1)]);
+  assert.equal(calls, 2);
+  assert.equal(captures.size, 405);
+  assert.equal(captures.get(405)?.kept, 0.625);
+  assert.equal(captures.has(999), false);
   db.db.close();
 });

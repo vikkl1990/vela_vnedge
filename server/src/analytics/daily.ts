@@ -6,7 +6,7 @@
  * sampled marked-net high retained at the final fill; it is not an executable intrabar maximum.
  */
 import type { Db } from '../db.ts';
-import { peakCapture } from './peakCapture.ts';
+import { peakCaptures } from './peakCapture.ts';
 import { ACCOUNT_AND_SHADOW_EVIDENCE } from './scope.ts';
 import { classOf } from '../markets/classes.ts';
 import { groupLabel } from '../../../shared/assetClass.ts';
@@ -88,7 +88,14 @@ function book(db: Db, bt: number, from: number, to: number): BookDay {
   );
   const r = (x: (typeof rows)[number]) => (x.risk > 0 ? (x.pnl - x.fees) / x.risk : 0);
   const trails = rows.filter((x) => x.exit_reason === 'trail');
-  const captures = trails.map((x) => peakCapture(db, x.id).kept).filter((x): x is number => x !== null);
+  const captures = [
+    ...peakCaptures(
+      db,
+      trails.map((x) => x.id),
+    ).values(),
+  ]
+    .map((x) => x.kept)
+    .filter((x): x is number => x !== null);
   const byTf: BookDay['byTf'] = {};
   const byGroup: BookDay['byGroup'] = {};
   const byScanner = new Map<string, number>();

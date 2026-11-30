@@ -1,4 +1,4 @@
-import { peakCapture } from './analytics/peakCapture.ts';
+import { peakCaptures } from './analytics/peakCapture.ts';
 import { SubscriptionScope } from './subscriptions.ts';
 import { CandleArchive } from './research/archive/runtime.ts';
 import type { GoLiveVerdict } from './analytics/golive.ts';
@@ -1819,11 +1819,15 @@ export class App {
   }
 
   learning() {
-    const peaks = new Map<number, number | null>();
-    const sampledPeak = (id: number) => {
-      if (!peaks.has(id)) peaks.set(id, peakCapture(this.db, id).peakR);
-      return peaks.get(id) ?? null;
-    };
+    const since = Date.now() - 30 * 86_400_000;
+    const paperTrades = this.paper.trades({ limit: 5000 });
+    const shadowTrades = this.shadow
+      .trades({ limit: 20000 })
+      .filter((t) => !t.scannerId.startsWith('plan:') && (t.exitAt ?? 0) >= since);
+    const peaks = peakCaptures(
+      this.db,
+      [...paperTrades, ...shadowTrades].map((t) => t.id),
+    );
     const toLearn = (book: number) => (t: any) => ({
       scannerId: t.scannerId,
       scannerName: t.scannerName,
@@ -1837,29 +1841,18 @@ export class App {
       rMultiple: t.rMultiple,
       exitReason: t.exitReason ?? null,
       peakR: t.peakR ?? null,
-      sampledPeakR: sampledPeak(t.id),
+      sampledPeakR: peaks.get(t.id)?.peakR ?? null,
       riskAmount: t.riskAmount,
       configFp: t.configFp ?? null,
       features: this.featuresOf(book, t),
     });
-    const since = Date.now() - 30 * 86_400_000;
-    const liveAll = this.paper.trades({ limit: 5000 }).map(toLearn(this.paper.book));
+    const liveAll = paperTrades.map(toLearn(this.paper.book));
     const live = learnBook(liveAll);
     // Exact policies plus verified readiness compatibility (decisions 272–273); recorded P&L is never rewritten.
     const policyEvidence = currentPolicyEvidence(this.db, this.paper),
       currentIds = policyEvidence.ids;
-    const current = learnBook(
-      this.paper
-        .trades({ limit: 5000 })
-        .filter((t) => currentIds.has(t.id))
-        .map(toLearn(this.paper.book)),
-    );
-    const shadow = learnBook(
-      this.shadow
-        .trades({ limit: 20000 })
-        .filter((t) => !t.scannerId.startsWith('plan:') && (t.exitAt ?? 0) >= since)
-        .map(toLearn(this.shadow.book)),
-    );
+    const current = learnBook(paperTrades.filter((t) => currentIds.has(t.id)).map(toLearn(this.paper.book)));
+    const shadow = learnBook(shadowTrades.map(toLearn(this.shadow.book)));
     this.enricher.flush();
     const counts = this.incubatorStore.counts();
     const hunt = this.db.kvGet<any>('incubator.lastHunt') ?? null;

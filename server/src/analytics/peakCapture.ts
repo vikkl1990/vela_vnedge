@@ -7,7 +7,46 @@ export type { PeakCapture } from '../../../shared/peakCapture.ts';
  * Sparse observations cannot establish the continuous, executable peak. Never use legacy peak_r:
  * its writers mix stop-distance price R and net P&L / modeled dollar risk.
  */
+interface PeakRow {
+  status: string;
+  entry_at: number;
+  exit_at: number;
+  risk_amount: number;
+  realized_pnl: number;
+  fees: number;
+  fills: string | null;
+  qty: number;
+  entry_price: number;
+  bound: number;
+  accounting_pending: number;
+  policy_id: string | null;
+  policy_adopted_at: number | null;
+  sample: string | null;
+  id: number;
+}
+/** Batch read model: avoid tens of thousands of prepare/step crossings on Learn and Daily. */
+export function peakCaptures(db: Db, ids: readonly number[]): Map<number, PeakCapture> {
+  const out = new Map<number, PeakCapture>();
+  const unique = [...new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0))];
+  for (let offset = 0; offset < unique.length; offset += 400) {
+    const batch = unique.slice(offset, offset + 400);
+    const rows = db.all<PeakRow>(
+      `SELECT id,status,entry_at,exit_at,risk_amount,realized_pnl,fees,fills,qty,entry_price,policy_id,policy_adopted_at,
+      EXISTS(SELECT 1 FROM trade_policies t WHERE t.id=p.policy_id) bound,
+      EXISTS(SELECT 1 FROM execution_accounting a WHERE a.position_id=p.id AND a.state!='complete') accounting_pending,
+      (SELECT json_object('at',at,'r',r) FROM position_path WHERE position_id=p.id AND at>=p.entry_at AND at<p.exit_at
+        AND r BETWEEN -1e100 AND 1e100 ORDER BY r DESC,at LIMIT 1) sample
+      FROM positions p WHERE id IN (${batch.map(() => '?').join(',')})`,
+      ...batch,
+    );
+    for (const row of rows) out.set(row.id, captureOf(row));
+  }
+  return out;
+}
 export function peakCapture(db: Db, id: number): PeakCapture {
+  return peakCaptures(db, [id]).get(id) ?? captureOf(undefined);
+}
+function captureOf(p: PeakRow | undefined): PeakCapture {
   const empty = (reason: string): PeakCapture => ({
     basis: PEAK_BASIS,
     coverage: 'unavailable',
@@ -18,27 +57,6 @@ export function peakCapture(db: Db, id: number): PeakCapture {
     givebackR: null,
     kept: null,
   });
-  const p = db.get<{
-    status: string;
-    entry_at: number;
-    exit_at: number;
-    risk_amount: number;
-    realized_pnl: number;
-    fees: number;
-    fills: string | null;
-    qty: number;
-    entry_price: number;
-    bound: number;
-    accounting_pending: number;
-    policy_id: string | null;
-    policy_adopted_at: number | null;
-  }>(
-    `SELECT status,entry_at,exit_at,risk_amount,realized_pnl,fees,fills,qty,entry_price,policy_id,policy_adopted_at,
-    EXISTS(SELECT 1 FROM trade_policies t WHERE t.id=p.policy_id) bound,
-    EXISTS(SELECT 1 FROM execution_accounting a WHERE a.position_id=p.id AND a.state!='complete') accounting_pending
-    FROM positions p WHERE id=?`,
-    id,
-  );
   if (!p || p.status !== 'closed') return empty('Closed trade required');
   if (
     ![p.entry_at, p.exit_at, p.risk_amount, p.realized_pnl, p.fees, p.qty].every(Number.isFinite) ||
@@ -65,13 +83,7 @@ export function peakCapture(db: Db, id: number): PeakCapture {
   } catch {
     return empty('Invalid fill history');
   }
-  // Descending R index bounds work per position instead of scanning every path on each refresh.
-  const sample = db.get<{ at: number; r: number }>(
-    'SELECT at,r FROM position_path WHERE position_id=? AND at>=? AND at<? AND r BETWEEN -1e100 AND 1e100 ORDER BY r DESC,at LIMIT 1',
-    id,
-    p.entry_at,
-    p.exit_at,
-  );
+  const sample = p.sample ? (JSON.parse(p.sample) as { at: number; r: number }) : null;
   if (!sample) return empty('No pre-close marked observations');
   const netR = (p.realized_pnl - p.fees) / p.risk_amount;
   if (!Number.isFinite(netR)) return empty('Invalid final return');

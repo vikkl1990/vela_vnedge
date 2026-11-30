@@ -84,5 +84,13 @@
     "Fewer labelled original stops is not fewer losing trades; each scanner adds one losing trade by cutting a winner.",
     "Policy cohorts are small and not interchangeable. No holdout or live eligibility rule has been relaxed.",
     "Sampled marked-net highs are not maximum executable profit; sparse marks and closing costs limit interpretation."
-  ]
+  ],
+  "readModelBenchmark": {
+    "positions": 25000,
+    "oldPerPositionMs": 3117.47,
+    "batchedMs": 548.01,
+    "coverageEqual": 15580,
+    "environment": "Private consistent Hyderabad SQLite snapshot; one CPU quota, 2 GiB memory; no live database changes",
+    "batchLimit": 400
+  }
 }
