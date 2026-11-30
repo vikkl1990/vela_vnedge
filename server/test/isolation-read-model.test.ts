@@ -196,8 +196,25 @@ test('execution runtime mirror samples no journal reports or SQL', () => {
   };
   try {
     assert.equal((bridge as any).state().ready, true);
+    assert.ok(source.ops.runtimeMetrics().process_memory_limit_bytes > 0);
   } finally {
     source.db.all = all;
     source.db.get = get;
   }
+});
+
+test('a connection gap immediately invalidates the reporting quote without changing the source', () => {
+  const at = Date.now();
+  model.app.marks.setQuotes('BTCUSD', 99, 100, at, at, 'ob_l1');
+  assert.equal(model.app.marks.executable('BTCUSD', 'buy', 10000, at), 100);
+  client.onFrame({
+    version: 1,
+    generation: 'test',
+    sequence: 2,
+    at,
+    kind: 'event',
+    data: { event: 'feed-gap' },
+  });
+  assert.equal(model.app.marks.executable('BTCUSD', 'buy', 10000, at), null);
+  assert.equal(source.db.get<any>('SELECT count(*) n FROM exchange_orders')!.n, 0);
 });

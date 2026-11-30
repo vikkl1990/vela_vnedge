@@ -111,7 +111,7 @@ function bridgeFixture() {
       },
     },
     marks: { readSnapshot: () => ({}) },
-    ops: { metrics: { mirror: () => ({}) } },
+    ops: { runtimeMetrics: () => ({}), metrics: { mirror: () => ({ runtime: {} }) } },
   };
   const bridge = new EngineBridge(app);
   (bridge as any).state = () => ({ ready: true });

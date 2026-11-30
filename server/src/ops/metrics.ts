@@ -104,7 +104,7 @@ export class MetricsRegistry {
       m.counters.map(([name, c]: [string, any]) => [name, { help: c.help, values: new Map(c.values) }]),
     );
     for (const [name, value] of Object.entries(m.runtime))
-      this.gauge(name, 'Execution process measurement', () => Number(value));
+      this.gauge(name, 'Execution process measurement', () => (value === null ? null : Number(value)));
   }
 
   /** Increment a counter (creates it on first use). */

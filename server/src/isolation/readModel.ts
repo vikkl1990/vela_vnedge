@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { logger } from '../log.ts';
 import { repoSha } from '../paper/fingerprint.ts';
 import { App } from '../app.ts';
 import { Db } from '../db.ts';
@@ -79,7 +80,7 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
   let windowTask: Promise<void> | null = null;
   let closed = false;
   let onEvent: ((data: any) => void) | undefined;
-  const logs: any[] = [];
+  const logs: any[] = bootstrap.logs ?? [];
   let changedAt = -1;
   let refreshedAt = 0;
   const state = () => {
@@ -181,7 +182,10 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
     // Existing SSE handlers may broadcast visual bar/quote changes; no engine listener remains.
     // Event hints invalidate dashboard queries only; never manufacture a trade event.
     if (f.kind === 'event') {
-      if (d.event === 'market-state') {
+      if (d.event === 'feed-gap') {
+        app.marks.invalidateQuotes();
+        depth.disconnect(f.at);
+      } else if (d.event === 'market-state') {
         app.marks.installReadSnapshot(d.data.marks);
         (app.paper as any).marks = new Map(d.data.paper);
         (app.shadow as any).marks = new Map(d.data.shadow);
@@ -298,15 +302,22 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
     app,
     db,
     refresh,
-    logs: (n: number, level?: string) =>
-      logs
+    logs: (n: number, level?: string) => {
+      const apiLogs = logger
+        .tail(1000)
+        .filter((e) => ['api', 'auth'].includes(e.scope))
+        .map((e) => ({ ...e, role: 'api' }));
+      const unique = new Map([...logs, ...apiLogs].map((e) => [`${e.time}:${e.scope}:${e.msg}`, e]));
+      return [...unique.values()]
         .filter(
           (e) =>
             !level ||
             ['debug', 'info', 'warn', 'error'].indexOf(e.level) >=
               ['debug', 'info', 'warn', 'error'].indexOf(level),
         )
-        .slice(-Math.min(1000, n)),
+        .sort((a, b) => String(a.time).localeCompare(String(b.time)))
+        .slice(-Math.max(1, Math.min(1000, n)));
+    },
     setEventHandler(fn: (data: any) => void) {
       onEvent = fn;
     },

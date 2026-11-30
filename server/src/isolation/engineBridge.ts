@@ -34,6 +34,7 @@ export class EngineBridge {
   private bootstrap = '';
   private replayAt = 0;
   private metricsAt = 0;
+  private feedGap = 0;
   private replay: unknown;
   constructor(app: App) {
     this.app = app;
@@ -53,6 +54,9 @@ export class EngineBridge {
     on(app.feed, 'mark', (m) => {
       if (!priceTimeRefusal(m.timeMs, m.receivedAt ?? Date.now()))
         this.offer('event', `mark:${m.symbol}`, { event: 'mark', data: m });
+    });
+    on(app.feed, 'status', (s) => {
+      if (!s.connected) this.offer('event', `feed-gap:${++this.feedGap}`, { event: 'feed-gap' });
     });
     on(app.feed, 'quote', (q) => this.offer('quote', q.symbol, q));
     on(app.feed, 'funding', (f) => this.offer('funding', f.symbol, f));
@@ -266,7 +270,9 @@ export class EngineBridge {
     }
     if (Date.now() - this.metricsAt >= 5000) {
       this.metricsAt = Date.now();
-      this.offer('event', 'metrics', { event: 'metrics', data: this.app.ops.metrics.mirror() });
+      const metrics = this.app.ops.metrics.mirror();
+      Object.assign(metrics.runtime, this.app.ops.runtimeMetrics());
+      this.offer('event', 'metrics', { event: 'metrics', data: metrics });
       this.offer('event', 'market-state', {
         event: 'market-state',
         data: {
@@ -331,7 +337,7 @@ export class EngineBridge {
     if (url.pathname === '/internal/bootstrap') {
       this.config();
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(this.bootstrap);
+      res.end(this.bootstrap.slice(0, -1) + ',"logs":' + JSON.stringify(logger.tail(200)) + '}');
       return;
     }
     if (url.pathname === '/internal/overlay') {
