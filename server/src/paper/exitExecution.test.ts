@@ -483,3 +483,18 @@ test('a mid-minute ratchet preserves the prior stop protection across restart', 
   assert.equal(x.e.pendingExits()[0]?.reference, 97);
   assert.equal(p.status, 'open');
 });
+
+test('a delayed first mark after restart cannot create a current liquidation intent; fresh mark still protects', (t) => {
+  const x = setup(t, true, 'long', { liquidation: true });
+  x.at(T + 120000);
+  const p = x.restart();
+  assert.ok(p.liqPrice! > 0);
+  for (const at of [T + 60000, NaN, 0, x.now + 2001]) {
+    x.e.onMarkPrice('BTCUSD', p.liqPrice! - 1, at);
+    assert.equal(x.e.pendingExits().length, 0);
+    assert.equal(x.e.markPrice('BTCUSD'), undefined);
+  }
+  x.e.onMarkPrice('BTCUSD', p.liqPrice! - 1, x.now - 50, x.now);
+  assert.equal(x.e.pendingExits()[0].reason, 'liquidation');
+  assert.equal(x.e.pendingExits()[0].trigger_at, x.now);
+});

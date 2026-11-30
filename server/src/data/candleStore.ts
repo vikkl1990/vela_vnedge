@@ -134,6 +134,8 @@ export class CandleStore extends EventEmitter {
   private resyncs = new Map<string, Promise<number>>();
   private wsRevision = 0;
   private wsVersions = new WeakMap<Series, Map<number, number>>();
+  private sourceUpdates = new WeakMap<Series, Map<number, number>>();
+  private announced = new WeakMap<Series, Map<number, Bar>>();
   private lastDriftWarnAt = 0;
   private driftWindowAt: number | null = null;
   driftWarnMs = 2000;
@@ -659,11 +661,22 @@ export class CandleStore extends EventEmitter {
       this.recovery.has(CandleStore.key(s.symbol, s.tf))
     )
       return;
+    const snapshots = this.announced.get(s) ?? new Map<number, Bar>();
+    snapshots.set(bar.time, { ...bar });
+    while (snapshots.size > s.maxBars + 50) snapshots.delete(snapshots.keys().next().value!);
+    this.announced.set(s, snapshots);
     s.lastClosedEmitted = bar.time;
     s.lastClosedAt = now;
     // announced more than one timeframe after the period ended → we are catching up, not live
     const historical = recovered || now - (bar.time + TF_SECONDS[s.tf] * 1000) > TF_SECONDS[s.tf] * 1000;
-    this.emit('closed', { symbol: s.symbol, tf: s.tf, bar: { ...bar }, historical });
+    this.emit('closed', {
+      symbol: s.symbol,
+      tf: s.tf,
+      bar: { ...bar },
+      historical,
+      receivedAt: now,
+      sourceUpdatedUs: this.sourceUpdates.get(s)?.get(bar.time) ?? null,
+    });
   }
 
   private async backfill(s: Series): Promise<void> {
@@ -680,7 +693,7 @@ export class CandleStore extends EventEmitter {
     }));
     // merge with anything the websocket delivered while we were loading
     const existing = s.bars;
-    s.bars = bars;
+    s.bars = [...new Map(bars.map((b) => [b.time, b])).values()].sort((a, b) => a.time - b.time);
     for (const b of existing) this.merge(s, b, 'ws', true);
     s.loaded = true;
     s.loadedAt = Date.now();
@@ -704,6 +717,43 @@ export class CandleStore extends EventEmitter {
   private onWsCandle(c: WsCandle) {
     const s = this.series.get(CandleStore.key(c.symbol, c.resolution));
     if (!s) return;
+    const receivedAt = c.receivedAt ?? Date.now();
+    const updates = this.sourceUpdates.get(s) ?? new Map<number, number>();
+    const order = c.updatedUs ?? c.updatedMs * 1000;
+    const reason =
+      !Number.isFinite(receivedAt) ||
+      receivedAt <= 0 ||
+      !Number.isSafeInteger(c.candleStartMs) ||
+      c.candleStartMs <= 0
+        ? 'invalid candle start'
+        : !Number.isFinite(c.updatedMs) ||
+            c.updatedMs < c.candleStartMs ||
+            !Number.isSafeInteger(order) ||
+            Math.floor(order / 1000) !== c.updatedMs
+          ? 'unknown candle update time'
+          : c.updatedMs > receivedAt + 2000 || c.candleStartMs > receivedAt + 2000
+            ? 'future candle time'
+            : ![c.open, c.high, c.low, c.close, c.volume].every(Number.isFinite) ||
+                Math.min(c.open, c.high, c.low, c.close) <= 0 ||
+                c.volume < 0 ||
+                c.high < Math.max(c.open, c.close, c.low) ||
+                c.low > Math.min(c.open, c.close)
+              ? 'invalid candle prices or volume'
+              : order < (updates.get(c.candleStartMs) ?? 0)
+                ? 'out-of-order candle update'
+                : null;
+    this.emit('observation', {
+      symbol: s.symbol,
+      tf: s.tf,
+      candle: { ...c },
+      receivedAt,
+      accepted: !reason,
+      reason,
+    });
+    if (reason) return;
+    updates.set(c.candleStartMs, order);
+    while (updates.size > s.maxBars + 50) updates.delete(updates.keys().next().value!);
+    this.sourceUpdates.set(s, updates);
     const versions = this.wsVersions.get(s) ?? new Map<number, number>();
     versions.set(c.candleStartMs, ++this.wsRevision);
     while (versions.size > s.maxBars + 50) versions.delete(versions.keys().next().value!);
@@ -726,6 +776,34 @@ export class CandleStore extends EventEmitter {
   private merge(s: Series, bar: Bar, source: 'ws' | 'rest', quiet = false): boolean {
     const bars = s.bars;
     const last = bars.at(-1);
+    const previous =
+      last?.time === bar.time
+        ? last
+        : bar.time < (last?.time ?? 0)
+          ? bars.find((b) => b.time === bar.time)
+          : undefined;
+    if (source === 'ws' && previous && s.loaded) {
+      bar.high = Math.max(bar.high, previous.high);
+      bar.low = Math.min(bar.low, previous.low);
+    }
+    const revision = bar.time <= s.lastClosedEmitted;
+    if (
+      revision &&
+      previous &&
+      ['open', 'high', 'low', 'close', 'volume'].some(
+        (key) => previous[key as keyof Bar] !== bar[key as keyof Bar],
+      )
+    )
+      this.emit('revision', {
+        symbol: s.symbol,
+        tf: s.tf,
+        source,
+        receivedAt: Date.now(),
+        previous: { ...previous },
+        bar: { ...bar },
+        announced: this.announced.get(s)?.get(bar.time) ?? null,
+        historical: true,
+      });
     if (!last || bar.time > last.time) {
       // new bar started → previous bar is closed; a jump of more than one timeframe means bars are missing in between
       // decision 184: announced only once the local clock agrees the bar is over; otherwise the clock ticker announces it,
@@ -743,7 +821,7 @@ export class CandleStore extends EventEmitter {
           tf: s.tf,
           bar: { ...bar },
           closed: false,
-          historical: source === 'rest',
+          historical: source === 'rest' || revision,
         });
       if (jumped && !quiet)
         void this.checkGaps(s, 'bar close').catch(() => {
@@ -752,11 +830,6 @@ export class CandleStore extends EventEmitter {
       return true;
     }
     if (bar.time === last.time) {
-      if (source === 'ws' && s.loaded) {
-        // keep the running extremes in case an update arrives out of order
-        bar.high = Math.max(bar.high, last.high);
-        bar.low = Math.min(bar.low, last.low);
-      }
       bars[bars.length - 1] = bar;
       if (!quiet && s.loaded)
         this.emit('bar', {
@@ -764,7 +837,7 @@ export class CandleStore extends EventEmitter {
           tf: s.tf,
           bar: { ...bar },
           closed: false,
-          historical: source === 'rest',
+          historical: source === 'rest' || revision,
         });
       return true;
     }
@@ -774,8 +847,8 @@ export class CandleStore extends EventEmitter {
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
       if (bars[mid].time === bar.time) {
-        if (source === 'rest') bars[mid] = bar;
-        return source === 'rest';
+        bars[mid] = bar;
+        return true;
       }
       if (bars[mid].time < bar.time) lo = mid + 1;
       else hi = mid - 1;

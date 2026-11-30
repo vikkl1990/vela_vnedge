@@ -9,6 +9,8 @@ export const DELTA_INDIA_PUBLIC_TESTNET_WS = 'wss://socket-ind-pub.testnet.delta
 const GLOBAL_CHANNELS = new Set(['product_updates', 'system_status']);
 
 export interface WsCandle {
+  /** First JS receipt, before downstream handlers run. */
+  receivedAt?: number;
   symbol: string;
   resolution: string; // '1m', '15m', ...
   candleStartMs: number;
@@ -18,9 +20,12 @@ export interface WsCandle {
   close: number;
   volume: number;
   updatedMs: number;
+  updatedUs?: number;
 }
 /** `v2/ticker` channel. Delta carries the top of book here (`quotes.best_bid` / `best_ask`), not on `mark_price`. */
 export interface WsTicker {
+  /** First JS receipt, before downstream handlers run. */
+  receivedAt?: number;
   symbol: string;
   price: number;
   markPrice: number;
@@ -41,6 +46,8 @@ export interface WsQuote {
 }
 /** One print from the `all_trades` channel (the tape). `qty` is in contracts. */
 export interface WsTrade {
+  /** First JS receipt, before downstream handlers run. */
+  receivedAt?: number;
   symbol: string;
   price: number;
   qty: number;
@@ -51,6 +58,8 @@ export interface WsTrade {
 }
 /** `mark_price` channel (Delta sends symbols as `MARK:BTCUSD`; `symbol` here is the bare product symbol). */
 export interface WsMark {
+  /** First JS receipt, before downstream handlers run. */
+  receivedAt?: number;
   symbol: string;
   markPrice: number;
   timeMs: number;
@@ -85,6 +94,13 @@ export function toMs(ts: unknown, fallback = Date.now()): number {
   if (n > 1e15) return Math.floor(n / 1000); // µs
   if (n > 1e12) return Math.floor(n); // ms
   return Math.floor(n * 1000); // s
+}
+
+/** Preserve sub-millisecond ordering when the source publishes microseconds. */
+function toUs(value: unknown): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n > 1e15 ? Math.floor(n) : toMs(n, 0) * 1000;
 }
 
 /**
@@ -279,7 +295,7 @@ export class DeltaFeed extends EventEmitter {
         return;
       }
       if (msg?.type === 'heartbeat') this.lastHeartbeatAt = Date.now();
-      for (const normalized of normalizePublicMessage(msg)) this.handle(normalized);
+      for (const normalized of normalizePublicMessage(msg)) this.handle(normalized, this.lastMessageAt);
     };
     ws.onerror = (ev: any) => {
       log.warn('socket error', ev?.message ?? '');
@@ -321,10 +337,10 @@ export class DeltaFeed extends EventEmitter {
     for (const s of stale) this.quoteSeen.set(s, now);
   }
 
-  private handle(msg: any) {
+  private handle(msg: any, receivedAt = Date.now()) {
     const type: string = msg?.type ?? '';
     if (type === 'ob_l1') {
-      const q = parseQuote(msg);
+      const q = parseQuote(msg, receivedAt);
       if (q) {
         if (q.receivedAt - q.timeMs <= 10_000) this.quoteSeen.set(q.symbol, q.receivedAt);
         this.emit('quote', q);
@@ -332,22 +348,25 @@ export class DeltaFeed extends EventEmitter {
       return;
     }
     if (type === 'ob_updates') {
-      this.emit('depth', msg);
+      this.emit('depth', msg, receivedAt);
       return;
     }
     if (type.startsWith('candlestick_')) {
       const c: WsCandle = {
         symbol: msg.symbol,
         resolution: msg.resolution ?? type.slice('candlestick_'.length),
-        candleStartMs: Math.floor(Number(msg.candle_start_time) / 1000),
+        candleStartMs: toMs(msg.candle_start_time, 0),
+        receivedAt,
         open: Number(msg.open),
         high: Number(msg.high),
         low: Number(msg.low),
         close: Number(msg.close),
         volume: Number(msg.volume ?? 0),
-        updatedMs: Math.floor(Number(msg.last_updated ?? msg.timestamp ?? Date.now() * 1000) / 1000),
+        updatedMs: toMs(msg.last_updated ?? msg.timestamp, 0),
+        updatedUs: toUs(msg.last_updated ?? msg.timestamp),
       };
-      if (Number.isFinite(c.candleStartMs) && Number.isFinite(c.close)) this.emit('candle', c);
+      if (Number.isFinite(c.candleStartMs) && c.candleStartMs > 0 && Number.isFinite(c.close))
+        this.emit('candle', c);
       return;
     }
     if (type === 'v2/ticker') {
@@ -356,7 +375,8 @@ export class DeltaFeed extends EventEmitter {
         symbol: msg.symbol,
         price: Number(msg.close ?? msg.mark_price),
         markPrice: Number(msg.mark_price ?? msg.close),
-        timeMs: Math.floor(Number(msg.timestamp ?? Date.now() * 1000) / 1000),
+        timeMs: toMs(msg.timestamp, 0),
+        receivedAt,
         bestBid: num(q.best_bid),
         bestAsk: num(q.best_ask),
       };
@@ -365,7 +385,7 @@ export class DeltaFeed extends EventEmitter {
     }
     if (type === 'all_trades') {
       const t = parseTrade(msg.symbol, msg);
-      if (t) this.emit('trade', t);
+      if (t) this.emit('trade', { ...t, receivedAt });
       return;
     }
     if (type === 'all_trades_snapshot') {
@@ -380,7 +400,8 @@ export class DeltaFeed extends EventEmitter {
       const m: WsMark = {
         symbol: fromWire(String(msg.symbol ?? '')),
         markPrice: Number(msg.price),
-        timeMs: toMs(msg.timestamp),
+        timeMs: toMs(msg.timestamp, 0),
+        receivedAt,
         bestBid: num(msg.best_bid),
         bestAsk: num(msg.best_ask),
       };

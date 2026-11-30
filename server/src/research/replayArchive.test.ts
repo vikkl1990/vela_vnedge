@@ -388,3 +388,31 @@ test('newly focused symbol checkpoints its next verified update without relabeli
   assert.equal(cp.p.ts, (T + 3000) * 1000);
   assert.equal(cp.p.seq, 2);
 });
+
+test('encoder failure recovers the durable prefix before subsequent segments and retains an explicit gap', async (t) => {
+  const { dir, archive, advance } = await fixture(t);
+  archive.setSymbols(['BTCUSD']);
+  archive.record('BTCUSD', 'trade', { id: 'first' }, T);
+  await archive.flush();
+  const seal = (archive as any).sealer.seal.bind((archive as any).sealer);
+  (archive as any).sealer.seal = async () => {
+    throw Error('encoder unavailable');
+  };
+  advance(61000);
+  await archive.flush();
+  assert.equal(archive.status().ready, false);
+  assert.equal(archive.status().failures, 1);
+  (archive as any).sealer.seal = seal;
+  archive.record('BTCUSD', 'trade', { id: 'second' }, T + 61000);
+  await archive.flush();
+  await archive.close();
+  const events = await rows(dir);
+  assert.deepEqual(
+    events.filter((r) => r.kind === 'trade').map((r) => (r.payload as any).id),
+    ['first', 'second'],
+  );
+  assert.ok(
+    events.some((r) => r.kind === 'gap' && /unclean shutdown/.test(String((r.payload as any).reason))),
+  );
+  assert.equal(archive.status().ready, true);
+});

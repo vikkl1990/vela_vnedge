@@ -9,6 +9,8 @@ export class FocusedReplay {
   readonly study: ReplayArchive;
   private studySymbols = new Set<string>(EXIT_STUDY_SYMBOLS);
   private broadSymbols: string[] = [];
+  private selected = new Set<string>();
+  captureVersion = 0;
   constructor(options: ReplayArchiveOptions) {
     this.broad = new ReplayArchive(options);
     this.study = new ReplayArchive({
@@ -22,16 +24,26 @@ export class FocusedReplay {
   }
   setSymbols(symbols: string[], at?: number) {
     this.broadSymbols = [...new Set([...symbols, ...this.studySymbols])];
+    const next = new Set(this.broadSymbols);
+    if (next.size !== this.selected.size || [...next].some((s) => !this.selected.has(s)))
+      this.captureVersion++;
+    this.selected = next;
     this.broad.setSymbols(this.broadSymbols, at);
   }
   /** Selected active/recent reference markets share the existing bounded study archive. */
   setStudySymbols(symbols: string[], at?: number) {
-    this.studySymbols = new Set([...EXIT_STUDY_SYMBOLS, ...symbols]);
+    const next = new Set([...EXIT_STUDY_SYMBOLS, ...symbols]);
+    if (next.size !== this.studySymbols.size || [...next].some((s) => !this.studySymbols.has(s)))
+      this.captureVersion++;
+    this.studySymbols = next;
     this.study.setSymbols([...this.studySymbols], at);
   }
   includeStudy(symbol: string, at?: number) {
     this.setStudySymbols([...this.studySymbols, symbol], at);
     this.setSymbols(this.broadSymbols, at);
+  }
+  captures(symbol: string) {
+    return this.selected.has(symbol) || this.studySymbols.has(symbol);
   }
   capturesStudy(symbol: string) {
     return this.studySymbols.has(symbol);
