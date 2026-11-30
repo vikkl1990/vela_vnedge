@@ -3,10 +3,23 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Db } from '../db.ts';
 import type { PaperConfig } from '../config.ts';
 import type { SelectionStudyView } from '../../../shared/signalFlow.ts';
+// Bind the ranking and its point-in-time estimator, without resetting any scanner evidence.
+const PRODUCER_FILES = [
+  'candidateSelection.ts',
+  '../scanners/engine.ts',
+  '../paper/feeBudget.ts',
+  '../paper/costs.ts',
+  '../paper/entryProtection.ts',
+  '../paper/logic.ts',
+];
 export const SELECTION_STUDY =
   'cost-ready-set-v1:' +
   createHash('sha256')
-    .update(readFileSync(new URL(import.meta.url)))
+    .update(
+      JSON.stringify(
+        PRODUCER_FILES.map((file) => [file, readFileSync(new URL(file, import.meta.url), 'utf8')]),
+      ),
+    )
     .digest('hex')
     .slice(0, 16);
 export const SELECTION_WAIT_MS = 2000;
