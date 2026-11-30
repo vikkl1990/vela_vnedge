@@ -10,6 +10,13 @@ export function authDatabase(journal: Db, dataDir: string): string {
     marker = path.join(dataDir, 'auth-migration.json');
   if (fs.existsSync(marker)) {
     if (!fs.existsSync(file)) throw Error('migrated authentication store missing; restore its backup');
+    let receipt;
+    try {
+      receipt = JSON.parse(fs.readFileSync(marker, 'utf8'));
+    } catch {
+      throw Error('authentication migration receipt invalid');
+    }
+    if (receipt.version !== 1) throw Error('authentication migration receipt version invalid');
     const check = new Db(file, { readOnly: true });
     try {
       for (const table of ['users', 'sessions', 'share_links'])
@@ -22,6 +29,8 @@ export function authDatabase(journal: Db, dataDir: string): string {
     }
     return file;
   }
+  if (fs.existsSync(file))
+    throw Error('unfinished authentication migration; verify the control store before retrying');
   const auth = new Db(file, { schema: false });
   try {
     new AuthStore(auth);
@@ -54,6 +63,12 @@ export function authDatabase(journal: Db, dataDir: string): string {
       }),
       { mode: 0o600 },
     );
+    const receiptFd = fs.openSync(marker + '.part', 'r');
+    try {
+      fs.fsyncSync(receiptFd);
+    } finally {
+      fs.closeSync(receiptFd);
+    }
     fs.renameSync(marker + '.part', marker);
     const dir = fs.openSync(dataDir, 'r');
     try {

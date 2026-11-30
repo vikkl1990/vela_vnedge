@@ -20,7 +20,7 @@ fresh execution observations.
 
 Backups are a bundle: `vnedge-<stamp>.db`, `vnedge-<stamp>.auth.db`, and
 `vnedge-<stamp>.auth-migration.json`. Restore all three with both services stopped.
-A missing migrated auth file requires recovery, never deleting the marker to
+An unfinished migration or missing migrated auth file requires verification/recovery, never deleting the marker to
 reopen first-admin setup. Preserve the newest financial journal on code rollback.
 To roll back to pre-isolation code, stop both services, transactionally copy the
 current users/sessions/share_links from auth.db back into the existing financial

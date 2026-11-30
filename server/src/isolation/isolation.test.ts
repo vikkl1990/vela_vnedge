@@ -204,3 +204,12 @@ test('a failed operator transport never automatically resubmits the command', as
   assert.equal(requests, 1);
   client.close();
 });
+
+test('an unfinished authentication migration cannot reuse stale roles or reopen setup', (t) => {
+  const dir = directory(t),
+    db = new Db(path.join(dir, 'vnedge.db'));
+  t.after(() => db.db.close());
+  fs.writeFileSync(path.join(dir, 'auth.db'), 'partial migration');
+  assert.throws(() => authDatabase(db, dir), /unfinished authentication migration/);
+  assert.equal(fs.existsSync(path.join(dir, 'auth-migration.json')), false);
+});

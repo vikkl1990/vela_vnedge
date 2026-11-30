@@ -73,8 +73,10 @@ process.on('SIGINT', () => stop());
 process.on('SIGTERM', () => stop());
 // An API failure exits only this service; execution remains a separate supervised process.
 process.on('uncaughtException', () => {
+  console.error('Isolated API fatal runtime failure (uncaughtException)');
   stop(true);
 });
 process.on('unhandledRejection', () => {
+  console.error('Isolated API fatal runtime failure (unhandledRejection)');
   stop(true);
 });
