@@ -1,0 +1,24 @@
+import type { Db } from '../db.ts';
+
+/** Reconciliation needs identity, timing and costs, not full policy/fill payloads.
+ * These non-unique indexes change access paths only; producer SQL and eligibility
+ * stay identical. Install after advisory tables exist, before execution is armed. */
+export const MAINTENANCE_INDEXES = [
+  `CREATE INDEX IF NOT EXISTS idx_maintenance_closed_subject
+   ON positions(bt,status,evidence_scope,entry_at,scanner_id,policy_id,qty,risk_amount,symbol,tf)
+   WHERE status='closed'`,
+  `CREATE INDEX IF NOT EXISTS idx_maintenance_closed_scanner
+   ON positions(scanner_id,status,entry_at,bt,evidence_scope,policy_id,qty,risk_amount,symbol,tf)
+   WHERE status='closed'`,
+  `CREATE INDEX IF NOT EXISTS idx_maintenance_cohort_state ON advisory_intrabar_cohort(rule,status)`,
+  `CREATE INDEX IF NOT EXISTS idx_maintenance_trial_state ON advisory_exits(status,actual_net,position_id,entry_at)`,
+  // The rowid table contains large checkpoint payloads. Retention's ordered-id
+  // scan must visit a compact index even when there is nothing old to remove.
+  `CREATE INDEX IF NOT EXISTS idx_maintenance_checkpoint_id ON advisory_checkpoints(id)`,
+] as const;
+
+export function installMaintenanceIndexes(db: Db): void {
+  if (db.readOnly) return;
+  if (db.inTransaction) throw Error('Install maintenance indexes before execution decisions');
+  for (const sql of MAINTENANCE_INDEXES) db.db.exec(sql);
+}

@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Db } from '../db.ts';
+import { OpenTradeMonitor } from '../research/openTradeMonitor.ts';
+import { installMaintenanceIndexes } from './maintenanceIndexes.ts';
+const T = 1800000000000;
+
+function fixture(t: any) {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  new OpenTradeMonitor(db, T);
+  const scanners = ['trend-impulse-channels-zeiierman', 'ai-predictive-flow-zeiierman', 'other'];
+  for (let id = 1; id <= 24; id++) {
+    const book = id % 3 === 0 ? 0 : 2;
+    db.run(
+      'INSERT INTO trade_policies VALUES(?,?,?,?)',
+      `policy-${id}`,
+      `strategy-${id}`,
+      `source-${id}`,
+      '{}',
+    );
+    db.run(
+      `INSERT INTO positions(id,status,scanner_id,scanner_name,symbol,tf,side,qty,qty_open,contract_value,
+      entry_price,entry_at,exit_at,risk_amount,fills,bt,evidence_scope,policy_id,realized_pnl,fees)
+      VALUES(?,?,?,?,?,'15m','long',10,0,1,100,?,?,10,?,?,?,?,?,?)`,
+      id,
+      id === 24 ? 'open' : 'closed',
+      scanners[id % 3],
+      'Fixture',
+      'BTCUSD',
+      id < 3 ? T - 100000 : T + id,
+      T + 1000 + id,
+      JSON.stringify({ fills: [{ reason: 'funding', at: T + 500, qty: 0, pnl: 0.2 }] }),
+      book,
+      id === 5 ? 'legacy-shadow' : book === 0 ? 'account' : 'shadow',
+      `policy-${id}`,
+      id / 10,
+      0.1,
+    );
+  }
+  const payload = JSON.stringify({
+    position: { realizedPnl: 2, fees: 0.1, fills: [] },
+    originalQty: 10,
+    reports: [{ at: T + 700, qty: 10 }],
+  });
+  for (const [id, positionId, status, entryAt, triggerAt] of [
+    [1, 3, 'filled', T + 3, T + 600],
+    [2, 999, 'filled', T + 999, T + 600],
+    [3, 4, 'unpriced', T + 4, T + 600],
+    [4, 6, 'waiting', T + 6, T + 20000],
+    [5, 7, 'unpriced', T + 7, T - 91 * 86400000],
+  ] as const) {
+    db.run(
+      `INSERT INTO advisory_exits(id,position_id,entry_at,book,scope,symbol,rule,trigger_at,ready_at,
+      status,payload,market_qty,net,updated_at) VALUES(?,?,?,2,'shadow','BTCUSD',?,?,?, ?,?,10,1,?)`,
+      id,
+      positionId,
+      entryAt,
+      `fixture-${id}`,
+      triggerAt,
+      triggerAt + 1000,
+      status,
+      payload,
+      T,
+    );
+  }
+  db.run('INSERT OR IGNORE INTO advisory_reconcile VALUES(?,?)', 3, T + 3);
+  return { db, monitor: new OpenTradeMonitor(db, T) };
+}
+function advisoryRows(db: Db) {
+  return Object.fromEntries(
+    db
+      .all<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'advisory_%' ORDER BY name",
+      )
+      .map(({ name }) => {
+        const cols = db.all<{ name: string }>(`PRAGMA table_info(${name})`).map((c) => `"${c.name}"`);
+        return [name, db.all(`SELECT * FROM ${name} ORDER BY ${cols.join(',')}`)];
+      }),
+  );
+}
+
+test('maintenance indexes preserve reconciliation, funding, censoring, retention and all financial rows', (t) => {
+  const old = fixture(t),
+    candidate = fixture(t);
+  const positions = candidate.db.all('SELECT * FROM positions ORDER BY id');
+  const policies = candidate.db.all('SELECT * FROM trade_policies ORDER BY id');
+  installMaintenanceIndexes(candidate.db);
+  installMaintenanceIndexes(candidate.db);
+  for (let n = 0; n < 2; n++) {
+    old.monitor.resolve(T + 2000 + n);
+    candidate.monitor.resolve(T + 2000 + n);
+    assert.deepEqual(advisoryRows(candidate.db), advisoryRows(old.db));
+  }
+  assert.deepEqual(candidate.db.all('SELECT * FROM positions ORDER BY id'), positions);
+  assert.deepEqual(candidate.db.all('SELECT * FROM trade_policies ORDER BY id'), policies);
+  assert.equal(candidate.db.get<any>('SELECT status FROM advisory_exits WHERE id=2').status, 'censored');
+  assert.equal(candidate.db.get('SELECT id FROM advisory_exits WHERE id=5'), undefined);
+  assert.equal(candidate.db.get<any>('SELECT status FROM advisory_exits WHERE id=4').status, 'waiting');
+  assert.equal(candidate.db.all('SELECT * FROM orders').length, 0);
+});
+
+test('real reconciliation SQL uses compact covering metadata and ordered checkpoint-id access', (t) => {
+  const { db, monitor } = fixture(t);
+  installMaintenanceIndexes(db);
+  const run = db.run.bind(db),
+    plans: string[] = [];
+  db.run = (sql: string, ...params: any[]) => {
+    if (
+      sql.startsWith('INSERT OR IGNORE INTO advisory_intrabar_cohort') ||
+      sql.startsWith('DELETE FROM advisory_checkpoints')
+    )
+      plans.push(...db.all<any>('EXPLAIN QUERY PLAN ' + sql, ...params).map((r) => r.detail));
+    return run(sql, ...params);
+  };
+  monitor.resolve(T + 2000);
+  assert.ok(
+    plans.some((p) => p.includes('COVERING INDEX idx_maintenance_closed_subject')),
+    plans.join('\n'),
+  );
+  assert.ok(
+    plans.some((p) => p.includes('COVERING INDEX idx_maintenance_closed_scanner')),
+    plans.join('\n'),
+  );
+  assert.ok(
+    plans.some((p) => p.includes('COVERING INDEX idx_maintenance_checkpoint_id')),
+    plans.join('\n'),
+  );
+});
+
+test('read-only projections never install indexes; decision transactions cannot run migrations', (t) => {
+  assert.doesNotThrow(() => installMaintenanceIndexes({ readOnly: true } as Db));
+  const { db } = fixture(t);
+  assert.throws(() => db.transaction(() => installMaintenanceIndexes(db)), /before execution/);
+  assert.equal(db.get<any>("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'idx_maintenance_%'").n, 0);
+});

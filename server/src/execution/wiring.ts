@@ -4,6 +4,7 @@ import { FocusedReplay, EXIT_STUDY_SYMBOLS } from '../research/focusedReplay.ts'
 import path from 'node:path';
 import { PaperExitPump } from './paperExitPump.ts';
 import { ExecutionTiming } from './executionTiming.ts';
+import { installMaintenanceIndexes } from './maintenanceIndexes.ts';
 import { AccountAudit } from './accountAudit.ts';
 import { AccountObserver } from '../connections/observer.ts';
 import { DepthRecorder } from './depthRecorder.ts';
@@ -194,6 +195,7 @@ export function wireRealtime(app: App): void {
   const replay = (app.replayArchive = new FocusedReplay({ dir: path.join(DATA_DIR, 'replay') }));
   const stopReplayCapture = wireExecutionReplay({ feed: app.feed, candles: app.candles, depth, replay });
   app.tradeMonitor = new MonitorRuntime(app, app.advisoryFeedFactory);
+  installMaintenanceIndexes(app.db);
   app.tradeMonitor.depth.recorder.setCapture((symbol, kind, payload, at) => {
     replay.record(symbol, kind, payload, at, 'advisory-depth');
     if ((kind === 'snapshot' || kind === 'update') && app.shadow.needsMakerBook(symbol, at, 'tick-depth-v2'))
