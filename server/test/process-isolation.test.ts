@@ -105,6 +105,20 @@ test(
         if (r.ok) break;
         await delay(100);
       }
+      for (const route of ['connections/telegram', 'connections/delta']) {
+        const response = await fetch(base + '/api/' + route, { headers });
+        assert.equal(response.status, 200, await response.text());
+      }
+      const crossSite = await fetch(base + '/api/connections/telegram', {
+        headers: { ...headers, 'sec-fetch-site': 'cross-site' },
+      });
+      assert.equal(crossSite.status, 403);
+      await crossSite.arrayBuffer();
+      const wrongOrigin = await fetch(base + '/api/connections/telegram', {
+        headers: { ...headers, origin: 'https://untrusted.invalid' },
+      });
+      assert.equal(wrongOrigin.status, 403);
+      await wrongOrigin.arrayBuffer();
       const enter = await command(engine, 'entry');
       assert.ok(['opened', 'pending'].includes(enter.result?.action), JSON.stringify(enter));
       await delay(100);

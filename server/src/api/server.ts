@@ -45,7 +45,11 @@ import { lockStudy } from '../analytics/lockStudy.ts';
 import { ContributionService } from '../scanners/contributions.ts';
 import { ReadinessService } from '../scanners/readiness.ts';
 import { ContractRegistry } from '../scanners/contracts.ts';
-import { deltaConnectionRoutes } from '../connections/routes.ts';
+import {
+  deltaConnectionRoutes,
+  protectConnectionRequest,
+  markAuthenticatedLocalControl,
+} from '../connections/routes.ts';
 import { telegramRoutes } from '../telegram/routes.ts';
 import { Journal, journalFilter } from '../analytics/journal.ts';
 import { entryOrigin, entryOriginSql, paperFleet } from '../analytics/paperFleet.ts';
@@ -130,11 +134,13 @@ export class ApiServer {
       void this.dispatch(req, res).catch((e: any) => {
         log.error(`${req.method} ${req.url}: ${e?.stack ?? e}`);
         try {
+          const carried = Number(e?.status);
+          const status = Number.isInteger(carried) && carried >= 400 && carried <= 599 ? carried : 500;
           if (!res.headersSent)
             json(
               res,
-              Number(e?.status) === 503 ? 503 : 500,
-              { error: Number(e?.status) === 503 ? String(e.message) : 'internal error' },
+              status,
+              { error: status < 500 || status === 503 ? String(e.message) : 'internal error' },
               req,
             );
           else res.end();
@@ -330,10 +336,12 @@ export class ApiServer {
       !localAuthPath(url.pathname) &&
       (!['GET', 'HEAD'].includes(req.method ?? '') || engineReadRoutes.has(url.pathname))
     ) {
+      if (url.pathname.startsWith('/api/connections/')) protectConnectionRequest(req);
       const body = await readBody(req);
       await this.options.forward(req, res, url, body);
       return;
     }
+    if (this.options.controlOnly && !req.socket.remoteAddress) markAuthenticatedLocalControl(req);
     if (['GET', 'HEAD'].includes(req.method ?? '') && this.options.beforeRead && !localAuthPath(url.pathname))
       await this.options.beforeRead(url);
     for (const r of this.routes) {
