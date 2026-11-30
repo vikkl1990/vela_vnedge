@@ -218,3 +218,15 @@ test('a connection gap immediately invalidates the reporting quote without chang
   assert.equal(model.app.marks.executable('BTCUSD', 'buy', 10000, at), null);
   assert.equal(source.db.get<any>('SELECT count(*) n FROM exchange_orders')!.n, 0);
 });
+
+test('readiness reads execution alert configuration without loading its credentials', () => {
+  const previous = client.state.ops.alerts.configured;
+  client.state.ops.alerts.configured = true;
+  try {
+    assert.equal(model.app.ops.alerts.configured, true);
+    const verdict = model.app.learning().golive;
+    assert.equal(verdict.checks.find((c) => c.key === 'alerts')?.ok, true);
+  } finally {
+    client.state.ops.alerts.configured = previous;
+  }
+});

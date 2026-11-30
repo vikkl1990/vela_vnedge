@@ -109,6 +109,21 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
     ...client.state?.ops,
     apiIsolation: { readOnly: true, engineFresh: client.fresh, engineAt: client.lastStateAt },
   });
+  // Readiness must use execution's configured delivery channel, never the credential-free
+  // disposable composition's empty alert transport.
+  Object.defineProperty(app.ops.alerts, 'configured', {
+    configurable: true,
+    get: () => client.state?.ops?.alerts?.configured ?? false,
+  });
+  const initialAlertsStatus = app.ops.alerts.status.bind(app.ops.alerts);
+  app.ops.alerts.status = () => client.state?.ops?.alerts ?? initialAlertsStatus();
+  const initialMonitor = app.ops.monitor.state;
+  Object.defineProperty(app.ops.monitor, 'state', {
+    configurable: true,
+    get: () => client.state?.ops?.ops?.monitor ?? initialMonitor,
+  });
+  const initialBackupStatus = app.ops.backups.status.bind(app.ops.backups);
+  app.ops.backups.status = () => client.state?.ops?.ops?.backup ?? initialBackupStatus();
   app.exchangeStatus.snapshot = () =>
     client.state?.exchange ?? { connected: false, system: null, productsKnown: 0 };
   Object.defineProperty(app.pool, 'stats', {
