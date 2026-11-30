@@ -1,0 +1,36 @@
+/* A timeline is independent of its launcher's table/card formatting context. */
+.dialog.signal-timeline-dialog {
+  width: min(960px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.signal-timeline-stages {
+  list-style: none;
+  margin: 16px 0;
+  padding: 0;
+}
+.signal-timeline-stages li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 1fr) minmax(0, 1.6fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  align-items: start;
+  font-size: var(--fs-sm);
+}
+.signal-timeline-stages li > * {
+  min-width: 0;
+}
+.signal-timeline-dialog .table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .signal-timeline-stages li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
