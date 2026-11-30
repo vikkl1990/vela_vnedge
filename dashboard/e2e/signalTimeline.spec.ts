@@ -23,7 +23,7 @@ test('signal timeline opens on demand, keeps unknown clocks honest and makes no 
         attempts: 1,
         stages: [
           {
-            key: 'close',
+            key: 'bar-close',
             at: Date.now() - 1000,
             label: 'Source bar closes',
             detail: 'Scheduled boundary',
@@ -45,7 +45,12 @@ test('signal timeline opens on demand, keeps unknown clocks honest and makes no 
           },
         ],
         fills: [],
-        limits: ['Candle-model maker fill: tick/queue accuracy remains unverified.'],
+        limits: [
+          'Candle-model maker fill: tick/queue accuracy remains unverified.',
+          'Historical input coverage remains unavailable; the timeline must preserve that uncertainty rather than fabricate a fill. '.repeat(
+            8,
+          ),
+        ],
       },
     })
   })
@@ -62,6 +67,7 @@ test('signal timeline opens on demand, keeps unknown clocks honest and makes no 
     dialog.getByText('Candle-model maker fill: tick/queue accuracy remains unverified.'),
   ).toBeVisible()
   expect(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+  await expect(dialog.locator('time').first()).toContainText(/\d{2}:\d{2}:\d{2}/)
   await dialog.getByRole('button', { name: 'Close timeline' }).click()
   await expect(dialog).not.toBeVisible()
   expect(writes).toEqual([])
