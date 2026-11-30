@@ -1,3 +1,5 @@
+import { signalTimeline } from '../signals/timeline.ts';
+import { selectionStudyView } from '../research/candidateSelection.ts';
 import { peakCapture, fixedPathExposure } from '../analytics/peakCapture.ts';
 import { chartSource, chartCohorts } from './chartSubjects.ts';
 import { fillComparison } from './fillComparison.ts';
@@ -916,6 +918,12 @@ export class ApiServer {
         .map((r) => ({ ...r, snapshot: JSON.parse(r.snapshot) })),
     );
     this.add('GET', '/api/signals/activity', () => signalActivity(a.db));
+    this.add('GET', '/api/signals/selection-study', () => selectionStudyView(a.db));
+    this.add('GET', '/api/signals/:id/timeline', (_r, _s, p) => {
+      const value = signalTimeline(a.db, Number(p.id));
+      if (!value) throw new HttpError(404, 'Signal not found');
+      return value;
+    });
     this.add('GET', '/api/signals', (_r, _s, _p, url) => {
       const rows = a.db.signals({
         limit: Number(url.searchParams.get('limit') ?? 200),

@@ -1,3 +1,4 @@
+import type { SignalTimeline, SelectionStudyView } from '../../../shared/signalFlow'
 import type { SignalReceipt, FillComparison, ChartCohort } from '../../../shared/chartVerification'
 import type { ScannerContractDetail, ScannerReadiness } from '../../../shared/scannerContracts'
 import { fetchJournalCsv } from '../lib/journalExport'
@@ -140,6 +141,8 @@ const put = <T>(path: string, body: unknown) =>
 const del = <T>(path: string) => request<T>(path, { method: 'DELETE' })
 
 export const api = {
+  signalTimeline: (id: number) => get<SignalTimeline>(`/signals/${id}/timeline`),
+  selectionStudy: () => get<SelectionStudyView>('/signals/selection-study'),
   chartCohorts: (symbol: string, tf: string) =>
     get<Array<ChartCohort & { id: string; label: string; role: string }>>(
       `/chart/cohorts${qs({ symbol, tf })}`,

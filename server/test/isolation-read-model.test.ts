@@ -139,6 +139,7 @@ test('passive report composition has no producers, cannot restart execution, and
 
 test('dashboard GET routes use the read-only projection without recovery, writes, or analytics RPC to execution', async () => {
   const endpoints = [
+    'signals/selection-study',
     'health',
     'config',
     'stats',
@@ -260,4 +261,39 @@ test('optional candle seeding contains a source gap after asynchronous refresh',
     replay.refresh = original;
     client.lastStateAt = Date.now();
   }
+});
+
+test('signal timeline API stays authenticated and reads existing journals only', async () => {
+  const id = source.db.insertSignal({
+    at: Date.now(),
+    barTime: Date.now() - 900000,
+    scannerId: 'owned-fixture',
+    scannerName: 'Owned fixture',
+    symbol: 'BTCUSD',
+    tf: '15m',
+    kind: 'entry',
+    side: 'long',
+    price: 100,
+    sl: 98,
+    tp: [102],
+    score: null,
+    label: 'timeline-api',
+    summary: '',
+    message: '',
+    source: 'alert',
+    levelsSource: null,
+    action: 'rejected:test',
+    positionId: null,
+  })!;
+  const rows = source.db.all('SELECT * FROM orders');
+  assert.equal((await fetch(`${base}/api/signals/${id}/timeline`)).status, 401);
+  const r = await fetch(`${base}/api/signals/${id}/timeline`, { headers });
+  assert.equal(r.status, 200);
+  const value: any = await r.json();
+  assert.equal(value.signalId, id);
+  assert.equal(value.origin, 'unknown');
+  assert.equal(value.fills.length, 0);
+  assert.equal((await fetch(`${base}/api/signals/invalid/timeline`, { headers })).status, 400);
+  assert.equal((await fetch(`${base}/api/signals/99999999/timeline`, { headers })).status, 404);
+  assert.deepEqual(source.db.all('SELECT * FROM orders'), rows);
 });

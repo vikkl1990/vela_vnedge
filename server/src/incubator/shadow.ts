@@ -1496,7 +1496,12 @@ export class ShadowRunner {
         exitMode,
         lastBar,
         delivery.accountTarget
-          ? { ...delivery.accountTarget, receivedAt: delivery.receivedAt, recovered: recovery }
+          ? {
+              ...delivery.accountTarget,
+              receivedAt: delivery.receivedAt,
+              readerAt: delivery.receivedAt,
+              recovered: recovery,
+            }
           : undefined,
       );
     } else if (
@@ -1546,7 +1551,12 @@ export class ShadowRunner {
           exitMode,
           lastBar,
           delivery.accountTarget
-            ? { ...delivery.accountTarget, receivedAt: delivery.receivedAt, recovered: recovery }
+            ? {
+                ...delivery.accountTarget,
+                receivedAt: delivery.receivedAt,
+                readerAt: delivery.receivedAt,
+                recovered: recovery,
+              }
             : undefined,
         );
       }

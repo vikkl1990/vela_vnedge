@@ -3,6 +3,7 @@ export interface MirroredReceipt {
   targetPendingIds: number[];
   receivedAt?: number;
   recovered?: boolean;
+  readerAt?: number;
 }
 import { createHash } from 'node:crypto';
 import type { Db, SignalRow } from '../db.ts';
@@ -27,6 +28,7 @@ export interface Delivery {
   fingerprint: string;
   /** Original source at receipt; older receipts explicitly have unknown provenance. */
   sourceHash?: string | null;
+  readerAt?: number;
   accountResetAt: number | null;
   targetPositionId: number | null;
   targetPendingIds: number[];
@@ -67,6 +69,14 @@ export class SignalInbox {
       last_error TEXT, completed_at INTEGER, outcome TEXT
     )`);
     db.run('CREATE INDEX IF NOT EXISTS signal_inbox_state ON signal_inbox(state,received_at)');
+    const columns = new Set(db.all<{ name: string }>('PRAGMA table_info(signal_inbox)').map((r) => r.name));
+    for (const [name, type] of [
+      ['observed_at', 'INTEGER'],
+      ['ready_at', 'INTEGER'],
+      ['flow_context', 'TEXT'],
+      ['order_context', 'TEXT'],
+    ])
+      if (!columns.has(name)) db.run(`ALTER TABLE signal_inbox ADD COLUMN ${name} ${type}`);
   }
   accept(d: Delivery, signal: Omit<SignalRow, 'id'>): InboxRow | null {
     const key = eventKey(d);
@@ -88,18 +98,39 @@ export class SignalInbox {
         )
       )
         return null;
+      const observedAt = Date.now();
       const id = this.db.insertSignal(signal);
       if (id === null) return null;
       this.db.run(
-        "INSERT INTO signal_inbox(event_key,signal_id,kind,received_at,state,payload) VALUES(?,?,?,?,'pending',?)",
+        "INSERT INTO signal_inbox(event_key,signal_id,kind,received_at,state,payload,observed_at,flow_context) VALUES(?,?,?,?,'pending',?,?,?)",
         key,
         id,
         d.ev.kind,
         signal.at,
         JSON.stringify(d),
+        observedAt,
+        JSON.stringify({
+          version: 1,
+          copied: d.copied,
+          sourceHash: d.sourceHash ?? null,
+          fingerprint: d.fingerprint,
+          readerAt: d.readerAt ?? null,
+        }),
       );
       return this.db.get<InboxRow>('SELECT * FROM signal_inbox WHERE event_key=?', key)!;
     });
+  }
+  /** Advisory timestamp only. Failure cannot interrupt a valid financial decision. */
+  ready(r: InboxRow, at = Date.now()) {
+    try {
+      this.db.run(
+        "UPDATE signal_inbox SET ready_at=COALESCE(ready_at,?) WHERE event_key=? AND state='pending'",
+        at,
+        r.event_key,
+      );
+    } catch {
+      /* receipt/decision remain authoritative */
+    }
   }
   pending(): InboxRow[] {
     return this.db.all(
@@ -130,12 +161,18 @@ export class SignalInbox {
       );
     });
   }
-  complete(r: InboxRow, action: string, positionId: number | null) {
+  complete(
+    r: InboxRow,
+    action: string,
+    positionId: number | null,
+    orderContext?: { placedAt: number; readyAt: number; expiresAt: number | null; resting: boolean },
+  ) {
     this.db.updateSignalAction(r.signal_id, action, positionId);
     this.db.run(
-      "UPDATE signal_inbox SET state='done',payload=NULL,completed_at=?,outcome=?,last_error=NULL WHERE event_key=?",
+      "UPDATE signal_inbox SET state='done',payload=NULL,completed_at=?,outcome=?,last_error=NULL,order_context=COALESCE(order_context,?) WHERE event_key=?",
       Date.now(),
       action,
+      orderContext ? JSON.stringify(orderContext) : null,
       r.event_key,
     );
   }
