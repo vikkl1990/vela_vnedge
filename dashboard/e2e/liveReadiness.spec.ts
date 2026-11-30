@@ -155,6 +155,7 @@ test('Live reconciles the compatible count with the full journal without passing
             scopeCompatible: 0,
             sizingCompatible: 9,
             executionCompatible: 130,
+            burstCompatible: 3,
             exclusions: [
               { reason: 'missing-policy', label: 'No bound execution policy', trades: 743 },
               { reason: 'adopted-policy', label: 'Original policy unknown at adoption', trades: 2 },
@@ -186,7 +187,7 @@ test('Live reconciles the compatible count with the full journal without passing
   await expect(history).toContainText('1095 closed paper trades in the journal; 51 are outside')
   await expect(history).toContainText('Within the window, 158 qualify.')
   await expect(history).toContainText(
-    'Included: 4 exact matches + 15 capacity-compatible + 0 unrelated-cell settings + 9 same-size replay + 130 identical execution replay.',
+    'Included: 1 exact matches + 15 capacity-compatible + 0 unrelated-cell settings + 9 same-size replay + 130 identical execution replay + 3 burst-removal compatible.',
   )
   await expect(history.locator('li')).toHaveCount(5)
   await expect(history).toContainText('No bound execution policy: 743')

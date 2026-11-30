@@ -40,11 +40,12 @@ test('account readiness matches capital, risk and ML policy as well as strategy'
   assert.equal(currentPolicyIds(db, engine, 0, 3000).size, 0);
 });
 
-for (const cap of ['global', 'market'])
+for (const cap of ['global', 'market', 'burst'])
   test(`${cap} capacity-compatible readiness retains winners and losers without admitting excluded evidence or altering promotion`, (t) => {
     const db = new Db(':memory:');
     t.after(() => db.db.close());
     const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.risk.burstWindowSec = 120;
     cfg.paper.maxOpenPositions = 8;
     cfg.risk.maxPositionsTotal = 8;
     const paper = new PaperEngine(db, () => cfg);
@@ -55,7 +56,8 @@ for (const cap of ['global', 'market'])
     if (cap === 'global') {
       cfg.paper.maxOpenPositions = 0;
       cfg.risk.maxPositionsTotal = 0;
-    } else cfg.risk.maxPositionsPerSymbol = 0;
+    } else if (cap === 'market') cfg.risk.maxPositionsPerSymbol = 0;
+    else cfg.risk.burstWindowSec = 0;
     const current = paper.policyForCell(cell);
     saveTradePolicy(db, current);
     let at = 1000;
@@ -123,11 +125,14 @@ for (const cap of ['global', 'market'])
     const selection = currentPolicyEvidence(db, paper);
     assert.deepEqual([...selection.ids], [win, loss, exact]);
     assert.deepEqual([...selection.exactIds], [exact]);
-    assert.deepEqual([...selection.capacityCompatibleIds], [win, loss]);
+    assert.deepEqual(
+      [...(cap === 'burst' ? selection.burstCompatibleIds : selection.capacityCompatibleIds)],
+      [win, loss],
+    );
     assert.equal(currentPolicyIds(db, paper, 0, 2000).size, 0, 'the evaluation window still applies');
     const summary = policyHealth(db, paper, new PaperEngine(db, () => cfg, { book: 2 }), 3000);
     assert.equal(summary.books[0].matching, 3);
-    assert.equal(summary.books[0].capacityCompatible, 2);
+    assert.equal(cap === 'burst' ? summary.books[0].burstCompatible : summary.books[0].capacityCompatible, 2);
     assert.equal(summary.books[0].quarantined, 1);
     assert.deepEqual(qualifiedEvidence(db, cell, current, { book: 2, at: 3000 }), promotionBefore);
     assert.deepEqual(

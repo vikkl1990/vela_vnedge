@@ -133,3 +133,27 @@ export function capacityExpansionCompatible(previous: TradePolicy, current: Trad
     return false;
   } // Missing/corrupt provenance is never compatibility evidence.
 }
+
+/** Readiness-only comparison baseline for removing a global admission throttle.
+ * This is NOT an equivalence verdict: the caller must still prove exact policy,
+ * existing scope/size compatibility, or verified execution replay against it.
+ * Removing the throttle admits a superset of candidates; it changes no recorded
+ * trade's execution terms. Never infer the additional trades or rewrite a policy.
+ */
+export function removedBurstReadinessBaseline(
+  previous: TradePolicy,
+  current: TradePolicy,
+): TradePolicy | null {
+  try {
+    if (!validReadinessPolicy(previous) || !validReadinessPolicy(current)) return null;
+    const before = previous.risk.burstWindowSec;
+    if (!Number.isSafeInteger(before) || before <= 0 || current.risk.burstWindowSec !== 0) return null;
+    const comparison = structuredClone(current);
+    comparison.risk.burstWindowSec = before;
+    comparison.strategyId = strategyIdFor(comparison);
+    comparison.id = tradePolicyIdFor(comparison);
+    return comparison;
+  } catch {
+    return null;
+  }
+}
