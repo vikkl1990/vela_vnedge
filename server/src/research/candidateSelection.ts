@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Db } from '../db.ts';
 import type { PaperConfig } from '../config.ts';
 import type { SelectionStudyView } from '../../../shared/signalFlow.ts';
@@ -68,6 +68,7 @@ export function restingSelection(
  * Sealed inputs cannot acquire later scores, prices or outcome-based exclusions. */
 export class CandidateSelectionStudy {
   private db: Db;
+  private generation = randomUUID();
   constructor(db: Db) {
     this.db = db;
     db.run(`CREATE TABLE IF NOT EXISTS entry_selection_candidates(
@@ -78,10 +79,16 @@ export class CandidateSelectionStudy {
     );
     db.run(`CREATE TABLE IF NOT EXISTS entry_selection_windows(
       id TEXT PRIMARY KEY,version TEXT NOT NULL,first_at INTEGER NOT NULL,cutoff_at INTEGER NOT NULL,
-      side TEXT NOT NULL,sealed_at INTEGER,candidate_id INTEGER,candidates INTEGER,ranked INTEGER)`);
+      side TEXT NOT NULL,sealed_at INTEGER,candidate_id INTEGER,candidates INTEGER,ranked INTEGER,generation TEXT NOT NULL DEFAULT '')`);
     db.run(
       'CREATE INDEX IF NOT EXISTS idx_selection_unsealed ON entry_selection_windows(sealed_at,first_at)',
     );
+    if (
+      !db
+        .all<{ name: string }>('PRAGMA table_info(entry_selection_windows)')
+        .some((c) => c.name === 'generation')
+    )
+      db.run("ALTER TABLE entry_selection_windows ADD COLUMN generation TEXT NOT NULL DEFAULT ''");
   }
   collect(c: SelectionObservation) {
     if (
@@ -107,12 +114,13 @@ export class CandidateSelectionStudy {
         JSON.stringify(c),
       );
       this.db.run(
-        `INSERT OR IGNORE INTO entry_selection_windows(id,version,first_at,cutoff_at,side) VALUES(?,?,?,?,?)`,
+        `INSERT OR IGNORE INTO entry_selection_windows(id,version,first_at,cutoff_at,side,generation) VALUES(?,?,?,?,?,?)`,
         id,
         SELECTION_STUDY,
         c.readyAt,
         c.readyAt + SELECTION_WAIT_MS,
         c.side,
+        this.generation,
       );
     });
   }
@@ -131,8 +139,9 @@ export class CandidateSelectionStudy {
         )
         .map((r) => JSON.parse(r.payload) as SelectionObservation);
       // Oversized cohorts are explicit gaps, never cherry-picked down to a profitable subset.
-      const ranked = cs.filter((c) => chooseCandidate([c], w.cutoff_at)).length;
-      const pick = cs.length > 256 ? null : chooseCandidate(cs, w.cutoff_at);
+      const interrupted = w.generation !== this.generation;
+      const ranked = interrupted ? -1 : cs.filter((c) => chooseCandidate([c], w.cutoff_at)).length;
+      const pick = interrupted || cs.length > 256 ? null : chooseCandidate(cs, w.cutoff_at);
       this.db.run(
         'UPDATE entry_selection_windows SET sealed_at=?,candidate_id=?,candidates=?,ranked=? WHERE id=? AND sealed_at IS NULL',
         now,
@@ -164,13 +173,15 @@ export function selectionStudyView(db: Db): SelectionStudyView {
     candidateSignalId: w.candidate_id ?? null,
     changed: w.control_id != null && w.candidate_id != null && w.control_id !== w.candidate_id,
     status:
-      w.candidates > 256
-        ? 'oversized input gap'
-        : w.candidate_id == null
-          ? 'no rankable current inputs'
-          : w.control_id == null
-            ? 'control not admitted by cutoff'
-            : 'requires causal shared-portfolio replay',
+      w.ranked < 0
+        ? 'restart gap; cutoff coverage unverified'
+        : w.candidates > 256
+          ? 'oversized input gap'
+          : w.candidate_id == null
+            ? 'no rankable current inputs'
+            : w.control_id == null
+              ? 'control not admitted by cutoff'
+              : 'requires causal shared-portfolio replay',
   }));
   return {
     version: SELECTION_STUDY,
@@ -180,7 +191,7 @@ export function selectionStudyView(db: Db): SelectionStudyView {
     candidates: counts.candidates,
     windows: windows.length,
     changedChoices: recent.filter((w) => w.changed).length,
-    unranked: windows.reduce((n, w) => n + Math.max(0, w.candidates - w.ranked), 0),
+    unranked: windows.reduce((n, w) => n + Math.max(0, w.candidates - Math.max(0, w.ranked)), 0),
     comparablePortfolioReplays: 0,
     verdict: 'not-proven',
     recent,

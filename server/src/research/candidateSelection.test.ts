@@ -128,3 +128,15 @@ test('research resting-entry exclusions match the specific cell, never the entir
   assert.equal(restingSelection(paper, { scannerId: 's', symbol: 'BTCUSD', tf: '15m' }), false);
   assert.equal(restingSelection(paper, { scannerId: 'other', symbol: 'INITUSD', tf: '15m' }), true);
 });
+
+test('an unsealed window crossing a restart is a coverage gap, never a complete hypothetical choice', (t) => {
+  const { db, study } = fixture(t);
+  study.collect(candidate(1, 0.1));
+  study.collect(candidate(2, 0.05));
+  const restarted = new CandidateSelectionStudy(db);
+  restarted.seal(T + 2500);
+  const view = selectionStudyView(db);
+  assert.equal(view.recent[0].candidateSignalId, null);
+  assert.match(view.recent[0].status, /restart gap/);
+  assert.equal(view.verdict, 'not-proven');
+});
