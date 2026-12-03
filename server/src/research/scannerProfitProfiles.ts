@@ -107,6 +107,7 @@ for (const file of [
   './intrabarProtection.ts',
   './scannerProfitProfiles.ts',
   './openTradeMonitor.ts',
+  './advisoryAccounting.ts',
   './monitorRuntime.ts',
   '../paper/exitExecution.ts',
   '../paper/logic.ts',
