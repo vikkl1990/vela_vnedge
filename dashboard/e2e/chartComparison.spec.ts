@@ -92,6 +92,11 @@ test('all supported frames and every plot value can be shown without a four-fram
       rows.filter({ has: page.locator('td').filter({ hasText: new RegExp(`· ${tf}$`) }) }),
     ).toContainText('Plot 8: 8')
   expect(writes).toEqual([])
+  expect(
+    await page
+      .locator('#chart-values table')
+      .evaluate((e) => e.scrollWidth <= e.parentElement!.clientWidth + 1),
+  ).toBe(true)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('all-chart-frames.png'), fullPage: true })
 })
