@@ -116,13 +116,17 @@ test('journal makes archive scope and simulated fills visible without changing h
   await page.screenshot({ path: info.outputPath('journal-accuracy.png'), fullPage: true })
 })
 
-test('a long journal scrolls on the page without filtered sticky paint layers', async ({
+test('populated journal uses one pager, keeps totals and fits without sticky paint layers', async ({
   page,
   writes,
   faults,
 }, info) => {
   void faults
   await page.route('**/api/journal?**', async (route) => {
+    const params = new URL(route.request().url()).searchParams
+    const limit = Number(params.get('limit'))
+    const offset = Number(params.get('offset'))
+    expect(limit).toBe(10)
     const now = Date.now()
     const rows = Array.from({ length: 50 }, (_, i) => ({
       id: 900 + i,
@@ -130,7 +134,7 @@ test('a long journal scrolls on the page without filtered sticky paint layers', 
       archived: false,
       status: 'closed',
       scannerId: 'scanner-0',
-      scannerName: 'Long journal scanner',
+      scannerName: 'Long journal scanner · recorded execution evidence and source coverage',
       symbol: 'SOLUSD',
       tf: '15m',
       side: 'long',
@@ -152,7 +156,7 @@ test('a long journal scrolls on the page without filtered sticky paint layers', 
       funding: 0,
       mlProbability: null,
       exitReason: 'trail',
-      source: 'depth',
+      source: 'limit-tick-depth-model',
       fleetSource: 'own',
       entrySizeScale: 1,
       accountingPending: false,
@@ -162,9 +166,9 @@ test('a long journal scrolls on the page without filtered sticky paint layers', 
         at: now,
         book: 'paper',
         total: 50,
-        offset: 0,
-        limit: 50,
-        rows,
+        offset,
+        limit,
+        rows: rows.slice(offset, offset + limit),
         summary: {
           archived: 0,
           closed: 50,
@@ -194,21 +198,15 @@ test('a long journal scrolls on the page without filtered sticky paint layers', 
   await expect(page.getByRole('button', { name: '#900 · detail', exact: true })).toBeVisible()
   expect(await page.locator('.main').evaluate((e) => getComputedStyle(e).overflowY)).toBe('visible')
   expect(await page.locator('.topbar').evaluate((e) => getComputedStyle(e).backdropFilter)).toBe('none')
-  if (info.project.name === 'desktop') {
-    await expect(page.locator('.trade-journal tbody tr')).toHaveCount(50)
-    expect(
-      await page
-        .locator('.trade-journal thead th')
-        .evaluateAll((cells) => cells.every((e) => getComputedStyle(e).backdropFilter === 'none')),
-    ).toBe(true)
-    await page.evaluate(() => window.scrollTo(0, 950))
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(900)
-    expect(await page.locator('.main').evaluate((e) => e.scrollTop)).toBe(0)
-    await expect(page.getByRole('button', { name: '#910 · detail', exact: true })).toBeInViewport()
-  } else {
-    await expect(page.locator('.trade-journal .data-card')).toHaveCount(10)
-    await page.evaluate(() => window.scrollTo(0, 950))
-  }
+  await expect(page.locator('.trade-journal .data-card')).toHaveCount(10)
+  await expect(page.locator('.trade-journal .pagination')).toHaveCount(0)
+  await expect(page.locator('.journal-pagination')).toContainText('1–10 of 50 · Page 1 / 5')
+  await page.locator('.journal-pagination').getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByRole('button', { name: '#910 · detail', exact: true })).toBeVisible()
+  await expect(page.locator('.journal-pagination')).toContainText('11–20 of 50 · Page 2 / 5')
+  await expect(page.getByLabel('Journal history', { exact: true })).toHaveValue('current')
+  await page.evaluate(() => window.scrollTo(0, 950))
+  expect(await page.locator('.main').evaluate((e) => e.scrollTop)).toBe(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(writes).toEqual([])
   await page.screenshot({ path: info.outputPath('journal-scrolled.png'), fullPage: false })

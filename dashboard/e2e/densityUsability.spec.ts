@@ -1,4 +1,15 @@
 import { test, expect } from './fixtures'
+import type { Page } from '@playwright/test'
+
+async function settingsSection(page: Page, label: string, value: string) {
+  const picker = page.getByRole('combobox', { name: 'Settings section', exact: true })
+  if (await picker.isVisible()) await picker.selectOption(value)
+  else
+    await page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('link', { name: label })
+      .click()
+}
 
 test('Settings shows one group, preserves drafts and honours connection deep links', async ({
   page,
@@ -11,15 +22,9 @@ test('Settings shows one group, preserves drafts and honours connection deep lin
   await expect(margin).toHaveValue('150')
   await expect(page.locator('section.settings-group')).toHaveCount(1)
   await margin.fill('125')
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Funding protection' })
-    .click()
+  await settingsSection(page, 'Funding protection', 'settings-funding')
   await expect(margin).toHaveCount(0)
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Account and sizing' })
-    .click()
+  await settingsSection(page, 'Account and sizing', 'settings-sizing')
   await expect(margin).toHaveValue('125')
   await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeVisible()
   await page.goBack()
@@ -125,10 +130,7 @@ test('Hidden invalid Settings drafts stay blocked and point back to the field', 
   void faults
   await page.goto('/settings#settings-sizing')
   await page.getByLabel('Margin budget per trade (USD)', { exact: false }).fill('0')
-  await page
-    .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Funding protection' })
-    .click()
+  await settingsSection(page, 'Funding protection', 'settings-funding')
   await expect(page.getByRole('button', { name: 'Review and save' }).first()).toBeDisabled()
   await page.getByRole('button', { name: 'Fix 1 invalid field', exact: true }).click()
   await expect(page.getByLabel('Margin budget per trade (USD)', { exact: false })).toHaveValue('0')
@@ -138,9 +140,10 @@ test('Hidden invalid Settings drafts stay blocked and point back to the field', 
 
 test('Empty position title and hint share a centre', async ({ page, faults, writes }, info) => {
   void faults
+  if (info.project.name === 'desktop') await page.setViewportSize({ width: 2300, height: 1000 })
   await page.goto('/overview')
   const td = page.locator('.row-empty td').filter({ hasText: 'No open positions' })
-  if (info.project.name === 'desktop') {
+  if (await td.isVisible()) {
     await expect(td).toBeVisible()
     const bounds = await td.evaluate((el) => {
       const hint = el.querySelector('.empty-hint')!.getBoundingClientRect(),
@@ -148,9 +151,10 @@ test('Empty position title and hint share a centre', async ({ page, faults, writ
       return { hint: hint.x + hint.width / 2, cell: cell.x + cell.width / 2 }
     })
     expect(Math.abs(bounds.hint - bounds.cell)).toBeLessThan(2)
-  } else
-    await expect(
-      page.getByText('No open positions', { exact: true }).filter({ visible: true }).first(),
-    ).toBeVisible()
+  } else {
+    const empty = page.locator('.position-cards:visible > p')
+    await expect(empty).toHaveText('No open positions')
+    expect(await empty.evaluate((el) => getComputedStyle(el).textAlign)).toBe('center')
+  }
   expect(writes).toEqual([])
 })

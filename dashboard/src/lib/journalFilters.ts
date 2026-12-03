@@ -19,7 +19,7 @@ function utcDate(value: string): number | undefined {
 }
 
 /** Closing dates use UTC, matching Daily. The selected end day is inclusive. */
-export function journalFilters(params: URLSearchParams, now: number) {
+export function journalFilters(params: URLSearchParams, now: number, pageSize = JOURNAL_PAGE_SIZE) {
   const scanner = params.get('scanner') ?? '',
     symbol = params.get('symbol') ?? ''
   const reason = params.get('reason') ?? '',
@@ -56,8 +56,8 @@ export function journalFilters(params: URLSearchParams, now: number) {
   if (group && !isAssetGroup(group)) error = 'Choose an asset class from the list.'
   if (sector && !isAssetSector(sector)) error = 'Choose a sector from the list.'
   const query: TradeQuery = {
-    limit: JOURNAL_PAGE_SIZE,
-    offset: page * JOURNAL_PAGE_SIZE,
+    limit: pageSize,
+    offset: page * pageSize,
     scanner: scanner || undefined,
     symbol: symbol || undefined,
     reason: reason || undefined,

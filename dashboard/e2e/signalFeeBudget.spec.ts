@@ -2,7 +2,7 @@ import { test, expect, signals } from './fixtures'
 test('signal cost budgets distinguish recorded maker inputs, current estimates and unknown history', async ({
   page,
   writes,
-}, info) => {
+}) => {
   const rows = signals.slice(0, 3).map((s, i) => ({
     ...s,
     feeBudget:
@@ -22,10 +22,8 @@ test('signal cost budgets distinguish recorded maker inputs, current estimates a
   }))
   await page.route('**/api/signals?**', (r) => r.fulfill({ json: rows }))
   await page.goto('/signals?view=flat')
-  if (info.project.name === 'phone') {
-    await expect(page.locator('.data-card')).toHaveCount(3)
-    for (const summary of await page.locator('.data-card summary').all()) await summary.click()
-  }
+  await expect(page.locator('.data-card')).toHaveCount(3)
+  for (const summary of await page.locator('.data-card summary').all()) await summary.click()
   await expect(page.getByText('0.083R / 0.167R')).toBeVisible()
   await expect(page.getByText('Recorded · maker')).toBeVisible()
   await expect(page.getByText('Estimate · taker')).toBeVisible()

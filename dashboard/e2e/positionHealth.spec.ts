@@ -75,7 +75,7 @@ test('net close estimate, active stop and coverage render without trading on des
   faults,
 }, info) => {
   void faults
-  if (info.project.name === 'desktop') await page.setViewportSize({ width: 2000, height: 1000 })
+  if (info.project.name === 'desktop') await page.setViewportSize({ width: 2300, height: 1000 })
   await page.route('**/api/positions', (r) => r.fulfill({ json: [p] }))
   await page.route('**/api/positions/health', (r) => r.fulfill({ json: { at: Date.now(), positions: [h] } }))
   await page.goto('/')
@@ -93,7 +93,7 @@ test('net close estimate, active stop and coverage render without trading on des
   await page.getByRole('dialog').screenshot({ path: info.outputPath('protection.png') })
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await page
-    .locator(info.project.name === 'phone' ? '.position-card:visible' : '.position-desktop:visible')
+    .locator('.position-cards:visible, .position-desktop:visible')
     .screenshot({ path: info.outputPath('positions.png') })
   expect(writes).toEqual([])
 })

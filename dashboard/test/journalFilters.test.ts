@@ -59,3 +59,17 @@ test('asset class and sector filters reach the query, are cleared by updates, an
   assert.equal(next.has('group'), false)
   assert.equal(next.has('page'), false)
 })
+
+test('bounded journal pages keep history, filters and date scope across the single pager', () => {
+  const params = new URLSearchParams('page=3&history=all&scanner=abc&period=7d&symbol=ETHUSD')
+  const f = journalFilters(params, now, 10)
+  assert.equal(f.query.limit, 10)
+  assert.equal(f.query.offset, 30)
+  assert.equal(f.query.scanner, 'abc')
+  assert.equal(f.query.symbol, 'ETHUSD')
+  assert.equal(f.query.from, Date.parse('2026-10-25T00:00:00Z'))
+  const next = updateJournalFilters(params, { page: '4' })
+  assert.equal(next.get('history'), 'all')
+  assert.equal(next.get('scanner'), 'abc')
+  assert.equal(journalFilters(next, now, 10).query.offset, 40)
+})

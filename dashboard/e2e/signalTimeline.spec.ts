@@ -3,7 +3,7 @@ import { test, expect, signals } from './fixtures'
 test('signal timeline opens on demand, keeps unknown clocks honest and makes no writes', async ({
   page,
   writes,
-}, info) => {
+}) => {
   let requests = 0
   await page.route('**/api/signals?**', (r) => r.fulfill({ json: signals.slice(0, 1) }))
   await page.route('**/api/signals/1/timeline', (r) => {
@@ -56,8 +56,11 @@ test('signal timeline opens on demand, keeps unknown clocks honest and makes no 
   })
   await page.goto('/signals?view=flat')
   await expect(page.getByRole('heading', { name: 'Signals', exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Signal 1 timeline', exact: true, includeHidden: true }),
+  ).toBeAttached()
   expect(requests).toBe(0)
-  if (info.project.name === 'phone') await page.locator('.data-card summary').click()
+  await page.locator('.data-card summary').click()
   await page.getByRole('button', { name: 'Signal 1 timeline', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('heading', { name: 'Signal #1 timeline' })).toBeVisible()

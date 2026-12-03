@@ -77,6 +77,7 @@ test('Signals render bounded rows, preserve filters, and sort every result', asy
 }, info) => {
   void faults
   const phone = info.project.name === 'phone'
+  if (!phone) await page.setViewportSize({ width: 2300, height: 1000 })
   await page.goto('/signals?view=flat')
   const rows = phone ? page.locator('.data-card') : page.locator('tbody tr')
   await expect(rows).toHaveCount(phone ? 10 : 25)
@@ -260,6 +261,7 @@ test('resting fill and cancellation events refresh the loaded journal without a 
   writes,
 }, info) => {
   void faults
+  if (info.project.name === 'desktop') await page.setViewportSize({ width: 2300, height: 1000 })
   let action = 'pending:resting limit at 99.4'
   await page.route('**/api/signals?**', async (route) => {
     const { signals } = await import('./fixtures')

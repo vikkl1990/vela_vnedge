@@ -8,8 +8,26 @@ test('workspace views fit phone, tablet and laptop screens without document over
   void faults
   test.skip(info.project.name !== 'desktop', 'This matrix includes phone and tablet sizes directly')
   test.setTimeout(90000)
+  await page.route('**/api/context', (route) =>
+    route.fulfill({
+      json: {
+        global: {
+          at: Date.now(),
+          bias: { BTC: { h4: 1, d1: -1 }, ETH: { h4: -1, d1: 1 } },
+          fundingSkewPct: 0.001,
+          cohort: { wallets: 150 },
+          sources: { delta: 'failed', hyperliquid: 'ok' },
+          session: 'new-york',
+        },
+        markets: ['BTC', 'ETH'].map((coin) => ({
+          coin,
+          smart: { netUsd: -285600000, longs: 16, shorts: 68 },
+        })),
+      },
+    }),
+  )
   const results = []
-  for (const width of [320, 360, 768, 1024, 1440, 1920]) {
+  for (const width of [320, 360, 768, 1024, 1440, 1920, 2300]) {
     await page.setViewportSize({ width, height: width === 320 ? 640 : 800 })
     for (const route of [
       '/overview',
@@ -28,6 +46,9 @@ test('workspace views fit phone, tablet and laptop screens without document over
       await page.waitForTimeout(300)
       const metrics = await page.evaluate(() => ({
         overflow: document.documentElement.scrollWidth > innerWidth,
+        sideways: [...document.querySelectorAll('.context-bar, .settings-nav, .table-wrap')]
+          .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 2)
+          .map((el) => el.className),
         clippedControls: [...document.querySelectorAll('.topbar button, .topbar input, .topbar select')]
           .filter((el) => {
             const r = el.getBoundingClientRect()
@@ -55,6 +76,7 @@ test('workspace views fit phone, tablet and laptop screens without document over
     contentType: 'application/json',
   })
   expect(results.filter((r) => r.overflow)).toEqual([])
+  expect(results.filter((r) => r.sideways.length)).toEqual([])
   expect(results.filter((r) => r.clippedControls.length)).toEqual([])
   expect(
     results.filter(
@@ -106,6 +128,7 @@ test('age updates do not remeasure table columns and wheel scrolling reaches the
 }, info) => {
   void faults
   test.skip(info.project.name !== 'desktop', 'Desktop table layout regression')
+  await page.setViewportSize({ width: 2300, height: 1000 })
   await page.clock.install()
   await page.goto('/monitor')
   await expect(page.getByRole('gridcell')).toHaveCount(48)
