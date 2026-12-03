@@ -2,7 +2,7 @@ import { test, expect, signals } from './fixtures'
 test('signal cost budgets distinguish recorded maker inputs, current estimates and unknown history', async ({
   page,
   writes,
-}, info) => {
+}) => {
   const rows = signals.slice(0, 3).map((s, i) => ({
     ...s,
     feeBudget:

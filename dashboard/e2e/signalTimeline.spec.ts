@@ -3,7 +3,7 @@ import { test, expect, signals } from './fixtures'
 test('signal timeline opens on demand, keeps unknown clocks honest and makes no writes', async ({
   page,
   writes,
-}, info) => {
+}) => {
   let requests = 0
   await page.route('**/api/signals?**', (r) => r.fulfill({ json: signals.slice(0, 1) }))
   await page.route('**/api/signals/1/timeline', (r) => {
