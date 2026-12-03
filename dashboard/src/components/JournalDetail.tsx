@@ -9,7 +9,13 @@ export function JournalDetailPanel({ book, id, onClose }: { book: string; id: nu
   const q = useJournalDetail(book, id)
   const ref = useRef<HTMLElement>(null)
   useEffect(() => {
-    ref.current?.scrollIntoView({ block: 'start' })
+    if (ref.current) {
+      const header = document.querySelector('.topbar')
+      const headerHeight =
+        header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().height : 0
+      ref.current.style.scrollMarginTop = `${headerHeight + 12}px`
+      ref.current.scrollIntoView({ block: 'start' })
+    }
     ref.current?.focus({ preventScroll: true })
   }, [book, id])
   return (

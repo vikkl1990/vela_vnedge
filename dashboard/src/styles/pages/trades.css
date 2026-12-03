@@ -72,7 +72,7 @@
   width: 100%;
 }
 .journal-detail {
-  scroll-margin-top: calc(var(--topbar-h) + 12px);
+  scroll-margin-top: calc(var(--sticky-header-h, var(--topbar-h)) + 12px);
 }
 .journal-detail .callout {
   margin: 8px 0 12px;

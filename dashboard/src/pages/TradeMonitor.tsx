@@ -221,6 +221,7 @@ export function TradeMonitor() {
                   >
                     <Section variant="panel" pad={false}>
                       <DataTable
+                        cardBreakpoint={2100}
                         rows={positions}
                         rowKey={(p) => `${p.id}:${p.entryAt}`}
                         caption="Open trades"
@@ -321,6 +322,7 @@ export function TradeMonitor() {
                     >
                       <p className="small muted">{d.invalidationStudy.description}</p>
                       <DataTable
+                        cardBreakpoint={2100}
                         rows={d.invalidationStudy.groups}
                         rowKey={(g) => g.policyId}
                         caption="ARIA signal-wick invalidation comparison"
@@ -418,6 +420,7 @@ export function TradeMonitor() {
                   >
                     <Section variant="panel" pad={false}>
                       <DataTable
+                        cardBreakpoint={2100}
                         rows={trials}
                         rowKey={(t) => t.id}
                         caption="Exit trials"

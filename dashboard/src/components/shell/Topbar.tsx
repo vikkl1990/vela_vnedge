@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useExecution } from '../../api/queries'
 import { bookControlsForPath } from '../../lib/bookNavigation'
@@ -75,8 +76,25 @@ export function Topbar({
   const execution = useExecution()
   const live = liveStatus(execution.isError ? undefined : execution.data)
   const bookLabel = !mode ? 'loading' : mode === 'paper' ? 'paper account' : mode
+  const headerRef = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const header = headerRef.current
+    if (!header) return
+    const measure = () => {
+      const height =
+        getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().height : 0
+      document.documentElement.style.setProperty('--sticky-header-h', `${height}px`)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(header)
+    return () => {
+      observer.disconnect()
+      document.documentElement.style.removeProperty('--sticky-header-h')
+    }
+  }, [])
   return (
-    <header className="topbar">
+    <header className="topbar" ref={headerRef}>
       <button
         ref={menuRef}
         aria-controls="primary-sidebar"

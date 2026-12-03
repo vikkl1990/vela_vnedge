@@ -60,7 +60,7 @@
   container: trade-positions / inline-size;
   min-width: 0;
 }
-@container trade-positions (max-width: 1120px) {
+@container trade-positions (max-width: 1850px) {
   .position-layout .position-desktop {
     display: none;
   }
@@ -94,4 +94,15 @@
     font-size: var(--fs-md);
     font-variant-numeric: tabular-nums;
   }
+}
+
+@container trade-positions (min-width: 760px) and (max-width: 1850px) {
+  .position-layout .position-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.position-layout .position-cards > p {
+  grid-column: 1 / -1;
+  text-align: center;
 }

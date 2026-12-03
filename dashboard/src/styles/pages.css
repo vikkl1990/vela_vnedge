@@ -689,10 +689,8 @@
 }
 @media (max-width: 640px) {
   .context-bar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    white-space: nowrap;
-    scrollbar-width: none;
+    gap: 4px 16px;
+    white-space: normal;
   }
   .context-bar::-webkit-scrollbar {
     display: none;

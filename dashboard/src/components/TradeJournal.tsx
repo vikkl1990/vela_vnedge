@@ -27,14 +27,11 @@ import {
 
 import '../styles/pages/trades.css'
 
-import {
-  JOURNAL_PAGE_SIZE,
-  JOURNAL_PERIODS,
-  journalFilters,
-  updateJournalFilters,
-} from '../lib/journalFilters'
+import { JOURNAL_PERIODS, journalFilters, updateJournalFilters } from '../lib/journalFilters'
 import { DELTA_TIMEFRAMES } from '../lib/timeframes'
 import { useNow } from '../lib/useNow'
+
+const JOURNAL_PAGE_SIZE = 10
 
 type JournalBook = Extract<import('../lib/books').Book, 'paper' | 'shadow'>
 
@@ -73,7 +70,7 @@ export function TradeJournal({
   const { scope: bookScope } = useBook()
   const params = new URLSearchParams(urlParams)
   if (bookScope === 'paper' || bookScope === 'shadow') params.set('book', bookScope)
-  const f = journalFilters(params, useNow(60_000))
+  const f = journalFilters(params, useNow(60_000), JOURNAL_PAGE_SIZE)
   const book = params.get('book') ?? 'paper',
     status = params.get('status') ?? 'closed',
     scope = params.get('scope') ?? 'all'
@@ -673,6 +670,8 @@ export function TradeJournal({
                         />
                       ) : (
                         <DataTable
+                          cardBreakpoint={2100}
+                          pageSize={JOURNAL_PAGE_SIZE}
                           columns={cols}
                           rows={d.rows}
                           rowKey={(r) => r.id}

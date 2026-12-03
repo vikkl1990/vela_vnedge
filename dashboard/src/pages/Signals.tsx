@@ -236,6 +236,7 @@ export function SignalsTable({
 
   return (
     <DataTable
+      cardBreakpoint={2100}
       columns={cols}
       rows={signals}
       rowKey={(s) => s.id}

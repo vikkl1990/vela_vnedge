@@ -1125,6 +1125,7 @@ export function Scanners() {
           {scanners.data && rows.length > 0 && view !== 'cards' && (
             <div className="panel sc-list mt-page">
               <DataTable
+                cardBreakpoint={1400}
                 key={view}
                 columns={view === 'list' ? listCols : tableCols}
                 rows={rows}

@@ -942,6 +942,27 @@ export function Settings() {
 
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
+          <label className="settings-section-picker">
+            Settings section
+            <select className="select" value={activeId} onChange={(e) => setActiveId(e.target.value)}>
+              {riskGroups.map((g) => (
+                <optgroup key={g.risk} label={RISK_LABEL[g.risk]}>
+                  {g.items.map((sec) => (
+                    <option key={sec.key} value={`settings-${sec.key}`}>
+                      {sec.title}
+                      {editedKeys.has(sec.key) ? ' · edited' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+              <optgroup label="Connection and audit">
+                {isAdmin && <option value="delta-connection">Delta connection</option>}
+                {isAdmin && <option value="telegram-connection">Telegram alerts</option>}
+                <option value="fee-audit">Fee audit</option>
+                <option value="scanner-overrides">Scanner overrides</option>
+              </optgroup>
+            </select>
+          </label>
           {riskGroups.map((g) => (
             <div className="settings-nav-group" key={g.risk}>
               <h2 className="settings-nav-head">

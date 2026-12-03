@@ -61,6 +61,8 @@ interface Props<T> {
   pageSize?: number
   loading?: boolean
   mobileCards?: boolean
+  /** Wide evidence tables switch to complete cards before columns become cramped. */
+  cardBreakpoint?: number
   filterKey?: string
 }
 
@@ -164,9 +166,10 @@ export function DataTable<T>({
   pageSize = 50,
   loading = false,
   mobileCards = true,
+  cardBreakpoint = 900,
   filterKey = '',
 }: Props<T>) {
-  const mobile = useMediaQuery('(max-width: 900px)')
+  const mobile = useMediaQuery(`(max-width: ${cardBreakpoint}px)`)
   const [sort, setSort] = useState<SortState | null>(defaultSort ?? null)
   const sorted = useMemo(() => sortRows(rows, columns, sort), [rows, sort, columns])
   const size = pageSize > 0 ? (mobile ? Math.min(10, pageSize) : pageSize) : Math.max(1, sorted.length)

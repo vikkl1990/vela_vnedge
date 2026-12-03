@@ -1,4 +1,4 @@
-/* Settings: a section list beside the groups on a desktop, a chip row on a phone, and a bar that follows you while edits are unsaved. */
+/* Settings: a section list beside the groups on a desktop, a section selector on smaller screens, and a bar that follows you while edits are unsaved. */
 
 /* .main scrolls on x only to catch overflow; that makes it the "scrollport" for sticky and the list would never stick.
    `clip` keeps the overflow hidden without making it a scroll container, so sticky follows the window instead. */
@@ -14,11 +14,11 @@
 }
 .settings-nav {
   position: sticky;
-  top: calc(var(--topbar-h) + 16px);
+  top: calc(var(--sticky-header-h, var(--topbar-h)) + 16px);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-height: calc(100vh - var(--topbar-h) - 32px);
+  max-height: calc(100vh - var(--sticky-header-h, var(--topbar-h)) - 32px);
   overflow-y: auto;
   padding-right: 4px;
   scrollbar-width: thin;
@@ -107,7 +107,7 @@ fieldset.settings-groups {
 }
 .settings-group {
   min-width: 0;
-  scroll-margin-top: calc(var(--topbar-h) + 16px);
+  scroll-margin-top: calc(var(--sticky-header-h, var(--topbar-h)) + 16px);
 }
 .settings-group.risk-high > .panel {
   border-left: 3px solid var(--loss);
@@ -117,7 +117,7 @@ fieldset.settings-groups {
 }
 #delta-connection,
 #fee-audit {
-  scroll-margin-top: calc(var(--topbar-h) + 16px);
+  scroll-margin-top: calc(var(--sticky-header-h, var(--topbar-h)) + 16px);
 }
 .settings-intro {
   margin: 0 0 12px;
@@ -229,5 +229,29 @@ fieldset.settings-groups {
 @media (max-width: 720px) {
   .settings-savebar {
     bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.settings-section-picker {
+  display: none;
+}
+@media (max-width: 960px) {
+  .settings-nav {
+    overflow: visible;
+    padding: 0;
+  }
+  .settings-nav .settings-nav-group {
+    display: none;
+  }
+  .settings-section-picker {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+  }
+  .settings-section-picker .select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
   }
 }
