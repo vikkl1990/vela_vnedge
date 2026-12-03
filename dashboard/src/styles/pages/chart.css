@@ -93,3 +93,12 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Keep every recorded plot readable within the viewport when the readout is open. */
+#chart-values .table {
+  table-layout: fixed;
+}
+#chart-values .table :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

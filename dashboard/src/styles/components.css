@@ -548,9 +548,6 @@
   flex-wrap: wrap;
 }
 .page-chart .chips-row {
-  max-height: 74px;
-  overflow: auto;
-  overscroll-behavior: contain;
   padding-bottom: 2px;
 }
 
