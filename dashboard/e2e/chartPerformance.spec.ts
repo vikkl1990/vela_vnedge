@@ -145,3 +145,42 @@ test('adding a timeframe keeps existing canvases and workers alive', async ({ pa
   await expect.poll(() => workers.length).toBe(before + 1)
   expect(writes).toEqual([])
 })
+
+test('live position controls fit narrow screens with long recorded scanner names', async ({
+  page,
+  writes,
+  faults,
+}, info) => {
+  void faults
+  test.skip(info.project.name !== 'desktop', 'This matrix includes phone and tablet widths directly')
+  await page.route('**/api/positions', (r) =>
+    r.fulfill({
+      json: [
+        {
+          ...position,
+          scannerName: 'Recorded strategy · SuperTrend Cluster confirmation and source coverage',
+        },
+      ],
+    }),
+  )
+  await page.route('**/api/positions/702/path', (r) => r.fulfill({ json: { position, path: [] } }))
+  await page.route('**/api/candles?**', (r) => r.fulfill({ json: bars }))
+  await page.goto('/chart?symbol=ETHUSD&tf=15m')
+  const selector = page.getByRole('combobox', { name: 'Open position', exact: true })
+  await expect(selector).toBeVisible()
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect
+      .poll(() =>
+        selector.evaluate((e) => {
+          const r = e.getBoundingClientRect(),
+            parent = e.closest('.toolbar-main')!.getBoundingClientRect()
+          return r.left >= parent.left && r.right <= parent.right + 1 && r.right <= innerWidth
+        }),
+      )
+      .toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await expect(selector).toHaveValue('702')
+  expect(writes).toEqual([])
+})
