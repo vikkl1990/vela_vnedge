@@ -1,3 +1,43 @@
+export interface RetreatMetrics {
+  actualNet: number
+  candidateNet: number
+  stressNet: number
+  controls: number
+  triggers: number
+  deltaR: number
+  stressDeltaR: number
+  coverage: number
+  stopsBefore: number
+  stopsAfter: number
+  winnersCut: number
+  winnersLost: number
+  blockers: string[]
+  reviewReady: boolean
+}
+export interface RetreatEvidenceView {
+  at: number
+  totalGroups: number
+  page: number
+  pageSize: number
+  truncated: boolean
+  note: string
+  criteria: { minControls: number; minTriggers: number; minCoverage: number; minDays: number }
+  groups: Array<{
+    key: string
+    rule: string
+    book: number
+    scanner: string
+    symbol: string
+    tf: string
+    policyId: string
+    sourceHash: string
+    enrolled: number
+    closed: number
+    gaps: Record<string, number>
+    assessment: RetreatMetrics
+    discovery: RetreatMetrics
+  }>
+}
 export interface MonitorPair {
   symbol: string
   active: boolean

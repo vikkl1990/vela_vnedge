@@ -8,7 +8,7 @@ import type { TelegramStatus, TelegramPairing } from './telegram'
 import type { ExecutionPlansView } from './executionPlans'
 import type { Footprint, OrderFlowView } from './orderFlow'
 import type { PairAgentsView } from './pairAgents'
-import type { TradeMonitorView } from './tradeMonitor'
+import type { TradeMonitorView, RetreatEvidenceView } from './tradeMonitor'
 import type {
   AllocationAudit,
   Analytics,
@@ -155,6 +155,8 @@ export const api = {
     get<SignalReceipt | null>(`/scanners/${encodeURIComponent(id)}/chart-receipt${qs({ symbol, tf })}`),
   fillComparison: (id: number) => get<FillComparison>(`/positions/${id}/fill-comparison`),
   tradeMonitor: () => get<TradeMonitorView>('/trade-monitor'),
+  retreatEvidence: (params: URLSearchParams) =>
+    get<RetreatEvidenceView>('/trade-monitor/retreat-evidence?' + params.toString()),
   deltaConnection: () => get<DeltaConnectionStatus>('/connections/delta'),
   telegramConnection: () => get<TelegramStatus>('/connections/telegram'),
   saveTelegramConnection: (body: { botToken: string }) => put<TelegramStatus>('/connections/telegram', body),

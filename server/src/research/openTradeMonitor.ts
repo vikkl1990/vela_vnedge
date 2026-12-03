@@ -1,3 +1,6 @@
+import { reconciledHypotheticalNet } from './advisoryAccounting.ts';
+export { reconciledHypotheticalNet } from './advisoryAccounting.ts';
+import { RETREAT_GUARD_PROFILE } from './retreatGuardProfile.ts';
 import { SCANNER_PROFIT_PROFILES } from './scannerProfitProfiles.ts';
 import { createHash } from 'node:crypto';
 import type { Db } from '../db.ts';
@@ -168,6 +171,7 @@ interface Payload {
     cashFee: number;
     discount: number;
     depth: ExitBook;
+    consumedQty?: number;
   }>;
 }
 const key = (p: { id: number; entryAt: number }) => `${p.id}:${p.entryAt}`;
@@ -182,6 +186,7 @@ export class OpenTradeMonitor {
   readonly intrabar: IntrabarProtectionStudy;
   readonly earlyProfit: IntrabarProtectionStudy;
   readonly scannerProfit: IntrabarProtectionStudy[];
+  readonly retreatGuard: IntrabarProtectionStudy;
   private lastMaintenance = 0;
   private lastTick = 0;
   constructor(db: Db, now = Date.now()) {
@@ -208,12 +213,25 @@ export class OpenTradeMonitor {
     this.scannerExits = new ScannerEarlyExitStudy(db, now);
     this.intrabar = new IntrabarProtectionStudy(db, now);
     this.earlyProfit = new IntrabarProtectionStudy(db, now, 'retreat');
+    this.retreatGuard = new IntrabarProtectionStudy(db, now, 'retreat', RETREAT_GUARD_PROFILE);
     this.scannerProfit = SCANNER_PROFIT_PROFILES.map(
       (p) => new IntrabarProtectionStudy(db, now, 'retreat', p),
     );
   }
+  enrollIntrabar(input: WatchInput, now = Date.now()) {
+    try {
+      this.db.transaction(() => {
+        for (const study of [this.intrabar, this.earlyProfit, this.retreatGuard, ...this.scannerProfit])
+          study.enrollAtEntry(input, now);
+      });
+    } catch (e) {
+      for (const study of [this.intrabar, this.earlyProfit, this.retreatGuard, ...this.scannerProfit])
+        study.rollback(input.position);
+      throw e;
+    }
+  }
   observeIntrabar(input: WatchInput, flow: IntrabarFlowSnapshot, book: ExitBook | null, now = Date.now()) {
-    const studies = [this.intrabar, this.earlyProfit, ...this.scannerProfit].filter((s) =>
+    const studies = [this.intrabar, this.earlyProfit, this.retreatGuard, ...this.scannerProfit].filter((s) =>
       s.eligible(input, now),
     );
     if (!studies.length) return;
@@ -235,6 +253,7 @@ export class OpenTradeMonitor {
       this.pending = pendingBefore;
       this.intrabar.rollback(input.position);
       this.earlyProfit.rollback(input.position);
+      this.retreatGuard.rollback(input.position);
       for (const study of this.scannerProfit) study.rollback(input.position);
       throw error;
     }
@@ -552,6 +571,7 @@ export class OpenTradeMonitor {
         cashFee: f.fee,
         discount: f.feeDiscount ?? 0,
         depth: compactBook(book),
+        consumedQty: used,
       });
       const next = {
         market_filled: t.market_filled + fill.qty,
@@ -621,6 +641,7 @@ export class OpenTradeMonitor {
     this.scannerExits.reconcile(now);
     this.intrabar.reconcile(now);
     this.earlyProfit.reconcile(now);
+    this.retreatGuard.reconcile(now);
     for (const study of this.scannerProfit) study.reconcile(now);
     this.db.run(
       "UPDATE advisory_exits SET status='censored',delta=NULL,error='Actual position unavailable or reset' WHERE status='filled' AND actual_net IS NULL AND NOT EXISTS(SELECT 1 FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at)",
@@ -689,24 +710,7 @@ export class OpenTradeMonitor {
       .map((x) => ({ ...x, payload: JSON.parse(x.payload) }));
   }
 }
-export function reconciledHypotheticalNet(x: Payload, actual: Position['fills'], actualQty: number) {
-  const through = x.reports.at(-1)?.at ?? 0,
-    p = x.position;
-  let funding = 0;
-  for (const f of actual.filter((f) => f.reason === 'funding' && f.at <= through)) {
-    const realQty =
-      actualQty -
-      actual
-        .filter((e) => e.reason !== 'entry' && e.reason !== 'funding' && e.qty > 0 && e.at < f.at)
-        .reduce((a, e) => a + e.qty, 0);
-    const hypotheticalQty =
-      f.at < (x.reports[0]?.at ?? Infinity)
-        ? realQty
-        : x.originalQty - x.reports.filter((e) => e.at < f.at).reduce((a, e) => a + e.qty, 0);
-    funding += realQty > 0 ? (f.pnl * hypotheticalQty) / realQty : 0;
-  }
-  return net(p) - p.fills.filter((f) => f.reason === 'funding').reduce((a, f) => a + f.pnl, 0) + funding;
-}
+
 export function compactBook(book: ExitBook): ExitBook {
   return { ...book, bids: book.bids.slice(0, 100), asks: book.asks.slice(0, 100) };
 }

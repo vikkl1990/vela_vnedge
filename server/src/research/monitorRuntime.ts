@@ -151,17 +151,8 @@ export class MonitorRuntime {
   }
   /** Called after an actual entry commits. Capture must never affect the fill or invent its past. */
   captureEntry(position: Position, book: number, now = Date.now()) {
-    if (
-      this.stopped ||
-      !(book === 0 || earlyExitPosition(position) || EXIT_STUDY_SYMBOLS.some((s) => s === position.symbol))
-    )
-      return;
+    if (this.stopped || (book !== 0 && book !== 2)) return;
     try {
-      this.app.replayArchive?.includeStudy(position.symbol, now);
-      if (!this.focusedSymbols.has(position.symbol)) {
-        this.depth.recorder.requestCheckpoint(position.symbol);
-        this.focusedSymbols.add(position.symbol);
-      }
       const engine = book === 0 ? this.app.paper : this.app.shadow;
       const scope =
         book === 0
@@ -170,7 +161,25 @@ export class MonitorRuntime {
               'SELECT evidence_scope FROM positions WHERE id=?',
               position.id,
             )?.evidence_scope ?? 'legacy-shadow');
-      this.recordContext({ position, book, scope, ...engine.advisoryObservation(position) }, now);
+      const ordinary = scope === 'shadow' && !position.executionPlan && !position.basket;
+      if (
+        book !== 0 &&
+        !ordinary &&
+        !earlyExitPosition(position) &&
+        !EXIT_STUDY_SYMBOLS.some((s) => s === position.symbol)
+      )
+        return;
+      if (!this.symbols.includes(position.symbol)) this.setSymbols([...this.symbols, position.symbol]);
+      this.app.replayArchive?.includeStudy(position.symbol, now);
+      if (!this.focusedSymbols.has(position.symbol)) {
+        this.depth.recorder.requestCheckpoint(position.symbol);
+        this.focusedSymbols.add(position.symbol);
+      }
+      const input = { position, book, scope, ...engine.advisoryObservation(position) };
+      // Enrol before the next periodic pass; an evidence write failure cannot alter the committed entry.
+      if (book !== 0 || this.app.config.get().execution.mode === 'paper')
+        this.monitor.enrollIntrabar(input, now);
+      this.recordContext(input, now);
     } catch (e) {
       log.warn(`entry capture unavailable: ${String(e)}`);
     }

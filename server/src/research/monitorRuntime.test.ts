@@ -251,3 +251,22 @@ test('scanner intrabar observations use paper controls only in paper mode and pr
   await x.runtime.intrabarTick();
   assert.equal(observations.length, 1, 'exchange-facing modes do not supply paper controls');
 });
+test('entry enrollment respects paper mode without changing existing controls', (t) => {
+  const x = setup(t);
+  x.cfg.execution.mode = 'testnet';
+  x.runtime.captureEntry(x.p, 0, T + 200);
+  assert.equal(
+    x.db.get<any>(
+      "SELECT count(*) n FROM advisory_intrabar_cohort WHERE rule LIKE 'scanner-profit-retreat-guard-%'",
+    ).n,
+    0,
+  );
+  x.cfg.execution.mode = 'paper';
+  x.runtime.captureEntry(x.p, 0, T + 201);
+  assert.equal(
+    x.db.get<any>(
+      "SELECT count(*) n FROM advisory_intrabar_cohort WHERE rule LIKE 'scanner-profit-retreat-guard-%'",
+    ).n,
+    1,
+  );
+});

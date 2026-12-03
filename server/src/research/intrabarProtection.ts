@@ -35,6 +35,10 @@ interface Cohort {
   usable: number;
   quiet: number;
   unavailable: number;
+  continuityVersion?: 1;
+  lastExecutableAt?: number;
+  depthGapSince?: number | null;
+  maxDepthGapMs?: number;
   retreat?: { previousR: number; bookKey: string; confirmations: number };
 }
 export function pressure(flow: IntrabarFlowSnapshot, book: ExitBook, side: 'long' | 'short', now: number) {
@@ -122,7 +126,7 @@ export class IntrabarProtectionStudy {
   eligible(input: WatchInput, now: number) {
     const p = input.position;
     return (
-      (!this.profile || this.profile.scanners.includes(p.scannerId)) &&
+      (!this.profile || this.profile.scanners.includes('*') || this.profile.scanners.includes(p.scannerId)) &&
       ((input.book === 2 && input.scope === 'shadow') ||
         (this.profile && input.book === 0 && input.scope === 'paper')) &&
       !p.executionPlan &&
@@ -286,6 +290,10 @@ export class IntrabarProtectionStudy {
       savedAt: 0,
       peakR: null,
       adverseSince: null,
+      continuityVersion: 1,
+      lastExecutableAt: 0,
+      depthGapSince: now,
+      maxDepthGapMs: 0,
       samples: 0,
       usable: 0,
       quiet: 0,
@@ -293,6 +301,19 @@ export class IntrabarProtectionStudy {
     };
     this.save(c, now, true);
     return c;
+  }
+  /** Entry callback runs after immutable fill evidence commits. No trigger is evaluated here. */
+  enrollAtEntry(input: WatchInput, now: number) {
+    if (!this.eligible(input, now)) return;
+    const k = this.key(input.position);
+    if (this.rows.has(k)) return;
+    const stored = this.db.get<{ payload: string }>(
+      'SELECT payload FROM advisory_intrabar_cohort WHERE rule=? AND position_id=? AND entry_at=?',
+      this.rule,
+      input.position.id,
+      input.position.entryAt,
+    );
+    this.rows.set(k, stored ? JSON.parse(stored.payload) : this.enroll(input, now));
   }
   observe(
     input: WatchInput,
@@ -345,10 +366,29 @@ export class IntrabarProtectionStudy {
     if (netR === null || !Number.isFinite(netR) || !book || q?.error || q?.qty !== c.marketQty) {
       c.unavailable++;
       c.adverseSince = null;
+      c.depthGapSince ??= c.lastExecutableAt ?? c.entryAt;
+      c.maxDepthGapMs = Math.max(c.maxDepthGapMs ?? 0, now - c.depthGapSince);
+      if (c.maxDepthGapMs > 3000) {
+        c.status = 'unverified';
+        c.reason = 'Executable depth gap exceeds three seconds';
+        this.save(c, now, true);
+        return false;
+      }
       c.reason = 'Fresh executable depth unavailable';
       this.save(c, now);
       return false;
     }
+    if (c.depthGapSince != null) {
+      c.maxDepthGapMs = Math.max(c.maxDepthGapMs ?? 0, now - c.depthGapSince);
+      if (c.maxDepthGapMs > 3000) {
+        c.status = 'unverified';
+        c.reason = 'Executable depth gap exceeds three seconds';
+        this.save(c, now, true);
+        return false;
+      }
+    }
+    c.lastExecutableAt = now;
+    c.depthGapSince = null;
     c.peakR = Math.max(c.peakR ?? netR, netR);
     if (this.variant === 'retreat') return this.observeRetreat(c, input, book, netR, now, flow);
     const flowState = pressure(flow, book, p.side, now);
@@ -509,7 +549,7 @@ export class IntrabarProtectionStudy {
       );
       if (!p || p.entry_at !== c.entryAt || p.status !== 'open') this.rows.delete(k);
     }
-    const members = this.profile?.scanners;
+    const members = this.profile?.scanners.includes('*') ? undefined : this.profile?.scanners;
     const memberSql = members ? ` AND p.scanner_id IN (${members.map(() => '?').join(',')})` : '';
     const subjects = this.profile
       ? "(p.bt=0 OR (p.bt=2 AND p.evidence_scope='shadow'))"
@@ -530,8 +570,8 @@ export class IntrabarProtectionStudy {
       this.rule,
     );
     this.db.run(
-      `UPDATE advisory_intrabar_cohort AS c SET status=CASE WHEN json_extract(payload,'$.lastAt')>=p.exit_at-3000 THEN 'unchanged' ELSE 'unverified' END,
-   payload=json_set(payload,'$.status',CASE WHEN json_extract(payload,'$.lastAt')>=p.exit_at-3000 THEN 'unchanged' ELSE 'unverified' END,'$.reason',CASE WHEN json_extract(payload,'$.lastAt')>=p.exit_at-3000 THEN 'Control exit observed' ELSE 'Observation gap before actual close' END)
+      `UPDATE advisory_intrabar_cohort AS c SET status=CASE WHEN json_extract(payload,'$.lastAt')>=p.exit_at-3000 AND json_extract(payload,'$.lastExecutableAt')>=p.exit_at-3000 AND json_extract(payload,'$.continuityVersion')=1 THEN 'unchanged' ELSE 'unverified' END,
+   payload=json_set(payload,'$.status',CASE WHEN json_extract(payload,'$.lastAt')>=p.exit_at-3000 AND json_extract(payload,'$.lastExecutableAt')>=p.exit_at-3000 AND json_extract(payload,'$.continuityVersion')=1 THEN 'unchanged' ELSE 'unverified' END,'$.reason',CASE WHEN json_extract(payload,'$.lastAt')>=p.exit_at-3000 AND json_extract(payload,'$.lastExecutableAt')>=p.exit_at-3000 AND json_extract(payload,'$.continuityVersion')=1 THEN 'Control exit observed' ELSE 'Observation gap before actual close' END)
    FROM positions p WHERE c.rule=? AND c.status='watching' AND p.id=c.position_id AND p.entry_at=c.entry_at AND p.status='closed'`,
       this.rule,
     );
