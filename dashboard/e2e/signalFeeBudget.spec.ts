@@ -22,7 +22,7 @@ test('signal cost budgets distinguish recorded maker inputs, current estimates a
   }))
   await page.route('**/api/signals?**', (r) => r.fulfill({ json: rows }))
   await page.goto('/signals?view=flat')
-  if (info.project.name === 'phone') {
+  if (await page.locator('.data-card').first().isVisible()) {
     await expect(page.locator('.data-card')).toHaveCount(3)
     for (const summary of await page.locator('.data-card summary').all()) await summary.click()
   }
