@@ -168,6 +168,7 @@ test('live position controls fit narrow screens with long recorded scanner names
   await page.goto('/chart?symbol=ETHUSD&tf=15m')
   const selector = page.getByRole('combobox', { name: 'Open position', exact: true })
   await expect(selector).toBeVisible()
+  await page.getByRole('group', { name: 'Overlay scripts', exact: true }).locator('summary').click()
   for (const width of [320, 390, 820, 1440]) {
     await page.setViewportSize({ width, height: 844 })
     await expect
@@ -180,6 +181,9 @@ test('live position controls fit narrow screens with long recorded scanner names
       )
       .toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(
+      await page.locator('.page-chart .chips-row').evaluate((e) => e.scrollHeight <= e.clientHeight + 1),
+    ).toBe(true)
   }
   await expect(selector).toHaveValue('702')
   expect(writes).toEqual([])
