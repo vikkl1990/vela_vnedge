@@ -27,7 +27,7 @@ test('workspace views fit phone, tablet and laptop screens without document over
     }),
   )
   const results = []
-  for (const width of [320, 360, 768, 1024, 1440, 1920]) {
+  for (const width of [320, 360, 768, 1024, 1440, 1920, 2300]) {
     await page.setViewportSize({ width, height: width === 320 ? 640 : 800 })
     for (const route of [
       '/overview',

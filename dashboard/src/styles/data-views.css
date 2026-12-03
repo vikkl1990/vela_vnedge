@@ -213,3 +213,14 @@
     grid-column: 1 / -1;
   }
 }
+
+/* At very wide viewports the content still has a readable maximum width. */
+.trade-journal .table,
+.signals-page .table {
+  table-layout: fixed;
+}
+.trade-journal .table :is(th, td),
+.signals-page .table :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
