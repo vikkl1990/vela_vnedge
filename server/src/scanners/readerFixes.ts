@@ -17,6 +17,12 @@ import type { ExitType, Side } from './extractor.ts';
 
 /** The reader revision a scanner's reading opts into; 1 (or unset) is the reader its record was earned under. */
 export const READER_FIXES = 2;
+/** Reviewed reader-4 adapters. Other/native readers must not silently switch interpretation. */
+export const INTEGRITY_READERS: ReadonlySet<string> = new Set([
+  'average-directional-index',
+  'wyckoff-wave-volume-studies',
+  'indicatorneo-support-resistance-alerts',
+]);
 
 /** Explicit source contract for scripts that reuse one label glyph on both sides. */
 export type LabelStyleSides = Record<string, Record<string, Side | 'none'>>;

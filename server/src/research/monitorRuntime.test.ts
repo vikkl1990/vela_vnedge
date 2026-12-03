@@ -267,6 +267,6 @@ test('entry enrollment respects paper mode without changing existing controls', 
     x.db.get<any>(
       "SELECT count(*) n FROM advisory_intrabar_cohort WHERE rule LIKE 'scanner-profit-retreat-guard-%'",
     ).n,
-    1,
+    3,
   );
 });

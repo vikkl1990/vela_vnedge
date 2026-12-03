@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-03",
+  "previousCommit": "53bd363822575ddc8b57fd76a9347f3c1a1bbb8d",
+  "previousRuntime": "7bfecb8e96af9365fe5a73506d370b6b03594419d4e518cd3a0aca8a59f35573",
+  "currentRuntime": "a9da8edba0f3b198bc75ff95fc334192f006936297d9c62f78ad814d4de50412",
+  "reason": "Versioned reader-4 fixes for neutral strength/exhaustion conditions and key=value levels. Legacy reader behavior retained and regression tested. Scanner runtime changes because the extractor bytes changed. Old certificates remain under their original identity; no relabeling or compatibility normalization.",
+  "unchanged": [
+    "package-lock.json",
+    "Pine runtime and source byte closure",
+    "ML feature schema",
+    "trade-policy producer",
+    "paper SIM_VERSION 212",
+    "evidence requirements"
+  ],
+  "newReadingScanners": [
+    "average-directional-index",
+    "wyckoff-wave-volume-studies",
+    "indicatorneo-support-resistance-alerts"
+  ],
+  "promotion": "No performance optimization is activated by this migration; new readings collect their own evidence."
+}

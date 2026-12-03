@@ -142,14 +142,14 @@ test('the reader revision travels with the reading, so opting in is part of the 
   const cfg = structuredClone(DEFAULT_CONFIG);
   cfg.scanners = {
     a: { enabled: false, symbols: null, timeframes: null, exitMode: 'both', reader: 2 },
-    b: { enabled: false, symbols: null, timeframes: null, exitMode: 'both', reader: 4 as any },
+    b: { enabled: false, symbols: null, timeframes: null, exitMode: 'both', reader: 5 as any },
   };
   const errs = validateConfig(cfg);
   assert.equal(
     errs.some((e) => e.startsWith('scanners.a.')),
     false,
   );
-  assert.ok(errs.includes('scanners.b.reader must be 1, 2 or 3'));
+  assert.ok(errs.includes('scanners.b.reader must be 1, 2, 3 or 4'));
 });
 
 test('closing shape and label titles cannot create entries; explicit contracts keep precedence', () => {

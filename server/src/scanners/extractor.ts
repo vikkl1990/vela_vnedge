@@ -153,7 +153,7 @@ export function parseAlert(a: WorkerAlert): ScanEvent | null {
  * Every action an alert carries (decision 195): a structured packet can close one trade and open another on one bar.
  * JSON is parsed once and routed on its fields, so formatting (pretty-printed or compact) never changes the meaning.
  */
-export function parseAlertAll(a: WorkerAlert, fixed = false): ScanEvent[] {
+export function parseAlertAll(a: WorkerAlert, fixed = false, integrity = false): ScanEvent[] {
   const msg = a.message.replace(/\s+/g, ' ').trim();
   if (!msg) return [];
   const head = msg.split('|')[0].trim();
@@ -180,11 +180,11 @@ export function parseAlertAll(a: WorkerAlert, fixed = false): ScanEvent[] {
     }
     return out.length ? out : [{ ...base, kind: 'info' }];
   }
-  const one = parseAlertOne(msg, head, base, fixed);
+  const one = parseAlertOne(msg, head, base, fixed, integrity);
   return one ? [one] : [];
 }
 
-function parseAlertOne(msg: string, head: string, base: ScanEvent, fixed = false): ScanEvent | null {
+function parseAlertOne(msg: string, head: string, base: ScanEvent, fixed = false, integrity = false): ScanEvent | null {
   const upper = msg.toUpperCase();
   // ----- JSON webhook payloads (STRAT Trap & VWAP Engine: {"ind":"STRAT","action":"trigger_bull",...}) -----
   if (msg.startsWith('{') && msg.endsWith('}')) {
@@ -220,11 +220,21 @@ function parseAlertOne(msg: string, head: string, base: ScanEvent, fixed = false
     return { ...base, kind: 'entry', side, price, sl, tp, label: `${side.toUpperCase()} (strategy)` };
   }
 
-  const price = num(new RegExp(String.raw`(?:Price|Entry|Level|@)\s*:?\s*\$?\s*${NUM}`, 'i'), msg) ?? num(new RegExp(String.raw`\|\s*\$${NUM}`), msg);
-  const sl = num(new RegExp(String.raw`\b(?:SL|Stop)\s*:?\s*\$?\s*${NUM}`, 'i'), msg);
+  // Reader 4 preserves key=value exports. Earlier readers retain their exact historical interpretation.
+  const separator = integrity ? '[:=]?' : ':?';
+  const price =
+    num(new RegExp(String.raw`(?:Price|Entry|Level|@)\s*${separator}\s*\$?\s*${NUM}`, 'i'), msg) ??
+    num(new RegExp(String.raw`\|\s*\$${NUM}`), msg);
+  const sl = num(new RegExp(String.raw`\b(?:SL|Stop)\s*${separator}\s*\$?\s*${NUM}`, 'i'), msg);
   const tp: number[] = [];
-  for (let i = 1; i <= 4; i++) { const v = num(new RegExp(String.raw`\bTP${i}\s*:?\s*\$?\s*${NUM}`, 'i'), msg); if (v !== undefined) tp[i - 1] = v; }
-  const tpSingle = num(new RegExp(String.raw`\b(?:TP|Target)\s*:\s*\$?\s*${NUM}`, 'i'), msg);
+  for (let i = 1; i <= 4; i++) {
+    const v = num(new RegExp(String.raw`\bTP${i}\s*${separator}\s*\$?\s*${NUM}`, 'i'), msg);
+    if (v !== undefined) tp[i - 1] = v;
+  }
+  const tpSingle = num(
+    new RegExp(String.raw`\b(?:TP|Target)\s*${integrity ? '[:=]' : ':'}\s*\$?\s*${NUM}`, 'i'),
+    msg,
+  );
   if (tp.length === 0 && tpSingle !== undefined) tp.push(tpSingle);
   const score = num(new RegExp(String.raw`\b(?:Score|Conf|Strength|ML|Quality)\s*:?\s*${NUM}`, 'i'), msg);
   const cleanTp = tp.filter((v): v is number => typeof v === 'number');
@@ -429,6 +439,7 @@ export function extractEvents(alerts: WorkerAlert[], shapes: WorkerShape[], opts
   const legacy = opts.scannerId ? readingLegacy().has(opts.scannerId) : false;
   // decision 241: the reader fixes apply to a scanner whose reading opts into them
   const fixed = (opts.reader ?? 1) >= READER_FIXES;
+  const integrity = opts.reader === 4;
   const events: ScanEvent[] = [];
   const seenEntry = new Set<string>();
   const alertBars = new Set<number>();
@@ -443,7 +454,7 @@ export function extractEvents(alerts: WorkerAlert[], shapes: WorkerShape[], opts
   for (const a of alerts) {
     if (opts.sinceBarTime !== undefined && a.time < opts.sinceBarTime) continue;
     if (a.type === 'alertcondition') continue; // handled below, at lower priority than alert()
-    for (const ev of opts.scannerId === WILLY_HTF_MARKET ? readWillyHtfAlert(a) : parseAlertAll(a, fixed)) {
+    for (const ev of opts.scannerId === WILLY_HTF_MARKET ? readWillyHtfAlert(a) : parseAlertAll(a, fixed, integrity)) {
     if (ev.kind === 'entry' && !allow('alert')) { drop('alert(): channel excluded'); continue; }
     if (ev.kind === 'entry' && !labelOk(ev.label)) { drop('alert(): label not in allow-list'); continue; }
     // an alert() entry that is actually kept owns its bar (its alertcondition twin would be a duplicate);
@@ -476,6 +487,16 @@ export function extractEvents(alerts: WorkerAlert[], shapes: WorkerShape[], opts
       continue;
     }
     if (named === 'none') { drop('condition: not an entry by the scanner contract'); continue; }
+    // Strength is not direction. Exhaustion is not a confirmed reversal. A source-specific
+    // exhaustion contract may opt in; ADX strength alone cannot acquire a side from "above".
+    if (
+      integrity &&
+      (/^ADX\s+(?:above|below)\b/i.test(title) ||
+        (named === undefined && /\b(?:buying|selling) wave drying up\b/i.test(title)))
+    ) {
+      drop('condition: strength or exhaustion without a directional entry');
+      continue;
+    }
     if (fixed && !named && NOT_AN_ENTRY.test(title)) { drop('condition: a failed pattern or a closed trade, not an entry'); continue; }
     const side = named ?? directionalTitle(title, !legacy, fixed);
     if (!side) { drop('condition: no direction in title'); continue; }

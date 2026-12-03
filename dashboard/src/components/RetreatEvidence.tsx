@@ -131,7 +131,14 @@ export function RetreatEvidence({
                   {g.symbol} · {g.tf} · {g.book === 0 ? 'paper' : 'shadow'}
                 </div>
                 <small title={`${g.rule}\n${g.policyId}`}>
-                  {g.rule.split(':')[0]} · {g.policyId.slice(0, 8)}
+                  {g.rule.includes('scanner-profit-retreat-guard-35-')
+                    ? 'Retreat +0.35R net'
+                    : g.rule.includes('scanner-profit-retreat-guard-25-')
+                      ? 'Retreat +0.25R net'
+                      : g.rule.includes('scanner-profit-retreat-guard-v')
+                        ? 'Retreat +0.15R net'
+                        : g.rule.split(':')[0]}{' '}
+                  · {g.policyId.slice(0, 8)}
                 </small>
               </>
             ),

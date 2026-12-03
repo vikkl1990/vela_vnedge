@@ -3,6 +3,7 @@ import { sourceReaderConfigError } from './scanners/sourceReaders.ts';
 import { candleReplayBlock } from './paper/basket.ts';
 import {
   readerContractError,
+  INTEGRITY_READERS,
   labelStyleContractError,
   type LabelStyleSides,
 } from './scanners/readerFixes.ts';
@@ -414,7 +415,7 @@ export interface ScannerConfig {
    * direction. Part of the reading, so opting in starts a new record.
    */
   /** 3: explicit author lifecycle; only validated adapters or context-only roles. */
-  reader?: 1 | 2 | 3;
+  reader?: 1 | 2 | 3 | 4;
   /** Experimental readings are permitted only inside an isolated execution plan. */
   signalContract?: SignalContract;
   /** IANA timezone the script's sessions and clock functions run in (default Etc/UTC; session scripts usually mean America/New_York). */
@@ -2045,8 +2046,10 @@ export function validateExtendedConfig(c: AppConfig): string[] {
       errs.push(`scanners.${id}.sides must map titles to long|short|none`);
     if (sc?.signalContract !== undefined)
       errs.push(`scanners.${id}: signal contracts are experimental shadow-plan readings only`);
-    if (sc?.reader != null && ![1, 2, 3].includes(sc.reader as number))
-      errs.push(`scanners.${id}.reader must be 1, 2 or 3`);
+    if (sc?.reader != null && ![1, 2, 3, 4].includes(sc.reader as number))
+      errs.push(`scanners.${id}.reader must be 1, 2, 3 or 4`);
+    if (sc?.reader === 4 && !INTEGRITY_READERS.has(id))
+      errs.push(`scanners.${id}: reader 4 requires a reviewed entry-integrity adapter`);
     if (sc?.reader === 3 && !willyNativeReady(id))
       errs.push(`scanners.${id}: reader 3 requires a validated Willy adapter or non-trading role`);
     if (sc?.reader === 3 && (sc.invert || sc.rule))

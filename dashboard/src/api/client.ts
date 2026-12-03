@@ -9,6 +9,7 @@ import type { ExecutionPlansView } from './executionPlans'
 import type { Footprint, OrderFlowView } from './orderFlow'
 import type { PairAgentsView } from './pairAgents'
 import type { TradeMonitorView, RetreatEvidenceView } from './tradeMonitor'
+import type { TradeDiagnostics } from '../../../shared/tradeDiagnostics'
 import type {
   AllocationAudit,
   Analytics,
@@ -155,6 +156,8 @@ export const api = {
     get<SignalReceipt | null>(`/scanners/${encodeURIComponent(id)}/chart-receipt${qs({ symbol, tf })}`),
   fillComparison: (id: number) => get<FillComparison>(`/positions/${id}/fill-comparison`),
   tradeMonitor: () => get<TradeMonitorView>('/trade-monitor'),
+  tradeDiagnostics: (from: number, to: number) =>
+    get<TradeDiagnostics>(`/trade-monitor/diagnostics${qs({ from, to })}`),
   retreatEvidence: (params: URLSearchParams) =>
     get<RetreatEvidenceView>('/trade-monitor/retreat-evidence?' + params.toString()),
   deltaConnection: () => get<DeltaConnectionStatus>('/connections/delta'),
