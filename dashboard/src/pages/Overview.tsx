@@ -163,15 +163,7 @@ export function Overview() {
       <MoversStrip />
       <LiveStatusStrip />
       <BookCards />
-      <div className="home-split">
-        <PromotionLadder />
-        <RealityGap />
-      </div>
-      <div className="home-split">
-        <NeedsYou />
-        <MlAdvisor />
-      </div>
-      <AssetClassHome />
+      <NeedsYou />
 
       <Section
         variant="panel"
@@ -380,6 +372,15 @@ export function Overview() {
       <TabPanel idPrefix="ov" id="markets" value={tab}>
         <MarketsTodayPanel />
       </TabPanel>
+      <section className="home-research" aria-label="Research and evidence">
+        <h2>Research and evidence</h2>
+        <div className="home-split">
+          <PromotionLadder />
+          <RealityGap />
+        </div>
+        <MlAdvisor />
+        <AssetClassHome />
+      </section>
     </div>
   )
 }

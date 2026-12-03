@@ -22,7 +22,7 @@
   padding: 20px 24px 40px;
 }
 .route {
-  animation: route-in var(--dur-2) var(--ease) both;
+  min-width: 0;
 }
 @keyframes route-in {
   from {
@@ -829,6 +829,27 @@
   } /* the open-position count: the bottom of every table has it */
   .account-name-text {
     display: none;
+  }
+}
+
+/* Keep account controls reachable when the sidebar leaves less room on laptops. */
+@media (min-width: 901px) and (max-width: 1480px) {
+  .topbar {
+    flex-wrap: wrap;
+    padding-block: 8px;
+    gap: 8px 12px;
+  }
+  .topbar-actions {
+    margin-left: auto;
+  }
+  .topbar-status {
+    order: 10;
+    flex: 1 1 100%;
+    min-width: 0;
+    margin-left: 0;
+    justify-content: flex-end;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-subtle);
   }
 }
 

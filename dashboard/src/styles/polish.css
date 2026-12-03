@@ -23,10 +23,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-1);
-  transition:
-    border-color var(--dur-2) var(--ease),
-    box-shadow var(--dur-2) var(--ease),
-    transform var(--dur-2) var(--ease);
+  transition: border-color var(--dur-2) var(--ease);
 }
 :root[data-theme='light'] .panel,
 :root[data-theme='light'] .card {
@@ -37,7 +34,6 @@
     linear-gradient(180deg, color-mix(in srgb, var(--text) 3%, transparent), transparent 46%),
     var(--surface-2);
   border-color: var(--border-strong);
-  box-shadow: var(--shadow-2);
 }
 :root[data-theme='light'] .card:hover {
   background: var(--surface);

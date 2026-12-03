@@ -1,7 +1,7 @@
 import { RetreatEvidencePanel } from '../components/RetreatEvidence'
 import { TradeDiagnosticsPanel } from '../components/TradeDiagnostics'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { REFRESH } from '../api/refreshPolicy'
@@ -29,6 +29,11 @@ import { useNow } from '../lib/useNow'
 import '../styles/pages/monitor.css'
 
 const tone = (n: number | null) => (n === null ? '' : n < 0 ? 'loss' : n > 0 ? 'gain' : '')
+// The age clock must not rerender independent evidence reports every second.
+const StableRetreatEvidence = memo(RetreatEvidencePanel)
+const StableTradeDiagnostics = memo(TradeDiagnosticsPanel)
+const StableIntrabarStudy = memo(IntrabarProtectionStudy)
+const StableScannerExitStudy = memo(ScannerExitStudy)
 export function TradeMonitor() {
   const q = useQuery({
     queryKey: ['trade-monitor'],
@@ -296,22 +301,19 @@ export function TradeMonitor() {
                     after both the what-if fill and the real trade have finished. More early exits do not mean
                     better performance.
                   </Callout>
-                  <RetreatEvidencePanel />
-                  <TradeDiagnosticsPanel />
-                  {d.intrabarStudy && <IntrabarProtectionStudy study={d.intrabarStudy} />}
+                  <StableRetreatEvidence />
+                  <StableTradeDiagnostics />
+                  {d.intrabarStudy && <StableIntrabarStudy study={d.intrabarStudy} />}
                   {d.earlyProfitStudy && (
-                    <IntrabarProtectionStudy
-                      title="Profit protection before 0.5R"
-                      study={d.earlyProfitStudy}
-                    />
+                    <StableIntrabarStudy title="Profit protection before 0.5R" study={d.earlyProfitStudy} />
                   )}
                   {d.scannerProfitStudy && (
-                    <IntrabarProtectionStudy
+                    <StableIntrabarStudy
                       title="Scanner-specific protection below 0.5R"
                       study={d.scannerProfitStudy}
                     />
                   )}
-                  {d.scannerExitStudy && <ScannerExitStudy study={d.scannerExitStudy} />}
+                  {d.scannerExitStudy && <StableScannerExitStudy study={d.scannerExitStudy} />}
                   {d.invalidationStudy && (
                     <Section
                       title="ARIA · prospective shadow comparison"

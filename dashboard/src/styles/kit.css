@@ -56,10 +56,9 @@
 /* ---------- tabs ---------- */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
   max-width: 100%;
 }
 .tab {
@@ -75,7 +74,8 @@
   font-weight: 600;
   font-size: var(--fs-sm);
   cursor: pointer;
-  white-space: nowrap;
+  white-space: normal;
+  max-width: 100%;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   transition:
     color var(--dur-1) var(--ease),
@@ -193,7 +193,7 @@
 /* ---------- stat ---------- */
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--stat-min, 220px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--stat-min, 220px)), 1fr));
   gap: 12px;
 }
 .stat {
@@ -707,14 +707,19 @@
 }
 @media (max-width: 640px) {
   .book-switch {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     max-width: 100%;
-    flex: 1 1 0;
+    flex: 1 1 100%;
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
-  .book-switch::-webkit-scrollbar {
-    display: none;
+  .book-seg {
+    justify-content: center;
+    min-width: 0;
+    padding-inline: 6px;
+  }
+  .book-seg:first-child {
+    grid-column: span 2;
   }
   .book-seg:not(.on) .book-seg-label {
     display: inline;

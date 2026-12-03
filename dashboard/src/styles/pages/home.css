@@ -1,4 +1,13 @@
 /* Home: the four books, the ladder, the reality gap and the ML advisor. Tokens only; scoped to .overview-page. */
+.overview-page .home-research {
+  display: grid;
+  gap: var(--gap-page);
+  min-width: 0;
+}
+.overview-page .home-research > h2 {
+  font-size: var(--fs-lg);
+  color: var(--muted);
+}
 .overview-page .home-books {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
