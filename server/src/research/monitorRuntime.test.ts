@@ -251,9 +251,9 @@ test('scanner intrabar observations use paper controls only in paper mode and pr
   await x.runtime.intrabarTick();
   assert.equal(observations.length, 1, 'exchange-facing modes do not supply paper controls');
 });
-test('entry enrollment respects paper mode and excludes unrelated tracker experiments', (t) => {
+test('entry enrollment respects paper mode without changing existing controls', (t) => {
   const x = setup(t);
-  x.cfg.execution.mode = 'live';
+  x.cfg.execution.mode = 'testnet';
   x.runtime.captureEntry(x.p, 0, T + 200);
   assert.equal(
     x.db.get<any>(
