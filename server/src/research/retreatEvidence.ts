@@ -247,9 +247,13 @@ export function retreatEvidence(
   const fullCounts = new Map(selected.map((g) => [g.key, g])),
     rows: any[] = [],
     truncatedKeys = new Set<string>();
-  for (const group of selected) {
+  if (selected.length) {
     const part = db.all<any>(
-      `SELECT c.rule,c.position_id,c.entry_at,c.status,c.payload,
+      `WITH chosen AS (
+       SELECT c.*,row_number() OVER (PARTITION BY ${groupKey} ORDER BY c.entry_at DESC,c.position_id DESC) ordinal
+       FROM advisory_intrabar_cohort c LEFT JOIN positions p ON p.id=c.position_id AND p.entry_at=c.entry_at
+       WHERE c.entry_at>=? AND ${groupKey} IN (${selected.map(() => '?').join(',')})
+      ) SELECT c.ordinal,c.rule,c.position_id,c.entry_at,c.status,c.payload,
     p.bt,p.evidence_scope,p.scanner_id actual_scanner,p.symbol actual_symbol,p.tf actual_tf,p.side,p.contract_value,p.status actual_status,p.exit_at,p.exit_reason,p.realized_pnl-p.fees actual_net,p.fills actual_fills,
     p.policy_id,p.policy_adopted_at,p.qty,p.entry_price,p.sl_original,p.risk_amount,
     t.snapshot policy_snapshot,t.source_hash,
@@ -257,18 +261,30 @@ export function retreatEvidence(
     EXISTS(SELECT 1 FROM execution_accounting a WHERE a.position_id=p.id AND a.state!='complete') accounting_pending,
     EXISTS(SELECT 1 FROM scanner_source_versions s WHERE s.hash=t.source_hash) source_known,
     a.id base_id,s.id stress_id
-    FROM advisory_intrabar_cohort c LEFT JOIN positions p ON p.id=c.position_id AND p.entry_at=c.entry_at
+    FROM chosen c LEFT JOIN positions p ON p.id=c.position_id AND p.entry_at=c.entry_at
     LEFT JOIN trade_policies t ON t.id=p.policy_id
     LEFT JOIN advisory_exits a ON a.position_id=c.position_id AND a.entry_at=c.entry_at AND a.rule=c.rule
     LEFT JOIN advisory_exits s ON s.position_id=c.position_id AND s.entry_at=c.entry_at AND s.rule=CASE WHEN c.rule='early-net-profit-retreat-v1' THEN 'early-net-profit-retreat-stress-v1' ELSE c.rule||':stress' END
-    WHERE c.entry_at>=? AND ${groupKey}=?
-    ORDER BY c.entry_at DESC,c.position_id DESC LIMIT ?`,
+    WHERE c.ordinal<=?
+    ORDER BY c.entry_at DESC,c.position_id DESC`,
       now - 90 * 86400000,
-      group.key,
+      ...selected.map((g) => g.key),
       limit + 1,
     );
-    if (part.length > limit) truncatedKeys.add(group.key);
-    rows.push(...part.slice(0, limit));
+    for (const row of part) {
+      const c = JSON.parse(row.payload),
+        key = JSON.stringify([
+          row.rule,
+          c.book ?? row.bt,
+          c.scanner,
+          c.symbol,
+          c.tf,
+          c.policyId,
+          c.sourceHash,
+        ]);
+      if (row.ordinal > limit) truncatedKeys.add(key);
+      else rows.push(row);
+    }
   }
   const groups = new Map<string, any>(),
     receiptCache = new Map<number, any>();
