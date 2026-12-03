@@ -206,6 +206,14 @@ const fixtures: Record<string, unknown> = {
     shadowFilled: 91,
   },
   '/trade-monitor': monitor,
+  '/trade-monitor/diagnostics': {
+    from: now - 86400000,
+    to: now,
+    book: 0,
+    truncated: false,
+    promotionEligible: false,
+    groups: [],
+  },
   '/trade-monitor/retreat-evidence': {
     at: now,
     totalGroups: 0,

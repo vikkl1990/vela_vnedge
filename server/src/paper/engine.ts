@@ -57,6 +57,7 @@ import { makeTradePolicy, saveTradePolicy, loadTradePolicy, type TradePolicy } f
 import { scannerExitPolicy } from './policy.ts';
 import { applyFundingSettlement, restingEntryStop } from './logic.ts';
 import { recordFillBudget, fillBudget } from './decisionTrace.ts';
+import { reviewEntry, recordEntryReview } from './entryRevalidation.ts';
 import { feeBudget, recordFeeBudget, type FeeContext } from './feeBudget.ts';
 import { depthBookKey } from './depthLiquidity.ts';
 import { depthPlan } from './depthPlan.ts';
@@ -2392,6 +2393,14 @@ export class PaperEngine extends EventEmitter {
         mlProb: ctx.mlProb ?? null,
         quoted: quoted.quoted,
         scannerTag: ctx.scannerId,
+        entryReview: reviewEntry({
+          side: ev.side!,
+          tf: ctx.tf,
+          signalAt: ctx.at,
+          at: ctx.at,
+          signalBar: ctx.signalBar,
+          bars: [],
+        }),
       },
       cfg,
       entryContext,
@@ -2616,6 +2625,7 @@ export class PaperEngine extends EventEmitter {
       scannerTag: string;
       policy?: TradePolicy;
       executionPlan?: ExecutionPlanSnapshot;
+      entryReview?: ReturnType<typeof reviewEntry>;
     },
     cfg: PaperConfig,
     context: FillContext,
@@ -2694,6 +2704,7 @@ export class PaperEngine extends EventEmitter {
       this.persist(pos);
       this.consumeEntryDepth(pos, context);
       recordFillBudget(this.db, pos, this.book, cfg);
+      if (p.entryReview) recordEntryReview(this.db, pos, this.book, p.entryReview);
       recordEntryExecution(
         this.db,
         pos,
@@ -3261,6 +3272,7 @@ export class PaperEngine extends EventEmitter {
           features: pe.features,
           mlProb: pe.mlProb,
           scannerTag: `${pe.scannerId} limit +${Math.round((at - pe.at) / 60_000)}m`,
+          entryReview: this.reviewPendingEntry(pe, at),
         },
         cfg,
         context,
@@ -3614,11 +3626,23 @@ export class PaperEngine extends EventEmitter {
         features: pe.features,
         mlProb: pe.mlProb,
         scannerTag: `${pe.scannerId} ${source} +${at - pe.at}ms`,
+        entryReview: this.reviewPendingEntry(pe, receivedAt),
       },
       cfg,
       context,
     );
     return pos;
+  }
+
+  private reviewPendingEntry(pe: PendingEntry, at: number) {
+    return reviewEntry({
+      side: pe.side,
+      tf: pe.tf,
+      signalAt: pe.observation?.context.at ?? pe.at,
+      at,
+      signalBar: pe.observation?.context.signalBar,
+      bars: this.alignmentBars?.(pe.symbol, '1m') ?? [],
+    });
   }
 
   private recordPendingGate(pe: PendingEntry, reason: string) {

@@ -1,4 +1,5 @@
 import { RetreatEvidencePanel } from '../components/RetreatEvidence'
+import { TradeDiagnosticsPanel } from '../components/TradeDiagnostics'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -296,6 +297,7 @@ export function TradeMonitor() {
                     better performance.
                   </Callout>
                   <RetreatEvidencePanel />
+                  <TradeDiagnosticsPanel />
                   {d.intrabarStudy && <IntrabarProtectionStudy study={d.intrabarStudy} />}
                   {d.earlyProfitStudy && (
                     <IntrabarProtectionStudy

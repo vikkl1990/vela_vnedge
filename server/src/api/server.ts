@@ -1,4 +1,5 @@
 import { retreatEvidence } from '../research/retreatEvidence.ts';
+import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
 import { signalTimeline } from '../signals/timeline.ts';
 import { selectionStudyView } from '../research/candidateSelection.ts';
 import { peakCapture, fixedPathExposure } from '../analytics/peakCapture.ts';
@@ -366,6 +367,7 @@ export class ApiServer {
           req.method === 'GET' &&
           [
             '/api/trade-monitor/retreat-evidence',
+            '/api/trade-monitor/diagnostics',
             '/api/gates',
             '/api/learning',
             '/api/incubator',
@@ -585,6 +587,25 @@ export class ApiServer {
         res.end(req.method === 'HEAD' ? undefined : text);
       });
     this.add('GET', '/api/trade-monitor', () => a.tradeMonitor.view());
+    this.add('GET', '/api/trade-monitor/diagnostics', (_r, _s, _p, u) => {
+      const now = Date.now(),
+        day = 86400000,
+        offset = 330 * 60000;
+      const start = Math.floor((now + offset) / day) * day - offset;
+      const from = Number(u.searchParams.get('from') ?? start);
+      const to = Number(u.searchParams.get('to') ?? start + day);
+      const book = Number(u.searchParams.get('book') ?? 0);
+      if (
+        ![from, to].every(Number.isSafeInteger) ||
+        to <= from ||
+        to - from > 7 * day ||
+        from < now - 90 * day ||
+        to > now + day ||
+        ![0, 2].includes(book)
+      )
+        throw new HttpError(400, 'Invalid diagnostics interval or book');
+      return tradeDiagnostics(a.db, from, to, book as 0 | 2);
+    });
     this.add('GET', '/api/trade-monitor/retreat-evidence', (_r, _s, _p, u) => {
       const integer = (key: string, fallback: number, max: number) => {
         const value = u.searchParams.get(key);

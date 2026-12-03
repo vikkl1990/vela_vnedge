@@ -18,7 +18,7 @@ import { BASKET_SCANNER, BASKET_ACCOUNTING_VERSION } from './basket.ts';
 import { withProductFees, type ProductFees } from './productFees.ts';
 import { createHash } from 'node:crypto';
 import type { AppConfig, PaperConfig, ExitMode, ScannerConfig } from '../config.ts';
-import { readerContractError, labelStyleContractError } from '../scanners/readerFixes.ts';
+import { readerContractError, labelStyleContractError, INTEGRITY_READERS } from '../scanners/readerFixes.ts';
 import { willyNativeReady } from '../scanners/willyContracts.ts';
 import { CAUSAL_CANDLE_VERSION } from './exitExecution.ts';
 import { scannerEntryConfig } from './entryProtection.ts';
@@ -576,8 +576,10 @@ export function validateExecutionPlans(
       if (readerError) errors.push(`executionPlans.${p.id}: ${readerError}`);
       const styleError = labelStyleContractError(r?.reader, r?.labelStyles);
       if (styleError) errors.push(`executionPlans.${p.id}: ${styleError}`);
-      if (r?.reader !== undefined && ![1, 2, 3].includes(r.reader))
+      if (r?.reader !== undefined && ![1, 2, 3, 4].includes(r.reader))
         errors.push(`executionPlans.${p.id}: invalid reader`);
+      if (r?.reader === 4 && !INTEGRITY_READERS.has(p.scannerId))
+        errors.push(`executionPlans.${p.id}: reader 4 requires a reviewed entry-integrity adapter`);
       if (
         r?.sources !== undefined &&
         (!Array.isArray(r.sources) ||

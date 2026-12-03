@@ -1,6 +1,6 @@
 import { reconciledHypotheticalNet } from './advisoryAccounting.ts';
 export { reconciledHypotheticalNet } from './advisoryAccounting.ts';
-import { RETREAT_GUARD_PROFILE } from './retreatGuardProfile.ts';
+import { RETREAT_GUARD_PROFILE, RETREAT_GUARD_ALTERNATIVES } from './retreatGuardProfile.ts';
 import { SCANNER_PROFIT_PROFILES } from './scannerProfitProfiles.ts';
 import { createHash } from 'node:crypto';
 import type { Db } from '../db.ts';
@@ -214,7 +214,7 @@ export class OpenTradeMonitor {
     this.intrabar = new IntrabarProtectionStudy(db, now);
     this.earlyProfit = new IntrabarProtectionStudy(db, now, 'retreat');
     this.retreatGuard = new IntrabarProtectionStudy(db, now, 'retreat', RETREAT_GUARD_PROFILE);
-    this.scannerProfit = SCANNER_PROFIT_PROFILES.map(
+    this.scannerProfit = [...SCANNER_PROFIT_PROFILES, ...RETREAT_GUARD_ALTERNATIVES].map(
       (p) => new IntrabarProtectionStudy(db, now, 'retreat', p),
     );
   }

@@ -112,5 +112,10 @@ test('deferred fill records final quantity and keeps shadow separate', (t) => {
   assert.equal(row.book, 2);
   assert.equal(row.position_id, p.id);
   assert.equal(JSON.parse(row.snapshot).qty, p.qty);
+  const review = db.get<any>("SELECT * FROM decision_trace WHERE stage='entry-revalidation-v1'")!;
+  assert.equal(review.book, 2);
+  assert.equal(review.position_id, p.id);
+  assert.equal(JSON.parse(review.snapshot).waitMs, 1000);
+  assert.equal(JSON.parse(review.snapshot).promotionEligible, false);
   assert.equal(db.get<any>('SELECT count(*) n FROM decision_trace WHERE book=0')!.n, 0);
 });
