@@ -397,6 +397,22 @@ test('health reports damaged saved config without changing running settings', as
   assert.equal((await getJson('/api/health')).status, 200);
 });
 
+test('retreat evidence is authenticated, bounded and cannot change trading settings or orders', async () => {
+  const cfg = JSON.stringify(app.config.get()),
+    orders = app.db.all('SELECT * FROM orders');
+  assert.equal((await fetch(base + '/api/trade-monitor/retreat-evidence')).status, 401);
+  const r = await getJson('/api/trade-monitor/retreat-evidence?book=0&tf=15m&page=1&pageSize=2');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.pageSize, 2);
+  assert.equal(r.body.activation, 'No automatic paper or live changes');
+  assert.equal(r.body.promotionEligible, false);
+  for (const qs of ['book=1', 'tf=never', 'page=0', 'pageSize=26', 'page=NaN'])
+    assert.equal((await getJson('/api/trade-monitor/retreat-evidence?' + qs)).status, 400, qs);
+  assert.equal((await getJson('/api/trade-monitor/retreat-evidence', { method: 'POST' })).status, 404);
+  assert.equal(JSON.stringify(app.config.get()), cfg);
+  assert.deepEqual(app.db.all('SELECT * FROM orders'), orders);
+});
+
 test('trade monitor is authenticated, read-only and lists exchange pairs without changing configuration', async () => {
   const before = JSON.stringify(app.config.get());
   assert.equal((await fetch(base + '/api/trade-monitor')).status, 401);

@@ -1,3 +1,5 @@
+import { RETREAT_GUARD_PROFILE } from './retreatGuardProfile.ts';
+import { retreatEvidence } from './retreatEvidence.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Db } from '../db.ts';
@@ -731,4 +733,68 @@ test('paper trades provide independent read-only controls; their candidate exits
   assert.equal(g.controlBook, 'paper');
   assert.equal(g.covered, 1);
   assert.ok(g.deltaR > 0);
+});
+
+test('missing executable depth cannot become an unchanged verified control while the observer timer runs', async (t) => {
+  const x = await fixture(t);
+  x.observe(T + 100, 102);
+  for (let i = 1; i <= 4; i++)
+    x.monitor.observeIntrabar(x.input(), flow(T + 100 + i * 1000), null, T + 100 + i * 1000);
+  const c = JSON.parse(x.cohort().payload);
+  assert.equal(c.status, 'unverified');
+  assert.match(c.reason, /Executable depth gap/);
+  x.close(-10, 'sl', T + 5000);
+  assert.equal(x.monitor.view().intrabarStudy.groups[0].covered, 0);
+});
+test('entry enrollment is immediate and idempotent but cannot invent an executable observation', async (t) => {
+  const x = await fixture(t),
+    before = JSON.stringify(x.p),
+    orders = x.db.all('SELECT * FROM orders');
+  x.monitor.enrollIntrabar(x.input(), T + 100);
+  x.monitor.enrollIntrabar(x.input(), T + 200);
+  const c = JSON.parse(x.cohort().payload);
+  assert.equal(c.lastAt, T + 100);
+  assert.equal(c.lastExecutableAt, 0);
+  assert.equal(c.samples, 0);
+  x.close(-10, 'sl', T + 2100);
+  assert.equal(x.monitor.view().intrabarStudy.groups[0].covered, 0);
+  assert.deepEqual(x.db.all('SELECT * FROM orders'), orders);
+  assert.equal(JSON.stringify(x.p), before);
+});
+
+test('uniform retreat guard compares an otherwise unlisted paper scanner and fails closed on tampered paired fills', async (t) => {
+  const x = await fixture(t, 'long', 'PARTIUSD', { scannerId: 'unlisted-scanner', controlBook: 0 });
+  const ids = scannerProfitRules(RETREAT_GUARD_PROFILE),
+    unit = Math.abs(x.p.entryPrice - x.p.slOriginal!),
+    px = (r: number) => x.p.entryPrice + unit * r;
+  x.db.run('INSERT OR IGNORE INTO scanner_source_versions VALUES(?,?)', 'source', 'test source');
+  x.monitor.enrollIntrabar(x.input(), T + 10);
+  x.observe(T + 100, px(0.43));
+  for (let sec = 1; sec <= 7; sec++) x.observe(T + 100 + sec * 1000, px(0.17));
+  const receipts = x.db.all<any>(
+    'SELECT * FROM advisory_exits WHERE rule IN (?,?)',
+    ids.rule,
+    ids.stressRule,
+  );
+  assert.equal(receipts.length, 2);
+  assert.ok(receipts.every((r) => r.scope === 'paper' && r.book === 0 && r.promotion_eligible === 0));
+  x.settle(T + 9600, book(T + 9600, px(0.15)));
+  x.close(-x.p.riskAmount, 'sl', T + 11000);
+  const report = retreatEvidence(x.db, T + 12000),
+    g = report.groups.find((g) => g.rule === ids.rule)!;
+  assert.equal(g.scanner, 'unlisted-scanner');
+  assert.equal(g.book, 0);
+  assert.equal(g.assessment.controls, 1);
+  assert.equal(g.assessment.triggers, 1);
+  assert.equal(g.assessment.reviewReady, false);
+  assert.equal(g.assessment.paperAction, 'keep-current');
+  const receipt = x.db.get<any>('SELECT * FROM advisory_exits WHERE rule=?', ids.rule)!;
+  const payload = JSON.parse(receipt.payload);
+  assert.equal(payload.reports[0].consumedQty, 0);
+  payload.reports[0].price += 1;
+  x.db.run('UPDATE advisory_exits SET payload=? WHERE id=?', JSON.stringify(payload), receipt.id);
+  assert.equal(
+    retreatEvidence(x.db, T + 12000).groups.find((g) => g.rule === ids.rule)!.assessment.controls,
+    0,
+  );
 });

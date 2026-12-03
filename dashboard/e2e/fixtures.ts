@@ -206,6 +206,16 @@ const fixtures: Record<string, unknown> = {
     shadowFilled: 91,
   },
   '/trade-monitor': monitor,
+  '/trade-monitor/retreat-evidence': {
+    at: now,
+    totalGroups: 0,
+    page: 1,
+    pageSize: 10,
+    truncated: false,
+    groups: [],
+    criteria: { minControls: 50, minTriggers: 20, minCoverage: 0.9, minDays: 14 },
+    note: 'Prospective matched controls only. No automatic execution or promotion evidence.',
+  },
   '/scanner-pipeline': {
     at: now,
     since: now - 86400000,

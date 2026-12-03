@@ -1,3 +1,4 @@
+import { retreatEvidence } from '../research/retreatEvidence.ts';
 import { signalTimeline } from '../signals/timeline.ts';
 import { selectionStudyView } from '../research/candidateSelection.ts';
 import { peakCapture, fixedPathExposure } from '../analytics/peakCapture.ts';
@@ -364,6 +365,7 @@ export class ApiServer {
           this.options.beforeRead &&
           req.method === 'GET' &&
           [
+            '/api/trade-monitor/retreat-evidence',
             '/api/gates',
             '/api/learning',
             '/api/incubator',
@@ -583,6 +585,26 @@ export class ApiServer {
         res.end(req.method === 'HEAD' ? undefined : text);
       });
     this.add('GET', '/api/trade-monitor', () => a.tradeMonitor.view());
+    this.add('GET', '/api/trade-monitor/retreat-evidence', (_r, _s, _p, u) => {
+      const integer = (key: string, fallback: number, max: number) => {
+        const value = u.searchParams.get(key);
+        if (value === null) return fallback;
+        const n = Number(value);
+        if (!Number.isSafeInteger(n) || n < 1 || n > max) throw new HttpError(400, 'Invalid ' + key);
+        return n;
+      };
+      const book = u.searchParams.get('book'),
+        tf = u.searchParams.get('tf') ?? undefined;
+      if (book !== null && book !== '0' && book !== '2') throw new HttpError(400, 'Invalid book');
+      if (tf && !Object.hasOwn(TF_SECONDS, tf)) throw new HttpError(400, 'Invalid timeframe');
+      return retreatEvidence(a.db, Date.now(), {
+        book: book === null ? undefined : (Number(book) as 0 | 2),
+        tf,
+        search: u.searchParams.get('search') ?? undefined,
+        page: integer('page', 1, 100000),
+        pageSize: integer('pageSize', 10, 25),
+      });
+    });
     this.add('GET', '/api/trade-monitor/positions/:id', (_r, _s, p) => {
       const id = Number(p.id);
       if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'Invalid position');

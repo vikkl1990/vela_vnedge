@@ -1,3 +1,4 @@
+import { RetreatEvidencePanel } from '../components/RetreatEvidence'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -294,6 +295,7 @@ export function TradeMonitor() {
                     after both the what-if fill and the real trade have finished. More early exits do not mean
                     better performance.
                   </Callout>
+                  <RetreatEvidencePanel />
                   {d.intrabarStudy && <IntrabarProtectionStudy study={d.intrabarStudy} />}
                   {d.earlyProfitStudy && (
                     <IntrabarProtectionStudy
