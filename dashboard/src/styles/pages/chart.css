@@ -79,3 +79,17 @@
   max-width: 100%;
   min-width: 0;
 }
+
+.page-chart .chart-controls .field-inline {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.page-chart .chart-controls .field-inline .select {
+  min-width: 0;
+  max-width: 100%;
+}
+.page-chart .chart-controls .chips-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
