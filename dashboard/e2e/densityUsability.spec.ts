@@ -143,7 +143,7 @@ test('Empty position title and hint share a centre', async ({ page, faults, writ
   if (info.project.name === 'desktop') await page.setViewportSize({ width: 2300, height: 1000 })
   await page.goto('/overview')
   const td = page.locator('.row-empty td').filter({ hasText: 'No open positions' })
-  if (info.project.name === 'desktop') {
+  if (await td.isVisible()) {
     await expect(td).toBeVisible()
     const bounds = await td.evaluate((el) => {
       const hint = el.querySelector('.empty-hint')!.getBoundingClientRect(),
@@ -151,9 +151,10 @@ test('Empty position title and hint share a centre', async ({ page, faults, writ
       return { hint: hint.x + hint.width / 2, cell: cell.x + cell.width / 2 }
     })
     expect(Math.abs(bounds.hint - bounds.cell)).toBeLessThan(2)
-  } else
-    await expect(
-      page.getByText('No open positions', { exact: true }).filter({ visible: true }).first(),
-    ).toBeVisible()
+  } else {
+    const empty = page.locator('.position-cards:visible > p')
+    await expect(empty).toHaveText('No open positions')
+    expect(await empty.evaluate((el) => getComputedStyle(el).textAlign)).toBe('center')
+  }
   expect(writes).toEqual([])
 })

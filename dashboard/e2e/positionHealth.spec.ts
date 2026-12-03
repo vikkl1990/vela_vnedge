@@ -93,7 +93,7 @@ test('net close estimate, active stop and coverage render without trading on des
   await page.getByRole('dialog').screenshot({ path: info.outputPath('protection.png') })
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await page
-    .locator(info.project.name === 'phone' ? '.position-card:visible' : '.position-desktop:visible')
+    .locator('.position-cards:visible, .position-desktop:visible')
     .screenshot({ path: info.outputPath('positions.png') })
   expect(writes).toEqual([])
 })
