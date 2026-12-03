@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-03",
+  "reason": "Audited patch updates to dashboard routing and development-only spawning dependencies; no scanner runtime code, Pine package closure, ML feature schema or trade-policy producer changed. Retain all old certification identities; new certifications use the new runtime ID without history relabeling.",
+  "previousCommit": "bdb419115578181c1425cf1f165de1b1430e8e71",
+  "previousLockSha": "fca2ff3917b5eae0044ff428fdbc55aa1aeda8339c20f37cb099d3a77ae10efe",
+  "currentLockSha": "d67ecd6c01bb66b2be2868747b08467c701f3fa32d45c0a0ba82812eea42bf72",
+  "previousRuntime": "bff5d438687c02a445793d73f24e3ad6f4717a03ce6d1ac962a2ab8da5f96c6a",
+  "currentRuntime": "7bfecb8e96af9365fe5a73506d370b6b03594419d4e518cd3a0aca8a59f35573",
+  "pineClosureSha": "00f1b7a0e6ac7fb2faeb66889504d0c5cb6f39099008648482ee54376a4bd8ee",
+  "pinePackages": [
+    "node_modules/acorn",
+    "node_modules/acorn-walk",
+    "node_modules/astring",
+    "node_modules/pinets"
+  ],
+  "changedPackages": [
+    {
+      "key": "node_modules/cross-spawn",
+      "before": "7.0.6",
+      "after": "7.1.2"
+    },
+    {
+      "key": "node_modules/react-router",
+      "before": "7.18.4",
+      "after": "7.18.7"
+    },
+    {
+      "key": "node_modules/react-router-dom",
+      "before": "7.18.4",
+      "after": "7.18.7"
+    },
+    {
+      "key": "node_modules/set-cookie-parser",
+      "before": "2.7.2",
+      "after": "2.7.3"
+    }
+  ]
+}
