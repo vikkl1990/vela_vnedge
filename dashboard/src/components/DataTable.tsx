@@ -207,6 +207,7 @@ export function DataTable<T>({
     if (!el) return
     const reset = () => {
       widthsRef.current = new Map()
+      measuredRef.current = null
       theadRef.current?.querySelectorAll<HTMLTableCellElement>('th').forEach((th) => (th.style.minWidth = ''))
     }
     reset()

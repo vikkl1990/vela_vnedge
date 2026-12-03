@@ -111,6 +111,15 @@ test('age updates do not remeasure table columns and wheel scrolling reaches the
   await expect(page.getByRole('gridcell')).toHaveCount(48)
   await page.evaluate(() => document.fonts.ready)
   await page.clock.runFor(1000)
+  expect(
+    await page
+      .locator('.main th[data-key]')
+      .evaluateAll(
+        (headers) =>
+          headers.length > 0 &&
+          headers.every((header) => parseFloat((header as HTMLElement).style.minWidth) > 0),
+      ),
+  ).toBe(true)
   await page.evaluate(() => {
     const original = Element.prototype.getBoundingClientRect
     Object.assign(window, { tableMeasurements: 0 })
