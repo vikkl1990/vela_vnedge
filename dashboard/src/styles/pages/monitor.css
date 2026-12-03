@@ -1,4 +1,32 @@
 /* Trade monitor: layout glue for the toolbar fields and stacked sections. */
+.monitor-page > .stat-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.monitor-page > .stat-grid > .stat {
+  grid-column: span 2;
+}
+.monitor-page > .stat-grid > .stat:nth-last-child(-n + 2) {
+  grid-column: span 3;
+}
+@media (min-width: 1100px) {
+  .monitor-page > .stat-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .monitor-page > .stat-grid > .stat:nth-child(n) {
+    grid-column: auto;
+  }
+}
+@media (max-width: 600px) {
+  .monitor-page > .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .monitor-page > .stat-grid > .stat:nth-child(n) {
+    grid-column: auto;
+  }
+  .monitor-page > .stat-grid > .stat:last-child {
+    grid-column: 1 / -1;
+  }
+}
 .monitor-page .mon-stack {
   display: flex;
   flex-direction: column;

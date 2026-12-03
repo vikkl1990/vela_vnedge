@@ -24,8 +24,13 @@ export function PairHeatmap({
   stale: boolean
 }) {
   const mobile = useMediaQuery('(max-width: 640px)')
-  const columns = mobile ? 3 : 8
-  const paging = usePagination(pairs.length, 48, pairs.map((p) => p.symbol).join('|'))
+  const tablet = useMediaQuery('(max-width: 1100px)')
+  const columns = mobile ? 3 : tablet ? 6 : 8
+  const paging = usePagination(
+    pairs.length,
+    columns * 6,
+    `${columns}:${pairs.map((p) => p.symbol).join('|')}`,
+  )
   const visible = pairs.slice(paging.start, paging.end)
   const [focus, setFocus] = useState(0)
   const refs = useRef<Array<SVGGElement | null>>([])

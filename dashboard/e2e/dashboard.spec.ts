@@ -148,13 +148,17 @@ test('Heatmap pages every pair with keyboard selection and one detail pane', asy
   void faults
   await page.goto('/monitor')
   const cells = page.getByRole('gridcell')
-  await expect(cells).toHaveCount(48)
+  const pageSize = info.project.name === 'phone' ? 18 : 48
+  await expect(cells).toHaveCount(pageSize)
   await cells.first().focus()
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('complementary', { name: 'PAIR001USD details' })).toBeVisible()
   await page.getByRole('button', { name: 'Next pairs page' }).click()
-  await expect(cells.first()).toHaveAttribute('aria-label', /PAIR048USD/)
+  await expect(cells.first()).toHaveAttribute(
+    'aria-label',
+    new RegExp(`PAIR${String(pageSize).padStart(3, '0')}USD`),
+  )
   await page.getByRole('searchbox', { name: 'Find a pair' }).fill('PAIR271')
   await expect(cells).toHaveCount(1)
   await cells.first().click()

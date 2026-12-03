@@ -5,6 +5,9 @@ import { fmtPrice, truncate } from '../lib/format'
 import { useSSE } from '../sse/SSEProvider'
 import { BrandMark } from './Brand'
 import { ScoreBadge, SidePill, StatusDot, Time } from './kit'
+import { Pagination } from './kit/Pagination'
+import { usePagination } from '../lib/usePagination'
+import { useMediaQuery } from '../lib/useMediaQuery'
 
 /** Telegram-bot-style alerts feed: one card per signal. */
 export function AlertsFeed({
@@ -21,7 +24,10 @@ export function AlertsFeed({
   const { status } = useSSE()
   const { data: markets } = useMarkets()
   const tick = (sym: string) => markets?.find((m) => m.symbol === sym)?.tickSize
-  const list = signals.slice(0, limit)
+  const latest = signals.slice(0, limit)
+  const mobile = useMediaQuery('(max-width: 640px)')
+  const paging = usePagination(latest.length, mobile ? 3 : 5)
+  const list = latest.slice(paging.start, paging.end)
   return (
     <div className="alerts">
       <div className="alerts-head">
@@ -89,6 +95,9 @@ export function AlertsFeed({
           </div>
         ))}
       </div>
+      {paging.pages > 1 && (
+        <Pagination {...paging} total={latest.length} onChange={paging.setPage} label="Live signals" />
+      )}
     </div>
   )
 }

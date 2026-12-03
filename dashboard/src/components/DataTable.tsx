@@ -1,7 +1,6 @@
 import {
   memo,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -49,6 +48,7 @@ interface Props<T> {
   onRowClick?: (row: T) => void
   dense?: boolean
   emptyLabel?: ReactNode
+  /** Only unpaginated lists own a vertical scrollport; paged tables scroll with the document. */
   maxHeight?: number | string
   stickyHeader?: boolean
   /** Window rows when the list is longer than this (default 300). Requires a bounded height. */
@@ -166,7 +166,7 @@ export function DataTable<T>({
   mobileCards = true,
   filterKey = '',
 }: Props<T>) {
-  const mobile = useMediaQuery('(max-width: 640px)')
+  const mobile = useMediaQuery('(max-width: 900px)')
   const [sort, setSort] = useState<SortState | null>(defaultSort ?? null)
   const sorted = useMemo(() => sortRows(rows, columns, sort), [rows, sort, columns])
   const size = pageSize > 0 ? (mobile ? Math.min(10, pageSize) : pageSize) : Math.max(1, sorted.length)
@@ -185,19 +185,11 @@ export function DataTable<T>({
 
   // ---- column-width ratchet: header cells never shrink while data updates ----
   const theadRef = useRef<HTMLTableRowElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
   const widthsRef = useRef<Map<string, number>>(new Map())
-  const colSig = columns.map((c) => c.key).join('|')
-  useEffect(() => {
-    // new column set or viewport change → forget locked widths
-    widthsRef.current = new Map()
-    const onResize = () => {
-      widthsRef.current = new Map()
-      theadRef.current?.querySelectorAll<HTMLTableCellElement>('th').forEach((th) => (th.style.minWidth = ''))
-    }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [colSig])
-  useLayoutEffect(() => {
+  const colSig = columns.map((c) => `${c.key}:${c.width ?? ''}`).join('|')
+  const measuredRef = useRef<{ rows: T[]; key: string } | null>(null)
+  const measureWidths = useCallback(() => {
     const tr = theadRef.current
     if (!tr) return
     tr.querySelectorAll<HTMLTableCellElement>('th[data-key]').forEach((th) => {
@@ -206,14 +198,35 @@ export function DataTable<T>({
       const prev = widthsRef.current.get(k) ?? 0
       if (w > prev + 0.5) {
         widthsRef.current.set(k, w)
-        th.style.minWidth = `${Math.ceil(w)}px`
+        th.style.minWidth = `${w}px`
       }
     })
-  })
-
+  }, [])
+  useLayoutEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const reset = () => {
+      widthsRef.current = new Map()
+      theadRef.current?.querySelectorAll<HTMLTableCellElement>('th').forEach((th) => (th.style.minWidth = ''))
+    }
+    reset()
+    let width = el.clientWidth
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      if (Math.abs(el.clientWidth - width) < 1) return
+      width = el.clientWidth
+      reset()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measureWidths)
+    })
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [colSig, mobile, measureWidths])
   // ---- windowing ----
   const virtual = pageSize === 0 && !mobile && sorted.length > virtualizeAfter
-  const wrapRef = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewport, setViewport] = useState(0)
   useLayoutEffect(() => {
@@ -240,8 +253,23 @@ export function DataTable<T>({
   const bottomPad = Math.max(0, (sorted.length - end) * rowHeight)
   const visible = virtual ? sorted.slice(start, end) : paged
 
+  useLayoutEffect(() => {
+    const key = `${colSig}:${mobile}:${paging.page}:${sort?.key}:${sort?.dir}:${start}:${end}`
+    const previous = measuredRef.current
+    if (
+      previous?.key === key &&
+      previous.rows.length === rows.length &&
+      rows.every((row, index) => row === previous.rows[index])
+    )
+      return
+    measuredRef.current = { rows, key }
+    measureWidths()
+  })
+
   const wrapStyle: CSSProperties | undefined =
-    maxHeight || virtual ? { maxHeight: maxHeight ?? DEFAULT_VIRTUAL_HEIGHT, overflow: 'auto' } : undefined
+    pageSize === 0 && (maxHeight || virtual)
+      ? { maxHeight: maxHeight ?? DEFAULT_VIRTUAL_HEIGHT, overflow: 'auto' }
+      : undefined
 
   const pager =
     pageSize > 0 && sorted.length > size ? (
@@ -256,7 +284,7 @@ export function DataTable<T>({
   if (mobile && mobileCards)
     return (
       <div className="data-cards" aria-label={caption}>
-        {columns.some((c) => c.value && c.sortable !== false) && (
+        {paged.length > 0 && columns.some((c) => c.value && c.sortable !== false) && (
           <div className="data-card-sort">
             <label>
               Sort

@@ -594,7 +594,8 @@
 .table-wrap {
   width: 100%;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
   max-width: 100%;
@@ -932,7 +933,7 @@ thead.sticky th {
 .alerts {
   display: flex;
   flex-direction: column;
-  max-height: 560px;
+  min-width: 0;
 }
 .alerts-head {
   display: flex;
@@ -962,8 +963,6 @@ thead.sticky th {
   gap: 5px;
 }
 .alerts-body {
-  overflow: auto;
-  overscroll-behavior: contain;
   padding: 10px;
   display: flex;
   flex-direction: column;
