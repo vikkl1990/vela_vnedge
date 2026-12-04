@@ -121,7 +121,7 @@ export class OrderFlowStore {
     db.db.exec(`CREATE TABLE IF NOT EXISTS order_flow_minutes (
       symbol TEXT NOT NULL, open_time INTEGER NOT NULL, covered INTEGER NOT NULL,
       payload TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(symbol,open_time));
-      CREATE INDEX IF NOT EXISTS order_flow_time ON order_flow_minutes(open_time);`);
+      CREATE INDEX IF NOT EXISTS order_flow_time ON order_flow_minutes(open_time);CREATE INDEX IF NOT EXISTS order_flow_metadata ON order_flow_minutes(open_time DESC,bytes);`);
     db.db.exec(`CREATE TABLE IF NOT EXISTS advisory_flow_minutes (
       symbol TEXT NOT NULL,open_time INTEGER NOT NULL,available_at INTEGER NOT NULL,covered INTEGER NOT NULL,
       buy REAL NOT NULL,sell REAL NOT NULL,unknown REAL NOT NULL,trades INTEGER NOT NULL,PRIMARY KEY(symbol,open_time));
@@ -330,7 +330,7 @@ export class OrderFlowStore {
           'DELETE FROM order_flow_minutes WHERE rowid IN (SELECT rowid FROM order_flow_minutes ORDER BY open_time DESC LIMIT -1 OFFSET 16000)',
         );
         const rows = this.db.all<{ rowid: number; bytes: number }>(
-          'SELECT rowid,bytes FROM order_flow_minutes ORDER BY open_time DESC',
+          'SELECT rowid,bytes FROM order_flow_minutes INDEXED BY order_flow_metadata ORDER BY open_time DESC,rowid DESC',
         );
         let bytes = 0;
         for (const row of rows) {

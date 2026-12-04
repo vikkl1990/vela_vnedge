@@ -1,3 +1,4 @@
+import { CoverageReader, type CoverageSubject } from './coverageRead.ts';
 import { candleReplayBlock } from '../paper/basket.ts';
 import { createHash } from 'node:crypto';
 import type { AppConfig } from '../config.ts';
@@ -114,6 +115,7 @@ export class PairAgents {
   private busy = false;
   private stopped = true;
   private deps: PairAgentDeps;
+  private coverageReader = new CoverageReader();
   constructor(deps: PairAgentDeps) {
     this.deps = deps;
   }
@@ -143,6 +145,7 @@ export class PairAgents {
   }
   stop() {
     this.stopped = true;
+    this.coverageReader.stop();
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
@@ -158,16 +161,12 @@ export class PairAgents {
     const signatures = new Map(
       scanners.flatMap((sc) => tfs.map((tf) => [`${sc.id}|${tf}`, coverageSignature(c, sc, tf)] as const)),
     );
+    const subjects: CoverageSubject[] = scanners.flatMap((sc) =>
+      tfs.map((tf) => [sc.id, tf, signatures.get(`${sc.id}|${tf}`)!] as CoverageSubject),
+    );
+    const rows = await this.coverageReader.read(db, subjects);
     const evidence = new Map(
-      db
-        .all<{
-          scanner_id: string;
-          symbol: string;
-          tf: string;
-          at: number;
-          signature: string;
-          result: string;
-        }>('SELECT * FROM pair_screen_evidence')
+      rows
         .filter(
           (r) =>
             r.at <= now &&
@@ -392,6 +391,7 @@ export class PairAgents {
       s.nextAt = now + 10 * 60_000;
       save(`Research submitted: ${job.label}`);
     } catch (e) {
+      if (this.stopped) return;
       const s = this.state();
       s.status = `Agent error: ${e instanceof Error ? e.message : String(e)}`;
       s.lastAt = this.now();

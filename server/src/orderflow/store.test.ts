@@ -233,3 +233,37 @@ test('CME Lens runs native footprints and retains its labelled proxy, while unav
   assert.equal(proxy.plots.probeBuy.data.at(-1)!.value, 2.5);
   await assert.rejects(run(true, true), /intrabar proxy is unavailable/);
 });
+
+test('byte-retention metadata is covering and keeps the previous minute/index tie order', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  new OrderFlowStore(db);
+  for (const [symbol, time, bytes] of [
+    ['SOLUSD', T, 80],
+    ['BTCUSD', T, 40],
+    ['ETHUSD', T + M, 60],
+    ['SOLUSD', T + M, 20],
+  ] as const)
+    db.run(
+      'INSERT INTO order_flow_minutes(symbol,open_time,covered,payload,bytes) VALUES(?,?,?,?,?)',
+      symbol,
+      time,
+      1,
+      '{}',
+      bytes,
+    );
+  const old = db.all(
+    'SELECT rowid,bytes FROM order_flow_minutes INDEXED BY order_flow_time ORDER BY open_time DESC',
+  );
+  const optimized = db.all(
+    'SELECT rowid,bytes FROM order_flow_minutes INDEXED BY order_flow_metadata ORDER BY open_time DESC,rowid DESC',
+  );
+  assert.deepEqual(optimized, old);
+  const plan = db.all<any>(
+    'EXPLAIN QUERY PLAN SELECT rowid,bytes FROM order_flow_minutes INDEXED BY order_flow_metadata ORDER BY open_time DESC,rowid DESC',
+  );
+  assert.ok(
+    plan.some((r) => r.detail.includes('COVERING INDEX order_flow_metadata')),
+    JSON.stringify(plan),
+  );
+});

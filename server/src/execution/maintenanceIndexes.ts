@@ -4,6 +4,10 @@ import type { Db } from '../db.ts';
  * These non-unique indexes change access paths only; producer SQL and eligibility
  * stay identical. Install after advisory tables exist, before execution is armed. */
 export const MAINTENANCE_INDEXES = [
+  `CREATE INDEX IF NOT EXISTS idx_maintenance_position_identity ON positions(id,entry_at,status,realized_pnl,fees)`,
+  `CREATE INDEX IF NOT EXISTS idx_maintenance_recent_symbols ON positions(bt,status,exit_at,symbol,scanner_id,tf)`,
+  `CREATE INDEX IF NOT EXISTS idx_maintenance_scanner_close_metadata ON positions(scanner_id,status,entry_at,bt,evidence_scope,policy_id,qty,entry_price,sl_original,symbol,tf) WHERE status='closed'`,
+  `CREATE INDEX IF NOT EXISTS idx_maintenance_policy_source ON trade_policies(id,source_hash)`,
   `CREATE INDEX IF NOT EXISTS idx_maintenance_closed_subject
    ON positions(bt,status,evidence_scope,entry_at,scanner_id,policy_id,qty,risk_amount,symbol,tf)
    WHERE status='closed'`,
