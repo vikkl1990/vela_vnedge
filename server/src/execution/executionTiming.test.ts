@@ -43,6 +43,45 @@ test('timing queue overflow and failed flush are bounded and explicitly reported
   );
   assert.doesNotThrow(() => m.flush(T));
   assert.equal(m.view(T).failures, 1);
+  assert.equal(m.view(T).dropped, 105);
+  assert.equal(m.view(T).queued, 1900);
+  for (let i = 0; i < 19; i++) m.flush(T);
   assert.equal(m.view(T).dropped, 2005);
   assert.equal(m.view(T).queued, 0);
+});
+
+test('scanner clocks remain scoped by source and timeframe and diagnostic bursts flush in bounded batches', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const m = new ExecutionTiming(db);
+  for (let i = 0; i < 125; i++)
+    m.recordScan({
+      scannerId: 's',
+      symbol: 'BTCUSD',
+      tf: i % 2 ? '1h' : '15m',
+      barClosedAt: T,
+      requestedAt: T + 1000,
+      completedAt: T + 4500,
+      elapsedMs: 3500,
+      workerMs: 1500,
+      ok: true,
+    });
+  m.flush(T + 4500);
+  assert.equal(m.view(T + 4500).queued, 25);
+  assert.equal(db.get<any>('SELECT count(*) n FROM scanner_run_timing')!.n, 100);
+  m.flush(T + 4500);
+  const v = m.view(T + 4500);
+  assert.equal(v.scanners.length, 2);
+  for (const r of v.scanners as any[]) {
+    assert.equal(r.maxDispatchMs, 1000);
+    assert.equal(r.maxCompletionMs, 4500);
+    assert.equal(r.averageWorkerMs, 1500);
+    assert.equal(r.maxDispatchAndWaitMs, 2000);
+  }
+  assert.equal(v.queued, 0);
+  for (const table of ['positions', 'orders', 'trade_policies', 'signals'])
+    assert.equal(db.get<any>(`SELECT count(*) n FROM ${table}`)!.n, 0);
+  assert.equal(new ExecutionTiming(db).view(T + 4500).scanners.length, 2);
+  m.flush(T + 15 * 86400000);
+  assert.equal(db.get<any>('SELECT count(*) n FROM scanner_run_timing')!.n, 0);
 });

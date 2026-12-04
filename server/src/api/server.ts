@@ -7,7 +7,7 @@ import { chartSource, chartCohorts } from './chartSubjects.ts';
 import { fillComparison } from './fillComparison.ts';
 import { signalFees } from './signalFees.ts';
 import { productFees } from '../paper/productFees.ts';
-import { chartReceipt, chartWindow } from '../scanners/chartReceipts.ts';
+import { chartReceipt, chartWindow, chartWindowIssue } from '../scanners/chartReceipts.ts';
 import { gatedSignalPage } from '../evidence/gatedSignals.ts';
 import { positionsHealthReader } from './positionsHealth.ts';
 import { paperPositionViews } from './paperPositions.ts';
@@ -564,6 +564,7 @@ export class ApiServer {
 
   private defineRoutes() {
     const a = this.app;
+    this.add('GET', '/api/clock', () => ({ now: Date.now() }));
     this.add('GET', '/api/health', (req, res) => {
       const health = a.health();
       return json(res, health.status === 'ok' ? 200 : 503, health, req);
@@ -907,7 +908,17 @@ export class ApiServer {
         url.searchParams.get('tf') ?? '',
         at,
       );
-      if (!window) throw new HttpError(410, 'Captured scanner inputs unavailable; no history reconstructed');
+      if (!window)
+        throw new HttpError(
+          410,
+          chartWindowIssue(
+            a.db,
+            p.id,
+            url.searchParams.get('symbol') ?? '',
+            url.searchParams.get('tf') ?? '',
+            at,
+          ),
+        );
       return window;
     });
     this.add('GET', '/api/positions/:id/fill-comparison', (_r, _s, p) => {

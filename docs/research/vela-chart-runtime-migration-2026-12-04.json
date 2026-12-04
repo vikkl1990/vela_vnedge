@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-04",
+  "previousCommit": "ce34429f92223a55de3416ae1068de2c59fae5e7",
+  "previousRuntime": "a9da8edba0f3b198bc75ff95fc334192f006936297d9c62f78ad814d4de50412",
+  "currentRuntime": "648a854bcee6ed02a725106205f97eccc86477feff8ee5d9382eaf19d8efae31",
+  "reason": "Dashboard Vela 0.10.19 to 0.11.0 and Vela-PineTS 0.3.5 to 0.3.6 update the whole-lockfile certification hash. Server PineTS and all hashed scanner source bytes remain exact. Old certificates retain their original identity; no relabeling, compatibility normalization or evidence threshold changes.",
+  "runtimeSources": {
+    "pine/worker.ts": "90ac3523cf06e24fed2a5f09d9e902f29deb185d706641aac5d59e4a58aea310",
+    "pine/provider.ts": "004da98aa6c046259b48d5ef423c73bcffe0ba5221d68b2574bf95771a7c3d86",
+    "pine/strategyLedger.ts": "e3f69e12ac9af774389d5ec6f5a1fb0a315c89498359f4aea31e5f437522d8dc",
+    "pine/libraries.ts": "9a77a3d94318669b34993c24a34ba4d77768e18219b9f9d79e651c746a0011d1",
+    "scanners/extractor.ts": "35882d9b70d34001950799a186a26972e546ace818c6602709c4c3a3633fd03f",
+    "scanners/reading.ts": "c2b993938b0c98cfbac4c0b44d6615aab9ccc10857098f4fde7ef4e7bb39e2cf",
+    "scanners/rules.ts": "66aad6b7f7a96e9e257131198b3b2de4256af9e170de94a97f33dd39366db7c3"
+  },
+  "serverDependency": {
+    "version": "0.13.1",
+    "resolved": "https://registry.npmjs.org/pinets/-/pinets-0.13.1.tgz",
+    "integrity": "sha512-iBIWiuapykqPHHg0EFByRFpuwHX17etDoFN8HNsG7Idqd5fwjawkl7Fxb3Y2dAJSiXniluJHrD+NFLrAdDj2Ow==",
+    "license": "AGPL-3.0-only",
+    "dependencies": {
+      "acorn": "^8.14.0",
+      "acorn-walk": "^8.3.4",
+      "astring": "^1.9.0"
+    }
+  },
+  "unchanged": [
+    "ML feature schema",
+    "trade-policy producer",
+    "paper SIM_VERSION 212",
+    "SIMULATION_VERSION 15",
+    "risk caps",
+    "scanner sources and reader rules",
+    "evidence requirements",
+    "readiness compatibility rules"
+  ],
+  "promotion": "No new scanner or execution policy is activated. Diagnostic receipts and timing are not promotion evidence."
+}

@@ -1,4 +1,5 @@
 import { useExecutionQuality } from '../api/queries'
+import { SignalTimelineButton } from './SignalTimeline'
 import { fmtInt } from '../lib/format'
 import { Pill, QueryState, Section, Time } from './kit'
 export function ExecutionQualityPanel() {
@@ -24,6 +25,98 @@ export function ExecutionQualityPanel() {
           const old = d.depth.stored.newest == null || d.at - d.depth.stored.newest > 30_000
           return (
             <div className="quality-grid">
+              <section>
+                <h3>Scanner timing · last 24 hours</h3>
+                <p className="small muted">
+                  Recorded timing only; no profitability or promotion evidence. Dispatch is time from candle
+                  close to run request. Wait includes preparation, queueing and recovery.
+                </p>
+                {d.timing ? (
+                  <>
+                    <p className="small">
+                      {d.timing.queued} buffered · {d.timing.dropped} dropped · {d.timing.failures} failed
+                      diagnostic batches
+                    </p>
+                    {d.timing.scanners?.length ? (
+                      <div className="table-wrap">
+                        <table className="table">
+                          <thead>
+                            <tr>
+                              <th>Scanner / frame</th>
+                              <th>Runs</th>
+                              <th>Max dispatch</th>
+                              <th>Average worker</th>
+                              <th>Max wait</th>
+                              <th>Max close-to-result</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {d.timing.scanners.map((r) => (
+                              <tr key={`${r.scannerId}:${r.tf}`}>
+                                <td>
+                                  {r.scannerId} · {r.tf}
+                                </td>
+                                <td>
+                                  {r.observations} ({r.failures} failed)
+                                </td>
+                                <td>{(r.maxDispatchMs / 1000).toFixed(1)}s</td>
+                                <td>{(r.averageWorkerMs / 1000).toFixed(1)}s</td>
+                                <td>{(r.maxDispatchAndWaitMs / 1000).toFixed(1)}s</td>
+                                <td>{(r.maxCompletionMs / 1000).toFixed(1)}s</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p>Waiting for fresh scanner timing observations.</p>
+                    )}
+                    <details>
+                      <summary>Tick-rounded level rejections</summary>
+                      <p className="small muted">
+                        Original signal levels; executable fill prices and market rules can differ. Admission
+                        checks remain enforced.
+                      </p>
+                      {d.timing.levelRejections?.length ? (
+                        <div className="table-wrap">
+                          <table className="table">
+                            <thead>
+                              <tr>
+                                <th>Signal</th>
+                                <th>Scanner / market / frame</th>
+                                <th>Signal price / stop</th>
+                                <th>Signal targets</th>
+                                <th>Reason</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {d.timing.levelRejections.map((r) => (
+                                <tr key={r.id}>
+                                  <td>
+                                    <SignalTimelineButton id={r.id} />
+                                  </td>
+                                  <td>
+                                    {r.scannerId} · {r.symbol} · {r.tf}
+                                  </td>
+                                  <td>
+                                    {r.price ?? '–'} / {r.sl ?? '–'}
+                                  </td>
+                                  <td>{r.tp}</td>
+                                  <td>{r.action}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p>No retained tick-rounding rejections in this interval.</p>
+                      )}
+                    </details>
+                  </>
+                ) : (
+                  <p>Scanner timing diagnostics unavailable.</p>
+                )}
+              </section>
               <section>
                 <h3>Execution quotes</h3>
                 {d.quotes ? (

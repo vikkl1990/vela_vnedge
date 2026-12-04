@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { Db } from '../db.ts';
-import { chartReceipt, chartWindow, recordChartReceipt } from './chartReceipts.ts';
+import { chartReceipt, chartWindow, chartWindowIssue, recordChartReceipt } from './chartReceipts.ts';
 import {
   CHART_WINDOW_LIMITS,
   saveChartWindow,
@@ -216,4 +216,19 @@ test('full retention uses indexed receipt references instead of repeatedly decod
       'retention must not rescan all payloads for each cache row',
     );
   }
+});
+
+test('unavailable diagnostic inputs explain retention and integrity gaps without inventing replacements', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  record(db);
+  assert.match(chartWindowIssue(db, 's', 'SOLUSD', '15m', T + 1), /Matching scanner bar not retained/);
+  db.run("UPDATE chart_input_windows SET payload='[]'");
+  assert.match(chartWindowIssue(db, 's', 'SOLUSD', '15m', T), /integrity/);
+  assert.equal(chartWindow(db, 's', 'SOLUSD', '15m', T), null);
+  db.run('UPDATE chart_input_windows SET at=?', Date.now() - CHART_WINDOW_LIMITS.ageMs - 1);
+  assert.match(chartWindowIssue(db, 's', 'SOLUSD', '15m', T), /expired/);
+  db.run('DELETE FROM chart_input_windows');
+  assert.match(chartWindowIssue(db, 's', 'SOLUSD', '15m', T), /evicted or unavailable/);
+  assert.equal(chartWindow(db, 's', 'SOLUSD', '15m', T), null);
 });

@@ -193,6 +193,7 @@ export const api = {
   executionQuality: () => get<import('./types').ExecutionQuality>('/execution-quality'),
   paperFleet: () => get<import('./paperFleet').PaperFleet>('/paper/fleet'),
   // health / config
+  clock: () => get<{ now: number }>('/clock'),
   health: () => get<Health>('/health'),
   config: () => get<Config>('/config'),
   configDefaults: () => get<Config>('/config/defaults'),

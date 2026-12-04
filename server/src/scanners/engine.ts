@@ -1,3 +1,4 @@
+import type { ScannerRunTiming } from './runTiming.ts';
 import { CandidateSelectionStudy, restingSelection } from '../research/candidateSelection.ts';
 import { feeBudget } from '../paper/feeBudget.ts';
 import { currentResearch, researchProvenance } from '../validation/provenance.ts';
@@ -978,6 +979,9 @@ export class ScannerEngine extends EventEmitter {
 
   // ---- the core run ----
 
+  /** Diagnostics failures must never change scanner decisions. */
+  observeTiming?: (timing: ScannerRunTiming) => void;
+
   private async runOnce(
     s: LoadedScanner,
     symbol: string,
@@ -1006,6 +1010,7 @@ export class ScannerEngine extends EventEmitter {
     // decision 184: compared by value — a config write that rebuilds an unchanged object must not discard the run's events
     const scannerConfigAtStart = JSON.stringify(this.cfgRef().scanners[s.id] ?? null);
     const at = Date.now();
+    const monotonicStart = performance.now();
     try {
       const cfg = this.cfgRef();
       const sc = this.scannerConfig(s.id);
@@ -1077,6 +1082,23 @@ export class ScannerEngine extends EventEmitter {
       const res = await runJob(mode.backtest ? btBars : bars, mode.backtest ? 'all' : win.tailBars);
       // a deep backtest run does not see the last bars the way the live run does → separate live run
       const liveRes = mode.live && btBars !== bars ? await runJob(bars, win.tailBars) : res;
+      if (mode.live) {
+        try {
+          this.observeTiming?.({
+            scannerId: s.id,
+            symbol,
+            tf,
+            barClosedAt: bars.at(-1)!.time + (TF_SECONDS[tf] ?? 0) * 1000,
+            requestedAt: at,
+            completedAt: Date.now(),
+            elapsedMs: performance.now() - monotonicStart,
+            workerMs: res.ms + (liveRes === res ? 0 : liveRes.ms),
+            ok: res.ok && liveRes.ok,
+          });
+        } catch {
+          /* advisory only */
+        }
+      }
       if (mode.live && win.missed > 0)
         log.warn(
           `${key}: ${win.missed} bar(s) since the last acted-on bar are beyond the ${MAX_CATCHUP_BARS}-bar catch-up; exits raised there were not read`,
