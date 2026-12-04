@@ -1,0 +1,131 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Db } from '../db.ts';
+import { DepthRecorder } from './depthRecorder.ts';
+const T = 100 * 86400000;
+function fixture(t: any) {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  return { db, recorder: new DepthRecorder(db) };
+}
+function seed(db: Db, count: number, bytes: number, time: (i: number) => number = () => T) {
+  const payload = 'x'.repeat(bytes);
+  db.transaction(() => {
+    for (let i = 0; i < count; i++)
+      db.run(
+        'INSERT INTO depth_tape(received_at,symbol,kind,payload,bytes) VALUES(?,?,?,?,?)',
+        time(i),
+        'BTCUSD',
+        'trade',
+        payload,
+        bytes,
+      );
+  });
+}
+const rows = (db: Db) => db.all('SELECT * FROM depth_tape ORDER BY id');
+test('cooperative expiry matches synchronous union, frozen count cutoff and strict age boundary', async (t) => {
+  const a = fixture(t),
+    b = fixture(t);
+  const at = (i: number) =>
+    i === 55002 ? T - 86400001 : i % 4 === 0 ? T - 86400000 : i % 4 === 1 ? T - 86400001 : T;
+  for (const f of [a, b]) seed(f.db, 55003, 8, at);
+  a.recorder.flush(T);
+  await b.recorder.flushCooperative(T);
+  assert.deepEqual(rows(b.db), rows(a.db));
+  assert.ok(b.db.get('SELECT 1 FROM depth_tape WHERE received_at=?', T - 86400000));
+});
+test('byte-cap trimming preserves identical payloads and 32-to-24MiB hysteresis while yielding with no writer lock', async (t) => {
+  const a = fixture(t),
+    b = fixture(t);
+  for (const f of [a, b]) seed(f.db, 34 * 256, 4096);
+  let turns = 0,
+    chunks = 0;
+  const run = b.db.run.bind(b.db);
+  b.db.run = ((sql: string, ...args: any[]) => {
+    if (sql.startsWith('DELETE FROM depth_tape WHERE id IN')) {
+      chunks++;
+      assert.ok(args.length <= 64);
+      const bytes = b.db.get<{ n: number }>(
+        'SELECT sum(bytes) n FROM depth_tape WHERE id IN (' + args.map(() => '?').join(',') + ')',
+        ...args,
+      )!.n;
+      assert.ok(bytes <= 256 * 1024);
+    }
+    return run(sql, ...args);
+  }) as typeof b.db.run;
+  let active = true;
+  const heartbeat = () => {
+    if (!active) return;
+    // A raw BEGIN would fail if even a nested Db transaction spanned the yield.
+    b.db.db.exec('BEGIN IMMEDIATE; ROLLBACK');
+    b.db.transaction(() => b.db.run("INSERT OR REPLACE INTO kv(k,v) VALUES('retention-heartbeat','1')"));
+    turns++;
+    setImmediate(heartbeat);
+  };
+  setImmediate(heartbeat);
+  a.recorder.flush(T);
+  await b.recorder.flushCooperative(T);
+  active = false;
+  assert.ok(turns >= 2 && chunks >= 32);
+  assert.deepEqual(rows(b.db), rows(a.db));
+  assert.equal(b.db.get<{ n: number }>('SELECT sum(bytes) n FROM depth_tape')!.n, 24 * 1024 * 1024);
+});
+test('coalesced flushes preserve arriving observations for the next pass and drain before close', async (t) => {
+  const f = fixture(t);
+  const a = f.recorder.flushCooperative(T);
+  assert.equal(f.recorder.flushCooperative(T), a);
+  f.recorder.onTrade({ symbol: 'BTCUSD', price: 1, size: 1, timestamp: T } as any, T);
+  assert.throws(() => f.recorder.flush(T), /await depth drain/);
+  await f.recorder.drained();
+  assert.equal(rows(f.db).length, 0);
+  f.recorder.flush(T);
+  assert.equal(rows(f.db).length, 1);
+});
+test('failed insert rolls back the complete observation batch and retains the dropped-gap marker', async (t) => {
+  const f = fixture(t);
+  f.recorder.onTrade({ symbol: 'BTCUSD', price: 1, size: 1 } as any, T);
+  f.db.db.exec(
+    "CREATE TRIGGER fail_depth BEFORE INSERT ON depth_tape BEGIN SELECT RAISE(ABORT,'test write failure'); END",
+  );
+  await assert.rejects(f.recorder.flushCooperative(T), /test write failure/);
+  assert.equal(rows(f.db).length, 0);
+  f.db.db.exec('DROP TRIGGER fail_depth');
+  await f.recorder.flushCooperative(T);
+  assert.equal(f.db.get<{ kind: string }>('SELECT kind FROM depth_tape')!.kind, 'gap');
+});
+
+test('a failed retention chunk keeps committed observations and retries without inventing a dropped gap', async (t) => {
+  const f = fixture(t);
+  seed(f.db, 100, 8, () => T - 86400001);
+  f.recorder.onTrade({ symbol: 'BTCUSD', price: 1, size: 1 } as any, T);
+  const run = f.db.run.bind(f.db);
+  let fail = true;
+  f.db.run = ((sql: string, ...args: any[]) => {
+    if (fail && sql.startsWith('DELETE FROM depth_tape WHERE id IN')) {
+      fail = false;
+      throw new Error('retention write failure');
+    }
+    return run(sql, ...args);
+  }) as typeof f.db.run;
+  await assert.rejects(f.recorder.flushCooperative(T), /retention write failure/);
+  assert.equal(f.db.get<{ n: number }>('SELECT count(*) n FROM depth_tape WHERE received_at=?', T)!.n, 1);
+  await f.recorder.flushCooperative(T);
+  assert.equal(rows(f.db).length, 1);
+  assert.equal(f.db.get<{ kind: string }>('SELECT kind FROM depth_tape')!.kind, 'trade');
+});
+
+test('exactly 32MiB is retained; exceeding it trims the same prefix as the synchronous reference', async (t) => {
+  const a = fixture(t),
+    b = fixture(t);
+  for (const f of [a, b]) seed(f.db, 8192, 4096);
+  await b.recorder.flushCooperative(T);
+  assert.equal(b.db.get<{ n: number }>('SELECT sum(bytes) n FROM depth_tape')!.n, 32 * 1024 * 1024);
+  for (const f of [a, b])
+    f.db.run(
+      "INSERT INTO depth_tape(received_at,symbol,kind,payload,bytes) VALUES(?,'BTCUSD','trade','x',1)",
+      T,
+    );
+  a.recorder.flush(T);
+  await b.recorder.flushCooperative(T);
+  assert.deepEqual(rows(b.db), rows(a.db));
+});
