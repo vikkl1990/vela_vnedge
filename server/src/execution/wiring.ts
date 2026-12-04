@@ -1,3 +1,4 @@
+import { timeDbOperation } from '../dbTiming.ts';
 import { FundingJournal } from './fundingJournal.ts';
 import { MonitorRuntime } from '../research/monitorRuntime.ts';
 import { FocusedReplay, EXIT_STUDY_SYMBOLS } from '../research/focusedReplay.ts';
@@ -284,22 +285,33 @@ export function wireRealtime(app: App): void {
     },
     600_000,
   );
+  let depthTask: Promise<void> | undefined;
   const stopDepth = deferLoop(
     app,
     () => {
-      app.ml.recoverClosedSamples();
-      timing.flush();
-      try {
-        depth.flush();
-      } catch (e: any) {
-        log.warn(`depth audit: ${e.message}`);
-      }
-      try {
-        flow.flush();
-      } catch (e: any) {
-        log.warn(`order flow: ${e.message}`);
-      }
-      void replay.flush();
+      if (depthTask) return;
+      timeDbOperation(app.db.observeOperation, 'MAINTENANCE closed_samples', () =>
+        app.ml.recoverClosedSamples(),
+      );
+      timeDbOperation(app.db.observeOperation, 'MAINTENANCE timing_flush', () => timing.flush());
+      depthTask = (async () => {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        try {
+          await depth.flushCooperative();
+        } catch (e: any) {
+          log.warn(`depth audit: ${e.message}`);
+        }
+        if (schedulerStopped) return;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        try {
+          timeDbOperation(app.db.observeOperation, 'MAINTENANCE flow_flush', () => flow.flush());
+        } catch (e: any) {
+          log.warn(`order flow: ${e.message}`);
+        }
+        void replay.flush();
+      })().finally(() => {
+        depthTask = undefined;
+      });
     },
     5000,
   );
@@ -312,6 +324,8 @@ export function wireRealtime(app: App): void {
     stopStatus();
     for (const stop of [stopAudit, stopHistory, stopDepth, stopScheduler, stopLiveCalendar]) stop();
     await schedulerTask;
+    await depthTask;
+    await depth.drained();
     depth.disconnect();
     try {
       depth.flush();

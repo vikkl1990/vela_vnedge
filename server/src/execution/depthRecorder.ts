@@ -25,6 +25,7 @@ export class DepthRecorder {
   private books = new Map<string, Book>();
   private queue: Array<[number, string, string, string, number]> = [];
   private dropped = 0;
+  private flushing: Promise<void> | undefined;
   private failures = 0;
   private lastRetry = new Map<string, number>();
   private db: Db;
@@ -49,7 +50,7 @@ export class DepthRecorder {
     this.retry = retry;
     this.raw = raw;
     db.db.exec(
-      `CREATE TABLE IF NOT EXISTS depth_tape(id INTEGER PRIMARY KEY AUTOINCREMENT,received_at INTEGER NOT NULL,symbol TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,bytes INTEGER NOT NULL);CREATE INDEX IF NOT EXISTS depth_tape_at ON depth_tape(received_at);CREATE INDEX IF NOT EXISTS depth_tape_metadata ON depth_tape(id,bytes);`,
+      `CREATE TABLE IF NOT EXISTS depth_tape(id INTEGER PRIMARY KEY AUTOINCREMENT,received_at INTEGER NOT NULL,symbol TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,bytes INTEGER NOT NULL);CREATE INDEX IF NOT EXISTS depth_tape_at ON depth_tape(received_at);CREATE INDEX IF NOT EXISTS depth_tape_metadata ON depth_tape(id,bytes);CREATE INDEX IF NOT EXISTS depth_tape_expiry_metadata ON depth_tape(received_at,id,bytes);`,
     );
   }
   setCapture(capture: DepthCapture) {
@@ -243,6 +244,7 @@ export class DepthRecorder {
     if (this.symbols.includes(t.symbol)) this.record(t.symbol, 'trade', t, now);
   }
   flush(now = Date.now()) {
+    if (this.flushing) throw new Error('await depth drain before synchronous flush');
     if (this.dropped) {
       this.queue.unshift([now, '*', 'gap', JSON.stringify({ dropped: this.dropped }), 64]);
       this.dropped = 0;
@@ -276,6 +278,83 @@ export class DepthRecorder {
     } catch (e) {
       this.dropped += batch.length;
       throw e;
+    }
+  }
+  /** Same retained rows as flush(), but release the writer lock and event loop between
+   * bounded diagnostic-only batches. No transaction remains open across a yield. */
+  flushCooperative(now = Date.now()): Promise<void> {
+    if (this.flushing) return this.flushing;
+    this.flushing = this.flushSteps(now).finally(() => {
+      this.flushing = undefined;
+    });
+    return this.flushing;
+  }
+  async drained(): Promise<void> {
+    await this.flushing;
+  }
+  private async flushSteps(now: number) {
+    const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+    if (this.dropped) {
+      this.queue.unshift([now, '*', 'gap', JSON.stringify({ dropped: this.dropped }), 64]);
+      this.dropped = 0;
+    }
+    const batch = this.queue;
+    this.queue = [];
+    try {
+      // Commit accepted observations together, before any asynchronous retention work.
+      this.db.transaction(() => {
+        for (const row of batch)
+          this.db.run(
+            'INSERT INTO depth_tape(received_at,symbol,kind,payload,bytes) VALUES(?,?,?,?,?)',
+            ...row,
+          );
+      });
+    } catch (e) {
+      this.dropped += batch.length;
+      throw e;
+    }
+    await turn();
+    const max = this.db.get<{ n: number | null }>('SELECT max(id) n FROM depth_tape')!.n;
+    if (max !== null) {
+      const expired = this.db.all<{ id: number; bytes: number }>(
+        'SELECT id,bytes FROM depth_tape WHERE received_at<? UNION SELECT id,bytes FROM depth_tape WHERE id<=? ORDER BY id',
+        now - 86400000,
+        max - 50000,
+      );
+      await this.deleteChunks(expired, turn);
+    }
+    const size = this.db.get<{ n: number }>('SELECT coalesce(sum(bytes),0) n FROM depth_tape')!.n;
+    if (size > 32 * 1024 * 1024) {
+      const rows = this.db.all<{ id: number; bytes: number }>('SELECT id,bytes FROM depth_tape ORDER BY id');
+      let left = size;
+      const expired = [];
+      for (const row of rows) {
+        if (left <= 24 * 1024 * 1024) break;
+        left -= row.bytes;
+        expired.push(row);
+      }
+      await this.deleteChunks(expired, turn);
+    }
+  }
+  private async deleteChunks(rows: Array<{ id: number; bytes: number }>, turn: () => Promise<void>) {
+    let ids: number[] = [],
+      bytes = 0;
+    const remove = () => {
+      this.db.run('DELETE FROM depth_tape WHERE id IN (' + ids.map(() => '?').join(',') + ')', ...ids);
+      ids = [];
+      bytes = 0;
+    };
+    for (const row of rows) {
+      if (ids.length && (bytes + row.bytes > 256 * 1024 || ids.length >= 64)) {
+        remove();
+        await turn();
+      }
+      ids.push(row.id);
+      bytes += row.bytes;
+    }
+    if (ids.length) {
+      remove();
+      await turn();
     }
   }
   summary(now = Date.now()) {
