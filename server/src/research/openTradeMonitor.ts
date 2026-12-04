@@ -3,6 +3,7 @@ export { reconciledHypotheticalNet } from './advisoryAccounting.ts';
 import { RETREAT_GUARD_PROFILE, RETREAT_GUARD_ALTERNATIVES } from './retreatGuardProfile.ts';
 import { SCANNER_PROFIT_PROFILES } from './scannerProfitProfiles.ts';
 import { createHash } from 'node:crypto';
+import { ADVISORY_RETENTION_INDEXES } from '../execution/maintenanceIndexes.ts';
 import type { Db } from '../db.ts';
 import { TF_SECONDS, type PaperConfig } from '../config.ts';
 import { fillExit, type Position } from '../paper/logic.ts';
@@ -204,6 +205,7 @@ export class OpenTradeMonitor {
    CREATE TRIGGER IF NOT EXISTS advisory_closed_revision AFTER UPDATE OF fills,realized_pnl,fees,status ON positions
    WHEN NEW.status='closed' AND NEW.bt IN (0,2)
    BEGIN INSERT OR IGNORE INTO advisory_reconcile VALUES(NEW.id,NEW.entry_at); END;`);
+    for (const sql of ADVISORY_RETENTION_INDEXES) db.db.exec(sql);
     for (const r of db.all<{ payload: string }>('SELECT payload FROM advisory_trade_states')) {
       const s: State = JSON.parse(r.payload);
       this.states.set(key(s), s);
@@ -654,7 +656,7 @@ export class OpenTradeMonitor {
       now - 90 * 86400000,
     );
     this.db.run(
-      "DELETE FROM advisory_exits WHERE status NOT IN ('waiting','partial') AND (trigger_at<? OR id IN (SELECT id FROM advisory_exits ORDER BY id DESC LIMIT -1 OFFSET 50000))",
+      "DELETE FROM advisory_exits INDEXED BY idx_maintenance_trial_retention WHERE status NOT IN ('waiting','partial') AND (trigger_at<? OR id IN (SELECT id FROM advisory_exits INDEXED BY idx_maintenance_trial_id ORDER BY id DESC LIMIT -1 OFFSET 50000))",
       now - 90 * 86400000,
     );
   }

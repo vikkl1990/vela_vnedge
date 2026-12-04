@@ -8,6 +8,7 @@ import type { Db } from '../db.ts';
 import type { Position } from '../paper/logic.ts';
 import { CAUSAL_EXIT_VERSION } from '../paper/exitExecution.ts';
 import { tradePolicyIdFor } from '../paper/tradePolicy.ts';
+import { SCANNER_COHORT_INDEXES } from '../execution/maintenanceIndexes.ts';
 
 export const SCANNER_EARLY_EXIT = 'scanner-half-stop-v1';
 export const SCANNER_EARLY_STRESS = 'scanner-half-stop-stress-v1';
@@ -49,6 +50,7 @@ export class ScannerEarlyExitStudy {
   private db: Db;
   constructor(db: Db, now = Date.now()) {
     this.db = db;
+    for (const sql of SCANNER_COHORT_INDEXES) db.db.exec(sql);
     db.db
       .exec(`CREATE TABLE IF NOT EXISTS advisory_scanner_exit_studies(rule TEXT PRIMARY KEY,started_at INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS advisory_scanner_exit_cohort(position_id INTEGER NOT NULL,entry_at INTEGER NOT NULL,
@@ -185,7 +187,7 @@ export class ScannerEarlyExitStudy {
     this.db.run(
       `INSERT OR IGNORE INTO advisory_scanner_exit_cohort(position_id,entry_at,book,scanner,symbol,tf,policy_id,source_hash,qty,entry_price,original_stop,status,reason,last_at)
    SELECT p.id,p.entry_at,p.bt,p.scanner_id,p.symbol,p.tf,coalesce(p.policy_id,'unknown'),coalesce(t.source_hash,'unknown'),p.qty,p.entry_price,coalesce(p.sl_original,p.entry_price),'unverified','No prospective observations before closure',p.entry_at
-   FROM positions p LEFT JOIN trade_policies t ON t.id=p.policy_id
+   FROM positions p INDEXED BY idx_maintenance_scanner_close_metadata LEFT JOIN trade_policies t INDEXED BY idx_maintenance_policy_source ON t.id=p.policy_id
    WHERE p.status='closed' AND p.entry_at>=? AND p.entry_at>=? AND ((p.bt=0 AND p.evidence_scope='account') OR (p.bt=2 AND p.evidence_scope='shadow'))
    AND (p.scanner_id IN (?,?) OR (p.scanner_id=? AND p.symbol='SOLUSD' AND p.tf='15m'))`,
       this.startedAt,
@@ -196,7 +198,7 @@ export class ScannerEarlyExitStudy {
       this.db.run(
         `INSERT OR IGNORE INTO advisory_scanner_exit_cohort(position_id,entry_at,book,scanner,symbol,tf,policy_id,source_hash,qty,entry_price,original_stop,status,reason,last_at)
    SELECT p.id,p.entry_at,p.bt,p.scanner_id,p.symbol,p.tf,coalesce(p.policy_id,'unknown'),coalesce(t.source_hash,'unknown'),p.qty,p.entry_price,coalesce(p.sl_original,p.entry_price),'unverified','No prospective observations before closure',p.entry_at
-   FROM positions p LEFT JOIN trade_policies t ON t.id=p.policy_id WHERE p.status='closed' AND p.entry_at>=? AND p.entry_at>=?
+   FROM positions p INDEXED BY idx_maintenance_scanner_close_metadata LEFT JOIN trade_policies t INDEXED BY idx_maintenance_policy_source ON t.id=p.policy_id WHERE p.status='closed' AND p.entry_at>=? AND p.entry_at>=?
    AND p.bt=2 AND p.evidence_scope='experiment' AND p.symbol='SOLUSD' AND p.tf='15m'
    AND p.scanner_id LIKE ? AND json_extract(p.fills,'$.executionPlan.id')=? AND json_extract(p.fills,'$.executionPlan.revision')=1`,
         this.startedAt,

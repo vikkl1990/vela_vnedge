@@ -167,3 +167,91 @@ test('filled-trial metadata filter equals the original reconciliation rows befor
   monitor.resolve(T + 2000);
   assert.equal(captured, true);
 });
+
+test('actual scanner cohort queries use the covering selectors and preserve their original row sets', (t) => {
+  const { db, monitor } = fixture(t);
+  const run = db.run.bind(db);
+  let checked = 0;
+  db.run = (sql: string, ...params: any[]) => {
+    if (sql.startsWith('INSERT OR IGNORE INTO advisory_scanner_exit_cohort')) {
+      const select = sql.slice(sql.indexOf('SELECT p.id'));
+      const legacy = select.replace(/ INDEXED BY idx_maintenance_\w+/g, '');
+      const sort = (rows: any[]) => rows.sort((a, b) => a.id - b.id);
+      assert.deepEqual(sort(db.all<any>(select, ...params)), sort(db.all<any>(legacy, ...params)));
+      const plans = db.all<any>('EXPLAIN QUERY PLAN ' + sql, ...params).map((r) => r.detail);
+      assert.ok(
+        plans.some((p) => p.includes('idx_maintenance_scanner_close_metadata')),
+        plans.join('\n'),
+      );
+      assert.ok(
+        plans.some((p) => p.includes('COVERING INDEX idx_maintenance_policy_source')),
+        plans.join('\n'),
+      );
+      if (checked === 0)
+        assert.ok(
+          plans.some((p) => p.includes('COVERING INDEX idx_maintenance_scanner_close_metadata')),
+          plans.join('\n'),
+        );
+      checked++;
+    }
+    return run(sql, ...params);
+  };
+  monitor.resolve(T + 2000);
+  assert.equal(checked, 3);
+});
+
+test('trial retention preserves the global 50k boundary, 90-day cutoff and waiting/partial exclusions', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const monitor = new OpenTradeMonitor(db, T);
+  const run = db.run.bind(db);
+  let sql = '';
+  let params: any[] = [];
+  db.run = (query: string, ...args: any[]) => {
+    if (query.startsWith('DELETE FROM advisory_exits ')) {
+      sql = query;
+      params = args;
+    }
+    return run(query, ...args);
+  };
+  monitor.resolve(T);
+  assert.ok(sql);
+  db.transaction(() => {
+    for (let id = 1; id <= 50010; id++) {
+      const status = id % 3 === 0 ? 'waiting' : id % 3 === 1 ? 'partial' : 'unpriced';
+      const at = id % 11 === 0 ? T - 91 * 86400000 : T;
+      run(
+        `INSERT INTO advisory_exits(id,position_id,entry_at,book,scope,symbol,rule,trigger_at,ready_at,status,payload,market_qty,updated_at)
+        VALUES(?,?,?,2,'shadow','BTCUSD','fixture',?,?,?,'{}',1,?)`,
+        id,
+        id,
+        id,
+        at,
+        at,
+        status,
+        T,
+      );
+    }
+  });
+  const legacy = `SELECT id FROM advisory_exits WHERE status NOT IN ('waiting','partial') AND (trigger_at<? OR id IN (SELECT id FROM advisory_exits ORDER BY id DESC LIMIT -1 OFFSET 50000)) ORDER BY id`;
+  const expected = db.all<any>(legacy, ...params).map((r) => r.id);
+  const financial = db.all('SELECT * FROM positions');
+  const plans = db.all<any>('EXPLAIN QUERY PLAN ' + sql, ...params).map((r) => r.detail);
+  assert.ok(
+    plans.some((p) => p.includes('COVERING INDEX idx_maintenance_trial_retention')),
+    plans.join('\n'),
+  );
+  assert.ok(
+    plans.some((p) => p.includes('COVERING INDEX idx_maintenance_trial_id')),
+    plans.join('\n'),
+  );
+  const before = new Set(db.all<any>('SELECT id FROM advisory_exits').map((r) => r.id));
+  run(sql, ...params);
+  const after = new Set(db.all<any>('SELECT id FROM advisory_exits').map((r) => r.id));
+  assert.deepEqual(
+    [...before].filter((id) => !after.has(id)).sort((a, b) => a - b),
+    expected,
+  );
+  assert.ok(after.has(1) && after.has(3) && after.has(50010));
+  assert.deepEqual(db.all('SELECT * FROM positions'), financial);
+});
