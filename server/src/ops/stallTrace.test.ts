@@ -20,7 +20,15 @@ test('port-free recorder captures the actual delayed stack privately and stops p
     trace.start();
     await trace.ready();
     knownCpuStall();
-    await new Promise((r) => setTimeout(r, 150));
+    let status: any;
+    for (let i = 0; i < 80; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      status = JSON.parse(await fs.readFile(path.join(dir, 'status.json'), 'utf8'));
+      if (status.stopped) break;
+    }
+    assert.equal(status.stopped, true, 'first capture must stop automatically');
+    assert.equal(status.profiling, false);
+    assert.equal(status.captureLimit, 1);
     await trace.stop();
     assert.equal(trace.errors, 0);
     assert.equal(trace.captures, 1);

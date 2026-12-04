@@ -42,8 +42,8 @@ export function stallHotspots(profile: Profiler.Profile, start: number, triggers
     });
 }
 
-/** Opt-in, port-free 50Hz flight recorder. Three bounded private captures, then
- * profiling stops. No evaluation, signal handlers, broker data or SQL parameters. */
+/** Opt-in, port-free 50Hz one-shot recorder. One bounded private capture, then
+ * profiling stops. Never restart the profiler on a running engine. No evaluation, signal handlers, broker data or SQL parameters. */
 export class StallTrace {
   private session = new Session();
   private connected = false;
@@ -81,7 +81,7 @@ export class StallTrace {
     this.timer = setInterval(() => {
       const mono = performance.now(),
         wall = Date.now();
-      if (!this.stopped && (mono - this.lastMono > 1000 || wall - this.lastWall > 1000)) {
+      if (this.profiling && !this.stopped && (mono - this.lastMono > 1000 || wall - this.lastWall > 1000)) {
         this.triggers.push({
           at: wall,
           fromMono: this.lastMono + 100,
@@ -90,23 +90,14 @@ export class StallTrace {
           wallDelayMs: wall - this.lastWall - 100,
         });
         if (this.triggers.length > 16) this.triggers.shift();
+        this.capture();
       }
       this.lastMono = mono;
       this.lastWall = wall;
     }, 100);
     this.timer.unref();
-    this.rotation = setInterval(() => {
-      if (this.rotating || !this.profiling || this.stopped) return;
-      this.rotating = true;
-      this.work = this.rotate()
-        .catch(() => {
-          this.errors++;
-          this.disconnect();
-        })
-        .finally(() => {
-          this.rotating = false;
-        });
-    }, 20000);
+    // One start only: repeated Profiler.start itself caused ~0.9s pauses live.
+    this.rotation = setTimeout(() => this.capture(), 900000);
     this.rotation.unref();
     this.observer = new PerformanceObserver((list) => {
       for (const e of list.getEntries())
@@ -134,9 +125,25 @@ export class StallTrace {
     });
     return this.timer;
   }
+  private capture() {
+    if (this.rotating || !this.profiling || this.stopped) return;
+    this.rotating = true;
+    this.work = this.rotate()
+      .catch(async () => {
+        this.errors++;
+        this.stopped = true;
+        this.disconnect();
+        await this.status();
+      })
+      .finally(() => {
+        this.rotating = false;
+      });
+  }
   private async begin() {
     this.startMono = performance.now();
     await this.post('Profiler.start');
+    this.lastMono = performance.now();
+    this.lastWall = Date.now();
     this.profiling = true;
   }
   private async rotate() {
@@ -144,8 +151,7 @@ export class StallTrace {
     const { profile } = await this.post<{ profile: Profiler.Profile }>('Profiler.stop');
     this.profiling = false;
     const triggers = this.triggers.splice(0);
-    if (!this.stopped && this.captures < 3) await this.begin();
-    if (triggers.length && this.captures < 3) {
+    if (triggers.length && this.captures < 1) {
       const record = {
         at: Date.now(),
         samplingIntervalUs: 20000,
@@ -166,9 +172,7 @@ export class StallTrace {
         this.stopped = true;
       }
     }
-    if (this.captures >= 3) {
-      this.stopped = true;
-    }
+    this.stopped = true;
     if (this.stopped) {
       if (this.profiling) {
         await this.post('Profiler.stop');
@@ -191,8 +195,8 @@ export class StallTrace {
           captures: this.captures,
           errors: this.errors,
           samplingIntervalUs: 20000,
-          windowMs: 20000,
-          captureLimit: 3,
+          windowMs: 900000,
+          captureLimit: 1,
         }),
         { mode: 0o600 },
       );
