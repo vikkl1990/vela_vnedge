@@ -40,6 +40,17 @@ test('scanner timing and rejected levels remain read-only and fit the screen', a
               maxCompletionMs: 22700,
             },
           ],
+          operations: [
+            {
+              operation: 'DELETE chart_input_windows',
+              origin: 'server/src/scanners/chartWindows.ts:64',
+              sqlHash: 'abc',
+              observations: 2,
+              maxMs: 88,
+              maxCpuMs: 4,
+              lastAt: Date.now(),
+            },
+          ],
           levelRejections: [
             {
               id: 42,
@@ -63,6 +74,9 @@ test('scanner timing and rejected levels remain read-only and fit the screen', a
   await expect(page.getByRole('heading', { name: 'Scanner timing · last 24 hours' })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'ai-predictive-flow-zeiierman · 15m' })).toBeVisible()
   await expect(page.getByRole('cell', { name: '22.7s', exact: true })).toBeVisible()
+  await page.getByText('Slow database operations', { exact: true }).click()
+  await expect(page.getByRole('cell', { name: 'DELETE chart_input_windows' })).toBeVisible()
+  await expect(page.getByRole('cell', { name: '0.09s / 0.00s' })).toBeVisible()
   await page.getByText('Tick-rounded level rejections', { exact: true }).click()
   await expect(page.getByRole('cell', { name: 'example · BTCUSD · 15m' })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'rejected:target invalid after tick rounding' })).toBeVisible()

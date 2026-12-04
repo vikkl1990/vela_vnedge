@@ -1,11 +1,15 @@
+import type { DbOperationTiming } from '../dbTiming.ts';
 import type { ScannerRunTiming } from '../scanners/runTiming.ts';
 import type { Db } from '../db.ts';
 import type { ExitPumpEvent } from './paperExitPump.ts';
 
 /** Buffered diagnostics only. Writes never run inside a fill transaction. */
 export class ExecutionTiming {
-  private queue: ExitPumpEvent[] = [];
-  private scans: ScannerRunTiming[] = [];
+  private queue: Array<
+    | { kind: 'exit'; value: ExitPumpEvent }
+    | { kind: 'scan'; value: ScannerRunTiming }
+    | { kind: 'operation'; value: DbOperationTiming }
+  > = [];
   private dropped = 0;
   private failures = 0;
   private lastPrune = 0;
@@ -15,18 +19,20 @@ export class ExecutionTiming {
   id INTEGER PRIMARY KEY,at INTEGER NOT NULL,kind TEXT NOT NULL,symbol TEXT,book INTEGER,ready_at INTEGER,started_at INTEGER,received_at INTEGER,exchange_at INTEGER,delay_ms REAL,error TEXT);
   CREATE INDEX IF NOT EXISTS execution_timing_at ON execution_timing(at);
   CREATE TABLE IF NOT EXISTS scanner_run_timing(id INTEGER PRIMARY KEY,scanner_id TEXT NOT NULL,symbol TEXT NOT NULL,tf TEXT NOT NULL,bar_closed_at INTEGER NOT NULL,requested_at INTEGER NOT NULL,completed_at INTEGER NOT NULL,elapsed_ms REAL NOT NULL,worker_ms REAL NOT NULL,ok INTEGER NOT NULL);
-  CREATE INDEX IF NOT EXISTS scanner_run_timing_at ON scanner_run_timing(completed_at);`);
+  CREATE INDEX IF NOT EXISTS scanner_run_timing_at ON scanner_run_timing(completed_at);
+  CREATE TABLE IF NOT EXISTS engine_operation_timing(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,operation TEXT NOT NULL,origin TEXT NOT NULL,sql_hash TEXT NOT NULL,elapsed_ms REAL NOT NULL,cpu_ms REAL NOT NULL);
+  CREATE INDEX IF NOT EXISTS engine_operation_timing_at ON engine_operation_timing(at);`);
   }
   private db: Db;
   record(event: ExitPumpEvent) {
-    if (this.queue.length + this.scans.length >= 2000) {
+    if (this.queue.length >= 2000) {
       this.dropped++;
       return;
     }
-    this.queue.push({ ...event });
+    this.queue.push({ kind: 'exit', value: { ...event } });
   }
   recordScan(run: ScannerRunTiming) {
-    if (this.queue.length + this.scans.length >= 2000) {
+    if (this.queue.length >= 2000) {
       this.dropped++;
       return;
     }
@@ -38,12 +44,23 @@ export class ExecutionTiming {
       run.workerMs < 0
     )
       return;
-    this.scans.push({ ...run });
+    this.queue.push({ kind: 'scan', value: { ...run } });
+  }
+  recordOperation(run: DbOperationTiming) {
+    if (this.queue.length >= 2000) {
+      this.dropped++;
+      return;
+    }
+    if (![run.at, run.elapsedMs, run.cpuMs].every(Number.isFinite) || run.elapsedMs < 50 || run.cpuMs < 0)
+      return;
+    this.queue.push({ kind: 'operation', value: { ...run } });
   }
   flush(now = Date.now()) {
     // Keep each synchronous diagnostic transaction short even after a scanner burst.
-    const rows = this.queue.splice(0, 100);
-    const scans = this.scans.splice(0, 100 - rows.length);
+    const batch = this.queue.splice(0, 100);
+    const rows = batch.flatMap((e) => (e.kind === 'exit' ? [e.value] : []));
+    const scans = batch.flatMap((e) => (e.kind === 'scan' ? [e.value] : []));
+    const operations = batch.flatMap((e) => (e.kind === 'operation' ? [e.value] : []));
     try {
       this.db.transaction(() => {
         for (const e of rows)
@@ -73,7 +90,21 @@ export class ExecutionTiming {
             r.workerMs,
             r.ok ? 1 : 0,
           );
+        for (const e of operations)
+          this.db.run(
+            'INSERT INTO engine_operation_timing(at,operation,origin,sql_hash,elapsed_ms,cpu_ms) VALUES(?,?,?,?,?,?)',
+            e.at,
+            e.operation,
+            e.origin,
+            e.sqlHash,
+            e.elapsedMs,
+            e.cpuMs,
+          );
         if (now - this.lastPrune >= 60000) {
+          this.db.run(
+            'DELETE FROM engine_operation_timing WHERE at<? OR id IN (SELECT id FROM engine_operation_timing ORDER BY id DESC LIMIT -1 OFFSET 5000)',
+            now - 7 * 86400000,
+          );
           this.db.run(
             'DELETE FROM scanner_run_timing WHERE completed_at<? OR id IN (SELECT id FROM scanner_run_timing ORDER BY id DESC LIMIT -1 OFFSET 50000)',
             now - 14 * 86400000,
@@ -87,13 +118,13 @@ export class ExecutionTiming {
       if (now - this.lastPrune >= 60000) this.lastPrune = now;
     } catch {
       this.failures++;
-      this.dropped += rows.length + scans.length;
+      this.dropped += batch.length;
     }
   }
   view(now = Date.now()) {
     return {
       at: now,
-      queued: this.queue.length + this.scans.length,
+      queued: this.queue.length,
       batchLimit: 100,
       dropped: this.dropped,
       failures: this.failures,
@@ -111,6 +142,11 @@ export class ExecutionTiming {
         FROM scanner_run_timing WHERE completed_at>=? GROUP BY scanner_id,tf ORDER BY maxCompletionMs DESC LIMIT 50`,
         now - 86400000,
       ),
+      operations: this.db.all(
+        `SELECT operation,origin,sql_hash sqlHash,count(*) observations,max(elapsed_ms) maxMs,max(cpu_ms) maxCpuMs,max(at) lastAt FROM engine_operation_timing WHERE at>=? GROUP BY operation,origin,sql_hash ORDER BY maxMs DESC LIMIT 30`,
+        now - 86400000,
+      ),
+      recentOperations: this.db.all('SELECT * FROM engine_operation_timing ORDER BY id DESC LIMIT 30'),
       recentScans: this.db.all('SELECT * FROM scanner_run_timing ORDER BY id DESC LIMIT 30'),
       levelRejections: this.db.all(
         `SELECT id,at,scanner_id scannerId,symbol,tf,side,price,sl,tp,action

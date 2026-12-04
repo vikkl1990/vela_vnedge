@@ -16,6 +16,8 @@ type Book = {
   seq: number;
   asks: Map<number, [string, string]>;
   bids: Map<number, [string, string]>;
+  order?: { asks: Array<[number, [string, string]]>; bids: Array<[number, [string, string]]> };
+  sorted?: { asks: Array<{ price: number; size: number }>; bids: Array<{ price: number; size: number }> };
 };
 export type DepthCapture = (symbol: string, kind: string, payload: unknown, receivedAt: number) => void;
 /** Bounded diagnostic ring, independent of the execution path. A replay must start at a retained snapshot. */
@@ -47,7 +49,7 @@ export class DepthRecorder {
     this.retry = retry;
     this.raw = raw;
     db.db.exec(
-      `CREATE TABLE IF NOT EXISTS depth_tape(id INTEGER PRIMARY KEY AUTOINCREMENT,received_at INTEGER NOT NULL,symbol TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,bytes INTEGER NOT NULL);CREATE INDEX IF NOT EXISTS depth_tape_at ON depth_tape(received_at);`,
+      `CREATE TABLE IF NOT EXISTS depth_tape(id INTEGER PRIMARY KEY AUTOINCREMENT,received_at INTEGER NOT NULL,symbol TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,bytes INTEGER NOT NULL);CREATE INDEX IF NOT EXISTS depth_tape_at ON depth_tape(received_at);CREATE INDEX IF NOT EXISTS depth_tape_metadata ON depth_tape(id,bytes);`,
     );
   }
   setCapture(capture: DepthCapture) {
@@ -180,6 +182,10 @@ export class DepthRecorder {
     book.seq = m.seq;
     book.at = now;
     book.exchangeAt = toMs(m.ts, 0);
+    // Reuse the exact ordering already validated by the checksum. Readers still
+    // receive independent copies and apply both observation clocks every time.
+    book.order = { asks, bids };
+    book.sorted = undefined;
     this.books.set(symbol, book);
     this.record(symbol, m.action, m, now);
     if (this.capture && (m.action === 'snapshot' || now - (this.checkpointAt.get(symbol) ?? 0) >= 60000)) {
@@ -220,14 +226,17 @@ export class DepthRecorder {
       [b.at, b.exchangeAt].some((t) => !Number.isFinite(t) || t <= 0 || t > now || now - t > maxAgeMs)
     )
       return null;
-    const levels = (side: Book['asks'], sign: number) =>
-      [...side].sort((a, b) => sign * (a[0] - b[0])).map(([price, v]) => ({ price, size: Number(v[1]) }));
+    b.sorted ??= {
+      asks: b.order!.asks.map(([price, v]) => ({ price, size: Number(v[1]) })),
+      bids: b.order!.bids.map(([price, v]) => ({ price, size: Number(v[1]) })),
+    };
+    const levels = (side: Array<{ price: number; size: number }>) => side.map((v) => ({ ...v }));
     return {
       receivedAt: b.at,
       exchangeAt: b.exchangeAt,
       seq: b.seq,
-      bids: levels(b.bids, -1),
-      asks: levels(b.asks, 1),
+      bids: levels(b.sorted!.bids),
+      asks: levels(b.sorted!.asks),
     };
   }
   onTrade(t: WsTrade, now = Date.now()) {

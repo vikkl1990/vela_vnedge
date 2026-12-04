@@ -232,3 +232,24 @@ test('unavailable diagnostic inputs explain retention and integrity gaps without
   assert.match(chartWindowIssue(db, 's', 'SOLUSD', '15m', T), /evicted or unavailable/);
   assert.equal(chartWindow(db, 's', 'SOLUSD', '15m', T), null);
 });
+
+test('retention expiry and size checks use covering metadata rather than source and candle payload pages', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  record(db);
+  for (const [table, index] of [
+    ['chart_input_windows', 'chart_window_metadata'],
+    ['chart_input_sources', 'chart_source_metadata'],
+  ]) {
+    const size = db.all<any>(`EXPLAIN QUERY PLAN SELECT count(*) n,sum(bytes) bytes FROM ${table}`);
+    assert.ok(
+      size.some((r) => r.detail.includes('COVERING INDEX ' + index)),
+      JSON.stringify(size),
+    );
+    const expiry = db.all<any>(`EXPLAIN QUERY PLAN DELETE FROM ${table} WHERE at<?`, T);
+    assert.ok(
+      expiry.some((r) => r.detail.includes(index) && r.detail.includes('at<')),
+      JSON.stringify(expiry),
+    );
+  }
+});

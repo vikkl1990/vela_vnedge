@@ -126,3 +126,57 @@ test('validated books cannot be read before arrival or after gap, and views are 
   r.disconnect(T + 72);
   assert.equal(r.bookAt('BTCUSD', T + 73), null);
 });
+
+test('cached validated depth ordering follows every update and deletion without retaining mutable views or stale clocks', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const r = new DepthRecorder(db, ['BTCUSD']);
+  r.onDepth(
+    {
+      sy: 'BTCUSD',
+      action: 'snapshot',
+      seq: 1,
+      ts: T * 1000,
+      a: [
+        ['102', '4'],
+        ['101', '3'],
+      ],
+      b: [
+        ['98', '5'],
+        ['99', '2'],
+      ],
+      cs: crc32('101:3,102:4|99:2,98:5'),
+    },
+    T,
+  );
+  const original = r.bookAt('BTCUSD', T)!;
+  assert.deepEqual(original.asks, [
+    { price: 101, size: 3 },
+    { price: 102, size: 4 },
+  ]);
+  original.asks[0].size = 999;
+  original.bids.length = 0;
+  r.onDepth(
+    {
+      sy: 'BTCUSD',
+      action: 'update',
+      seq: 2,
+      ts: (T + 10) * 1000,
+      a: [['101', '0']],
+      b: [['99', '7']],
+      cs: crc32('102:4|99:7,98:5'),
+    },
+    T + 10,
+  );
+  assert.deepEqual(r.bookAt('BTCUSD', T + 11)!.asks, [{ price: 102, size: 4 }]);
+  assert.equal(r.bookAt('BTCUSD', T + 11)!.bids[0].size, 7);
+  assert.equal(r.bookAt('BTCUSD', T + 9), null);
+  assert.equal(r.bookAt('BTCUSD', T + 1011), null);
+  r.onDepth({ sy: 'BTCUSD', action: 'update', seq: 3, ts: (T + 20) * 1000, a: [], b: [], cs: 0 }, T + 20);
+  assert.equal(r.bookAt('BTCUSD', T + 20), null);
+  const plan = db.all<any>('EXPLAIN QUERY PLAN SELECT sum(bytes) FROM depth_tape');
+  assert.ok(
+    plan.some((x) => x.detail.includes('COVERING INDEX depth_tape_metadata')),
+    JSON.stringify(plan),
+  );
+});

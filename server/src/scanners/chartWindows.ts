@@ -20,6 +20,9 @@ export function initChartWindows(db: Db) {
   db.run(
     'CREATE TABLE IF NOT EXISTS chart_input_windows(history_hash TEXT PRIMARY KEY,at INTEGER NOT NULL,bytes INTEGER NOT NULL,payload TEXT NOT NULL)',
   );
+  // Expiry and size accounting must read compact metadata, not candle/source payload pages.
+  db.run('CREATE INDEX IF NOT EXISTS chart_window_metadata ON chart_input_windows(at,history_hash,bytes)');
+  db.run('CREATE INDEX IF NOT EXISTS chart_source_metadata ON chart_input_sources(at,source_hash,bytes)');
 }
 export function saveChartWindow(db: Db, hash: string, text: string, at: number) {
   const bytes = Buffer.byteLength(text);
