@@ -5,6 +5,8 @@ import path from 'node:path';
 import { PaperExitPump } from './paperExitPump.ts';
 import { ExecutionTiming } from './executionTiming.ts';
 import { installMaintenanceIndexes } from './maintenanceIndexes.ts';
+import { StallTrace } from '../ops/stallTrace.ts';
+import { initChartReceipts } from '../scanners/chartReceipts.ts';
 import { AccountAudit } from './accountAudit.ts';
 import { AccountObserver } from '../connections/observer.ts';
 import { DepthRecorder } from './depthRecorder.ts';
@@ -134,8 +136,36 @@ export function wireRealtime(app: App): void {
   let schedulerTask: Promise<void> | null = null,
     schedulerStopped = false;
   const timing = (app.executionTiming = new ExecutionTiming(app.db));
+  try {
+    initChartReceipts(app.db);
+  } catch {
+    log.warn('chart receipt indexes unavailable');
+  }
+  const trace =
+    process.env.VNEDGE_STALL_TRACE === '1' && app.config.get().execution.mode === 'paper'
+      ? new StallTrace(path.join(DATA_DIR, 'stall-traces'))
+      : undefined;
+  if (trace) app.executionLoops.push(() => trace.start());
   app.scanners.observeTiming = (run) => timing.recordScan(run);
   app.db.observeOperation = (run) => timing.recordOperation(run);
+  const stopLiveCalendar = deferLoop(
+    app,
+    () => {
+      app.pool.setLivePeriods(() => {
+        if (app.config.get().execution.mode !== 'paper') return [];
+        const cfg = app.config.get();
+        return [
+          ...new Set(
+            Object.entries(cfg.scanners)
+              .filter(([id, sc]) => sc.enabled && !sc.hidden && app.registry.get(id)?.status === 'ok')
+              .flatMap(([id]) => app.scanners.timeframesFor(id)),
+          ),
+        ].map((tf) => (TF_SECONDS[tf] ?? 0) * 1000);
+      });
+      stopLiveCalendar();
+    },
+    1,
+  );
   for (const b of books) b.causalExits = app.config.get().execution.mode === 'paper';
   // Freeze the deployable quantity at entry; shadow's research purse must not
   // consume fictitious millions of dollars of depth or change size at exit.
@@ -280,7 +310,7 @@ export function wireRealtime(app: App): void {
     stopExit();
     app.accountObserver.stop();
     stopStatus();
-    for (const stop of [stopAudit, stopHistory, stopDepth, stopScheduler]) stop();
+    for (const stop of [stopAudit, stopHistory, stopDepth, stopScheduler, stopLiveCalendar]) stop();
     await schedulerTask;
     depth.disconnect();
     try {
@@ -290,6 +320,7 @@ export function wireRealtime(app: App): void {
       log.warn(`audit shutdown flush: ${e.message}`);
     }
     app.scanners.observeTiming = undefined;
+    await trace?.stop();
     app.db.observeOperation = undefined;
     timing.flush();
     stopReplayCapture();

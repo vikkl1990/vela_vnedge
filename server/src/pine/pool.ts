@@ -203,6 +203,48 @@ export class PinePool {
   private expiredBackground = 0;
   readonly timeoutMs: number;
   private stopped = false;
+  private livePeriods: (() => number[]) | undefined;
+  private cachedPeriods: number[] = [];
+  private periodsCheckedAt = -Infinity;
+  private quietWake: ReturnType<typeof setTimeout> | undefined;
+  private quietUntil = 0;
+  /** Drain lower-tier work before an account close, without preemption or more workers. */
+  setLivePeriods(provider?: () => number[]) {
+    this.livePeriods = provider;
+    this.periodsCheckedAt = -Infinity;
+    this.pump();
+  }
+  private lowerTierQuiet(now: number): boolean {
+    if (!this.livePeriods) return false;
+    if (now - this.periodsCheckedAt >= 1000) {
+      this.periodsCheckedAt = now;
+      try {
+        this.cachedPeriods = this.livePeriods().filter((p) => Number.isFinite(p) && p >= 60000);
+      } catch {
+        this.cachedPeriods = [];
+      }
+    }
+    let until = 0;
+    for (const period of this.cachedPeriods) {
+      const phase = ((now % period) + period) % period;
+      if (phase < 5000) until = Math.max(until, now - phase + 5000);
+      else if (phase >= period - 15000) until = Math.max(until, now - phase + period + 5000);
+    }
+    if (until > now && (!this.quietWake || this.quietUntil !== until)) {
+      clearTimeout(this.quietWake);
+      this.quietUntil = until;
+      this.quietWake = setTimeout(
+        () => {
+          this.quietWake = undefined;
+          this.quietUntil = 0;
+          this.pump();
+        },
+        until - now + 1,
+      );
+      this.quietWake.unref();
+    }
+    return until > now;
+  }
   private timeoutTimer: ReturnType<typeof setInterval>;
   private createWorker: (index: number) => PoolWorker;
 
@@ -293,6 +335,7 @@ export class PinePool {
     return {
       size: this.size,
       reserved: this.reserved,
+      lowerTierQuietUntil: this.quietUntil,
       queued: this.queue.length + this.live.length + this.mirror.length + this.shadow.length,
       queuedLive: this.live.length,
       queuedMirror: this.mirror.length,
@@ -578,7 +621,7 @@ export class PinePool {
       )
         continue;
       const busyOnBackground = this.workers.filter((w) => w.busy && !w.busy.live).length;
-      const p = this.next(busyOnBackground < this.size - this.reserved);
+      const p = this.next(busyOnBackground < this.size - this.reserved && !this.lowerTierQuiet(Date.now()));
       if (!p) continue;
       slot.busy = p;
       p.startedAt = Date.now();
@@ -623,6 +666,7 @@ export class PinePool {
 
   async stop() {
     this.stopped = true;
+    clearTimeout(this.quietWake);
     clearInterval(this.timeoutTimer);
     clearInterval(this.memoryTimer);
     for (const p of [

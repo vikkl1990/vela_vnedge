@@ -28,6 +28,7 @@ export function initChartReceipts(db: Db) {
   db.run(
     'CREATE TABLE IF NOT EXISTS chart_signal_receipts(scanner_id TEXT NOT NULL,symbol TEXT NOT NULL,tf TEXT NOT NULL,at INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(scanner_id,symbol,tf))',
   );
+  db.run('CREATE INDEX IF NOT EXISTS idx_chart_receipts_at ON chart_signal_receipts(at)');
   db.run(
     "CREATE INDEX IF NOT EXISTS idx_chart_receipts_history ON chart_signal_receipts(json_extract(payload,'$.historyHash'))",
   );

@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { url } from 'node:inspector';
+import { StallTrace } from './stallTrace.ts';
+
+function knownCpuStall() {
+  const end = performance.now() + 1250;
+  let value = 1;
+  while (performance.now() < end) value = Math.imul(value + 1, 3);
+  return value;
+}
+test('port-free recorder captures the actual delayed stack privately and stops profiling cleanly', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stall-trace-'));
+  const before = url();
+  const trace = new StallTrace(dir);
+  try {
+    trace.start();
+    await trace.ready();
+    knownCpuStall();
+    await new Promise((r) => setTimeout(r, 150));
+    await trace.stop();
+    assert.equal(trace.errors, 0);
+    assert.equal(trace.captures, 1);
+    assert.equal(url(), before);
+    const file = path.join(dir, 'capture-0.json'),
+      record = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.ok(record.triggers.some((t: any) => t.monotonicDelayMs >= 900));
+    assert.ok(
+      record.hotspots.some((h: any) => h.stack.some((f: any) => f.functionName === 'knownCpuStall')),
+      JSON.stringify(record.hotspots),
+    );
+    assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+    assert.ok((await fs.stat(file)).size < 4 * 1024 * 1024);
+  } finally {
+    await trace.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+test('immediate shutdown cannot leave a profiler initialization rejection or listener running', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stall-stop-'));
+  const before = url();
+  const trace = new StallTrace(dir);
+  try {
+    trace.start();
+    await trace.stop();
+    await trace.stop();
+    assert.equal(trace.captures, 0);
+    assert.equal(url(), before);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
