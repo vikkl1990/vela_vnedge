@@ -10,6 +10,7 @@ import { frozenSignalBar } from './shadowInvalidation.ts';
 import { earlyExitPosition } from './scannerEarlyExit.ts';
 import { setImmediate as yieldToExecution } from 'node:timers/promises';
 import { IntrabarFlow } from '../orderflow/intrabar.ts';
+import { initRowRetention, retainNewestRows } from '../execution/rowRetention.ts';
 const log = logger.scoped('trade-monitor');
 
 export class MonitorRuntime {
@@ -41,6 +42,7 @@ export class MonitorRuntime {
       .exec(`CREATE TABLE IF NOT EXISTS advisory_market_samples(symbol TEXT NOT NULL,bucket INTEGER NOT NULL,observed_at INTEGER NOT NULL,depth_at INTEGER,
    bid REAL,ask REAL,bid_qty10 REAL,ask_qty10 REAL,flow_imbalance REAL,flow_covered INTEGER NOT NULL,flow_through INTEGER,PRIMARY KEY(symbol,bucket));
    CREATE INDEX IF NOT EXISTS advisory_market_time ON advisory_market_samples(bucket);`);
+    initRowRetention(app.db, 'advisory_market_samples');
   }
   start() {
     if (this.timer) return;
@@ -383,9 +385,7 @@ export class MonitorRuntime {
           );
         }
         this.app.db.run('DELETE FROM advisory_market_samples WHERE bucket<?', now - 3 * 86400000);
-        this.app.db.run(
-          'DELETE FROM advisory_market_samples WHERE rowid IN (SELECT rowid FROM advisory_market_samples ORDER BY bucket DESC LIMIT -1 OFFSET 500000)',
-        );
+        retainNewestRows(this.app.db, 'advisory_market_samples', 500000);
       });
       this.lastSample = now;
     }

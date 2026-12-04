@@ -66,5 +66,37 @@
     },
     "correction": "Explicitly bind the existing cohort/policy covering paths. Add and explicitly bind compact trial status/time/id and id-only retention indexes. Install required indexes in standalone constructors as well as the execution bootstrap.",
     "validation": "Compare actual cohort SELECT row sets to the original SQL and assert covering plans. A 50,010-row boundary fixture preserves the global 50k/90-day limits and waiting/partial exclusions. Eligibility, financial rows and evidence rules unchanged."
+  },
+  "extendedMaintenanceAudit": {
+    "observedAfterPreviousFix": {
+      "loopMs": 10043,
+      "scannerCohortUpdateMs": 6561.403363,
+      "advisoryFlowRetentionMs": 6018.681342
+    },
+    "nativePlanAudit": {
+      "statements": 56,
+      "compileErrors": 0,
+      "remainingBroadPositionPlans": 4,
+      "sites": [
+        "scanner cohort closed-state update",
+        "three wildcard intrabar cohort insertions"
+      ]
+    },
+    "unnecessaryFlowScan": {
+      "rows": 318367,
+      "limit": 500000,
+      "eligibleDeletions": 0
+    },
+    "correction": [
+      "Pin observation-state joins to narrow cohort/state and covering position metadata indexes; pin all intrabar cohort producers to the existing covering paths. Index cohort expiry selectors.",
+      "Maintain exact research-flow and market-sample row counts in the same SQLite transaction using insertion/deletion triggers. Seed from the real tables before execution is armed; duplicate-ignore and UPSERT updates do not increment.",
+      "When over the unchanged 500k cap, delete the exact excess from the oldest end of the same time/rowid ordering; no recurring half-million-row OFFSET scan. Age retention remains before count retention; footprint caps and byte order are unchanged."
+    ],
+    "validation": [
+      "A 500003-row real-store fixture preserves the exact global 500000-row retained set.",
+      "Counter tests cover legacy seeding, ignored duplicates, UPSERT updates, deletion, rollback, restart and unavailable-count failure.",
+      "All maintenance SQL plans are captured and checked for broad position reads; observer outcomes equal legacy unhinted SQL with live watching fixtures.",
+      "No qualification, freshness, continuity, financial, risk-cap or paper-mode changes."
+    ]
   }
 }

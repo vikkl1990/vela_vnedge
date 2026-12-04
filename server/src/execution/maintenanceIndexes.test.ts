@@ -255,3 +255,64 @@ test('trial retention preserves the global 50k boundary, 90-day cutoff and waiti
   assert.ok(after.has(1) && after.has(3) && after.has(50010));
   assert.deepEqual(db.all('SELECT * FROM positions'), financial);
 });
+
+test('all maintenance statements avoid broad position reads and retain legacy observer outcomes', (t) => {
+  const legacy = fixture(t),
+    candidate = fixture(t);
+  for (const { db } of [legacy, candidate]) {
+    db.run('UPDATE positions SET sl_original=99 WHERE id=3');
+    db.run(
+      `INSERT INTO advisory_scanner_exit_cohort(position_id,entry_at,book,scanner,symbol,tf,policy_id,source_hash,qty,entry_price,original_stop,status,last_at)
+      VALUES(3,?,0,'trend-impulse-channels-zeiierman','BTCUSD','15m','policy-3','source-3',10,100,99,'watching',?)`,
+      T + 3,
+      T + 1000,
+    );
+    db.run(
+      'INSERT INTO advisory_intrabar_cohort VALUES(?,?,?,?,?,0)',
+      'intrabar-flow-protection-v1',
+      3,
+      T + 3,
+      'watching',
+      JSON.stringify({
+        qty: 10,
+        entryPrice: 100,
+        stop: 99,
+        risk: 10,
+        policyId: 'policy-3',
+        lastAt: T + 1003,
+        lastExecutableAt: T + 1003,
+        continuityVersion: 1,
+      }),
+    );
+  }
+  const positions = candidate.db.all('SELECT * FROM positions ORDER BY id');
+  const strip = (sql: string) => sql.replace(/ INDEXED BY idx_maintenance_\w+/g, '');
+  const oldRun = legacy.db.run.bind(legacy.db),
+    oldAll = legacy.db.all.bind(legacy.db);
+  legacy.db.run = (sql: string, ...args: any[]) => oldRun(strip(sql), ...args);
+  legacy.db.all = ((sql: string, ...args: any[]) => oldAll(strip(sql), ...args)) as typeof legacy.db.all;
+  const run = candidate.db.run.bind(candidate.db),
+    all = candidate.db.all.bind(candidate.db);
+  const plans: string[] = [];
+  candidate.db.run = (sql: string, ...args: any[]) => {
+    plans.push(...all<any>('EXPLAIN QUERY PLAN ' + sql, ...args).map((r) => r.detail));
+    return run(sql, ...args);
+  };
+  candidate.db.all = ((sql: string, ...args: any[]) => {
+    plans.push(...all<any>('EXPLAIN QUERY PLAN ' + sql, ...args).map((r) => r.detail));
+    return all(sql, ...args);
+  }) as typeof candidate.db.all;
+  legacy.monitor.resolve(T + 2000);
+  candidate.monitor.resolve(T + 2000);
+  assert.deepEqual(advisoryRows(candidate.db), advisoryRows(legacy.db));
+  assert.deepEqual(candidate.db.all('SELECT * FROM positions ORDER BY id'), positions);
+  assert.equal(
+    candidate.db.get<any>('SELECT status FROM advisory_scanner_exit_cohort WHERE position_id=3').status,
+    'unchanged',
+  );
+  assert.ok(
+    plans.some((p) => p.includes('COVERING INDEX idx_maintenance_position_observation')),
+    plans.join('\n'),
+  );
+  assert.ok(!plans.some((p) => p.includes('idx_positions_status')), plans.join('\n'));
+});

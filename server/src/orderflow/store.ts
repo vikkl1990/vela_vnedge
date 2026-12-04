@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts';
+import { initRowRetention, retainNewestRows } from '../execution/rowRetention.ts';
 import type { WsTrade } from '../delta/ws.ts';
 
 const MINUTE = 60_000;
@@ -126,6 +127,7 @@ export class OrderFlowStore {
       symbol TEXT NOT NULL,open_time INTEGER NOT NULL,available_at INTEGER NOT NULL,covered INTEGER NOT NULL,
       buy REAL NOT NULL,sell REAL NOT NULL,unknown REAL NOT NULL,trades INTEGER NOT NULL,PRIMARY KEY(symbol,open_time));
       CREATE INDEX IF NOT EXISTS advisory_flow_time ON advisory_flow_minutes(open_time);`);
+    initRowRetention(db, 'advisory_flow_minutes');
   }
 
   /** Compact observations expand independently of the footprint inputs used by existing scanners. */
@@ -322,9 +324,7 @@ export class OrderFlowStore {
       }
       if (now - this.lastPrune >= 600_000) {
         this.db.run('DELETE FROM advisory_flow_minutes WHERE open_time<?', now - KEEP);
-        this.db.run(
-          'DELETE FROM advisory_flow_minutes WHERE rowid IN (SELECT rowid FROM advisory_flow_minutes ORDER BY open_time DESC LIMIT -1 OFFSET 500000)',
-        );
+        retainNewestRows(this.db, 'advisory_flow_minutes', 500000);
         this.db.run('DELETE FROM order_flow_minutes WHERE open_time<?', now - KEEP);
         this.db.run(
           'DELETE FROM order_flow_minutes WHERE rowid IN (SELECT rowid FROM order_flow_minutes ORDER BY open_time DESC LIMIT -1 OFFSET 16000)',

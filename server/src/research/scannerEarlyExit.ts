@@ -8,7 +8,7 @@ import type { Db } from '../db.ts';
 import type { Position } from '../paper/logic.ts';
 import { CAUSAL_EXIT_VERSION } from '../paper/exitExecution.ts';
 import { tradePolicyIdFor } from '../paper/tradePolicy.ts';
-import { SCANNER_COHORT_INDEXES } from '../execution/maintenanceIndexes.ts';
+import { SCANNER_COHORT_INDEXES, SCANNER_STATE_INDEXES } from '../execution/maintenanceIndexes.ts';
 
 export const SCANNER_EARLY_EXIT = 'scanner-half-stop-v1';
 export const SCANNER_EARLY_STRESS = 'scanner-half-stop-stress-v1';
@@ -50,13 +50,13 @@ export class ScannerEarlyExitStudy {
   private db: Db;
   constructor(db: Db, now = Date.now()) {
     this.db = db;
-    for (const sql of SCANNER_COHORT_INDEXES) db.db.exec(sql);
     db.db
       .exec(`CREATE TABLE IF NOT EXISTS advisory_scanner_exit_studies(rule TEXT PRIMARY KEY,started_at INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS advisory_scanner_exit_cohort(position_id INTEGER NOT NULL,entry_at INTEGER NOT NULL,
     book INTEGER NOT NULL,scanner TEXT NOT NULL,symbol TEXT NOT NULL,tf TEXT NOT NULL,policy_id TEXT NOT NULL,source_hash TEXT NOT NULL,
     qty INTEGER NOT NULL,entry_price REAL NOT NULL,original_stop REAL NOT NULL,status TEXT NOT NULL,reason TEXT,last_at INTEGER NOT NULL,
     promotion_eligible INTEGER NOT NULL DEFAULT 0 CHECK(promotion_eligible=0),PRIMARY KEY(position_id,entry_at));`);
+    for (const sql of [...SCANNER_COHORT_INDEXES, ...SCANNER_STATE_INDEXES]) db.db.exec(sql);
     db.run('INSERT OR IGNORE INTO advisory_scanner_exit_studies VALUES(?,?)', SCANNER_EARLY_EXIT, now);
     this.startedAt = db.get<{ started_at: number }>(
       'SELECT started_at FROM advisory_scanner_exit_studies WHERE rule=?',
@@ -207,8 +207,8 @@ export class ScannerEarlyExitStudy {
         id,
       );
     this.db
-      .run(`UPDATE advisory_scanner_exit_cohort AS c SET status='unverified',reason='Entry exposure or bound policy changed'
-   WHERE status IN ('watching','triggered') AND EXISTS(SELECT 1 FROM positions p WHERE p.id=c.position_id AND p.entry_at=c.entry_at AND (p.qty!=c.qty OR p.entry_price!=c.entry_price OR p.sl_original!=c.original_stop OR (p.scanner_id NOT LIKE 'plan:sol-maker-half-stop-reference:v1:%' AND p.scanner_id NOT LIKE 'plan:sol-maker-tick-depth-reference:v1:%' AND p.policy_id IS NOT c.policy_id) OR p.policy_adopted_at IS NOT NULL))`);
+      .run(`UPDATE advisory_scanner_exit_cohort AS c INDEXED BY idx_maintenance_scanner_state SET status='unverified',reason='Entry exposure or bound policy changed'
+   WHERE status IN ('watching','triggered') AND EXISTS(SELECT 1 FROM positions p INDEXED BY idx_maintenance_position_observation WHERE p.id=c.position_id AND p.entry_at=c.entry_at AND (p.qty!=c.qty OR p.entry_price!=c.entry_price OR p.sl_original!=c.original_stop OR (p.scanner_id NOT LIKE 'plan:sol-maker-half-stop-reference:v1:%' AND p.scanner_id NOT LIKE 'plan:sol-maker-tick-depth-reference:v1:%' AND p.policy_id IS NOT c.policy_id) OR p.policy_adopted_at IS NOT NULL))`);
     for (const row of this.db.all<{
       position_id: number;
       entry_at: number;
@@ -240,10 +240,10 @@ export class ScannerEarlyExitStudy {
           row.entry_at,
         );
     }
-    this.db.run(`UPDATE advisory_scanner_exit_cohort AS c SET
+    this.db.run(`UPDATE advisory_scanner_exit_cohort AS c INDEXED BY idx_maintenance_scanner_state SET
    status=CASE WHEN last_at>=p.exit_at-15000 THEN 'unchanged' ELSE 'unverified' END,
    reason=CASE WHEN last_at>=p.exit_at-15000 THEN NULL ELSE 'Observation gap before actual close' END
-   FROM positions p WHERE c.status='watching' AND p.id=c.position_id AND p.entry_at=c.entry_at AND p.status='closed'`);
+   FROM positions p INDEXED BY idx_maintenance_position_observation WHERE c.status='watching' AND p.id=c.position_id AND p.entry_at=c.entry_at AND p.status='closed'`);
     this.db.run('DELETE FROM advisory_scanner_exit_cohort WHERE entry_at<?', now - 90 * 86400000);
   }
   view() {
