@@ -650,8 +650,10 @@ export class ShadowRunner {
       seenAt = Date.now();
     for (const r of due) {
       this.scheduledBars.set(`${r.scannerId}:${symbol}:${tf}`, barAt);
-      this.deps.store.noteShadowScan?.(r, barAt - TF_SECONDS[tf] * 1000, 'scheduled');
     }
+    if (this.deps.store.noteScheduledShadowScans)
+      this.deps.store.noteScheduledShadowScans(due, barAt - TF_SECONDS[tf] * 1000);
+    else for (const r of due) this.deps.store.noteShadowScan?.(r, barAt - TF_SECONDS[tf] * 1000, 'scheduled');
     void this.launchClose(due, barAt, seenAt, symbol, tf).catch((e) => {
       for (const r of due) this.releaseScheduled(r, barAt);
       if (!this.stopped) log.warn(`shadow close dispatch failed: ${String(e)}`);

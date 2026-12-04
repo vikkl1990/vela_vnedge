@@ -115,6 +115,17 @@ export class IncubatorStore {
     this.historicalResearch = opts.evidenceMode === 'historical-research';
   }
 
+  /** Keep the same receipts and order, but commit a close's scheduling audit together. */
+  noteScheduledShadowScans(
+    cells: ReadonlyArray<{ scannerId: string; symbol: string; tf: string }>,
+    barTime: number,
+  ) {
+    if (!cells.length) return;
+    this.db.transaction(() => {
+      for (const cell of cells) this.noteShadowScan(cell, barTime, 'scheduled');
+    });
+  }
+
   /** Scan receipts cannot create positions, enter qualification, or increment forward closes. */
   noteShadowScan(
     cell: { scannerId: string; symbol: string; tf: string },
