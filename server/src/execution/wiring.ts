@@ -290,11 +290,11 @@ export function wireRealtime(app: App): void {
     app,
     () => {
       if (depthTask) return;
+      timeDbOperation(app.db.observeOperation, 'MAINTENANCE closed_samples', () =>
+        app.ml.recoverClosedSamples(),
+      );
+      timeDbOperation(app.db.observeOperation, 'MAINTENANCE timing_flush', () => timing.flush());
       depthTask = (async () => {
-        timeDbOperation(app.db.observeOperation, 'MAINTENANCE closed_samples', () =>
-          app.ml.recoverClosedSamples(),
-        );
-        timeDbOperation(app.db.observeOperation, 'MAINTENANCE timing_flush', () => timing.flush());
         await new Promise<void>((resolve) => setImmediate(resolve));
         try {
           await depth.flushCooperative();
@@ -309,11 +309,9 @@ export function wireRealtime(app: App): void {
           log.warn(`order flow: ${e.message}`);
         }
         void replay.flush();
-      })()
-        .catch((e: any) => log.warn(`audit maintenance: ${e.message}`))
-        .finally(() => {
-          depthTask = undefined;
-        });
+      })().finally(() => {
+        depthTask = undefined;
+      });
     },
     5000,
   );
