@@ -29,6 +29,7 @@ import { lastAtr } from './data/indicators.ts';
 import { trendSide } from './paper/logic.ts';
 import { EvidenceReview } from './incubator/reviewLoop.ts';
 import { IncubatorStore } from './incubator/store.ts';
+import { restoreCooperatively } from './incubator/restorationStartup.ts';
 import { ScreenQueue } from './incubator/screenQueue.ts';
 import { PairAgents } from './incubator/pairAgents.ts';
 import { aliasMap, duplicateGroups } from './scanners/identity.ts';
@@ -192,6 +193,7 @@ export class App {
     );
   }
   private quiesced = false;
+  private restoringEvidence: Promise<boolean> | undefined;
   quiesce() {
     if (this.quiesced) return;
     this.quiesced = true;
@@ -861,8 +863,14 @@ export class App {
       if (synced.added || synced.removed)
         log.info(`incubator live rows synced to the config: +${synced.added} −${synced.removed}`);
     }
-    this.incubatorStore.startRestorations();
-    this.incubator.start();
+    const restorationConfig = this.config.get();
+    this.restoringEvidence = restoreCooperatively(
+      this.incubatorStore,
+      Date.now(),
+      () => !this.quiesced && this.config.get() === restorationConfig,
+    );
+    await this.restoringEvidence;
+    if (!this.quiesced) this.incubator.start();
   }
 
   /**
@@ -2550,6 +2558,7 @@ export class App {
 
   async stop() {
     this.quiesce();
+    await this.restoringEvidence?.catch(() => false);
     await this.candleArchive.stop();
     await this.ops.monitor.stop();
     await stopResearchTasks();
