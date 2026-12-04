@@ -1,0 +1,234 @@
+import { Session, type Profiler } from 'node:inspector';
+import { PerformanceObserver, performance } from 'node:perf_hooks';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+interface Trigger {
+  at: number;
+  fromMono: number;
+  toMono: number;
+  monotonicDelayMs: number;
+  wallDelayMs: number;
+}
+export function stallHotspots(profile: Profiler.Profile, start: number, triggers: Trigger[]) {
+  const nodes = new Map(profile.nodes.map((n) => [n.id, n.callFrame]));
+  const parents = new Map<number, number>();
+  for (const n of profile.nodes) for (const child of n.children ?? []) parents.set(child, n.id);
+  const totals = new Map<number, number>();
+  let t = start;
+  for (let i = 0; i < (profile.samples?.length ?? 0); i++) {
+    const end = t + (profile.timeDeltas?.[i] ?? 0) / 1000;
+    const overlap = triggers.reduce(
+      (n, s) => n + Math.max(0, Math.min(end, s.toMono) - Math.max(t, s.fromMono)),
+      0,
+    );
+    const id = profile.samples![i];
+    totals.set(id, (totals.get(id) ?? 0) + overlap);
+    t = end;
+  }
+  return [...totals]
+    .filter(([, ms]) => ms > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 30)
+    .map(([id, sampledMs]) => {
+      const stack = [];
+      let current: number | undefined = id;
+      for (let depth = 0; current !== undefined && depth < 30; depth++) {
+        const frame = nodes.get(current);
+        if (frame) stack.push(frame);
+        current = parents.get(current);
+      }
+      return { ...nodes.get(id), sampledMs, stack };
+    });
+}
+
+/** Opt-in, port-free 50Hz flight recorder. Three bounded private captures, then
+ * profiling stops. No evaluation, signal handlers, broker data or SQL parameters. */
+export class StallTrace {
+  private session = new Session();
+  private connected = false;
+  private profiling = false;
+  private stopped = false;
+  private timer?: ReturnType<typeof setInterval>;
+  private rotation?: ReturnType<typeof setInterval>;
+  private initializing: Promise<void> = Promise.resolve();
+  private work: Promise<void> = Promise.resolve();
+  private rotating = false;
+  private startMono = 0;
+  private lastMono = 0;
+  private lastWall = 0;
+  private triggers: Trigger[] = [];
+  private gc: Array<{ at: number; durationMs: number; kind: number }> = [];
+  private observer?: PerformanceObserver;
+  captures = 0;
+  errors = 0;
+  private dir: string;
+  constructor(dir: string) {
+    this.dir = dir;
+  }
+  ready(): Promise<void> {
+    return this.initializing;
+  }
+  private post<T = unknown>(method: string, params: object = {}): Promise<T> {
+    return new Promise((resolve, reject) => {
+      this.session.post(method, params, (e, value) => (e ? reject(e) : resolve(value as T)));
+    });
+  }
+  start(): ReturnType<typeof setInterval> {
+    if (this.timer) return this.timer;
+    this.lastMono = performance.now();
+    this.lastWall = Date.now();
+    this.timer = setInterval(() => {
+      const mono = performance.now(),
+        wall = Date.now();
+      if (!this.stopped && (mono - this.lastMono > 1000 || wall - this.lastWall > 1000)) {
+        this.triggers.push({
+          at: wall,
+          fromMono: this.lastMono + 100,
+          toMono: mono,
+          monotonicDelayMs: mono - this.lastMono - 100,
+          wallDelayMs: wall - this.lastWall - 100,
+        });
+        if (this.triggers.length > 16) this.triggers.shift();
+      }
+      this.lastMono = mono;
+      this.lastWall = wall;
+    }, 100);
+    this.timer.unref();
+    this.rotation = setInterval(() => {
+      if (this.rotating || !this.profiling || this.stopped) return;
+      this.rotating = true;
+      this.work = this.rotate()
+        .catch(() => {
+          this.errors++;
+          this.disconnect();
+        })
+        .finally(() => {
+          this.rotating = false;
+        });
+    }, 20000);
+    this.rotation.unref();
+    this.observer = new PerformanceObserver((list) => {
+      for (const e of list.getEntries())
+        if (e.duration >= 50) {
+          this.gc.push({
+            at: performance.timeOrigin + e.startTime,
+            durationMs: e.duration,
+            kind: (e as typeof e & { detail?: { kind?: number } }).detail?.kind ?? 0,
+          });
+          if (this.gc.length > 64) this.gc.shift();
+        }
+    });
+    this.observer.observe({ entryTypes: ['gc'] });
+    this.initializing = (async () => {
+      if (this.stopped) return;
+      this.session.connect();
+      this.connected = true;
+      await this.post('Profiler.enable');
+      await this.post('Profiler.setSamplingInterval', { interval: 20000 });
+      if (!this.stopped) await this.begin();
+      await this.status();
+    })().catch(() => {
+      this.errors++;
+      this.disconnect();
+    });
+    return this.timer;
+  }
+  private async begin() {
+    this.startMono = performance.now();
+    await this.post('Profiler.start');
+    this.profiling = true;
+  }
+  private async rotate() {
+    const startMono = this.startMono;
+    const { profile } = await this.post<{ profile: Profiler.Profile }>('Profiler.stop');
+    this.profiling = false;
+    const triggers = this.triggers.splice(0);
+    if (!this.stopped && this.captures < 3) await this.begin();
+    if (triggers.length && this.captures < 3) {
+      const record = {
+        at: Date.now(),
+        samplingIntervalUs: 20000,
+        triggers,
+        gc: this.gc.splice(0),
+        hotspots: stallHotspots(profile, startMono, triggers),
+        profile,
+      };
+      const json = JSON.stringify(record);
+      if (Buffer.byteLength(json) <= 4 * 1024 * 1024) {
+        await fs.mkdir(this.dir, { recursive: true, mode: 0o700 });
+        const dest = path.join(this.dir, `capture-${this.captures}.json`);
+        await fs.writeFile(dest + '.tmp', json, { mode: 0o600 });
+        await fs.rename(dest + '.tmp', dest);
+        this.captures++;
+      } else {
+        this.errors++;
+        this.stopped = true;
+      }
+    }
+    if (this.captures >= 3) {
+      this.stopped = true;
+    }
+    if (this.stopped) {
+      if (this.profiling) {
+        await this.post('Profiler.stop');
+        this.profiling = false;
+      }
+      this.disconnect();
+    }
+    await this.status();
+  }
+  private async status() {
+    try {
+      await fs.mkdir(this.dir, { recursive: true, mode: 0o700 });
+      await fs.chmod(this.dir, 0o700);
+      await fs.writeFile(
+        path.join(this.dir, 'status.json'),
+        JSON.stringify({
+          at: Date.now(),
+          profiling: this.profiling,
+          stopped: this.stopped,
+          captures: this.captures,
+          errors: this.errors,
+          samplingIntervalUs: 20000,
+          windowMs: 20000,
+          captureLimit: 3,
+        }),
+        { mode: 0o600 },
+      );
+    } catch {
+      this.errors++;
+    }
+  }
+  private disconnect() {
+    clearInterval(this.timer);
+    clearInterval(this.rotation);
+    this.observer?.disconnect();
+    if (this.connected) {
+      try {
+        this.session.disconnect();
+      } catch {
+        /* diagnostics only */
+      }
+    }
+    this.connected = false;
+    this.profiling = false;
+  }
+  async stop() {
+    this.stopped = true;
+    clearInterval(this.timer);
+    clearInterval(this.rotation);
+    this.observer?.disconnect();
+    await this.initializing;
+    await this.work;
+    if (this.profiling) {
+      try {
+        await this.rotate();
+      } catch {
+        this.errors++;
+      }
+    }
+    this.disconnect();
+    await this.status();
+  }
+}

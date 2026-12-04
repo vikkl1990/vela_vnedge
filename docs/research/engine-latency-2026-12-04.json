@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-04",
+  "baselineCommit": "35e4b7f7334cfd55d3665e49be54736b16ead6b2",
+  "observed": {
+    "loopDelayMs": 3392,
+    "loopEndedAtUtc": "2026-12-04T10:31:05.215Z",
+    "receiptExpiryMs": 1015.999662,
+    "worstScannerCompletionMs": 15996,
+    "dispatchMs": 1814,
+    "queueAndHandoffMs": 7495.222043,
+    "workerMs": 6687
+  },
+  "attributionLimit": "The historical loop gap has no recoverable CPU stack. No matching multi-second SQL call was captured. Do not guess GC or a specific function.",
+  "changes": [
+    "Receipt expiry gets a non-unique at index installed before execution; exact seven-day boundary and original SQL unchanged.",
+    "Paper execution drains lower-tier new work15s before configured live closes through5s after; running work is not cancelled. Live and mirror tier order, FIFO/ranks, deadlines, workers/reserved count, heap/recycle/memory guard remain unchanged. Standalone research compositions do not activate this calendar.",
+    "Opt-in port-free50Hz CPU/GC flight recorder writes at most three private4MiB captures then stops. Monotonic vs wall time distinguishes actual loop delay from clock steps. Capture sampling yields call stacks, without evaluation or broker/SQL parameters. Lifecycle/errors isolated and explicitly tested."
+  ],
+  "controlledBacklogTest": {
+    "workers": 8,
+    "reserved": 2,
+    "firstWaveLiveBefore": 2,
+    "firstWaveLiveAfter": 8,
+    "maxQueueBeforeMs": 2000,
+    "maxQueueAfterMs": 500,
+    "note": "Deterministic equal-work fake-worker scheduling test, not a claimed live speedup."
+  },
+  "unchanged": [
+    "paper mode",
+    "risk caps",
+    "evidence eligibility/freshness/continuity",
+    "Pine and reader output semantics",
+    "full input history and worker job payloads",
+    "financial fill/fee/exit logic",
+    "retention limits"
+  ]
+}

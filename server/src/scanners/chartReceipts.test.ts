@@ -1,12 +1,49 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Db } from '../db.ts';
-import { recordChartReceipt, chartReceipt, chartReadingHash, chartWindow } from './chartReceipts.ts';
+import {
+  recordChartReceipt,
+  chartReceipt,
+  chartReadingHash,
+  chartWindow,
+  initChartReceipts,
+} from './chartReceipts.ts';
 import { compareChart, type ChartObservation } from '../../../shared/chartVerification.ts';
 import { DEFAULT_CONFIG } from '../config.ts';
 import { resolveTradePolicy } from '../paper/tradePolicy.ts';
 import { strategyTerms } from '../paper/strategyIdentity.ts';
 const T = 1800000000000;
+test('receipt expiry uses its time index and retains the exact seven-day boundary without financial writes', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  initChartReceipts(db);
+  for (const [id, at] of [
+    ['old', T - 1],
+    ['boundary', T],
+    ['fresh', T + 1],
+  ] as const)
+    db.run(
+      'INSERT INTO chart_signal_receipts VALUES(?,?,?,?,?)',
+      id,
+      'BTCUSD',
+      '15m',
+      at,
+      JSON.stringify({ historyHash: id, sourceHash: id, data: 'x'.repeat(10000) }),
+    );
+  const sql = 'DELETE FROM chart_signal_receipts WHERE at<?';
+  const plan = db.all<any>('EXPLAIN QUERY PLAN ' + sql, T);
+  assert.ok(
+    plan.some((r) => r.detail.includes('idx_chart_receipts_at')),
+    JSON.stringify(plan),
+  );
+  db.run(sql, T);
+  assert.deepEqual(
+    db.all<any>('SELECT scanner_id FROM chart_signal_receipts ORDER BY scanner_id').map((r) => r.scanner_id),
+    ['boundary', 'fresh'],
+  );
+  assert.equal(db.get<any>('SELECT count(*) n FROM positions').n, 0);
+  assert.equal(db.get<any>('SELECT count(*) n FROM orders').n, 0);
+});
 test('receipts retain the confirmed bar, source and pre-gate signals without trading writes', (t) => {
   const db = new Db(':memory:');
   t.after(() => db.db.close());

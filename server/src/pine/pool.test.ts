@@ -7,9 +7,11 @@ import type { WorkerJob, WorkerResult } from './worker.ts';
 
 class FakeWorker extends EventEmitter {
   jobs: WorkerJob[] = [];
+  startedAt = new Map<string, number>();
   terminated = 0;
   postMessage(job: WorkerJob) {
     this.jobs.push(job);
+    this.startedAt.set(job.scannerId, Date.now());
   }
   async terminate() {
     this.terminated++;
@@ -33,6 +35,100 @@ const job: Omit<WorkerJob, 'id'> = {
   tailBars: 1,
   plotTail: 1,
 };
+
+test('pre-close drain leaves eight workers for a live burst rather than two, without cancelling research', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 900000 - 16000 });
+  const sets = [false, true].map((guard) => {
+    const workers: FakeWorker[] = [];
+    const pool = new PinePool(8, 90000, () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    });
+    if (guard) pool.setLivePeriods(() => [900000]);
+    for (const w of workers) w.ready();
+    for (let i = 0; i < 12; i++) void pool.run({ ...job, scannerId: `background-${i}` });
+    return { pool, workers };
+  });
+  t.after(async () => {
+    for (const x of sets) await x.pool.stop();
+  });
+  assert.deepEqual(
+    sets.map((x) => x.pool.stats.busy),
+    [6, 6],
+  );
+  t.mock.timers.tick(2000);
+  for (const x of sets) for (const w of x.workers.slice(0, 6)) w.finish();
+  assert.deepEqual(
+    sets.map((x) => x.pool.stats.busy),
+    [6, 0],
+  );
+  t.mock.timers.tick(15000);
+  for (const x of sets)
+    for (let i = 0; i < 10; i++)
+      void x.pool.run({ ...job, scannerId: `live-${i}` }, { priority: 'live', rank: 900 });
+  assert.deepEqual(
+    sets.map((x) => x.workers.filter((w) => w.jobs.at(-1)?.scannerId.startsWith('live-')).length),
+    [2, 8],
+  );
+  const close = Date.now();
+  for (let wave = 0; wave < 5; wave++) {
+    t.mock.timers.tick(500);
+    for (const x of sets)
+      for (const w of x.workers) if (w.jobs.at(-1)?.scannerId.startsWith('live-')) w.finish();
+  }
+  assert.deepEqual(
+    sets.map((x) =>
+      Math.max(
+        ...x.workers.flatMap((w) =>
+          [...w.startedAt].filter(([id]) => id.startsWith('live-')).map(([, at]) => at - close),
+        ),
+      ),
+    ),
+    [2000, 500],
+  );
+  assert.ok(sets.every((x) => x.workers.every((w) => w.terminated === 0)));
+  assert.deepEqual(
+    sets.map((x) => x.pool.stats.reserved),
+    [2, 2],
+  );
+});
+test('quiet window does not block live or mirror work, wakes research without another event and stops cleanly', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 890000 });
+  const workers: FakeWorker[] = [];
+  const pool = new PinePool(8, 90000, () => {
+    const w = new FakeWorker();
+    workers.push(w);
+    return w;
+  });
+  t.after(() => pool.stop());
+  pool.setLivePeriods(() => [900000]);
+  for (const w of workers) w.ready();
+  const bg = pool.run({ ...job, scannerId: 'research' });
+  assert.equal(pool.stats.busy, 0);
+  const live = pool.run({ ...job, scannerId: 'live' }, { priority: 'live' });
+  const mirror = pool.run({ ...job, scannerId: 'mirror' }, { priority: 'mirror' });
+  assert.equal(pool.stats.busy, 2);
+  workers[0].finish();
+  workers[1].finish();
+  await Promise.all([live, mirror]);
+  assert.equal(pool.stats.busy, 0);
+  t.mock.timers.tick(15002);
+  assert.equal(pool.stats.busy, 1);
+  workers[0].finish();
+  await bg;
+  pool.setLivePeriods(() => [60000]);
+  t.mock.timers.tick(45000);
+  const pending = pool.run({ ...job, scannerId: 'stop' });
+  await pool.stop();
+  await pending;
+  const n = workers.reduce((n, w) => n + w.jobs.length, 0);
+  t.mock.timers.tick(60000);
+  assert.equal(
+    workers.reduce((n, w) => n + w.jobs.length, 0),
+    n,
+  );
+});
 function setup() {
   const workers: FakeWorker[] = [];
   const pool = new PinePool(1, 100, () => {
