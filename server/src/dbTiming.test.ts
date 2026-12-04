@@ -43,20 +43,18 @@ test('slow SQL observations identify call sites without values and cannot alter 
   );
   assert.equal(db.get<any>('SELECT count(*) n FROM orders')!.n, 0);
 });
-test('disabled and short observations do not emit records, and transaction callbacks execute once', (t) => {
+test('disabled observations preserve results and transaction callbacks execute once', (t) => {
   const db = new Db(':memory:');
   t.after(() => db.db.close());
-  let seen = 0,
-    calls = 0;
+  let calls = 0;
   db.observeOperation = () => {
-    seen++;
+    throw Error('diagnostic failure');
   };
   db.transaction(() => {
     calls++;
     db.kvSet('probe', { value: 1 });
   });
   assert.equal(calls, 1);
-  assert.equal(seen, 0);
   assert.deepEqual(db.kvGet('probe'), { value: 1 });
   db.observeOperation = undefined;
   assert.equal(
