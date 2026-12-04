@@ -451,3 +451,32 @@ test('restart recovery measures the original entry stop rather than a later trai
   assert.deepEqual(stops, [128]);
   db.db.close();
 });
+
+test('entry-state expiry uses its timestamp index without changing the retention boundary', () => {
+  const { db, recorder } = setup({});
+  const at = Date.now();
+  for (const [id, entryAt] of [
+    [1, at - ENTRY_STATE_KEEP_MS - 1],
+    [2, at - ENTRY_STATE_KEEP_MS],
+    [3, at],
+  ]) {
+    db.run(
+      "INSERT INTO entry_state(position_id,book,symbol,tf,side,entry_at,recorded_at,features,features_from,missing,market,version) VALUES (?,0,'ETHUSD','15m','long',?,?,NULL,'none','x','{}',1)",
+      id,
+      entryAt,
+      at,
+    );
+  }
+  const plan = db.all<{ detail: string }>(
+    'EXPLAIN QUERY PLAN DELETE FROM entry_state WHERE entry_at < ?',
+    at - ENTRY_STATE_KEEP_MS,
+  );
+  assert.ok(plan.some((r) => r.detail.includes('idx_entry_state_at')));
+  assert.equal(recorder.prune(at), 1);
+  assert.deepEqual(
+    db
+      .all<{ position_id: number }>('SELECT position_id FROM entry_state ORDER BY position_id')
+      .map((r) => r.position_id),
+    [2, 3],
+  );
+});

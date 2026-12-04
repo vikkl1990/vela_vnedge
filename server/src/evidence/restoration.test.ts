@@ -1,3 +1,4 @@
+import { restoreCooperatively } from '../incubator/restorationStartup.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -675,4 +676,33 @@ test('combined report assessment is fresh, coherent and does not enroll or chang
   );
   assert.equal(passed.paperCopy.evidence.stats.trades, 35);
   assert.equal(passed.paperCopy.eligible, true);
+});
+
+test('cooperative startup enrolls identical evidence and frozen requirements to synchronous startup', async (t) => {
+  const synchronous = setup(t),
+    cooperative = setup(t);
+  synchronous.enroll();
+  let turns = 0;
+  await restoreCooperatively(
+    cooperative.store,
+    T,
+    () => true,
+    async () => {
+      turns++;
+    },
+  );
+  assert.ok(turns > 0);
+  assert.deepEqual(
+    cooperative.db.all('SELECT * FROM evidence_restorations'),
+    synchronous.db.all('SELECT * FROM evidence_restorations'),
+  );
+  assert.deepEqual(
+    cooperative.store.restoration(cell, T + DAY),
+    synchronous.store.restoration(cell, T + DAY),
+  );
+  assert.deepEqual(
+    cooperative.db.all('SELECT * FROM positions'),
+    synchronous.db.all('SELECT * FROM positions'),
+  );
+  assert.deepEqual(cooperative.cfg, synchronous.cfg);
 });

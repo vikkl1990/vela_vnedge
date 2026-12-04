@@ -129,7 +129,8 @@ export class EntryStateRecorder {
       position_id INTEGER PRIMARY KEY, book INTEGER NOT NULL, symbol TEXT NOT NULL, tf TEXT NOT NULL, side TEXT NOT NULL,
       entry_at INTEGER NOT NULL, recorded_at INTEGER NOT NULL, features TEXT, features_from TEXT NOT NULL, missing TEXT,
       market TEXT NOT NULL, version INTEGER NOT NULL
-    ); CREATE INDEX IF NOT EXISTS idx_entry_state_book_at ON entry_state(book, entry_at);`);
+    ); CREATE INDEX IF NOT EXISTS idx_entry_state_book_at ON entry_state(book, entry_at);
+      CREATE INDEX IF NOT EXISTS idx_entry_state_at ON entry_state(entry_at);`);
   }
 
   private market(entryAt: number): MarketState {
