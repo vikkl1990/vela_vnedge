@@ -200,7 +200,7 @@ test('single timeframes outside the frame preset retain journal decisions and cl
       },
     }),
   )
-  await page.goto('/chart?symbol=ETHUSD&tf=5m')
+  await page.goto('/chart?symbol=ETHUSD&tf=5m&add=scanner-0')
   await expect
     .poll(() =>
       page.evaluate(() => {

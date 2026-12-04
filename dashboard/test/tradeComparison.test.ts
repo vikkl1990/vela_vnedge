@@ -193,3 +193,26 @@ test('timeline uses actual fill times, includes partials, omits funding and dist
   assert.match(authorTradeMarks([ledger])[0].tooltip!, /AUTHOR SIMULATION/)
   assert.notEqual(botTradeMarks([row()])[0].id, botTradeMarks([row({ book: 'shadow' })])[0].id)
 })
+
+test('open entries and partial exits use fill timestamps and never acquire a final-exit marker', () => {
+  const open = row({
+    status: 'open',
+    exitAt: null,
+    exitPrice: null,
+    net: null,
+    r: null,
+    fills: row().fills!.slice(0, 2),
+  })
+  const marks = botTradeMarks([open])
+  assert.deepEqual(
+    marks.map((m) => m.time),
+    [T + 2000, T + M],
+  )
+  assert.deepEqual(
+    marks.map((m) => m.glyph?.letter),
+    ['B', 'P'],
+  )
+  assert.match(marks[0].tooltip!, /Open position; final result unsettled/)
+  assert.equal(open.fills!.length, 2)
+  assert.equal(botTradeMarks([row({ status: 'pending' }), row({ status: 'cancelled' })]).length, 0)
+})

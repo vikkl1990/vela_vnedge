@@ -84,3 +84,68 @@ test('installed bridge matches real server alerts, conditions, label stamps and 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('future drawing anchors stay unverified without hiding matching alerts or real disagreements', async ({
+  page,
+  writes,
+  faults,
+}) => {
+  void faults
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'vnedge-future-labels-'))
+  try {
+    const source = `//@version=6
+indicator("Future drawing verification", overlay=true)
+plot(close, "Price")
+if barstate.islast
+    alert("LONG | Price: 101 | SL: 99 | TP1: 103", alert.freq_all)
+    label.new(bar_index + 10, high, "Future level", style=label.style_label_left, tooltip="vn:" + str.tostring(bar_index))
+`
+    const input = path.join(dir, 'input.json')
+    const closed = bars.slice(0, 199)
+    writeFileSync(input, JSON.stringify({ source, bars: closed }), { mode: 0o600 })
+    execFileSync(
+      process.execPath,
+      [
+        '--no-warnings=ExperimentalWarning',
+        fileURLToPath(new URL('./channelReceipt.mjs', import.meta.url)),
+        input,
+      ],
+      { env: { ...process.env, VNEDGE_DATA_DIR: dir }, timeout: 15000, stdio: 'pipe' },
+    )
+    const receipt = JSON.parse(readFileSync(input + '.receipt.json', 'utf8')) as SignalReceipt
+    expect(receipt.channels!.alerts.length).toBeGreaterThan(0)
+    expect(receipt.channels!.labels.some((l) => JSON.parse(l)[0] === 0)).toBe(true)
+    await page.route(/\/api\/scanners(?:\?.*)?$/, (r) => r.fulfill({ json: scanners.slice(0, 1) }))
+    await page.route('**/api/scanners/*/source', (r) =>
+      r.fulfill({
+        json: {
+          id: 'scanner-0',
+          name: 'Future drawing verification',
+          patched: source,
+          sourceHash: receipt.sourceHash,
+          readingHash: receipt.readingHash,
+          inputs: {},
+          timezone: 'UTC',
+        },
+      }),
+    )
+    await page.route('**/api/candles?**', (r) =>
+      r.fulfill({ json: new URL(r.request().url()).searchParams.has('from') ? closed : bars }),
+    )
+    await page.route('**/api/scanners/*/chart-window?**', (r) => r.fulfill({ json: { bars: closed } }))
+    await page.route('**/api/scanners/*/chart-receipt?**', (r) => r.fulfill({ json: receipt }))
+    await page.goto('/chart?symbol=ETHUSD&tf=15m&add=scanner-0')
+    const panel = page.getByRole('region', { name: 'Chart versus bot signal checks' })
+    await expect(panel).toContainText('Plots and alerts agree; drawing anchors unverified', {
+      timeout: 25000,
+    })
+    await expect(panel).not.toContainText('Closed-bar plots, alerts and labels agree')
+    receipt.channels!.alerts = []
+    await page.reload()
+    await expect(panel).toContainText('Closed-bar signal outputs differ', { timeout: 25000 })
+    await expect(panel).toContainText('alert payloads')
+    expect(writes).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
