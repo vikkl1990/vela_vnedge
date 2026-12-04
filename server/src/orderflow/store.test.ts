@@ -267,3 +267,30 @@ test('byte-retention metadata is covering and keeps the previous minute/index ti
     JSON.stringify(plan),
   );
 });
+test('compact flow keeps the exact global 500000-row boundary without a full offset scan', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const store = new OrderFlowStore(db, []),
+    now = 1800000000000;
+  const insert = db.db.prepare('INSERT INTO advisory_flow_minutes VALUES(?,?,?,1,1,1,0,2)');
+  db.transaction(() => {
+    for (let id = 0; id < 500003; id++) insert.run(`s${id}`, now - 60000 + (id % 7), now);
+  });
+  const before = db.all<any>(
+    'SELECT rowid FROM advisory_flow_minutes ORDER BY open_time DESC LIMIT -1 OFFSET 500000',
+  );
+  assert.equal(before.length, 3);
+  const run = db.run.bind(db);
+  db.run = (sql: string, ...args: any[]) => {
+    assert.ok(!sql.includes('OFFSET 500000'), 'the producer must not scan half a million rows');
+    return run(sql, ...args);
+  };
+  store.flush(now);
+  assert.equal(db.get<any>('SELECT count(*) n FROM advisory_flow_minutes').n, 500000);
+  assert.equal(
+    db.get<any>("SELECT n FROM maintenance_row_counts WHERE name='advisory_flow_minutes'").n,
+    500000,
+  );
+  for (const r of before)
+    assert.equal(db.get('SELECT rowid FROM advisory_flow_minutes WHERE rowid=?', r.rowid), undefined);
+});

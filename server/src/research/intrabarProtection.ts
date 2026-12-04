@@ -1,4 +1,5 @@
 import type { Db } from '../db.ts';
+import { INTRABAR_COHORT_INDEXES } from '../execution/maintenanceIndexes.ts';
 import { impactOnly, type Position } from '../paper/logic.ts';
 import { priceExit, type ExitBook, CAUSAL_CANDLE_VERSION } from '../paper/exitExecution.ts';
 import { tradePolicyIdFor } from '../paper/tradePolicy.ts';
@@ -102,6 +103,7 @@ export class IntrabarProtectionStudy {
       .exec(`CREATE TABLE IF NOT EXISTS advisory_intrabar_studies(rule TEXT PRIMARY KEY,started_at INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS advisory_intrabar_cohort(rule TEXT NOT NULL,position_id INTEGER NOT NULL,entry_at INTEGER NOT NULL,
     status TEXT NOT NULL,payload TEXT NOT NULL,promotion_eligible INTEGER NOT NULL DEFAULT 0 CHECK(promotion_eligible=0),PRIMARY KEY(rule,position_id,entry_at));`);
+    for (const sql of INTRABAR_COHORT_INDEXES) db.db.exec(sql);
     db.run('INSERT OR IGNORE INTO advisory_intrabar_studies VALUES(?,?)', this.rule, now);
     this.startedAt = db.get<{ started_at: number }>(
       'SELECT started_at FROM advisory_intrabar_studies WHERE rule=?',
@@ -557,22 +559,22 @@ export class IntrabarProtectionStudy {
     this.db.run(
       `INSERT OR IGNORE INTO advisory_intrabar_cohort(rule,position_id,entry_at,status,payload)
    SELECT ?,p.id,p.entry_at,'unverified',json_object('id',p.id,'book',p.bt,'scope',CASE WHEN p.bt=0 THEN 'paper' ELSE 'shadow' END,'entryAt',p.entry_at,'scanner',p.scanner_id,'symbol',p.symbol,'tf',p.tf,'policyId',coalesce(p.policy_id,'unknown'),'sourceHash',coalesce(t.source_hash,'unknown'),'qty',p.qty,'marketQty',0,'risk',p.risk_amount,'status','unverified','reason','No continuous prospective observations','lastAt',p.entry_at,'samples',0,'usable',0,'quiet',0,'unavailable',0)
-   FROM positions p LEFT JOIN trade_policies t ON t.id=p.policy_id WHERE ${subjects} AND p.status='closed' AND p.entry_at>=? AND p.entry_at>=?${memberSql}`,
+   FROM positions p INDEXED BY ${members ? 'idx_maintenance_closed_scanner' : 'idx_maintenance_closed_subject'} LEFT JOIN trade_policies t INDEXED BY idx_maintenance_policy_source ON t.id=p.policy_id WHERE ${subjects} AND p.status='closed' AND p.entry_at>=? AND p.entry_at>=?${memberSql}`,
       this.rule,
       this.startedAt,
       now - 90 * 86400000,
       ...(members ?? []),
     );
     this.db.run(
-      `UPDATE advisory_intrabar_cohort AS c SET status='unverified',payload=json_set(payload,'$.status','unverified','$.reason','Exposure or policy changed')
-   WHERE rule=? AND status IN ('watching','triggered') AND EXISTS(SELECT 1 FROM positions p WHERE p.id=c.position_id AND p.entry_at=c.entry_at AND
+      `UPDATE advisory_intrabar_cohort AS c INDEXED BY idx_maintenance_cohort_state SET status='unverified',payload=json_set(payload,'$.status','unverified','$.reason','Exposure or policy changed')
+   WHERE rule=? AND status IN ('watching','triggered') AND EXISTS(SELECT 1 FROM positions p INDEXED BY idx_maintenance_position_observation WHERE p.id=c.position_id AND p.entry_at=c.entry_at AND
    (p.qty!=json_extract(c.payload,'$.qty') OR p.entry_price!=json_extract(c.payload,'$.entryPrice') OR p.sl_original IS NOT json_extract(c.payload,'$.stop') OR p.risk_amount!=json_extract(c.payload,'$.risk') OR EXISTS(SELECT 1 FROM evidence_flags f WHERE f.position_id=p.id AND f.entry_at=p.entry_at AND f.status='quarantined') OR p.policy_id IS NOT json_extract(c.payload,'$.policyId') OR p.policy_adopted_at IS NOT NULL))`,
       this.rule,
     );
     this.db.run(
-      `UPDATE advisory_intrabar_cohort AS c SET status=CASE WHEN json_extract(payload,'$.lastAt')>=p.exit_at-3000 AND json_extract(payload,'$.lastExecutableAt')>=p.exit_at-3000 AND json_extract(payload,'$.continuityVersion')=1 THEN 'unchanged' ELSE 'unverified' END,
+      `UPDATE advisory_intrabar_cohort AS c INDEXED BY idx_maintenance_cohort_state SET status=CASE WHEN json_extract(payload,'$.lastAt')>=p.exit_at-3000 AND json_extract(payload,'$.lastExecutableAt')>=p.exit_at-3000 AND json_extract(payload,'$.continuityVersion')=1 THEN 'unchanged' ELSE 'unverified' END,
    payload=json_set(payload,'$.status',CASE WHEN json_extract(payload,'$.lastAt')>=p.exit_at-3000 AND json_extract(payload,'$.lastExecutableAt')>=p.exit_at-3000 AND json_extract(payload,'$.continuityVersion')=1 THEN 'unchanged' ELSE 'unverified' END,'$.reason',CASE WHEN json_extract(payload,'$.lastAt')>=p.exit_at-3000 AND json_extract(payload,'$.lastExecutableAt')>=p.exit_at-3000 AND json_extract(payload,'$.continuityVersion')=1 THEN 'Control exit observed' ELSE 'Observation gap before actual close' END)
-   FROM positions p WHERE c.rule=? AND c.status='watching' AND p.id=c.position_id AND p.entry_at=c.entry_at AND p.status='closed'`,
+   FROM positions p INDEXED BY idx_maintenance_position_observation WHERE c.rule=? AND c.status='watching' AND p.id=c.position_id AND p.entry_at=c.entry_at AND p.status='closed'`,
       this.rule,
     );
     for (const [k, c] of this.rows) {
