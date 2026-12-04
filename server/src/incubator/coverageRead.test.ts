@@ -75,3 +75,19 @@ test('missing file evidence fails closed and the read-only child cannot create a
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+test('large file-backed evidence responses fully drain before the worker disconnects', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coverage-large-'));
+  const db = new Db(path.join(dir, 'evidence.db'));
+  const reader = new CoverageReader();
+  const payload = JSON.stringify({ pass: true, trades: 2, detail: 'x'.repeat(128 * 1024) });
+  try {
+    for (let i = 0; i < 16; i++)
+      db.run('INSERT INTO pair_screen_evidence VALUES(?,?,?,?,?,?)', 'a', `S${i}`, '15m', i, 'x', payload);
+    const expected = db.all<any>('SELECT * FROM pair_screen_evidence ORDER BY rowid').map((r) => ({ ...r }));
+    assert.deepEqual(await reader.read(db, [['a', '15m', 'x']]), expected);
+  } finally {
+    reader.stop();
+    db.db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
