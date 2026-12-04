@@ -52,5 +52,19 @@
     "observed": "Small coverage replies passed but the live larger reply was lost when the child disconnected before its outbound IPC buffer drained. Parent rejected the read; no partial evidence accepted.",
     "regression": "A two-megabyte file-backed evidence response fails on the original worker and passes when disconnect waits for the process.send completion callback. Exact rows and order are asserted.",
     "correction": "Keep the bounded read-only worker IPC open until send completion; evidence predicates and failure handling unchanged."
+  },
+  "remainingColdPass": {
+    "loopPausesMs": [16465, 16284],
+    "cohortInsertMs": 9438.429695,
+    "trialRetentionMs": 3617.246416,
+    "cause": "The live planner selected idx_positions_status and the policy primary key, fetching large payload pages despite available covering indexes. Trial retention scanned payload rows and its rowid ordering also needed a compact path.",
+    "readOnlyCohortProbe": {
+      "rows": 81,
+      "ms": 9.53051,
+      "before": "SEARCH p USING INDEX idx_positions_status; SEARCH t USING INDEX sqlite_autoindex_trade_policies_1",
+      "after": "COVERING INDEX idx_maintenance_scanner_close_metadata; COVERING INDEX idx_maintenance_policy_source"
+    },
+    "correction": "Explicitly bind the existing cohort/policy covering paths. Add and explicitly bind compact trial status/time/id and id-only retention indexes. Install required indexes in standalone constructors as well as the execution bootstrap.",
+    "validation": "Compare actual cohort SELECT row sets to the original SQL and assert covering plans. A 50,010-row boundary fixture preserves the global 50k/90-day limits and waiting/partial exclusions. Eligibility, financial rows and evidence rules unchanged."
   }
 }
