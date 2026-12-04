@@ -131,6 +131,39 @@ test('real reconciliation SQL uses compact covering metadata and ordered checkpo
 test('read-only projections never install indexes; decision transactions cannot run migrations', (t) => {
   assert.doesNotThrow(() => installMaintenanceIndexes({ readOnly: true } as Db));
   const { db } = fixture(t);
+  const before = db.all("SELECT name FROM sqlite_master WHERE name LIKE 'idx_maintenance_%' ORDER BY name");
   assert.throws(() => db.transaction(() => installMaintenanceIndexes(db)), /before execution/);
-  assert.equal(db.get<any>("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'idx_maintenance_%'").n, 0);
+  assert.deepEqual(
+    db.all("SELECT name FROM sqlite_master WHERE name LIKE 'idx_maintenance_%' ORDER BY name"),
+    before,
+  );
+});
+
+test('filled-trial metadata filter equals the original reconciliation rows before fetching position payloads', (t) => {
+  const { db, monitor } = fixture(t);
+  installMaintenanceIndexes(db);
+  const all = db.all.bind(db);
+  let captured = false;
+  db.all = ((sql: string, ...args: any[]) => {
+    if (sql.includes('SELECT a.id,a.payload,p.fills,p.qty,a.net')) {
+      captured = true;
+      const before = all<any>(
+        `SELECT a.id,a.payload,p.fills,p.qty,a.net FROM advisory_exits a JOIN positions p ON p.id=a.position_id AND p.entry_at=a.entry_at WHERE a.status='filled' AND p.status='closed' AND (a.actual_net IS NULL OR EXISTS(SELECT 1 FROM advisory_reconcile r WHERE r.position_id=p.id AND r.entry_at=p.entry_at))`,
+      );
+      const after = all<any>(sql, ...args);
+      assert.deepEqual(
+        after.sort((a, b) => a.id - b.id),
+        before.sort((a, b) => a.id - b.id),
+      );
+      const plans = all<any>('EXPLAIN QUERY PLAN ' + sql, ...args);
+      assert.ok(
+        plans.some((p) => p.detail.includes('idx_maintenance_trial_state')),
+        JSON.stringify(plans),
+      );
+      return after;
+    }
+    return all(sql, ...args);
+  }) as typeof db.all;
+  monitor.resolve(T + 2000);
+  assert.equal(captured, true);
 });

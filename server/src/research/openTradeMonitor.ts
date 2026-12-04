@@ -198,6 +198,7 @@ export class OpenTradeMonitor {
    CREATE TABLE IF NOT EXISTS advisory_exits(id INTEGER PRIMARY KEY,position_id INTEGER NOT NULL,entry_at INTEGER NOT NULL,book INTEGER NOT NULL,scope TEXT NOT NULL,symbol TEXT NOT NULL,rule TEXT NOT NULL,trigger_at INTEGER NOT NULL,ready_at INTEGER NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,market_qty INTEGER NOT NULL,market_filled INTEGER NOT NULL DEFAULT 0,net REAL,actual_net REAL,delta REAL,error TEXT,updated_at INTEGER NOT NULL,promotion_eligible INTEGER NOT NULL DEFAULT 0 CHECK(promotion_eligible=0),UNIQUE(position_id,entry_at,rule));
    CREATE INDEX IF NOT EXISTS advisory_exits_status ON advisory_exits(status,ready_at);
    CREATE INDEX IF NOT EXISTS advisory_exits_time ON advisory_exits(trigger_at);
+   CREATE INDEX IF NOT EXISTS idx_maintenance_trial_state ON advisory_exits(status,actual_net,position_id,entry_at);
    CREATE TABLE IF NOT EXISTS advisory_exit_liquidity(scope TEXT NOT NULL,symbol TEXT NOT NULL,side TEXT NOT NULL,book_key TEXT NOT NULL,used INTEGER NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(scope,symbol,side,book_key));
    CREATE TABLE IF NOT EXISTS advisory_reconcile(position_id INTEGER NOT NULL,entry_at INTEGER NOT NULL,PRIMARY KEY(position_id,entry_at));
    CREATE TRIGGER IF NOT EXISTS advisory_closed_revision AFTER UPDATE OF fills,realized_pnl,fees,status ON positions
@@ -621,7 +622,7 @@ export class OpenTradeMonitor {
     }
     // Funding may be reconciled after a position closed. Revalue only settlements before the hypothetical fill.
     for (const row of this.db.all<{ id: number; payload: string; fills: string; qty: number; net: number }>(
-      `SELECT a.id,a.payload,p.fills,p.qty,a.net FROM advisory_exits a JOIN positions p ON p.id=a.position_id AND p.entry_at=a.entry_at WHERE a.status='filled' AND p.status='closed' AND (a.actual_net IS NULL OR EXISTS(SELECT 1 FROM advisory_reconcile r WHERE r.position_id=p.id AND r.entry_at=p.entry_at))`,
+      `SELECT a.id,a.payload,p.fills,p.qty,a.net FROM advisory_exits a INDEXED BY idx_maintenance_trial_state JOIN positions p ON p.id=a.position_id AND p.entry_at=a.entry_at WHERE a.status='filled' AND (a.actual_net IS NULL OR EXISTS(SELECT 1 FROM advisory_reconcile r WHERE r.position_id=a.position_id AND r.entry_at=a.entry_at)) AND p.status='closed'`,
     )) {
       const x: Payload = JSON.parse(row.payload),
         actual = JSON.parse(row.fills)?.fills ?? [];
@@ -630,10 +631,10 @@ export class OpenTradeMonitor {
         this.db.run('UPDATE advisory_exits SET net=? WHERE id=?', amount, row.id);
     }
     this.db.run(
-      `UPDATE advisory_exits SET actual_net=(SELECT realized_pnl-fees FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at),
+      `UPDATE advisory_exits INDEXED BY idx_maintenance_trial_state SET actual_net=(SELECT realized_pnl-fees FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at),
    delta=CASE WHEN status='filled' THEN net-(SELECT realized_pnl-fees FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at) ELSE NULL END,
-   updated_at=? WHERE EXISTS(SELECT 1 FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at AND p.status='closed')
-   AND (actual_net IS NULL OR EXISTS(SELECT 1 FROM advisory_reconcile r WHERE r.position_id=advisory_exits.position_id AND r.entry_at=advisory_exits.entry_at))`,
+   updated_at=? WHERE (actual_net IS NULL OR EXISTS(SELECT 1 FROM advisory_reconcile r WHERE r.position_id=advisory_exits.position_id AND r.entry_at=advisory_exits.entry_at))
+   AND EXISTS(SELECT 1 FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at AND p.status='closed')`,
       now,
     );
     this.db.run('DELETE FROM advisory_reconcile');
@@ -644,7 +645,7 @@ export class OpenTradeMonitor {
     this.retreatGuard.reconcile(now);
     for (const study of this.scannerProfit) study.reconcile(now);
     this.db.run(
-      "UPDATE advisory_exits SET status='censored',delta=NULL,error='Actual position unavailable or reset' WHERE status='filled' AND actual_net IS NULL AND NOT EXISTS(SELECT 1 FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at)",
+      "UPDATE advisory_exits INDEXED BY idx_maintenance_trial_state SET status='censored',delta=NULL,error='Actual position unavailable or reset' WHERE status='filled' AND actual_net IS NULL AND NOT EXISTS(SELECT 1 FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at)",
     );
     this.db.run('DELETE FROM advisory_exit_liquidity WHERE at<?', now - 86400000);
     // Bound storage independently of trading journals. Keep 90 days / 200k checkpoints and 50k trials.

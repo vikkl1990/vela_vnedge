@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-04",
+  "followupTo": "https://github.com/vikkl1990/vela_vnedge/pull/151",
+  "observed": {
+    "loopPausesMs": [
+      29336,
+      21629
+    ],
+    "blockingCalls": [
+      {
+        "origin": "incubator/pairAgents.ts",
+        "operation": "SELECT * FROM pair_screen_evidence",
+        "wallMs": 21349.172188,
+        "processCpuMs": 2611.015
+      },
+      {
+        "origin": "research/openTradeMonitor.ts",
+        "operation": "filled advisory reconciliation SELECT",
+        "wallMs": 16646.587448
+      },
+      {
+        "origin": "research/scannerEarlyExit.ts",
+        "operation": "closed cohort INSERT SELECT",
+        "wallMs": 6937.565738
+      },
+      {
+        "origin": "orderflow/store.ts",
+        "operation": "byte-retention metadata SELECT",
+        "wallMs": 3590.294191
+      }
+    ]
+  },
+  "cause": "Synchronous payload-heavy database reads on the execution thread, amplified by cold-page I/O. The new operation traces pin concrete live pauses to exact call sites; the original 98-second incident still has no retrospective function trace.",
+  "changes": [
+    "Scoped indexed coverage read in one bounded, killable, read-only child process; no App/feed/broker credentials and no partial evidence on failure",
+    "Existing JavaScript freshness, signature and result validation remains identical; original rowid order preserves training-fit accumulation",
+    "Filter filled trial reconciliation using covering metadata before looking up large position payloads; equivalent position/revision predicates",
+    "Cover closed scanner metadata, policy source hashes, position identity and recent-symbol selectors",
+    "Cover footprint byte accounting and preserve its previous minute/rowid descending boundary order"
+  ],
+  "candidateReadOnlyProbe": {
+    "reconciliationMs": 23.014607,
+    "rows": 0
+  },
+  "unchanged": [
+    "paper mode",
+    "risk and position caps",
+    "evidence eligibility and freshness rules",
+    "readiness compatibility",
+    "retention age/row/byte ceilings",
+    "Pine runtime, scanner sources and reader contracts",
+    "fee/fill/exit calculations"
+  ]
+}

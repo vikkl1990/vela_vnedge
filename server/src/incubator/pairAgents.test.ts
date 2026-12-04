@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Db } from '../db.ts';
@@ -226,6 +229,8 @@ test('stopping discovery while the network is pending prevents a late queued job
   a.start();
   t.after(() => a.stop());
   const run = a.tick();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(typeof release, 'function');
   a.stop();
   release();
   await run;
@@ -242,6 +247,8 @@ test('pausing the incubator during market discovery prevents a late queued job',
   a.start();
   t.after(() => a.stop());
   const run = a.tick();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(typeof release, 'function');
   f.cfg.incubator.enabled = false;
   release();
   await run;
@@ -361,4 +368,21 @@ test('malformed and future coverage never hides an untested cell or breaks resea
   assert.equal(v.markets[0].due, 2);
   await f.agent.tick();
   assert.equal(f.jobs[0].cells?.length, 2);
+});
+
+test('stopping a file-backed coverage read before database shutdown cannot queue work or reject after closure', async (t) => {
+  const f = fixture(t),
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-stop-')),
+    db = new Db(path.join(dir, 'evidence.db'));
+  const a = new PairAgents({ ...f.deps, db });
+  a.start();
+  t.after(() => {
+    a.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const run = a.tick();
+  a.stop();
+  db.db.close();
+  await assert.doesNotReject(run);
+  assert.equal(f.jobs.length, 0);
 });
