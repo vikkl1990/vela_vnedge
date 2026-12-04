@@ -317,7 +317,7 @@ export class DepthRecorder {
     const max = this.db.get<{ n: number | null }>('SELECT max(id) n FROM depth_tape')!.n;
     if (max !== null) {
       const expired = this.db.all<{ id: number; bytes: number }>(
-        'SELECT id,bytes FROM depth_tape WHERE received_at<? UNION SELECT id,bytes FROM depth_tape WHERE id<=? ORDER BY id',
+        'SELECT id,bytes FROM depth_tape INDEXED BY depth_tape_expiry_metadata WHERE received_at<? UNION SELECT id,bytes FROM depth_tape WHERE id<=? ORDER BY id',
         now - 86400000,
         max - 50000,
       );
