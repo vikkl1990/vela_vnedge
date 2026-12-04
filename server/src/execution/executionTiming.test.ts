@@ -85,3 +85,30 @@ test('scanner clocks remain scoped by source and timeframe and diagnostic bursts
   m.flush(T + 15 * 86400000);
   assert.equal(db.get<any>('SELECT count(*) n FROM scanner_run_timing')!.n, 0);
 });
+
+test('mixed timing observations retain FIFO order and a shared bounded batch without recording SQL values', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const m = new ExecutionTiming(db);
+  for (let i = 0; i < 120; i++) {
+    m.recordOperation({
+      at: T + i,
+      operation: 'SELECT positions',
+      origin: 'server/src/test.ts:1',
+      sqlHash: '1234',
+      elapsedMs: 65,
+      cpuMs: 2,
+    });
+  }
+  m.flush(T + 1000);
+  assert.equal(m.view(T + 1000).queued, 20);
+  assert.equal(db.get<any>('SELECT count(*) n FROM engine_operation_timing')!.n, 100);
+  m.flush(T + 1000);
+  const v = m.view(T + 1000);
+  assert.equal(v.operations[0].maxMs, 65);
+  assert.equal(v.operations[0].maxCpuMs, 2);
+  assert.equal(v.operations[0].observations, 120);
+  assert.equal(db.get<any>('SELECT count(*) n FROM orders')!.n, 0);
+  m.flush(T + 8 * 86400000);
+  assert.equal(db.get<any>('SELECT count(*) n FROM engine_operation_timing')!.n, 0);
+});

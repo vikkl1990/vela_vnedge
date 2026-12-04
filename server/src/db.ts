@@ -1,3 +1,4 @@
+import { timeDbOperation, type DbOperationTiming } from './dbTiming.ts';
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -340,9 +341,11 @@ export class Db {
       BEGIN UPDATE positions SET evidence_scope=${scope('NEW')} WHERE id=NEW.id; END;`);
   }
 
+  observeOperation?: (event: DbOperationTiming) => void;
+
   run(sql: string, ...params: any[]) {
     try {
-      return this.db.prepare(sql).run(...params);
+      return timeDbOperation(this.observeOperation, sql, () => this.db.prepare(sql).run(...params));
     } catch (e) {
       this.noteError(e);
       throw e;
@@ -350,7 +353,7 @@ export class Db {
   }
   all<T = any>(sql: string, ...params: any[]): T[] {
     try {
-      return this.db.prepare(sql).all(...params) as T[];
+      return timeDbOperation(this.observeOperation, sql, () => this.db.prepare(sql).all(...params)) as T[];
     } catch (e) {
       this.noteError(e);
       throw e;
@@ -358,7 +361,8 @@ export class Db {
   }
   get<T = any>(sql: string, ...params: any[]): T | undefined {
     try {
-      return this.db.prepare(sql).get(...params) as T | undefined;
+      return timeDbOperation(this.observeOperation, sql, () => this.db.prepare(sql).get(...params)) as
+        T | undefined;
     } catch (e) {
       this.noteError(e);
       throw e;
@@ -386,14 +390,16 @@ export class Db {
       // on its read-to-write upgrade despite busy_timeout. Wait here, before any
       // callback mutates engine state; never replay a callback with side effects.
       try {
-        this.db.exec(depth ? `SAVEPOINT ${savepoint}` : this.readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
+        const sql = depth ? `SAVEPOINT ${savepoint}` : this.readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE';
+        timeDbOperation(this.observeOperation, sql, () => this.db.exec(sql));
       } catch (e) {
         this.noteError(e);
         throw e;
       }
       try {
         const r = fn();
-        this.db.exec(depth ? `RELEASE ${savepoint}` : 'COMMIT');
+        const sql = depth ? `RELEASE ${savepoint}` : 'COMMIT';
+        timeDbOperation(this.observeOperation, sql, () => this.db.exec(sql));
         committed = true;
         return r;
       } catch (e) {

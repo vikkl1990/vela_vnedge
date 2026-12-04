@@ -72,6 +72,42 @@ export function ExecutionQualityPanel() {
                       <p>Waiting for fresh scanner timing observations.</p>
                     )}
                     <details>
+                      <summary>Slow database operations</summary>
+                      <p className="small muted">
+                        Synchronous operations taking at least 50 ms. Wall time includes CPU scheduling, disk
+                        and lock waits; CPU time covers this process. These records identify candidates for
+                        profiling, not a profitability verdict. Query values are never recorded.
+                      </p>
+                      {d.timing.operations?.length ? (
+                        <div className="table-wrap">
+                          <table className="table">
+                            <thead>
+                              <tr>
+                                <th>Operation</th>
+                                <th>Origin</th>
+                                <th>Observations</th>
+                                <th>Max wall / CPU</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {d.timing.operations.map((r) => (
+                                <tr key={`${r.sqlHash}:${r.origin}`}>
+                                  <td>{r.operation}</td>
+                                  <td>{r.origin}</td>
+                                  <td>{r.observations}</td>
+                                  <td>
+                                    {(r.maxMs / 1000).toFixed(2)}s / {(r.maxCpuMs / 1000).toFixed(2)}s
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p>No retained slow database observations yet.</p>
+                      )}
+                    </details>
+                    <details>
                       <summary>Tick-rounded level rejections</summary>
                       <p className="small muted">
                         Original signal levels; executable fill prices and market rules can differ. Admission

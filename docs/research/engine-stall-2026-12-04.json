@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-04",
+  "window": "2026-12-04T03:22:04.646Z to 2026-12-04T03:23:43.060Z",
+  "observedLoopPauseMs": 98414,
+  "attribution": "No function trace was retained for the historical pause. It overlapped Ollama model loading/inference and the nightly screen on the same host. Live CPU and I/O pressure and a new function-level profile support resource contention plus synchronous engine work as contributors; they do not prove one exact historical blocking call.",
+  "latestDirectScannerSample": {
+    "scans": 10,
+    "failures": 0,
+    "maxCloseToResultMs": 8821,
+    "maxWorkerMs": 5138.0
+  },
+  "profiledHotspots": [
+    "Receipt-retention SQL scans",
+    "Repeated validated depth-book sorting",
+    "Fleet watermark and funnel JSON reads/writes",
+    "Checkpoint structured clones"
+  ],
+  "implemented": [
+    "Covering indexes for chart source/window retention and depth tape metadata",
+    "Lazy reuse of checksum-validated depth order; independent returned views and original clock/sequence/checksum guards",
+    "Execution CPU/IO weights 200; existing ceilings and worker counts unchanged",
+    "Bounded slow-SQL and transaction-boundary timing with call site, wall/process CPU and query hash; no SQL or parameter values"
+  ],
+  "unchanged": [
+    "paper mode",
+    "risk caps",
+    "evidence gates and readiness compatibility",
+    "Pine runtime and reader bytes",
+    "retention byte/count limits",
+    "fill/fee/exit semantics",
+    "Other services and their settings"
+  ],
+  "knownLimit": "Fleet JSON and financial checkpoint cloning are visible costs, but are not rewritten in this change because they carry durable execution state. Follow-up slow-operation records can identify individual waits without relabeling history.",
+  "resourceScope": "Only execution CPU/IO weights change. Existing memory/CPU ceilings and all other units remain untouched. No ineffective leaf-only global memory protection is introduced under the unprotected system.slice ancestor."
+}

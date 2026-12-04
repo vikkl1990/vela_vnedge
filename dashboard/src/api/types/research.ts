@@ -559,6 +559,15 @@ export interface ExecutionQuality {
       maxWorkerMs: number
       maxDispatchAndWaitMs: number
     }>
+    operations?: Array<{
+      operation: string
+      origin: string
+      sqlHash: string
+      observations: number
+      maxMs: number
+      maxCpuMs: number
+      lastAt: number
+    }>
     levelRejections?: Array<{
       id: number
       at: number
