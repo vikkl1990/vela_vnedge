@@ -310,6 +310,7 @@ test("decision 190: as wired, the print that fills a tape limit is counted as th
     paper,
     shadow,
     pool: {},
+    scanners: {},
     config: { get: () => cfg },
     rest: {
       revalidateProducts: async () => new Map(),
