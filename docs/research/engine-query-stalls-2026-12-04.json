@@ -2,10 +2,7 @@
   "date": "2026-12-04",
   "followupTo": "https://github.com/vikkl1990/vela_vnedge/pull/151",
   "observed": {
-    "loopPausesMs": [
-      29336,
-      21629
-    ],
+    "loopPausesMs": [29336, 21629],
     "blockingCalls": [
       {
         "origin": "incubator/pairAgents.ts",
@@ -50,5 +47,10 @@
     "retention age/row/byte ceilings",
     "Pine runtime, scanner sources and reader contracts",
     "fee/fill/exit calculations"
-  ]
+  ],
+  "postDeploymentTransportRegression": {
+    "observed": "Small coverage replies passed but the live larger reply was lost when the child disconnected before its outbound IPC buffer drained. Parent rejected the read; no partial evidence accepted.",
+    "regression": "A two-megabyte file-backed evidence response fails on the original worker and passes when disconnect waits for the process.send completion callback. Exact rows and order are asserted.",
+    "correction": "Keep the bounded read-only worker IPC open until send completion; evidence predicates and failure handling unchanged."
+  }
 }
