@@ -129,3 +129,22 @@ test('exactly 32MiB is retained; exceeding it trims the same prefix as the synch
   await b.recorder.flushCooperative(T);
   assert.deepEqual(rows(b.db), rows(a.db));
 });
+
+test('the actual expiry-selection path uses covering indexes on both union branches', async (t) => {
+  const f = fixture(t);
+  seed(f.db, 2, 8);
+  const all = f.db.all.bind(f.db);
+  let checked = false;
+  f.db.all = ((sql: string, ...args: any[]) => {
+    if (sql.includes('UNION SELECT id,bytes FROM depth_tape')) {
+      const plan = all<{ detail: string }>('EXPLAIN QUERY PLAN ' + sql, ...args);
+      assert.ok(plan.some((r) => r.detail.includes('COVERING INDEX depth_tape_expiry_metadata')));
+      assert.ok(plan.some((r) => r.detail.includes('COVERING INDEX depth_tape_metadata')));
+      assert.ok(!plan.some((r) => r.detail === 'SCAN depth_tape'));
+      checked = true;
+    }
+    return all(sql, ...args);
+  }) as typeof f.db.all;
+  await f.recorder.flushCooperative(T);
+  assert.equal(checked, true);
+});
