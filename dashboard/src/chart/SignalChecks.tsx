@@ -1,7 +1,8 @@
 import './verification.css'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { compareChart, type ChartObservation } from '../../../shared/chartVerification'
+import type { ChartObservation } from '../../../shared/chartVerification'
+import { compareChartDisplay } from './verification'
 import { fmtDateTime } from '../lib/format'
 
 function Check({ observation: o }: { observation: ChartObservation }) {
@@ -16,7 +17,7 @@ function Check({ observation: o }: { observation: ChartObservation }) {
         ? false
         : 15000,
   })
-  const result = compareChart(o, q.data ?? null)
+  const result = compareChartDisplay(o, q.data ?? null)
   return (
     <tr>
       <td data-label="Scanner / closed bar">

@@ -4,6 +4,8 @@ export function decisionRefreshKeys(event: string, type?: string): string[][] {
   if (event === 'position' && type === 'updated') return []
   return [
     ['signals'],
+    ['journal'],
+    ['journal-detail'],
     ['signal-activity'],
     ['decision-trace'],
     ['scanner-pipeline'],

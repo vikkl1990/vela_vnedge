@@ -1,7 +1,7 @@
 import type { ChartObservation } from '../../../shared/chartVerification'
 import { SignalChecks } from '../chart/SignalChecks'
 import type { ScriptRun } from '@luxalgo/vela'
-import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
@@ -10,6 +10,8 @@ import { ChartFrames, FramePicker } from '../chart/ChartFrames'
 import { activeChartKeys, retainChartRecord } from '../chart/activeRecords'
 import { CryptoComparison } from '../chart/CryptoComparison'
 import { decisionMarks } from '../chart/decisionMarks'
+import { inChartContext } from '../chart/selectedContext'
+import { useChartJournal } from '../chart/useChartJournal'
 import { OrderFlowPanel } from '../chart/OrderFlowPanel'
 import { positionOverlay } from '../chart/positionOverlay'
 import { TradeComparisonPanel } from '../chart/TradeComparisonPanel'
@@ -108,7 +110,7 @@ export function ChartPage() {
   const [signalChecks, setSignalChecks] = useState<Record<string, ChartObservation>>({})
   const [runs, setRuns] = useState<Record<string, ScriptSnapshot>>({})
   const [readoutOpen, setReadoutOpen] = useState(false)
-  const [showClosed, setShowClosed] = useState(true)
+  const [showFills, setShowFills] = useState(true)
   const [showAuthors, setShowAuthors] = useState(true)
   const [journalBook, setJournalBook] = useState<'paper' | 'shadow'>('paper')
   const [tradeDays, setTradeDays] = useState('7')
@@ -148,19 +150,25 @@ export function ChartPage() {
   // opened it is selected automatically, so the chart shows the indicator that made the decision
   const positions = usePositions()
   const [positionId, setPositionId] = useState<number | null>(null)
+  const [focusedScannerId, setFocusedScannerId] = useState<string | null>(null)
   const symbolPositions = useMemo(
     () => (positions.data ?? []).filter((p) => p.symbol === symbol),
     [positions.data, symbol],
   )
   const position = useMemo(
     () =>
-      symbolPositions.find((p) => p.id === positionId) ??
-      symbolPositions.find((p) => p.tf === tf) ??
-      symbolPositions[0],
+      positionId !== null
+        ? symbolPositions.find((p) => p.id === positionId)
+        : (symbolPositions.find((p) => p.tf === tf) ?? symbolPositions[0]),
     [symbolPositions, positionId, tf],
   )
-  // the scanner that opened the position is always overlaid while that position is on screen
-  const autoScannerId = comparisonActive ? null : (position?.scannerId ?? null)
+  // Establish the derived initial selection before painting, then retain it across a close.
+  if (position && (focusedScannerId !== position.scannerId || positionId === null)) {
+    setFocusedScannerId(position.scannerId)
+    if (positionId === null) setPositionId(position.id)
+  }
+  // Keep the chosen source after its position closes so its final fill does not disappear.
+  const autoScannerId = comparisonActive ? null : (position?.scannerId ?? focusedScannerId)
   const heldScanner = useMemo(
     () => (scanners.data ?? []).find((s) => s.id === autoScannerId && s.status === 'ok'),
     [autoScannerId, scanners.data],
@@ -258,12 +266,57 @@ export function ChartPage() {
   const [allSignalFrames, setAllSignalFrames] = useState(false)
   const [signalHistory, setSignalHistory] = useState(false)
   const now = useNow(60_000)
-  const signals = useSignals({
-    symbol: symbol || undefined,
-    tf: allSignalFrames || view === 'frames' ? undefined : tf,
-    since: signalHistory ? undefined : now - 86_400_000,
-    limit: 100,
+  const chartScannerIds = useMemo(
+    () =>
+      comparisonActive
+        ? [comparisonId]
+        : [...new Set([...selectedIds, ...(autoScannerId ? [autoScannerId] : [])])].sort(),
+    [comparisonActive, comparisonId, selectedIds, autoScannerId],
+  )
+  const signalQueries = useQueries({
+    queries: (comparisonActive ? [] : chartScannerIds).map((scanner) => {
+      const query = {
+        scanner,
+        symbol,
+        tf: allSignalFrames || view === 'frames' ? undefined : tf,
+        since: signalHistory ? undefined : now - 86_400_000,
+        limit: 100,
+      }
+      return {
+        queryKey: qk.signals(query),
+        queryFn: () => api.signals(query),
+        refetchInterval: REFRESH.slow,
+        retry: 1,
+      }
+    }),
   })
+  const signalRows = useMemo(
+    () =>
+      [
+        ...new Map(
+          signalQueries
+            .flatMap((query) => query.data ?? [])
+            .filter(
+              (row) =>
+                chartScannerIds.includes(row.scannerId) &&
+                row.symbol === symbol &&
+                (allSignalFrames || view === 'frames' || row.tf === tf),
+            )
+            .map((row) => [`${row.book}:${row.scannerId}:${row.id}`, row]),
+        ).values(),
+      ].sort((a, b) => b.at - a.at),
+    [signalQueries, chartScannerIds, symbol, allSignalFrames, view, tf],
+  )
+  const signals = {
+    data:
+      signalQueries.length && signalQueries.every((query) => query.data === undefined)
+        ? undefined
+        : signalRows,
+    isLoading: signalQueries.some((query) => query.isLoading),
+    isError: signalQueries.some((query) => query.isError),
+    error: signalQueries.find((query) => query.error)?.error,
+    refetch: () => Promise.all(signalQueries.map((query) => query.refetch())),
+  }
   const positionSignals = useSignals({ positionId: position?.id ?? -1, kind: 'entry', limit: 1 })
   // the model's score for the entry that opened this position, when the model had an opinion at all
   const entrySignal = useMemo(
@@ -285,21 +338,39 @@ export function ChartPage() {
     from: tradeFrom,
     limit: 200,
   }
-  const closedTrades = useInfiniteQuery({
-    queryKey: ['journal', 'chart', journalQuery],
-    queryFn: ({ pageParam }) => api.journal({ ...journalQuery, offset: pageParam }),
-    initialPageParam: 0,
-    getNextPageParam: (last) =>
-      last.offset + last.rows.length < last.total ? last.offset + last.rows.length : undefined,
-    enabled: showClosed || showAuthors,
-    refetchInterval: REFRESH.normal,
-    retry: 1,
-  })
+  const closedTrades = useChartJournal(journalQuery, chartScannerIds, showFills || showAuthors)
+  const openTrades = useChartJournal(
+    { ...journalQuery, status: 'open', history: 'current', dateBy: 'entry', from: undefined },
+    chartScannerIds,
+    showFills,
+  )
   const tradeRows = useMemo(
     () => [
-      ...new Map((closedTrades.data?.pages.flatMap((p) => p.rows) ?? []).map((r) => [r.id, r])).values(),
+      ...new Map(
+        (closedTrades.data?.pages.flatMap((p) => p.rows) ?? [])
+          .filter((row) => row.status === 'closed')
+          .map((row) => [`${row.book}:${row.scannerId}:${row.id}`, row]),
+      ).values(),
     ],
     [closedTrades.data],
+  )
+  const openRows = useMemo(
+    () => [
+      ...new Map(
+        (openTrades.data?.pages.flatMap((p) => p.rows) ?? [])
+          .filter((row) => row.status === 'open' && !row.archived)
+          .map((row) => [`${row.book}:${row.scannerId}:${row.id}`, row]),
+      ).values(),
+    ],
+    [openTrades.data],
+  )
+  const fillRows = useMemo(
+    () => [
+      ...new Map(
+        [...openRows, ...tradeRows].map((row) => [`${row.book}:${row.scannerId}:${row.id}`, row]),
+      ).values(),
+    ],
+    [openRows, tradeRows],
   )
   const shownLedgers = useMemo(
     () =>
@@ -315,9 +386,13 @@ export function ChartPage() {
   const marksByFrame = useMemo(() => {
     const build = (frame: string) => [
       ...decisionMarks(
-        comparisonActive ? [] : (signals.data ?? []).filter((s) => allSignalFrames || s.tf === frame),
+        comparisonActive
+          ? []
+          : (signals.data ?? []).filter((s) => inChartContext(s, chartScannerIds, symbol, frame)),
       ),
-      ...(showClosed ? botTradeMarks(tradeRows.filter((r) => r.tf === frame)) : []),
+      ...(showFills
+        ? botTradeMarks(fillRows.filter((r) => inChartContext(r, chartScannerIds, symbol, frame)))
+        : []),
       ...(showAuthors && !comparisonActive
         ? authorTradeMarks(shownLedgers.filter((l) => l.tf === frame))
         : []),
@@ -325,9 +400,10 @@ export function ChartPage() {
     return Object.fromEntries([...new Set([tf, ...frames])].map((frame) => [frame, build(frame)]))
   }, [
     signals.data,
-    allSignalFrames,
-    showClosed,
-    tradeRows,
+    chartScannerIds,
+    symbol,
+    showFills,
+    fillRows,
     showAuthors,
     shownLedgers,
     frames,
@@ -412,7 +488,7 @@ export function ChartPage() {
       />
       {heldScanner && !heldScanner.enabled && (
         <Callout tone="info" title="Read-only script">
-          Held scanner {heldScanner.name} is drawn read-only because it is disabled for new entries.
+          Selected scanner {heldScanner.name} is drawn read-only because it is disabled for new entries.
         </Callout>
       )}
       {scripts.length > 0 && (
@@ -455,7 +531,11 @@ export function ChartPage() {
             <select
               className="select"
               value={symbol}
-              onChange={(e) => setSymbol(e.target.value)}
+              onChange={(e) => {
+                setSymbol(e.target.value)
+                setPositionId(null)
+                setFocusedScannerId(null)
+              }}
               aria-label="Symbol"
             >
               {!symbolOptions.includes(symbol) && <option value={symbol}>{symbol}</option>}
@@ -508,9 +588,18 @@ export function ChartPage() {
               <select
                 className="select"
                 aria-label="Open position"
-                value={position?.id ?? ''}
-                onChange={(e) => setPositionId(Number(e.target.value))}
+                value={position?.tf === tf ? position.id : ''}
+                onChange={(e) => {
+                  const chosen = symbolPositions.find((p) => p.id === Number(e.target.value))
+                  if (!chosen) return
+                  setPositionId(chosen.id)
+                  setTf(chosen.tf)
+                  if (view === 'frames' && !frames.includes(chosen.tf)) setFrames([...frames, chosen.tf])
+                }}
               >
+                <option value="" disabled>
+                  Choose position and its timeframe
+                </option>
                 {symbolPositions.map((p) => (
                   <option key={p.id} value={p.id}>
                     #{p.id} · {p.side} · {p.tf} · {p.scannerName}
@@ -527,7 +616,7 @@ export function ChartPage() {
                 onChange={(e) => setShowPosition(e.target.checked)}
               />
               <span className="chips-label">
-                Position #{position.id} · {position.side} · {position.scannerName}
+                Position #{position.id} · {position.side} · {position.tf} · {position.scannerName}
                 {peakR != null && (
                   <span className="muted small">
                     {' '}
@@ -561,6 +650,7 @@ export function ChartPage() {
                   setSymbol(p.symbol)
                   setPositionId(p.id)
                   setTf(p.tf)
+                  if (view === 'frames' && !frames.includes(p.tf)) setFrames([...frames, p.tf])
                   setShowPosition(true)
                 }}
               >
@@ -575,7 +665,10 @@ export function ChartPage() {
             label="Overlay scripts"
             options={scannerNames}
             value={shownSelection}
-            onChange={setSelected}
+            onChange={(names) => {
+              setSelected(names)
+              if (!position && autoName && !names.includes(autoName)) setFocusedScannerId(null)
+            }}
             emptyLabel={enabledScanners.length ? 'none selected' : 'no enabled scanners'}
           />
           {addedScanners.map((s) => (
@@ -603,9 +696,14 @@ export function ChartPage() {
       </div>
 
       <Section title="Trade layers" variant="panel">
+        {!chartScannerIds.length && (
+          <p className="small muted">
+            Choose an overlay scanner or an open position to load its recorded decisions and fills.
+          </p>
+        )}
         <Toolbar>
           <label className="field-inline">
-            <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />{' '}
+            <input type="checkbox" checked={showFills} onChange={(e) => setShowFills(e.target.checked)} />{' '}
             Recorded bot fills
           </label>
           <label className="field-inline">
@@ -640,10 +738,13 @@ export function ChartPage() {
           </label>
         </Toolbar>
         <p className="small muted">
-          {tradeRows.length} of {closedTrades.data?.pages[0]?.total ?? '…'} closed {displayedBook} trades
+          {openTrades.data ? openRows.length : '…'} of {openTrades.data?.pages[0]?.total ?? '…'} current open
+          trades and {tradeRows.length} of {closedTrades.data?.pages[0]?.total ?? '…'} closed {displayedBook}{' '}
+          trades
           {comparisonActive ? ' for this exact cohort' : ''} loaded, including reset archives. B = bot entry ·
-          P = partial exit · X = final exit · A/x = author simulation. Click timeline marks for prices, fees,
-          net R and exit reasons.
+          P = partial exit · X = final exit · A/x = author simulation. Fill marks use recorded execution
+          times; signal decisions stay on their source candles. Only selected scanners appear on their
+          recorded timeframe. Click timeline marks for prices, fees, net R and exit reasons.
         </p>
         {closedTrades.isError && (
           <ErrorState
@@ -651,6 +752,22 @@ export function ChartPage() {
             label="Trade journal unavailable"
             onRetry={() => void closedTrades.refetch()}
           />
+        )}
+        {openTrades.isError && (
+          <ErrorState
+            error={openTrades.error}
+            label="Open trade receipts unavailable"
+            onRetry={() => void openTrades.refetch()}
+          />
+        )}
+        {openTrades.hasNextPage && (
+          <button
+            className="btn btn-sm"
+            disabled={openTrades.isFetchingNextPage}
+            onClick={() => void openTrades.fetchNextPage()}
+          >
+            Load more open trades
+          </button>
         )}
         {closedTrades.hasNextPage && (
           <button
@@ -738,7 +855,7 @@ export function ChartPage() {
                   checked={allSignalFrames}
                   onChange={(e) => setAllSignalFrames(e.target.checked)}
                 />{' '}
-                All timeframes
+                All timeframes in decision list
               </label>
             </span>
           }
@@ -754,8 +871,8 @@ export function ChartPage() {
             <QueryState
               {...signals}
               data={signals.data}
-              empty="No signals for this symbol."
-              hint="Pick another symbol or enable a scanner on it."
+              empty="No decisions for the selected scanners."
+              hint="Select an overlay scanner or an open position. Decisions are limited to 100 per selected scanner."
               skeleton="cards"
               skeletonRows={4}
               onRetry={() => signals.refetch()}
