@@ -302,7 +302,7 @@ export function ChartPage() {
                 row.symbol === symbol &&
                 (allSignalFrames || view === 'frames' || row.tf === tf),
             )
-            .map((row) => [`${row.book}:${row.scannerId}:${row.id}`, row]),
+            .map((row) => [`${row.scannerId}:${row.id}`, row]),
         ).values(),
       ].sort((a, b) => b.at - a.at),
     [signalQueries, chartScannerIds, symbol, allSignalFrames, view, tf],
