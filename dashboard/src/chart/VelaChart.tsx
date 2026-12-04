@@ -58,6 +58,7 @@ let velaPromise: Promise<VelaModule> | null = null
 function loadVela() {
   if (!velaPromise) {
     velaPromise = import('@luxalgo/vela').then((vela) => {
+      void vela.clockCorrection.setServerTimeSource(async () => (await api.clock()).now)
       vela.registerNativeIndicator(positionLevelsIndicator)
       return vela
     })
@@ -338,6 +339,7 @@ export function VelaChart({
                 market = { ...marketRef.current },
                 context = scriptContextKey(script)
               const time = run.forming ? run.time - tfMs(market.tf) : run.time
+              let verificationIssue: string | undefined
               let checkedTime = time
               const inputHistory = history(run.id, time)
               const handle = handlesRef.current.get(script.id)?.handle
@@ -408,7 +410,11 @@ export function VelaChart({
                 const bars = await loading
                 return verifyClosed(run.id, checkedTime, actual, bars)
               })()
-                .catch(() => null)
+                .catch((error: unknown) => {
+                  verificationIssue =
+                    error instanceof Error ? error.message : 'Captured scanner inputs unavailable'
+                  return null
+                })
                 .then(async (proof) => {
                   const snapshot = { plots: proof?.plots ?? {} }
                   const proofHistory = proof?.history ?? inputHistory
@@ -451,7 +457,8 @@ export function VelaChart({
                       labels: [],
                       labelsVerified: false,
                       truncated: false,
-                      unavailable: 'Closed-bar verification unavailable; no agreement established',
+                      unavailable:
+                        verificationIssue ?? 'Closed-bar verification unavailable; no agreement established',
                     },
                     historyHash: digest
                       ? Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')

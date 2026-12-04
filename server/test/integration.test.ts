@@ -296,6 +296,15 @@ test('boot: API listens, history backfills and warm-up runs the scanner once', a
   assert.equal(h.body.integrity.gapsFound, 0);
 });
 
+test('chart clock is authenticated and reports the server clock without trading writes', async () => {
+  assert.equal((await fetch(base + '/api/clock')).status, 401);
+  const before = app.db.get<any>('SELECT count(*) n FROM orders')!.n;
+  const response = await getJson('/api/clock');
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, { now: Date.now() });
+  assert.equal(app.db.get<any>('SELECT count(*) n FROM orders')!.n, before);
+});
+
 test('all metrics forms require authentication and legacy config secrets never leave the API', async () => {
   const paths = [
     '/metrics',

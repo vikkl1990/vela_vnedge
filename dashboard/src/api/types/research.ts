@@ -542,6 +542,37 @@ export interface ReclaimTrialsView {
 }
 
 export interface ExecutionQuality {
+  timing?: {
+    at: number
+    queued: number
+    dropped: number
+    failures: number
+    batchLimit?: number
+    scanners?: Array<{
+      scannerId: string
+      tf: string
+      observations: number
+      failures: number
+      maxDispatchMs: number
+      maxCompletionMs: number
+      averageWorkerMs: number
+      maxWorkerMs: number
+      maxDispatchAndWaitMs: number
+    }>
+    levelRejections?: Array<{
+      id: number
+      at: number
+      scannerId: string
+      symbol: string
+      tf: string
+      side: string
+      price: number | null
+      sl: number | null
+      tp: string
+      action: string
+    }>
+  }
+
   observer: AccountObservation
   at: number
   mode: string

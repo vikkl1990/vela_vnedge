@@ -54,6 +54,13 @@ for (const change of ['none', 'disabled', 'removed', 'reenabled', 'timeframe'] a
       registry: { all: () => [scanner] } as any,
       rest: { product: async () => ({ tick_size: '0.25', contract_value: '1' }) } as any,
     });
+    let observed = 0;
+    let captured: Parameters<NonNullable<ScannerEngine['observeTiming']>>[0] | undefined;
+    engine.observeTiming = (r) => {
+      observed++;
+      captured = r;
+      throw Error('diagnostic write failed');
+    };
     const complete = once(engine, 'scanner');
     candles.emit('closed', { symbol: 'BTCUSD', tf: '1m', bar: bars.at(-1)! });
     await setImmediate();
@@ -86,6 +93,12 @@ for (const change of ['none', 'disabled', 'removed', 'reenabled', 'timeframe'] a
     // decision 184: the configuration is compared by value, so a scanner disabled and re-enabled unchanged while its run
     // was in flight trades its result; a scanner left disabled, removed, or on another timeframe does not
     const trades = change === 'none' || change === 'reenabled' ? 1 : 0;
+    assert.equal(observed, 1);
+    assert.equal(captured?.scannerId, 's');
+    assert.equal(captured?.tf, '1m');
+    assert.equal(captured?.barClosedAt, lastClose);
+    assert.equal(captured?.workerMs, 1);
+    assert.ok(captured && captured.elapsedMs >= 0);
     assert.equal(paper.openPositions().length, trades);
     assert.equal(db.all('SELECT * FROM signals').length, trades);
   });

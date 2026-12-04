@@ -134,6 +134,7 @@ export function wireRealtime(app: App): void {
   let schedulerTask: Promise<void> | null = null,
     schedulerStopped = false;
   const timing = (app.executionTiming = new ExecutionTiming(app.db));
+  app.scanners.observeTiming = (run) => timing.recordScan(run);
   for (const b of books) b.causalExits = app.config.get().execution.mode === 'paper';
   // Freeze the deployable quantity at entry; shadow's research purse must not
   // consume fictitious millions of dollars of depth or change size at exit.
@@ -287,6 +288,7 @@ export function wireRealtime(app: App): void {
     } catch (e: any) {
       log.warn(`audit shutdown flush: ${e.message}`);
     }
+    app.scanners.observeTiming = undefined;
     timing.flush();
     stopReplayCapture();
     await replay.close();

@@ -121,6 +121,7 @@ const fixtures: Record<string, unknown> = {
     sessions: 1,
   },
   '/health': health,
+  '/clock': { now: Date.now() },
   '/stats': stats,
   '/positions': [],
   '/markets/movers': { at: now, rows: [], historyMinutes: 0 },

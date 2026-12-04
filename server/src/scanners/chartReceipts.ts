@@ -171,3 +171,18 @@ export function chartWindow(
   if (!receipt || receipt.barTime !== barTime || !receipt.historyHash) return null;
   return loadChartWindow(db, receipt);
 }
+
+/** Explain an unavailable diagnostic without refetching or reconstructing candles. */
+export function chartWindowIssue(db: Db, id: string, symbol: string, tf: string, barTime: number): string {
+  const r = chartReceipt(db, id, symbol, tf);
+  if (!r || r.barTime !== barTime) return 'Matching scanner bar not retained; wait for a fresh scan';
+  if (!r.historyHash) return 'Scanner candle history hash unavailable; comparison unverified';
+  const row = db.get<{ at: number }>(
+    'SELECT at FROM chart_input_windows WHERE history_hash=?',
+    r.historyHash,
+  );
+  if (!row) return 'Captured candle window evicted or unavailable; comparison unverified';
+  if (row.at < Date.now() - CHART_WINDOW_LIMITS.ageMs)
+    return 'Captured candle window expired; comparison unverified';
+  return 'Captured candle window failed integrity or size checks; comparison unverified';
+}

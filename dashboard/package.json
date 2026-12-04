@@ -13,8 +13,8 @@
     "format:check": "prettier --check src e2e test playwright.config.ts"
   },
   "dependencies": {
-    "@luxalgo/vela": "0.10.19",
-    "@luxalgo/vela-pinets": "0.3.5",
+    "@luxalgo/vela": "0.11.0",
+    "@luxalgo/vela-pinets": "0.3.6",
     "@tanstack/react-query": "^5.90.0",
     "pinets": "0.13.1",
     "react": "^19.2.0",
