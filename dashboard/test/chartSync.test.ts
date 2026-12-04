@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ChartObservation, SignalReceipt } from '../../shared/chartVerification.ts'
 import { compareChartDisplay } from '../src/chart/verification.ts'
-import { inChartContext } from '../src/chart/selectedContext.ts'
+import { inChartContext, scannerLabels } from '../src/chart/selectedContext.ts'
 
 const label = (at: number | null, price = 100) =>
   JSON.stringify([at, price, 'F38 (R1)', 'label_left', 1700000000000])
@@ -91,4 +91,15 @@ test('chart events require selected scanner identity, market and exact recorded 
   assert.equal(inChartContext(row, ['chosen'], 'BTCUSD', '1h'), false)
   assert.equal(inChartContext(row, [], 'ETHUSD', '1h'), false)
   assert.equal(inChartContext({ ...row, scannerId: 'candidate-v2' }, ['candidate-v1'], 'ETHUSD', '1h'), false)
+})
+
+test('duplicate scanner names retain distinct selectable identities', () => {
+  const labels = scannerLabels([
+    { id: 'a', name: 'Trend' },
+    { id: 'b', name: 'Trend' },
+    { id: 'c', name: 'Unique' },
+  ])
+  assert.equal(labels.get('a'), 'Trend · a')
+  assert.equal(labels.get('b'), 'Trend · b')
+  assert.equal(labels.get('c'), 'Unique')
 })

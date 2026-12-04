@@ -1,5 +1,5 @@
 import type { Vela } from '@luxalgo/vela'
-import { test, expect, signals } from './fixtures'
+import { test, expect, signals, scanners } from './fixtures'
 
 const T = Date.UTC(2026, 11, 3),
   M = 900000
@@ -172,4 +172,41 @@ test('selected scanner and timeframe own the actual open, partial and final fill
   expect(writes).toEqual([])
   expect(faults).toEqual([])
   await page.screenshot({ path: info.outputPath('synchronized-fill-context.png'), fullPage: false })
+})
+
+test('disabled historical scanners remain selectable without enabling trading', async ({
+  page,
+  writes,
+  faults,
+}) => {
+  void faults
+  const seen: string[] = []
+  await page.route(/\/api\/scanners(?:\?.*)?$/, (r) =>
+    r.fulfill({ json: [{ ...scanners[0], enabled: false, name: 'Historical scanner' }] }),
+  )
+  await page.route('**/api/positions', (r) => r.fulfill({ json: [] }))
+  await page.route('**/api/candles?**', (r) => r.fulfill({ json: bars }))
+  await page.route('**/api/scanners/*/source', (r) =>
+    r.fulfill({
+      json: {
+        patched: '//@version=5\nindicator("History", overlay=true)\nplot(close)',
+        inputs: {},
+        timezone: 'UTC',
+      },
+    }),
+  )
+  await page.route('**/api/journal?**', (r) => {
+    const q = new URL(r.request().url()).searchParams
+    seen.push(q.get('scanner') ?? '')
+    const rows = q.get('status') === 'closed' ? [row(801, 'scanner-0', '15m', 'closed')] : []
+    return r.fulfill({ json: { rows, total: rows.length, offset: 0, limit: 200, summary: {} } })
+  })
+  await page.goto('/chart?symbol=ETHUSD&tf=15m')
+  const picker = page.getByRole('group', { name: 'Overlay scripts', exact: true })
+  await picker.locator('summary').click()
+  await picker.getByRole('checkbox', { name: 'Historical scanner', exact: true }).check()
+  await expect.poll(async () => (await marks(page)).filter((m) => m.group === 'bot-fills').length).toBe(3)
+  expect(seen.length).toBeGreaterThan(0)
+  expect(seen.every((id) => id === 'scanner-0')).toBe(true)
+  expect(writes).toEqual([])
 })

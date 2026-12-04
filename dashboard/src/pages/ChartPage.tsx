@@ -10,7 +10,7 @@ import { ChartFrames, FramePicker } from '../chart/ChartFrames'
 import { activeChartKeys, retainChartRecord } from '../chart/activeRecords'
 import { CryptoComparison } from '../chart/CryptoComparison'
 import { decisionMarks } from '../chart/decisionMarks'
-import { inChartContext } from '../chart/selectedContext'
+import { inChartContext, scannerLabels } from '../chart/selectedContext'
 import { useChartJournal } from '../chart/useChartJournal'
 import { OrderFlowPanel } from '../chart/OrderFlowPanel'
 import { positionOverlay } from '../chart/positionOverlay'
@@ -140,11 +140,15 @@ export function ChartPage() {
     }
   }, [symbol, tf, view, frames])
 
-  const enabledScanners = useMemo(
-    () => (scanners.data ?? []).filter((s) => s.enabled && s.status === 'ok' && !s.hidden),
+  const availableScanners = useMemo(
+    () => (scanners.data ?? []).filter((s) => s.status === 'ok' && !s.hidden),
     [scanners.data],
   )
-  const scannerNames = useMemo(() => enabledScanners.map((s) => s.name), [enabledScanners])
+  const scannerLabelById = useMemo(() => scannerLabels(scanners.data ?? []), [scanners.data])
+  const scannerNames = useMemo(
+    () => availableScanners.map((s) => scannerLabelById.get(s.id)!),
+    [availableScanners, scannerLabelById],
+  )
 
   // the open position on this market: its levels are drawn as an overlay, and the scanner that
   // opened it is selected automatically, so the chart shows the indicator that made the decision
@@ -173,7 +177,7 @@ export function ChartPage() {
     () => (scanners.data ?? []).find((s) => s.id === autoScannerId && s.status === 'ok'),
     [autoScannerId, scanners.data],
   )
-  const autoName = heldScanner?.name ?? null
+  const autoName = heldScanner ? (scannerLabelById.get(heldScanner.id) ?? heldScanner.name) : null
   const shownSelection = useMemo(
     () => (autoName && !selected.includes(autoName) ? [...selected, autoName] : selected),
     [selected, autoName],
@@ -186,12 +190,14 @@ export function ChartPage() {
     [addedIds, scanners.data],
   )
   const selectedIds = useMemo(() => {
-    const ids = enabledScanners.filter((s) => shownSelection.includes(s.name)).map((s) => s.id)
+    const ids = availableScanners
+      .filter((s) => shownSelection.includes(scannerLabelById.get(s.id)!))
+      .map((s) => s.id)
     if (heldScanner && !ids.includes(heldScanner.id)) ids.push(heldScanner.id)
     for (const s of addedScanners) if (!ids.includes(s.id)) ids.push(s.id)
     if (comparisonId && view === 'single' && !ids.includes(comparisonId)) ids.push(comparisonId)
     return ids
-  }, [enabledScanners, shownSelection, addedScanners, heldScanner, comparisonId, view])
+  }, [availableScanners, shownSelection, addedScanners, heldScanner, comparisonId, view, scannerLabelById])
 
   const recordSignalCheck = (o: ChartObservation) =>
     setSignalChecks((prev) =>
@@ -669,7 +675,7 @@ export function ChartPage() {
               setSelected(names)
               if (!position && autoName && !names.includes(autoName)) setFocusedScannerId(null)
             }}
-            emptyLabel={enabledScanners.length ? 'none selected' : 'no enabled scanners'}
+            emptyLabel={availableScanners.length ? 'none selected' : 'no runnable scanners'}
           />
           {addedScanners.map((s) => (
             <span key={s.id} className="chip chip-on" title="Added from the Library">
@@ -686,7 +692,7 @@ export function ChartPage() {
           {sources.some((s) => s.isLoading) && <span className="muted small">loading sources…</span>}
           {Object.entries(scriptErrors).map(([id, msg]) => (
             <Pill key={id} tone="danger" title={msg}>
-              {enabledScanners.find((s) => s.id === id)?.name ??
+              {availableScanners.find((s) => s.id === id)?.name ??
                 addedScanners.find((s) => s.id === id)?.name ??
                 id}
               : error
@@ -695,6 +701,7 @@ export function ChartPage() {
         </div>
       </div>
 
+      <p className="small muted">Chart selection is read-only and does not enable a scanner for trading.</p>
       <Section title="Trade layers" variant="panel">
         {!chartScannerIds.length && (
           <p className="small muted">
