@@ -18,7 +18,7 @@
   "implemented": [
     "Covering indexes for chart source/window retention and depth tape metadata",
     "Lazy reuse of checksum-validated depth order; independent returned views and original clock/sequence/checksum guards",
-    "Execution CPU/IO weights 200 and best-effort MemoryLow3G; existing ceilings and worker counts unchanged",
+    "Execution CPU/IO weights 200; existing ceilings and worker counts unchanged",
     "Bounded slow-SQL and transaction-boundary timing with call site, wall/process CPU and query hash; no SQL or parameter values"
   ],
   "unchanged": [
@@ -30,5 +30,6 @@
     "fill/fee/exit semantics",
     "Other services and their settings"
   ],
-  "knownLimit": "Fleet JSON and financial checkpoint cloning are visible costs, but are not rewritten in this change because they carry durable execution state. Follow-up slow-operation records can identify individual waits without relabeling history."
+  "knownLimit": "Fleet JSON and financial checkpoint cloning are visible costs, but are not rewritten in this change because they carry durable execution state. Follow-up slow-operation records can identify individual waits without relabeling history.",
+  "resourceScope": "Only execution CPU/IO weights change. Existing memory/CPU ceilings and all other units remain untouched. No ineffective leaf-only global memory protection is introduced under the unprotected system.slice ancestor."
 }
