@@ -65,6 +65,7 @@ export class StallTrace {
   private profiling = false;
   private heapSampling = false;
   private allocations: boolean;
+  private startMemory?: ReturnType<typeof process.memoryUsage>;
   private stopped = false;
   private timer?: ReturnType<typeof setInterval>;
   private rotation?: ReturnType<typeof setInterval>;
@@ -131,6 +132,7 @@ export class StallTrace {
     this.observer.observe({ entryTypes: ['gc'] });
     this.initializing = (async () => {
       if (this.stopped) return;
+      this.startMemory = process.memoryUsage();
       this.session.connect();
       this.connected = true;
       if (this.allocations && !this.stopped) {
@@ -196,6 +198,7 @@ export class StallTrace {
       const record = {
         at: Date.now(),
         samplingIntervalUs: 20000,
+        memory: { start: this.startMemory, end: process.memoryUsage() },
         triggers,
         gc: this.gc.splice(0),
         hotspots: stallHotspots(profile, startMono, triggers),
