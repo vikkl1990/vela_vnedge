@@ -144,7 +144,9 @@ export function wireRealtime(app: App): void {
   }
   const trace =
     process.env.VNEDGE_STALL_TRACE === '1' && app.config.get().execution.mode === 'paper'
-      ? new StallTrace(path.join(DATA_DIR, 'stall-traces'))
+      ? new StallTrace(path.join(DATA_DIR, 'stall-traces'), {
+          allocations: process.env.VNEDGE_STALL_ALLOCATIONS === '1',
+        })
       : undefined;
   if (trace) app.executionLoops.push(() => trace.start());
   app.scanners.observeTiming = (run) => timing.recordScan(run);

@@ -13,7 +13,7 @@ import { AlertManager, telegramFromEnv, type TelegramTarget } from './alerts.ts'
 import { BackupService } from './backup.ts';
 import { MetricsRegistry, RateWindow } from './metrics.ts';
 import { Monitor } from './monitor.ts';
-import { memoryLimitBytes } from '../pine/pool.ts';
+import { memoryLimitBytes, memoryUsedBytes } from '../pine/pool.ts';
 import { WorkerTracker } from './workers.ts';
 
 const log = logger.scoped('ops');
@@ -101,6 +101,7 @@ export class OpsService {
       candles: d.candles,
       peakEquity: d.peakEquity,
       memoryLimit: memoryLimitBytes,
+      rss: memoryUsedBytes,
     });
     this.backups = new BackupService(d.db, path.join(d.dataDir, 'backups'), () => ({
       hourUtc: d.cfg().ops.backupHourUtc,
@@ -325,8 +326,13 @@ export class OpsService {
     );
     m.gauge(
       'process_rss_bytes',
-      'Resident memory of the bot process, worker heaps included (bytes)',
+      'Resident memory of the main engine process (bytes)',
       () => process.memoryUsage().rss,
+    );
+    m.gauge(
+      'service_anon_bytes',
+      'Anonymous memory of the engine service including workers',
+      memoryUsedBytes,
     );
     m.gauge('process_memory_limit_bytes', 'Memory limit the process must stay under (cgroup or RAM)', () =>
       memoryLimitBytes(),

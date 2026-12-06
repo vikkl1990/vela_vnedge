@@ -1,4 +1,4 @@
-import { Session, type Profiler } from 'node:inspector';
+import { Session, type Profiler, type HeapProfiler } from 'node:inspector';
 import { PerformanceObserver, performance } from 'node:perf_hooks';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -42,12 +42,29 @@ export function stallHotspots(profile: Profiler.Profile, start: number, triggers
     });
 }
 
+export function allocationHotspots(profile: HeapProfiler.SamplingHeapProfile) {
+  const totals: Array<{ sampledBytes: number; stack: HeapProfiler.SamplingHeapProfileNode['callFrame'][] }> =
+    [];
+  const visit = (
+    node: HeapProfiler.SamplingHeapProfileNode,
+    parents: HeapProfiler.SamplingHeapProfileNode['callFrame'][],
+  ) => {
+    const stack = [...parents, node.callFrame].slice(-30);
+    if (node.selfSize > 0) totals.push({ sampledBytes: node.selfSize, stack });
+    for (const child of node.children) visit(child, stack);
+  };
+  visit(profile.head, []);
+  return totals.sort((a, b) => b.sampledBytes - a.sampledBytes).slice(0, 40);
+}
+
 /** Opt-in, port-free 50Hz one-shot recorder. One bounded private capture, then
  * profiling stops. Never restart the profiler on a running engine. No evaluation, signal handlers, broker data or SQL parameters. */
 export class StallTrace {
   private session = new Session();
   private connected = false;
   private profiling = false;
+  private heapSampling = false;
+  private allocations: boolean;
   private stopped = false;
   private timer?: ReturnType<typeof setInterval>;
   private rotation?: ReturnType<typeof setInterval>;
@@ -63,8 +80,9 @@ export class StallTrace {
   captures = 0;
   errors = 0;
   private dir: string;
-  constructor(dir: string) {
+  constructor(dir: string, options: { allocations?: boolean } = {}) {
     this.dir = dir;
+    this.allocations = !!options.allocations;
   }
   ready(): Promise<void> {
     return this.initializing;
@@ -115,12 +133,22 @@ export class StallTrace {
       if (this.stopped) return;
       this.session.connect();
       this.connected = true;
+      if (this.allocations && !this.stopped) {
+        await this.post('HeapProfiler.startSampling', {
+          samplingInterval: 1048576,
+          stackDepth: 24,
+          includeObjectsCollectedByMajorGC: true,
+          includeObjectsCollectedByMinorGC: true,
+        });
+        this.heapSampling = true;
+      }
       await this.post('Profiler.enable');
       await this.post('Profiler.setSamplingInterval', { interval: 20000 });
       if (!this.stopped) await this.begin();
       await this.status();
-    })().catch(() => {
+    })().catch(async () => {
       this.errors++;
+      await this.stopHeap();
       this.disconnect();
     });
     return this.timer;
@@ -132,6 +160,7 @@ export class StallTrace {
       .catch(async () => {
         this.errors++;
         this.stopped = true;
+        await this.stopHeap();
         this.disconnect();
         await this.status();
       })
@@ -146,10 +175,22 @@ export class StallTrace {
     this.lastWall = Date.now();
     this.profiling = true;
   }
+  private async stopHeap() {
+    if (!this.heapSampling) return undefined;
+    this.heapSampling = false;
+    try {
+      return (await this.post<{ profile: HeapProfiler.SamplingHeapProfile }>('HeapProfiler.stopSampling'))
+        .profile;
+    } catch {
+      this.errors++;
+      return undefined;
+    }
+  }
   private async rotate() {
     const startMono = this.startMono;
     const { profile } = await this.post<{ profile: Profiler.Profile }>('Profiler.stop');
     this.profiling = false;
+    const heap = await this.stopHeap();
     const triggers = this.triggers.splice(0);
     if (triggers.length && this.captures < 1) {
       const record = {
@@ -158,6 +199,9 @@ export class StallTrace {
         triggers,
         gc: this.gc.splice(0),
         hotspots: stallHotspots(profile, startMono, triggers),
+        allocations: heap
+          ? { samplingIntervalBytes: 1048576, includesCollected: true, hotspots: allocationHotspots(heap) }
+          : undefined,
         profile,
       };
       const json = JSON.stringify(record);
@@ -197,6 +241,7 @@ export class StallTrace {
           samplingIntervalUs: 20000,
           windowMs: 900000,
           captureLimit: 1,
+          allocationSampling: this.heapSampling,
         }),
         { mode: 0o600 },
       );
@@ -232,6 +277,7 @@ export class StallTrace {
         this.errors++;
       }
     }
+    await this.stopHeap();
     this.disconnect();
     await this.status();
   }
