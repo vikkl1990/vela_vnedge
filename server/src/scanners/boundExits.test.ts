@@ -6,7 +6,7 @@ import { PaperEngine } from '../paper/engine.ts';
 import { sourceHash } from '../paper/fingerprint.ts';
 import { BoundExits, sameExitSource } from './boundExits.ts';
 import { policyReading } from '../paper/tradePolicy.ts';
-for (const reason of ['changed source', 'cleared pairs', 'hidden scanner'])
+for (const reason of ['changed source', 'cleared pairs', 'hidden scanner', 'quarantined scanner'])
   test(`${reason}: bound exits protect held positions exactly once`, async (t) => {
     const db = new Db(':memory:');
     t.after(() => db.db.close());
@@ -70,6 +70,7 @@ for (const reason of ['changed source', 'cleared pairs', 'hidden scanner'])
     const deps = {
       db,
       books: [paper],
+      quarantined: () => reason === 'quarantined scanner',
       cfg: () => cfg,
       registry: { get: () => ({ patched: current }) } as any,
       candles: { get: () => bars } as any,

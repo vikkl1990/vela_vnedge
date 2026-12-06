@@ -249,6 +249,7 @@ CREATE TABLE IF NOT EXISTS incubator_events (
   from_stage TEXT, to_stage TEXT NOT NULL, actor TEXT NOT NULL, evidence TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_incubator_events_at ON incubator_events(at DESC);
+CREATE INDEX IF NOT EXISTS idx_incubator_events_pair_stage_at ON incubator_events(pair_id,to_stage,at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS idx_positions_pair ON positions(bt, scanner_id, symbol, tf, status);
 
 -- The path a trade took from entry to exit: one row per sample or level event, so a trade can be

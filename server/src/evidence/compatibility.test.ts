@@ -246,6 +246,28 @@ test('shared reader keeps strict mode by default; opt-in full-fee research prese
     ],
   );
   assert.equal(result[0].r, (-10 - 1.1918) / 10, 'keep losses and full fees exactly');
+  const all = db.all.bind(db);
+  db.all = ((sql: string, ...args: any[]) => {
+    if (
+      sql.includes('ORDER BY p.exit_at DESC,p.id DESC') &&
+      sql.includes('FROM positions p JOIN trade_policies t')
+    )
+      sql = sql.replace(
+        /^SELECT[\s\S]*?FROM positions p JOIN trade_policies t/,
+        'SELECT p.*,t.strategy_id,t.snapshot,p.id,p.entry_at,p.exit_at,p.side,p.peak_r,(p.realized_pnl-p.fees)/p.risk_amount r FROM positions p JOIN trade_policies t',
+      );
+    return all(sql, ...args);
+  }) as typeof db.all;
+  try {
+    assert.deepEqual(
+      readEvidence(db, cell, current, { at: 250, compatibility: 'full-fee' }),
+      result,
+      'same outcomes as the previous full-row reader, including losses and invalid proof exclusions',
+    );
+  } finally {
+    db.all = all;
+  }
+
   assert.deepEqual(
     readEvidence(db, cell, current, { at: 250, compatibility: 'full-fee', limit: 1 }).map(
       (r) => r.positionId,

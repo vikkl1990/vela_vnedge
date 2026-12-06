@@ -47,8 +47,14 @@ export function readEvidence(
   const conservative = compatibility === 'full-fee';
   const replayIds = book === 2 ? shadowExecutionEvidence(db, policy, at) : new Set<number>();
   const filterAfter = conservative || replayIds.size > 0;
+  // Keep every eligibility/fee check, but do not materialize unrelated position payloads.
+  const proofColumns = conservative
+    ? 'p.policy_id,p.fills,p.qty,p.contract_value,p.fees,t.strategy_id,t.snapshot,'
+    : replayIds.size > 0
+      ? 't.strategy_id,'
+      : '';
   const rows = db.all<any>(
-    `SELECT ${filterAfter ? 'p.*,t.strategy_id,t.snapshot,' : ''}p.id,p.entry_at,p.exit_at,p.side,p.peak_r,(p.realized_pnl-p.fees)/p.risk_amount r
+    `SELECT ${proofColumns}p.id,p.entry_at,p.exit_at,p.side,p.peak_r,(p.realized_pnl-p.fees)/p.risk_amount r
     FROM positions p JOIN trade_policies t ON t.id=p.policy_id
     WHERE p.bt=? AND p.status='closed' AND p.scanner_id=? AND p.symbol=? AND p.tf=?
     AND p.exit_at<=? ${conservative ? '' : replayIds.size ? `AND (t.strategy_id=? OR p.id IN (${[...replayIds].map(() => '?').join(',')}))` : 'AND t.strategy_id=?'} AND ${eligibleEvidence}

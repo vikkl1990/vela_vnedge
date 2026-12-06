@@ -465,6 +465,7 @@ export class App {
       books: [this.paper, this.shadow],
       cfg,
       registry: this.registry,
+      quarantined: (id) => this.scanners.health.isQuarantined(id),
       candles: this.candles,
       pool: this.pool,
       marketInfo: (s) => this.scanners.marketInfo(s),

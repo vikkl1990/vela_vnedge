@@ -33,6 +33,7 @@ export class BoundExits {
     books: PaperEngine[];
     cfg: () => AppConfig;
     registry: ScannerRegistry;
+    quarantined?: (id: string) => boolean;
     candles: CandleStore;
     pool: PinePool;
     marketInfo: (symbol: string) => Promise<{ tickSize: number }>;
@@ -44,6 +45,7 @@ export class BoundExits {
     books: PaperEngine[];
     cfg: () => AppConfig;
     registry: ScannerRegistry;
+    quarantined?: (id: string) => boolean;
     candles: CandleStore;
     pool: PinePool;
     marketInfo: (symbol: string) => Promise<{ tickSize: number }>;
@@ -57,7 +59,11 @@ export class BoundExits {
       (!!sc?.enabled &&
         !sc.hidden &&
         scannerPairs(sc, this.d.cfg().timeframes).some((c) => c.symbol === p.symbol && c.tf === p.tf));
-    return !allocated || !sameExitSource(p.policy, s ? sourceHash(s.patched) : null, policyReading(sc));
+    return (
+      !!this.d.quarantined?.(p.scannerId) ||
+      !allocated ||
+      !sameExitSource(p.policy, s ? sourceHash(s.patched) : null, policyReading(sc))
+    );
   }
   async run(symbol: string, tf: string) {
     for (const book of this.d.books)
@@ -112,7 +118,7 @@ export class BoundExits {
       { priority: 'live' },
     );
     if (!result.ok) throw Error(result.error ?? 'bound scanner failed');
-    if (this.stopped || book.position(p.id)?.status !== 'open') return;
+    if (this.stopped || book.position(p.id)?.status !== 'open' || !this.needed(p, book)) return;
     const old = new Set(saved?.labels ?? []),
       fresh = new Set(result.labels.map(labelKey).filter((k) => !old.has(k)));
     const derived = applyRules({

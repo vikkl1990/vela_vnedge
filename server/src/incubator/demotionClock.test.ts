@@ -47,3 +47,43 @@ test('decision 184: a demotion restarts the shadow clock, so a returning pair is
     "the operator's own reason, not an older proposal's",
   );
 });
+
+test('demotion lookups use the pair/stage index and preserve results and tie ordering', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const store = new IncubatorStore(db);
+  db.db.exec('DROP INDEX idx_incubator_events_pair_stage_at');
+  db.transaction(() => {
+    for (let i = 0; i < 2000; i++)
+      db.run(
+        'INSERT INTO incubator_events(at,pair_id,scanner_id,symbol,tf,from_stage,to_stage,actor,evidence) VALUES(?,?,?,?,?,?,?,?,?)',
+        Math.floor(i / 2),
+        i % 50,
+        's',
+        'BTCUSD',
+        '1h',
+        i % 3 ? 'live' : 'shadow',
+        i % 4 ? 'shadow' : 'demote_proposed',
+        'test',
+        JSON.stringify({ reason: 'event-' + i }),
+      );
+  });
+  const before = Array.from({ length: 50 }, (_, i) => store.lastDemotion(i));
+  db.db.exec(
+    'CREATE INDEX idx_incubator_events_pair_stage_at ON incubator_events(pair_id,to_stage,at DESC,id DESC)',
+  );
+  assert.deepEqual(
+    Array.from({ length: 50 }, (_, i) => store.lastDemotion(i)),
+    before,
+  );
+  const plan = db.all<{ detail: string }>(
+    "EXPLAIN QUERY PLAN SELECT at,from_stage,evidence FROM incubator_events WHERE pair_id=? AND from_stage IN ('live','demote_proposed') AND to_stage='shadow' ORDER BY at DESC,id DESC LIMIT 1",
+    1,
+  );
+  assert.ok(
+    plan.some((r) =>
+      r.detail.includes('SEARCH incubator_events USING INDEX idx_incubator_events_pair_stage_at'),
+    ),
+  );
+  assert.ok(!plan.some((r) => r.detail.includes('TEMP B-TREE')));
+});

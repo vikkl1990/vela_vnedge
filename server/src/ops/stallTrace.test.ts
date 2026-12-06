@@ -61,3 +61,36 @@ test('immediate shutdown cannot leave a profiler initialization rejection or lis
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+function knownAllocation() {
+  return Array.from({ length: 180000 }, (_, i) => ({ i, text: ('allocation-' + i).repeat(10) }));
+}
+test('opt-in allocation recording attributes allocations without object contents and stops both samplers', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stall-alloc-'));
+  const before = url(),
+    trace = new StallTrace(dir, { allocations: true });
+  try {
+    trace.start();
+    await trace.ready();
+    const held = knownAllocation();
+    knownCpuStall();
+    await new Promise((r) => setTimeout(r, 150));
+    await trace.stop();
+    assert.equal(held.length, 180000);
+    assert.equal(trace.errors, 0);
+    assert.equal(trace.captures, 1);
+    assert.equal(url(), before);
+    const record = JSON.parse(await fs.readFile(path.join(dir, 'capture-0.json'), 'utf8'));
+    assert.ok(
+      record.allocations.hotspots.some((h: any) =>
+        h.stack.some((f: any) => f.functionName === 'knownAllocation'),
+      ),
+    );
+    const status = JSON.parse(await fs.readFile(path.join(dir, 'status.json'), 'utf8'));
+    assert.equal(status.allocationSampling, false);
+    assert.equal(status.profiling, false);
+  } finally {
+    await trace.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
