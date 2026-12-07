@@ -10,6 +10,26 @@ interface Trigger {
   monotonicDelayMs: number;
   wallDelayMs: number;
 }
+interface GCEvent {
+  at: number;
+  durationMs: number;
+  kind: number;
+  fromMono: number;
+}
+/** Ignore clock steps and unrelated I/O/SQL stalls: GC must account for at least
+ * half the monotonic pause and 500 ms before this diagnostic spends its capture. */
+export function gcAssociatedStall(trigger: Trigger, events: GCEvent[]): boolean {
+  const overlap = events.reduce(
+    (sum, e) =>
+      sum +
+      Math.max(
+        0,
+        Math.min(trigger.toMono, e.fromMono + e.durationMs) - Math.max(trigger.fromMono, e.fromMono),
+      ),
+    0,
+  );
+  return trigger.monotonicDelayMs >= 900 && overlap >= 500 && overlap >= trigger.monotonicDelayMs / 2;
+}
 export function stallHotspots(profile: Profiler.Profile, start: number, triggers: Trigger[]) {
   const nodes = new Map(profile.nodes.map((n) => [n.id, n.callFrame]));
   const parents = new Map<number, number>();
@@ -65,6 +85,8 @@ export class StallTrace {
   private profiling = false;
   private heapSampling = false;
   private allocations: boolean;
+  private gcOnly: boolean;
+  private windowMs: number;
   private startMemory?: ReturnType<typeof process.memoryUsage>;
   private stopped = false;
   private timer?: ReturnType<typeof setInterval>;
@@ -76,14 +98,19 @@ export class StallTrace {
   private lastMono = 0;
   private lastWall = 0;
   private triggers: Trigger[] = [];
-  private gc: Array<{ at: number; durationMs: number; kind: number }> = [];
+  private gc: GCEvent[] = [];
   private observer?: PerformanceObserver;
   captures = 0;
   errors = 0;
   private dir: string;
-  constructor(dir: string, options: { allocations?: boolean } = {}) {
+  constructor(dir: string, options: { allocations?: boolean; gcOnly?: boolean; windowMs?: number } = {}) {
     this.dir = dir;
     this.allocations = !!options.allocations;
+    this.gcOnly = !!options.gcOnly;
+    this.windowMs = Math.max(
+      900000,
+      Math.min(21600000, Number.isFinite(options.windowMs) ? options.windowMs! : 900000),
+    );
   }
   ready(): Promise<void> {
     return this.initializing;
@@ -109,24 +136,26 @@ export class StallTrace {
           wallDelayMs: wall - this.lastWall - 100,
         });
         if (this.triggers.length > 16) this.triggers.shift();
-        this.capture();
+        if (!this.gcOnly || this.triggers.some((t) => gcAssociatedStall(t, this.gc))) this.capture();
       }
       this.lastMono = mono;
       this.lastWall = wall;
     }, 100);
     this.timer.unref();
     // One start only: repeated Profiler.start itself caused ~0.9s pauses live.
-    this.rotation = setTimeout(() => this.capture(), 900000);
+    this.rotation = setTimeout(() => this.capture(), this.windowMs);
     this.rotation.unref();
     this.observer = new PerformanceObserver((list) => {
       for (const e of list.getEntries())
         if (e.duration >= 50) {
           this.gc.push({
             at: performance.timeOrigin + e.startTime,
+            fromMono: e.startTime,
             durationMs: e.duration,
             kind: (e as typeof e & { detail?: { kind?: number } }).detail?.kind ?? 0,
           });
           if (this.gc.length > 64) this.gc.shift();
+          if (this.gcOnly && this.triggers.some((t) => gcAssociatedStall(t, this.gc))) this.capture();
         }
     });
     this.observer.observe({ entryTypes: ['gc'] });
@@ -193,11 +222,17 @@ export class StallTrace {
     const { profile } = await this.post<{ profile: Profiler.Profile }>('Profiler.stop');
     this.profiling = false;
     const heap = await this.stopHeap();
-    const triggers = this.triggers.splice(0);
-    if (triggers.length && this.captures < 1) {
+    const triggers = this.triggers.splice(0).filter((t) => !this.gcOnly || gcAssociatedStall(t, this.gc));
+    if (
+      triggers.length &&
+      (!this.gcOnly || triggers.some((t) => gcAssociatedStall(t, this.gc))) &&
+      this.captures < 1
+    ) {
       const record = {
         at: Date.now(),
         samplingIntervalUs: 20000,
+        gcOnly: this.gcOnly,
+        observedMs: performance.now() - startMono,
         memory: { start: this.startMemory, end: process.memoryUsage() },
         triggers,
         gc: this.gc.splice(0),
@@ -205,7 +240,8 @@ export class StallTrace {
         allocations: heap
           ? { samplingIntervalBytes: 1048576, includesCollected: true, hotspots: allocationHotspots(heap) }
           : undefined,
-        profile,
+        // Long windows retain bounded stack summaries, not hours of raw CPU samples.
+        profile: this.windowMs <= 900000 ? profile : undefined,
       };
       const json = JSON.stringify(record);
       if (Buffer.byteLength(json) <= 4 * 1024 * 1024) {
@@ -242,7 +278,8 @@ export class StallTrace {
           captures: this.captures,
           errors: this.errors,
           samplingIntervalUs: 20000,
-          windowMs: 900000,
+          windowMs: this.windowMs,
+          gcOnly: this.gcOnly,
           captureLimit: 1,
           allocationSampling: this.heapSampling,
         }),

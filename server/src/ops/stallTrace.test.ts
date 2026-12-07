@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { url } from 'node:inspector';
-import { StallTrace } from './stallTrace.ts';
+import { StallTrace, gcAssociatedStall } from './stallTrace.ts';
 
 function knownCpuStall() {
   const end = performance.now() + 1250;
@@ -89,6 +89,37 @@ test('opt-in allocation recording attributes allocations without object contents
     const status = JSON.parse(await fs.readFile(path.join(dir, 'status.json'), 'utf8'));
     assert.equal(status.allocationSampling, false);
     assert.equal(status.profiling, false);
+  } finally {
+    await trace.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('GC capture requires a real monotonic pause dominated by observed collection', () => {
+  const t = { at: 10000, fromMono: 1000, toMono: 2200, monotonicDelayMs: 1200, wallDelayMs: 1200 };
+  const g = { at: 10000, fromMono: 1100, durationMs: 950, kind: 4 };
+  assert.equal(gcAssociatedStall(t, [g]), true);
+  assert.equal(gcAssociatedStall({ ...t, monotonicDelayMs: 1 }, [g]), false);
+  assert.equal(gcAssociatedStall(t, [{ ...g, durationMs: 100 }]), false);
+  assert.equal(gcAssociatedStall(t, [{ ...g, fromMono: 3000 }]), false);
+  assert.equal(gcAssociatedStall(t, []), false);
+});
+test('extended GC recorder ignores an unrelated CPU stall and stops cleanly', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stall-gc-'));
+  const trace = new StallTrace(dir, { gcOnly: true, allocations: true, windowMs: 21600000 });
+  try {
+    trace.start();
+    await trace.ready();
+    knownCpuStall();
+    await new Promise((r) => setTimeout(r, 150));
+    await trace.stop();
+    assert.equal(trace.errors, 0);
+    assert.equal(trace.captures, 0);
+    const status = JSON.parse(await fs.readFile(path.join(dir, 'status.json'), 'utf8'));
+    assert.equal(status.windowMs, 21600000);
+    assert.equal(status.gcOnly, true);
+    assert.equal(status.profiling, false);
+    assert.equal(status.allocationSampling, false);
   } finally {
     await trace.stop();
     await fs.rm(dir, { recursive: true, force: true });
