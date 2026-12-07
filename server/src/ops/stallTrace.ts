@@ -92,6 +92,7 @@ export class StallTrace {
   private timer?: ReturnType<typeof setInterval>;
   private rotation?: ReturnType<typeof setInterval>;
   private initializing: Promise<void> = Promise.resolve();
+  private initializationFailed = false;
   private work: Promise<void> = Promise.resolve();
   private rotating = false;
   private startMono = 0;
@@ -112,8 +113,9 @@ export class StallTrace {
       Math.min(21600000, Number.isFinite(options.windowMs) ? options.windowMs! : 900000),
     );
   }
-  ready(): Promise<void> {
-    return this.initializing;
+  async ready(): Promise<void> {
+    await this.initializing;
+    if (this.initializationFailed) throw Error('Stall recorder initialization failed');
   }
   private post<T = unknown>(method: string, params: object = {}): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -178,9 +180,12 @@ export class StallTrace {
       if (!this.stopped) await this.begin();
       await this.status();
     })().catch(async () => {
+      this.initializationFailed = true;
       this.errors++;
+      this.stopped = true;
       await this.stopHeap();
       this.disconnect();
+      await this.status();
     });
     return this.timer;
   }

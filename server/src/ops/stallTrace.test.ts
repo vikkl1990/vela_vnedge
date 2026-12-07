@@ -125,3 +125,70 @@ test('extended GC recorder ignores an unrelated CPU stall and stops cleanly', as
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('initialization failure rejects readiness, replaces stale status and stops diagnostics', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stall-init-'));
+  const trace = new StallTrace(dir, { gcOnly: true, allocations: true, windowMs: 21600000 });
+  await fs.writeFile(path.join(dir, 'status.json'), JSON.stringify({ at: 1, captures: 1, stopped: true }));
+  (trace as any).post = async () => {
+    throw Error('injected sampler initialization failure');
+  };
+  try {
+    trace.start();
+    await assert.rejects(trace.ready(), /initialization failed/);
+    const status = JSON.parse(await fs.readFile(path.join(dir, 'status.json'), 'utf8'));
+    assert.ok(status.at > 1);
+    assert.equal(status.gcOnly, true);
+    assert.equal(status.errors, 1);
+    assert.equal(status.captures, 0);
+    assert.equal(status.stopped, true);
+    assert.equal(status.profiling, false);
+    assert.equal(status.allocationSampling, false);
+    await trace.stop();
+    await trace.stop();
+    assert.equal(trace.errors, 1);
+  } finally {
+    await trace.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+test('correlated GC observation saves a long-window summary and stops both samplers', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stall-gc-capture-'));
+  const trace = new StallTrace(dir, { gcOnly: true, allocations: true, windowMs: 21600000 });
+  try {
+    trace.start();
+    await trace.ready();
+    const begin = performance.now(),
+      held = knownAllocation();
+    knownCpuStall();
+    // Inject an observed interval to test correlation/persistence deterministically.
+    // This synthetic fixture is not evidence of a live GC pause.
+    (trace as any).gc.push({
+      at: performance.timeOrigin + begin,
+      fromMono: begin,
+      durationMs: performance.now() - begin,
+      kind: 4,
+    });
+    let status: any;
+    for (let i = 0; i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      status = JSON.parse(await fs.readFile(path.join(dir, 'status.json'), 'utf8'));
+      if (status.stopped) break;
+    }
+    assert.equal(held.length, 180000);
+    assert.equal(status.errors, 0);
+    assert.equal(status.captures, 1);
+    assert.equal(status.stopped, true);
+    assert.equal(status.profiling, false);
+    assert.equal(status.allocationSampling, false);
+    const record = JSON.parse(await fs.readFile(path.join(dir, 'capture-0.json'), 'utf8'));
+    assert.equal(record.gcOnly, true);
+    assert.equal(record.profile, undefined);
+    assert.ok(record.triggers.length);
+    assert.ok(record.allocations.hotspots.length);
+    assert.ok(record.hotspots.some((h: any) => h.stack.some((f: any) => f.functionName === 'knownCpuStall')));
+  } finally {
+    await trace.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
