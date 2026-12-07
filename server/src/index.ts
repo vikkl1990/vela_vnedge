@@ -51,6 +51,7 @@ try {
         gcTrace = new StallTrace(path.join(DATA_DIR, 'stall-traces'), {
           allocations: process.env.VNEDGE_STALL_ALLOCATIONS === '1',
           gcOnly: true,
+          armed: false,
           windowMs: Number(process.env.VNEDGE_STALL_WINDOW_MS) || undefined,
         });
         gcTrace.start();
@@ -86,6 +87,7 @@ try {
     await api.listenSocket(socket);
   } else await api.listen(Number(process.env.PORT ?? 8787), process.env.HOST ?? '127.0.0.1');
   await app.start();
+  await gcTrace?.arm();
   bridge?.setReady();
   log.info(
     `VNEdge ready — ${app.registry.runnable().length} runnable scanners, symbols ${app.config.get().symbols.join(',')} tf ${app.config.get().timeframes.join(',')}`,

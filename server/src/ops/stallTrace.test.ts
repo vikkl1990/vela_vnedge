@@ -192,3 +192,42 @@ test('correlated GC observation saves a long-window summary and stops both sampl
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('sampling before construction cannot spend the capture before the engine is armed', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stall-arm-'));
+  const trace = new StallTrace(dir, { armed: false });
+  let starts = 0;
+  const post = (trace as any).post.bind(trace);
+  (trace as any).post = (method: string, params: object) => {
+    if (method === 'Profiler.start') starts++;
+    return post(method, params);
+  };
+  try {
+    trace.start();
+    await trace.ready();
+    knownCpuStall();
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(trace.captures, 0);
+    let status = JSON.parse(await fs.readFile(path.join(dir, 'status.json'), 'utf8'));
+    assert.equal(status.armed, false);
+    assert.equal(status.profiling, true);
+    await trace.arm();
+    knownCpuStall();
+    for (let i = 0; i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      status = JSON.parse(await fs.readFile(path.join(dir, 'status.json'), 'utf8'));
+      if (status.stopped) break;
+    }
+    assert.equal(starts, 1, 'arming must not restart the CPU profiler');
+    assert.equal(status.armed, true);
+    assert.equal(status.captures, 1);
+    assert.equal(status.stopped, true);
+    assert.equal(status.errors, 0);
+    const record = JSON.parse(await fs.readFile(path.join(dir, 'capture-0.json'), 'utf8'));
+    assert.ok(record.armedAt);
+    assert.ok(record.triggers.every((t: any) => t.at >= record.armedAt));
+  } finally {
+    await trace.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

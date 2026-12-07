@@ -86,6 +86,8 @@ export class StallTrace {
   private heapSampling = false;
   private allocations: boolean;
   private gcOnly: boolean;
+  private armed: boolean;
+  private armedAt?: number;
   private windowMs: number;
   private startMemory?: ReturnType<typeof process.memoryUsage>;
   private stopped = false;
@@ -104,10 +106,14 @@ export class StallTrace {
   captures = 0;
   errors = 0;
   private dir: string;
-  constructor(dir: string, options: { allocations?: boolean; gcOnly?: boolean; windowMs?: number } = {}) {
+  constructor(
+    dir: string,
+    options: { allocations?: boolean; gcOnly?: boolean; windowMs?: number; armed?: boolean } = {},
+  ) {
     this.dir = dir;
     this.allocations = !!options.allocations;
     this.gcOnly = !!options.gcOnly;
+    this.armed = options.armed !== false;
     this.windowMs = Math.max(
       900000,
       Math.min(21600000, Number.isFinite(options.windowMs) ? options.windowMs! : 900000),
@@ -116,6 +122,17 @@ export class StallTrace {
   async ready(): Promise<void> {
     await this.initializing;
     if (this.initializationFailed) throw Error('Stall recorder initialization failed');
+  }
+  /** Sampling may start before construction; only running-engine pauses spend the capture. */
+  async arm(): Promise<void> {
+    if (this.armed || this.stopped) return;
+    this.armed = true;
+    this.armedAt = Date.now();
+    this.triggers = [];
+    this.gc = [];
+    this.lastMono = performance.now();
+    this.lastWall = Date.now();
+    await this.status();
   }
   private post<T = unknown>(method: string, params: object = {}): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -126,10 +143,16 @@ export class StallTrace {
     if (this.timer) return this.timer;
     this.lastMono = performance.now();
     this.lastWall = Date.now();
+    if (this.armed) this.armedAt = Date.now();
     this.timer = setInterval(() => {
       const mono = performance.now(),
         wall = Date.now();
-      if (this.profiling && !this.stopped && (mono - this.lastMono > 1000 || wall - this.lastWall > 1000)) {
+      if (
+        this.profiling &&
+        this.armed &&
+        !this.stopped &&
+        (mono - this.lastMono > 1000 || wall - this.lastWall > 1000)
+      ) {
         this.triggers.push({
           at: wall,
           fromMono: this.lastMono + 100,
@@ -157,7 +180,8 @@ export class StallTrace {
             kind: (e as typeof e & { detail?: { kind?: number } }).detail?.kind ?? 0,
           });
           if (this.gc.length > 64) this.gc.shift();
-          if (this.gcOnly && this.triggers.some((t) => gcAssociatedStall(t, this.gc))) this.capture();
+          if (this.armed && this.gcOnly && this.triggers.some((t) => gcAssociatedStall(t, this.gc)))
+            this.capture();
         }
     });
     this.observer.observe({ entryTypes: ['gc'] });
@@ -237,6 +261,7 @@ export class StallTrace {
         at: Date.now(),
         samplingIntervalUs: 20000,
         gcOnly: this.gcOnly,
+        armedAt: this.armedAt,
         observedMs: performance.now() - startMono,
         memory: { start: this.startMemory, end: process.memoryUsage() },
         triggers,
@@ -285,6 +310,8 @@ export class StallTrace {
           samplingIntervalUs: 20000,
           windowMs: this.windowMs,
           gcOnly: this.gcOnly,
+          armed: this.armed,
+          armedAt: this.armedAt,
           captureLimit: 1,
           allocationSampling: this.heapSampling,
         }),
