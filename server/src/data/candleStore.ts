@@ -184,6 +184,8 @@ export class CandleStore extends EventEmitter {
   private reconcileTimers = new Set<ReturnType<typeof setTimeout>>();
   private reconcileQueue: Array<{ s: Series; barTime: number }> = [];
   private reconcileActive = 0;
+  private reconcileEpoch = 0;
+  private reconcileRequests = new WeakMap<Series, object>();
   private reconcilePausedUntil = 0;
   private reconcileLog = { at: 0, revised: 0, checked: 0 };
   /** Bar times REST has settled: a late websocket update must not put the websocket's version back. */
@@ -392,6 +394,7 @@ export class CandleStore extends EventEmitter {
       // An older connection's request cannot clear this connection's barrier.
       return this.recovery.has(key) && this.feed.connected !== false ? this.resync(symbol, tf) : 0;
     }
+    this.reconcileRequests.delete(s); // Recovery invalidates any older reconciliation response.
     const generation = this.connectionGeneration,
       revision = this.wsRevision;
     const task = this.repairSeries(s, generation, revision);
@@ -706,6 +709,7 @@ export class CandleStore extends EventEmitter {
   }
 
   stopMaintenance() {
+    this.reconcileEpoch++;
     if (this.maintenance) {
       clearInterval(this.maintenance);
       this.maintenance = null;
@@ -766,7 +770,15 @@ export class CandleStore extends EventEmitter {
    */
   async reconcileBars(s: Series, barTime: number): Promise<number> {
     const key = CandleStore.key(s.symbol, s.tf);
+    const generation = this.connectionGeneration;
+    const epoch = this.reconcileEpoch;
+    const request = {};
+    this.reconcileRequests.set(s, request);
     const usable = () =>
+      generation === this.connectionGeneration &&
+      epoch === this.reconcileEpoch &&
+      this.reconcileRequests.get(s) === request &&
+      !this.resyncs.has(key) &&
       s.loaded &&
       !s.backfilling &&
       this.series.get(key) === s &&
@@ -776,7 +788,14 @@ export class CandleStore extends EventEmitter {
     const secs = TF_SECONDS[s.tf];
     if (!secs) return 0;
     const fromSec = Math.floor(barTime / 1000) - (RECONCILE_BARS - 1) * secs;
-    const fresh = await this.rest.candles(s.symbol, s.tf, fromSec, Math.floor(barTime / 1000) + secs);
+    const fresh = await this.rest.candles(
+      s.symbol,
+      s.tf,
+      fromSec,
+      Math.floor(barTime / 1000) + secs,
+      20_000,
+      { retries: 0 },
+    );
     // the connection may have dropped or the series been repaired while REST answered; that path owns the series now
     if (!usable()) return 0;
     const st = this.status.reconcile;

@@ -194,3 +194,76 @@ test('the delay list: default, off, overrides and rejected values', () => {
     'over ten minutes is refused',
   );
 });
+
+for (const invalidation of ['reconnect', 'stop', 'restart', 'resync'] as const) {
+  test(`an in-flight reconciliation cannot revise candles after ${invalidation}`, async () => {
+    const f = fixture([]);
+    let finish!: (rows: any[]) => void;
+    (f.cs as any).rest.candles = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    const pending = f.cs.reconcileBars(f.series, T0);
+    if (invalidation === 'reconnect') {
+      f.feed.connected = false;
+      f.feed.emit('status', { connected: false });
+      f.feed.connected = true;
+      f.feed.emit('status', { connected: true });
+      (f.cs as any).recovery.clear();
+    } else if (invalidation === 'resync') {
+      const oldFinish = finish;
+      (f.cs as any).rest.candles = async () => [];
+      await f.cs.resync('ETHUSD', '15m');
+      finish = oldFinish;
+    } else {
+      f.cs.stopMaintenance();
+      if (invalidation === 'restart') f.cs.startMaintenance({ reconcileDelaysMs: [] });
+    }
+    f.series.bars[1].close = 102;
+    finish([asRest(bar(T0, 100.5, 103, 100, 100.5, 1200))]);
+    try {
+      assert.equal(await pending, 0);
+      assert.equal(f.series.bars[1].close, 102);
+      assert.equal(f.revisions.length, 0);
+      assert.equal((f.cs as any).reconciled.get(f.series)?.has(T0) ?? false, false);
+    } finally {
+      f.cs.stopMaintenance();
+    }
+  });
+}
+
+test('a newer reconciliation wins when overlapping responses complete in reverse order', async () => {
+  const f = fixture([]);
+  const replies: Array<(rows: any[]) => void> = [];
+  (f.cs as any).rest.candles = () => new Promise((resolve) => replies.push(resolve));
+  const older = f.cs.reconcileBars(f.series, T0);
+  const newer = f.cs.reconcileBars(f.series, T0);
+  replies[1]([asRest(bar(T0, 100.5, 103, 100, 102, 1200))]);
+  assert.equal(await newer, 1);
+  replies[0]([asRest(bar(T0, 100.5, 103, 100, 100.5, 1200))]);
+  assert.equal(await older, 0);
+  assert.equal(f.series.bars[1].close, 102);
+  assert.equal(f.revisions.length, 1);
+});
+
+test('the first real REST 429 pauses reconciliation and drops queued work without retry', async (t) => {
+  const { DeltaRest } = await import('../delta/rest.ts');
+  const f = fixture([]);
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return new Response('{}', { status: 429 });
+  });
+  (f.cs as any).rest = new DeltaRest();
+  const before = Date.now();
+  (f.cs as any).reconcileQueue.push({ s: f.series, barTime: T0 });
+  (f.cs as any).pumpReconcile();
+  while ((f.cs as any).reconcileActive) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls, 1);
+  assert.equal(f.cs.integrity().reconcile.errors, 1);
+  assert.ok((f.cs as any).reconcilePausedUntil >= before + 30_000);
+  (f.cs as any).reconcileQueue.push({ s: f.series, barTime: T0 });
+  (f.cs as any).pumpReconcile();
+  assert.equal(calls, 1);
+  assert.equal((f.cs as any).reconcileQueue.length, 0);
+});
