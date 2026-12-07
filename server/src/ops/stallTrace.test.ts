@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { url } from 'node:inspector';
-import { StallTrace, gcAssociatedStall } from './stallTrace.ts';
+import { StallTrace, gcAssociatedStall, gcOverlapMs } from './stallTrace.ts';
 
 function knownCpuStall() {
   const end = performance.now() + 1250;
@@ -37,7 +37,7 @@ test('port-free recorder captures the actual delayed stack privately and stops p
       record = JSON.parse(await fs.readFile(file, 'utf8'));
     assert.ok(record.triggers.some((t: any) => t.monotonicDelayMs >= 900));
     assert.equal(record.pid, process.pid);
-    assert.ok(record.triggers.some((t: any) => t.processCpuMs > 0));
+    assert.ok(record.triggers.some((t: any) => t.intervalProcessCpuMs > 0));
     assert.ok(record.hotspots.some((h: any) => h.sampleCount > 0 && h.largestIntervalMs > 0));
     assert.ok(
       record.hotspots.some((h: any) => h.stack.some((f: any) => f.functionName === 'knownCpuStall')),
@@ -102,6 +102,8 @@ test('GC capture requires a real monotonic pause dominated by observed collectio
   const t = { at: 10000, fromMono: 1000, toMono: 2200, monotonicDelayMs: 1200, wallDelayMs: 1200 };
   const g = { at: 10000, fromMono: 1100, durationMs: 950, kind: 4 };
   assert.equal(gcAssociatedStall(t, [g]), true);
+  assert.equal(gcOverlapMs(t, [g, g]), 950, 'overlapping observations must not double-count GC time');
+  assert.equal(gcOverlapMs(t, [{ ...g, durationMs: 20 }]), 20, 'short collections must remain visible');
   assert.equal(gcAssociatedStall({ ...t, monotonicDelayMs: 1 }, [g]), false);
   assert.equal(gcAssociatedStall(t, [{ ...g, durationMs: 100 }]), false);
   assert.equal(gcAssociatedStall(t, [{ ...g, fromMono: 3000 }]), false);
@@ -249,6 +251,40 @@ test('a wall clock step cannot consume a real-pause capture', async (t) => {
     assert.equal(trace.errors, 0);
   } finally {
     t.mock.restoreAll();
+    await trace.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a pause capture drains GC observations queued after the timer callback', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stall-queued-gc-'));
+  const trace = new StallTrace(dir);
+  try {
+    trace.start();
+    await trace.ready();
+    const begin = performance.now();
+    knownCpuStall();
+    // Synthetic observer delivery tests ordering only, not evidence of live GC.
+    const event = { startTime: begin, duration: performance.now() - begin, detail: { kind: 4 } };
+    let pending = true;
+    (trace as any).observer.takeRecords = () => {
+      if (!pending) return [];
+      pending = false;
+      return [event];
+    };
+    let status: any;
+    for (let i = 0; i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      status = JSON.parse(await fs.readFile(path.join(dir, 'status.json'), 'utf8'));
+      if (status.stopped) break;
+    }
+    assert.equal(status.captures, 1);
+    assert.equal(status.errors, 0);
+    const record = JSON.parse(await fs.readFile(path.join(dir, 'capture-0.json'), 'utf8'));
+    assert.equal(record.gcMinimumDurationMs, 0);
+    assert.ok(record.gcEventCount >= 1);
+    assert.ok(record.triggers.some((t: any) => t.observedGcMs >= 900 && t.gcCoverageComplete));
+  } finally {
     await trace.stop();
     await fs.rm(dir, { recursive: true, force: true });
   }

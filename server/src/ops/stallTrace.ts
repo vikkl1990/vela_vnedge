@@ -1,5 +1,5 @@
 import { Session, type Profiler, type HeapProfiler } from 'node:inspector';
-import { PerformanceObserver, performance } from 'node:perf_hooks';
+import { PerformanceObserver, performance, type PerformanceEntry } from 'node:perf_hooks';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -9,7 +9,8 @@ interface Trigger {
   toMono: number;
   monotonicDelayMs: number;
   wallDelayMs: number;
-  processCpuMs?: number;
+  intervalMs?: number;
+  intervalProcessCpuMs?: number;
 }
 interface GCEvent {
   at: number;
@@ -20,15 +21,17 @@ interface GCEvent {
 /** Ignore clock steps and unrelated I/O/SQL stalls: GC must account for at least
  * half the monotonic pause and 500 ms before this diagnostic spends its capture. */
 export function gcOverlapMs(trigger: Trigger, events: GCEvent[]): number {
-  return events.reduce(
-    (sum, e) =>
-      sum +
-      Math.max(
-        0,
-        Math.min(trigger.toMono, e.fromMono + e.durationMs) - Math.max(trigger.fromMono, e.fromMono),
-      ),
-    0,
-  );
+  const spans = events
+    .map((e) => [Math.max(trigger.fromMono, e.fromMono), Math.min(trigger.toMono, e.fromMono + e.durationMs)])
+    .filter(([a, b]) => b > a)
+    .sort((a, b) => a[0] - b[0]);
+  let through = -Infinity,
+    total = 0;
+  for (const [a, b] of spans) {
+    total += Math.max(0, b - Math.max(a, through));
+    through = Math.max(through, b);
+  }
+  return total;
 }
 export function gcAssociatedStall(trigger: Trigger, events: GCEvent[]): boolean {
   const overlap = gcOverlapMs(trigger, events);
@@ -119,6 +122,8 @@ export class StallTrace {
   private lastCpu = process.cpuUsage();
   private triggers: Trigger[] = [];
   private gc: GCEvent[] = [];
+  private gcEventCount = 0;
+  private gcDroppedThroughMono?: number;
   private observer?: PerformanceObserver;
   captures = 0;
   errors = 0;
@@ -147,6 +152,8 @@ export class StallTrace {
     this.armedAt = Date.now();
     this.triggers = [];
     this.gc = [];
+    this.gcEventCount = 0;
+    this.gcDroppedThroughMono = undefined;
     this.lastMono = performance.now();
     this.lastWall = Date.now();
     this.lastCpu = process.cpuUsage();
@@ -174,7 +181,8 @@ export class StallTrace {
           toMono: mono,
           monotonicDelayMs: mono - this.lastMono - 100,
           wallDelayMs: wall - this.lastWall - 100,
-          processCpuMs: (cpu.user - this.lastCpu.user + cpu.system - this.lastCpu.system) / 1000,
+          intervalMs: mono - this.lastMono,
+          intervalProcessCpuMs: (cpu.user - this.lastCpu.user + cpu.system - this.lastCpu.system) / 1000,
         });
         if (this.triggers.length > 16) this.triggers.shift();
         if (!this.gcOnly || this.triggers.some((t) => gcAssociatedStall(t, this.gc))) this.capture();
@@ -187,20 +195,7 @@ export class StallTrace {
     // One start only: repeated Profiler.start itself caused ~0.9s pauses live.
     this.rotation = setTimeout(() => this.capture(), this.windowMs);
     this.rotation.unref();
-    this.observer = new PerformanceObserver((list) => {
-      for (const e of list.getEntries())
-        if (e.duration >= 50) {
-          this.gc.push({
-            at: performance.timeOrigin + e.startTime,
-            fromMono: e.startTime,
-            durationMs: e.duration,
-            kind: (e as typeof e & { detail?: { kind?: number } }).detail?.kind ?? 0,
-          });
-          if (this.gc.length > 64) this.gc.shift();
-          if (this.armed && this.gcOnly && this.triggers.some((t) => gcAssociatedStall(t, this.gc)))
-            this.capture();
-        }
-    });
+    this.observer = new PerformanceObserver((list) => this.observeGC(list.getEntries()));
     this.observer.observe({ entryTypes: ['gc'] });
     this.initializing = (async () => {
       if (this.stopped) return;
@@ -229,6 +224,36 @@ export class StallTrace {
       await this.status();
     });
     return this.timer;
+  }
+  private observeGC(entries: PerformanceEntry[]) {
+    for (const e of entries)
+      if (Number.isFinite(e.duration) && e.duration >= 0) {
+        this.gcEventCount++;
+        this.gc.push({
+          at: performance.timeOrigin + e.startTime,
+          fromMono: e.startTime,
+          durationMs: e.duration,
+          kind: (e as typeof e & { detail?: { kind?: number } }).detail?.kind ?? 0,
+        });
+        if (this.gc.length > 4096) {
+          const dropped = this.gc.shift()!;
+          this.gcDroppedThroughMono = Math.max(
+            this.gcDroppedThroughMono ?? -Infinity,
+            dropped.fromMono + dropped.durationMs,
+          );
+        }
+        if (
+          this.armed &&
+          this.gcOnly &&
+          this.triggers.some(
+            (t) =>
+              e.startTime <= t.toMono &&
+              e.startTime + e.duration >= t.fromMono &&
+              gcAssociatedStall(t, this.gc),
+          )
+        )
+          this.capture();
+      }
   }
   private capture() {
     if (this.rotating || !this.profiling || this.stopped) return;
@@ -265,6 +290,11 @@ export class StallTrace {
     }
   }
   private async rotate() {
+    // Timer delivery may precede the GC observer. Let queued observations arrive
+    // before freezing the evidence, without restarting or forcing either profiler.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    this.observeGC(this.observer?.takeRecords() ?? []);
     const startMono = this.startMono;
     const { profile } = await this.post<{ profile: Profiler.Profile }>('Profiler.stop');
     this.profiling = false;
@@ -284,7 +314,14 @@ export class StallTrace {
         armedAt: this.armedAt,
         observedMs: performance.now() - startMono,
         memory: { start: this.startMemory, end: process.memoryUsage() },
-        triggers: triggers.map((t) => ({ ...t, observedGcMs: gcOverlapMs(t, this.gc) })),
+        triggers: triggers.map((t) => ({
+          ...t,
+          observedGcMs: gcOverlapMs(t, this.gc),
+          gcCoverageComplete:
+            this.gcDroppedThroughMono === undefined || t.fromMono >= this.gcDroppedThroughMono,
+        })),
+        gcEventCount: this.gcEventCount,
+        gcMinimumDurationMs: 0,
         gc: this.gc.splice(0),
         hotspots: stallHotspots(profile, startMono, triggers),
         allocations: heap
