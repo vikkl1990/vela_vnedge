@@ -21,6 +21,50 @@ export interface Bar {
  */
 const CLOSE_GRACE_MS = 1500;
 
+/**
+ * The bar announced at CLOSE_GRACE_MS is the websocket's last state of it, which is often short of the exchange's final
+ * bar: measured on the VM (6 Dec 2026), 28% of bars built at runtime differed from Delta's REST candle in open, high,
+ * low or close, the high lower than the final high in 245 of 246 cases, and nothing ever repaired them (only missing
+ * bars were). REST is asked for each closed bar at these delays after its period ends and a stored bar that differs is
+ * replaced, so every later scan and chart reads the exchange's bar. The scan that announced the bar is not re-run.
+ * Delta's REST candle was already identical to its settled version 2 s after a 15m close (10 markets, 6 Dec 2026), so
+ * the first pass is early; the second catches a market whose candle publishes late.
+ */
+export const RECONCILE_DELAYS_MS = [5_000, 60_000];
+/** One request covers this many of the newest closed bars, so a pass that failed is repaired by the next bar's pass. */
+const RECONCILE_BARS = 2;
+/** Shorter series are the paper engine's fill path (1m) or unused by scanners; they are never reconciled. */
+const RECONCILE_MIN_TF_SECONDS = 900;
+const RECONCILE_CONCURRENCY = 4;
+/** After a rate-limit answer no reconcile request is made for this long; the queue is dropped, later passes repair it. */
+const RECONCILE_BACKOFF_MS = 30_000;
+const RECONCILE_LOG_EVERY_MS = 60_000;
+
+/** Delay list from `VNEDGE_CANDLE_RECONCILE_MS`: "off" disables the pass, "20000,90000" overrides the delays. */
+export function reconcileDelaysFromEnv(
+  raw: string | undefined,
+  fallback: number[] = RECONCILE_DELAYS_MS,
+): number[] {
+  const v = raw?.trim().toLowerCase();
+  if (!v) return fallback;
+  if (v === 'off' || v === '0' || v === 'false') return [];
+  const list = v.split(',').map((x) => Number(x.trim()));
+  return list.length && list.every((n) => Number.isFinite(n) && n >= 1000 && n <= 600_000)
+    ? list.sort((a, b) => a - b)
+    : fallback;
+}
+
+export interface ReconcileStatus {
+  passes: number;
+  barsChecked: number;
+  barsRevised: number;
+  closeRevised: number;
+  /** Largest close-price change a pass made, in basis points. */
+  maxCloseBps: number;
+  errors: number;
+  lastAt: number | null;
+}
+
 interface Series {
   symbol: string;
   tf: string;
@@ -67,6 +111,8 @@ export interface IntegrityStatus {
   tickSizeChanges: number;
   symbolsCheckedAt: number | null;
   lastEvent: IntegrityEvent | null;
+  /** Closed bars compared with the exchange's final candle after the close, and how many had to be replaced. */
+  reconcile: ReconcileStatus;
 }
 
 /**
@@ -123,7 +169,25 @@ export class CandleStore extends EventEmitter {
     tickSizeChanges: 0,
     symbolsCheckedAt: null,
     lastEvent: null,
+    reconcile: {
+      passes: 0,
+      barsChecked: 0,
+      barsRevised: 0,
+      closeRevised: 0,
+      maxCloseBps: 0,
+      errors: 0,
+      lastAt: null,
+    },
   };
+  /** Empty until `startMaintenance` enables it, so a store built without maintenance never schedules a timer. */
+  private reconcileDelays: number[] = [];
+  private reconcileTimers = new Set<ReturnType<typeof setTimeout>>();
+  private reconcileQueue: Array<{ s: Series; barTime: number }> = [];
+  private reconcileActive = 0;
+  private reconcilePausedUntil = 0;
+  private reconcileLog = { at: 0, revised: 0, checked: 0 };
+  /** Bar times REST has settled: a late websocket update must not put the websocket's version back. */
+  private reconciled = new WeakMap<Series, Set<number>>();
   private products = new Map<string, { tickSize: string; contractValue: string }>();
   private delisted = new Set<string>();
   private maintenance: ReturnType<typeof setInterval> | null = null;
@@ -392,7 +456,7 @@ export class CandleStore extends EventEmitter {
   // ---- integrity ----
 
   integrity(): IntegrityStatus {
-    return { ...this.status, delisted: [...this.delisted] };
+    return { ...this.status, delisted: [...this.delisted], reconcile: { ...this.status.reconcile } };
   }
 
   /** Gaps currently present in a tracked series (pure inspection, no backfill). */
@@ -599,9 +663,11 @@ export class CandleStore extends EventEmitter {
   }
 
   /** Periodic integrity work: gap scan of every series, REST clock check, symbol lifecycle. */
-  startMaintenance(opts: { intervalMs?: number; driftWarnMs?: number } = {}) {
+  startMaintenance(opts: { intervalMs?: number; driftWarnMs?: number; reconcileDelaysMs?: number[] } = {}) {
     this.stopMaintenance();
     if (opts.driftWarnMs) this.driftWarnMs = opts.driftWarnMs;
+    this.reconcileDelays =
+      opts.reconcileDelaysMs ?? reconcileDelaysFromEnv(process.env.VNEDGE_CANDLE_RECONCILE_MS);
     this.closeTicker = setInterval(() => this.announceDueCloses(), 250);
     this.closeTicker.unref();
     let ticks = 0;
@@ -648,6 +714,128 @@ export class CandleStore extends EventEmitter {
       clearInterval(this.closeTicker);
       this.closeTicker = null;
     }
+    this.reconcileDelays = [];
+    for (const t of this.reconcileTimers) clearTimeout(t);
+    this.reconcileTimers.clear();
+    this.reconcileQueue = [];
+  }
+
+  // ---- reconciliation of closed bars with the exchange's final candle ----
+
+  /** Ask REST for the bar at each configured delay after it was announced closed. */
+  private scheduleReconcile(s: Series, barTime: number) {
+    // the scanners run on 15m and above; 1m bars drive paper fills and close every minute on every market
+    if (!(TF_SECONDS[s.tf] >= RECONCILE_MIN_TF_SECONDS)) return;
+    for (const delay of this.reconcileDelays) {
+      const timer = setTimeout(() => {
+        this.reconcileTimers.delete(timer);
+        this.reconcileQueue.push({ s, barTime });
+        this.pumpReconcile();
+      }, delay);
+      timer.unref();
+      this.reconcileTimers.add(timer);
+    }
+  }
+
+  private pumpReconcile() {
+    if (Date.now() < this.reconcilePausedUntil) {
+      this.reconcileQueue = [];
+      return;
+    }
+    while (this.reconcileActive < RECONCILE_CONCURRENCY && this.reconcileQueue.length) {
+      const job = this.reconcileQueue.shift()!;
+      this.reconcileActive++;
+      void this.reconcileBars(job.s, job.barTime)
+        .catch((e) => {
+          this.status.reconcile.errors++;
+          if (e?.status === 429 || /rate/i.test(String(e?.code ?? e?.message ?? '')))
+            this.reconcilePausedUntil = Date.now() + RECONCILE_BACKOFF_MS;
+          log.debug(`reconcile ${job.s.symbol} ${job.s.tf} failed: ${e?.message ?? e}`);
+        })
+        .finally(() => {
+          this.reconcileActive--;
+          this.pumpReconcile();
+        });
+    }
+  }
+
+  /**
+   * Compare the newest closed bars of a series, ending at `barTime`, with REST's candles and replace any stored bar
+   * that differs. Only bars already announced closed are touched, never the forming bar, and gaps stay `checkGaps`'
+   * work. A replaced bar emits `revision` like any late change. Returns the number of bars replaced.
+   */
+  async reconcileBars(s: Series, barTime: number): Promise<number> {
+    const key = CandleStore.key(s.symbol, s.tf);
+    const usable = () =>
+      s.loaded &&
+      !s.backfilling &&
+      this.series.get(key) === s &&
+      !this.recovery.has(key) &&
+      this.feed.connected !== false;
+    if (!usable()) return 0;
+    const secs = TF_SECONDS[s.tf];
+    if (!secs) return 0;
+    const fromSec = Math.floor(barTime / 1000) - (RECONCILE_BARS - 1) * secs;
+    const fresh = await this.rest.candles(s.symbol, s.tf, fromSec, Math.floor(barTime / 1000) + secs);
+    // the connection may have dropped or the series been repaired while REST answered; that path owns the series now
+    if (!usable()) return 0;
+    const st = this.status.reconcile;
+    st.passes++;
+    st.lastAt = Date.now();
+    let revised = 0,
+      compared = 0;
+    const settled = this.reconciled.get(s) ?? new Set<number>();
+    for (const c of fresh) {
+      const time = c.time * 1000;
+      if (time > s.lastClosedEmitted) continue;
+      const mine = s.bars.findLast((b) => b.time === time);
+      if (!mine) continue;
+      compared++;
+      st.barsChecked++;
+      settled.add(time);
+      const next: Bar = { time, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume };
+      if (
+        mine.open === next.open &&
+        mine.high === next.high &&
+        mine.low === next.low &&
+        mine.close === next.close &&
+        mine.volume === next.volume
+      )
+        continue;
+      const closeBps = mine.close === next.close ? 0 : (Math.abs(mine.close - next.close) / next.close) * 1e4;
+      this.merge(s, next, 'rest');
+      revised++;
+      st.barsRevised++;
+      if (closeBps > 0) {
+        st.closeRevised++;
+        st.maxCloseBps = Math.max(st.maxCloseBps, Math.round(closeBps * 10) / 10);
+      }
+    }
+    if (settled.size) {
+      while (settled.size > s.maxBars + 50) settled.delete(settled.values().next().value!);
+      this.reconciled.set(s, settled);
+    }
+    this.noteReconcile(compared, revised);
+    return revised;
+  }
+
+  /** One summary line per minute rather than a line per bar: a wave of closes revises dozens of series at once. */
+  private noteReconcile(checked: number, revised: number) {
+    const l = this.reconcileLog;
+    l.checked += checked;
+    l.revised += revised;
+    const now = Date.now();
+    if (now - l.at < RECONCILE_LOG_EVERY_MS) return;
+    if (l.revised > 0) {
+      const st = this.status.reconcile;
+      log.info(
+        `reconciled closed bars with the exchange: ${l.revised} of ${l.checked} bar(s) replaced since the last report ` +
+          `(${st.barsRevised} of ${st.barsChecked} in total; largest close change ${st.maxCloseBps} bps)`,
+      );
+    }
+    l.at = now;
+    l.checked = 0;
+    l.revised = 0;
   }
 
   /**
@@ -718,6 +906,8 @@ export class CandleStore extends EventEmitter {
       receivedAt: now,
       sourceUpdatedUs: this.sourceUpdates.get(s)?.get(bar.time) ?? null,
     });
+    // a live close only: a bar announced while catching up is already REST's version or is being repaired from it
+    if (!historical) this.scheduleReconcile(s, bar.time);
   }
 
   private async backfill(s: Series): Promise<void> {
@@ -817,6 +1007,8 @@ export class CandleStore extends EventEmitter {
    * updated bar and `closed` for the previous bar when a newer bar first appears.
    */
   private merge(s: Series, bar: Bar, source: 'ws' | 'rest', quiet = false): boolean {
+    // REST has already settled this bar; a late websocket update carries the websocket's partial version of it
+    if (source === 'ws' && this.reconciled.get(s)?.has(bar.time)) return false;
     const bars = s.bars;
     const last = bars.at(-1);
     const previous =

@@ -344,6 +344,21 @@ export class OpsService {
       'Missing bars backfilled from REST',
       () => d.candles.integrity().gapsFilled,
     );
+    m.gauge(
+      'candle_bars_reconciled_total',
+      'Closed bars compared with the exchange candle after the close',
+      () => d.candles.integrity().reconcile.barsChecked,
+    );
+    m.gauge(
+      'candle_bars_revised_total',
+      'Closed bars replaced because the exchange candle differed',
+      () => d.candles.integrity().reconcile.barsRevised,
+    );
+    m.gauge(
+      'candle_reconcile_errors_total',
+      'Candle reconciliation requests that failed',
+      () => d.candles.integrity().reconcile.errors,
+    );
     m.gauge('clock_drift_ms', 'Local clock minus exchange time (ms)', () => d.candles.integrity().driftMs);
     m.gauge('alerts_sent_total', 'Alert messages delivered', () => this.alerts.sent);
     m.gauge('alerts_active', 'Alert conditions currently active', () => this.alerts.status().active.length);
