@@ -44,13 +44,13 @@ try {
     throw Error('migrated authentication store missing');
   // Capture retained startup allocations too. A late sampler misses the objects
   // that a later major collection must traverse. Diagnostics remain opt-in/paper-only.
-  if (process.env.VNEDGE_STALL_TRACE === '1' && process.env.VNEDGE_STALL_GC_ONLY === '1') {
+  if (process.env.VNEDGE_STALL_TRACE === '1') {
     try {
       const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8'));
       if (saved.execution?.mode === 'paper' && saved.execution?.allowProduction === false) {
         gcTrace = new StallTrace(path.join(DATA_DIR, 'stall-traces'), {
           allocations: process.env.VNEDGE_STALL_ALLOCATIONS === '1',
-          gcOnly: true,
+          gcOnly: process.env.VNEDGE_STALL_GC_ONLY === '1',
           armed: false,
           windowMs: Number(process.env.VNEDGE_STALL_WINDOW_MS) || undefined,
         });
