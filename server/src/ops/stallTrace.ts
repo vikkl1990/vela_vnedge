@@ -9,6 +9,7 @@ interface Trigger {
   toMono: number;
   monotonicDelayMs: number;
   wallDelayMs: number;
+  processCpuMs?: number;
 }
 interface GCEvent {
   at: number;
@@ -18,8 +19,8 @@ interface GCEvent {
 }
 /** Ignore clock steps and unrelated I/O/SQL stalls: GC must account for at least
  * half the monotonic pause and 500 ms before this diagnostic spends its capture. */
-export function gcAssociatedStall(trigger: Trigger, events: GCEvent[]): boolean {
-  const overlap = events.reduce(
+export function gcOverlapMs(trigger: Trigger, events: GCEvent[]): number {
+  return events.reduce(
     (sum, e) =>
       sum +
       Math.max(
@@ -28,6 +29,9 @@ export function gcAssociatedStall(trigger: Trigger, events: GCEvent[]): boolean 
       ),
     0,
   );
+}
+export function gcAssociatedStall(trigger: Trigger, events: GCEvent[]): boolean {
+  const overlap = gcOverlapMs(trigger, events);
   return trigger.monotonicDelayMs >= 900 && overlap >= 500 && overlap >= trigger.monotonicDelayMs / 2;
 }
 export function stallHotspots(profile: Profiler.Profile, start: number, triggers: Trigger[]) {
@@ -35,6 +39,8 @@ export function stallHotspots(profile: Profiler.Profile, start: number, triggers
   const parents = new Map<number, number>();
   for (const n of profile.nodes) for (const child of n.children ?? []) parents.set(child, n.id);
   const totals = new Map<number, number>();
+  const counts = new Map<number, number>();
+  const gaps = new Map<number, number>();
   let t = start;
   for (let i = 0; i < (profile.samples?.length ?? 0); i++) {
     const end = t + (profile.timeDeltas?.[i] ?? 0) / 1000;
@@ -43,7 +49,11 @@ export function stallHotspots(profile: Profiler.Profile, start: number, triggers
       0,
     );
     const id = profile.samples![i];
-    totals.set(id, (totals.get(id) ?? 0) + overlap);
+    if (overlap > 0) {
+      totals.set(id, (totals.get(id) ?? 0) + overlap);
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+      gaps.set(id, Math.max(gaps.get(id) ?? 0, end - t));
+    }
     t = end;
   }
   return [...totals]
@@ -58,7 +68,13 @@ export function stallHotspots(profile: Profiler.Profile, start: number, triggers
         if (frame) stack.push(frame);
         current = parents.get(current);
       }
-      return { ...nodes.get(id), sampledMs, stack };
+      return {
+        ...nodes.get(id),
+        sampledMs,
+        sampleCount: counts.get(id),
+        largestIntervalMs: gaps.get(id),
+        stack,
+      };
     });
 }
 
@@ -100,6 +116,7 @@ export class StallTrace {
   private startMono = 0;
   private lastMono = 0;
   private lastWall = 0;
+  private lastCpu = process.cpuUsage();
   private triggers: Trigger[] = [];
   private gc: GCEvent[] = [];
   private observer?: PerformanceObserver;
@@ -132,6 +149,7 @@ export class StallTrace {
     this.gc = [];
     this.lastMono = performance.now();
     this.lastWall = Date.now();
+    this.lastCpu = process.cpuUsage();
     await this.status();
   }
   private post<T = unknown>(method: string, params: object = {}): Promise<T> {
@@ -143,28 +161,27 @@ export class StallTrace {
     if (this.timer) return this.timer;
     this.lastMono = performance.now();
     this.lastWall = Date.now();
+    this.lastCpu = process.cpuUsage();
     if (this.armed) this.armedAt = Date.now();
     this.timer = setInterval(() => {
       const mono = performance.now(),
-        wall = Date.now();
-      if (
-        this.profiling &&
-        this.armed &&
-        !this.stopped &&
-        (mono - this.lastMono > 1000 || wall - this.lastWall > 1000)
-      ) {
+        wall = Date.now(),
+        cpu = process.cpuUsage();
+      if (this.profiling && this.armed && !this.stopped && mono - this.lastMono > 1000) {
         this.triggers.push({
           at: wall,
           fromMono: this.lastMono + 100,
           toMono: mono,
           monotonicDelayMs: mono - this.lastMono - 100,
           wallDelayMs: wall - this.lastWall - 100,
+          processCpuMs: (cpu.user - this.lastCpu.user + cpu.system - this.lastCpu.system) / 1000,
         });
         if (this.triggers.length > 16) this.triggers.shift();
         if (!this.gcOnly || this.triggers.some((t) => gcAssociatedStall(t, this.gc))) this.capture();
       }
       this.lastMono = mono;
       this.lastWall = wall;
+      this.lastCpu = cpu;
     }, 100);
     this.timer.unref();
     // One start only: repeated Profiler.start itself caused ~0.9s pauses live.
@@ -233,6 +250,7 @@ export class StallTrace {
     await this.post('Profiler.start');
     this.lastMono = performance.now();
     this.lastWall = Date.now();
+    this.lastCpu = process.cpuUsage();
     this.profiling = true;
   }
   private async stopHeap() {
@@ -259,12 +277,14 @@ export class StallTrace {
     ) {
       const record = {
         at: Date.now(),
+        pid: process.pid,
+        node: process.version,
         samplingIntervalUs: 20000,
         gcOnly: this.gcOnly,
         armedAt: this.armedAt,
         observedMs: performance.now() - startMono,
         memory: { start: this.startMemory, end: process.memoryUsage() },
-        triggers,
+        triggers: triggers.map((t) => ({ ...t, observedGcMs: gcOverlapMs(t, this.gc) })),
         gc: this.gc.splice(0),
         hotspots: stallHotspots(profile, startMono, triggers),
         allocations: heap

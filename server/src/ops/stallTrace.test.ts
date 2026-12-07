@@ -36,6 +36,9 @@ test('port-free recorder captures the actual delayed stack privately and stops p
     const file = path.join(dir, 'capture-0.json'),
       record = JSON.parse(await fs.readFile(file, 'utf8'));
     assert.ok(record.triggers.some((t: any) => t.monotonicDelayMs >= 900));
+    assert.equal(record.pid, process.pid);
+    assert.ok(record.triggers.some((t: any) => t.processCpuMs > 0));
+    assert.ok(record.hotspots.some((h: any) => h.sampleCount > 0 && h.largestIntervalMs > 0));
     assert.ok(
       record.hotspots.some((h: any) => h.stack.some((f: any) => f.functionName === 'knownCpuStall')),
       JSON.stringify(record.hotspots),
@@ -227,6 +230,25 @@ test('sampling before construction cannot spend the capture before the engine is
     assert.ok(record.armedAt);
     assert.ok(record.triggers.every((t: any) => t.at >= record.armedAt));
   } finally {
+    await trace.stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a wall clock step cannot consume a real-pause capture', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stall-clock-'));
+  const trace = new StallTrace(dir);
+  try {
+    trace.start();
+    await trace.ready();
+    const now = Date.now.bind(Date);
+    t.mock.method(Date, 'now', () => now() + 5000);
+    await new Promise((r) => setTimeout(r, 250));
+    assert.equal(trace.captures, 0);
+    await trace.stop();
+    assert.equal(trace.errors, 0);
+  } finally {
+    t.mock.restoreAll();
     await trace.stop();
     await fs.rm(dir, { recursive: true, force: true });
   }
