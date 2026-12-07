@@ -6,7 +6,6 @@ import path from 'node:path';
 import { PaperExitPump } from './paperExitPump.ts';
 import { ExecutionTiming } from './executionTiming.ts';
 import { installMaintenanceIndexes } from './maintenanceIndexes.ts';
-import { StallTrace } from '../ops/stallTrace.ts';
 import { initChartReceipts } from '../scanners/chartReceipts.ts';
 import { AccountAudit } from './accountAudit.ts';
 import { AccountObserver } from '../connections/observer.ts';
@@ -142,13 +141,6 @@ export function wireRealtime(app: App): void {
   } catch {
     log.warn('chart receipt indexes unavailable');
   }
-  const trace =
-    process.env.VNEDGE_STALL_TRACE === '1' && app.config.get().execution.mode === 'paper'
-      ? new StallTrace(path.join(DATA_DIR, 'stall-traces'), {
-          allocations: process.env.VNEDGE_STALL_ALLOCATIONS === '1',
-        })
-      : undefined;
-  if (trace) app.executionLoops.push(() => trace.start());
   app.scanners.observeTiming = (run) => timing.recordScan(run);
   app.db.observeOperation = (run) => timing.recordOperation(run);
   const stopLiveCalendar = deferLoop(
@@ -336,7 +328,6 @@ export function wireRealtime(app: App): void {
       log.warn(`audit shutdown flush: ${e.message}`);
     }
     app.scanners.observeTiming = undefined;
-    await trace?.stop();
     app.db.observeOperation = undefined;
     timing.flush();
     stopReplayCapture();
