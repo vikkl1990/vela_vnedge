@@ -1,0 +1,20 @@
+import fs from 'node:fs';
+const S=process.argv[2]; const RESTART=Date.parse('2026-12-04T13:13:13Z');
+const cells=['ETHUSD-15m','SOLUSD-15m','SOLUSD-1h','XRPUSD-15m'];
+const evs=(o)=>{ const s=new Set(); for(const a of o.alerts||[]){ const [t,type,title]=a.split('|'); s.add(`A|${t}|${type}|${title}`)} for(const [title,times] of Object.entries(o.shapes||{})) for(const t of times) s.add(`S|${t}|${title}`); return s; };
+let tot={cells:0,scripts:0,ran:0,withEvents:0,differs:0,events:0,diffEvents:0,onlyRest:0,onlyBot:0,postEvents:0,postDiff:0,lastBarDiff:0};
+const examples=[]; const perScript={};
+for (const c of cells){ const b=JSON.parse(fs.readFileSync(`${S}/parity/out-${c}-bot.json`,'utf8')), r=JSON.parse(fs.readFileSync(`${S}/parity/out-${c}-rest.json`,'utf8')); const win=JSON.parse(fs.readFileSync(`${S}/parity/${c}-bot.json`,'utf8')).bars; const lastT=win.at(-1).time; tot.cells++;
+  for (const id of Object.keys(b)){ tot.scripts++; if(!b[id].ok||!r[id]?.ok) continue; tot.ran++; const eb=evs(b[id]), er=evs(r[id]); const all=new Set([...eb,...er]); if(!all.size) continue; tot.withEvents++; tot.events+=all.size;
+    const ob=[...eb].filter(x=>!er.has(x)), orr=[...er].filter(x=>!eb.has(x)); const d=ob.length+orr.length; const t=(x)=>Number(x.split('|')[1]);
+    const post=[...all].filter(x=>t(x)>=RESTART).length, postD=[...ob,...orr].filter(x=>t(x)>=RESTART).length; tot.postEvents+=post; tot.postDiff+=postD;
+    if(d){ tot.differs++; tot.diffEvents+=d; tot.onlyRest+=orr.length; tot.onlyBot+=ob.length; (perScript[id] ??= []).push(`${c}: ${d}/${all.size}`); if([...ob,...orr].some(x=>t(x)>=lastT)) tot.lastBarDiff++; if(examples.length<8) examples.push({cell:c,id,onlyBot:ob.slice(0,2),onlyRest:orr.slice(0,2)}); } } }
+console.log(JSON.stringify(tot));
+const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'–';
+console.log(`\nscript×cell runs that completed: ${tot.ran} of ${tot.scripts}; with at least one signal event in the window: ${tot.withEvents}`);
+console.log(`script×cells whose signals CHANGE when the bot's bars are replaced by Delta's final bars: ${tot.differs} of ${tot.withEvents} (${pct(tot.differs,tot.withEvents)})`);
+console.log(`events (alert/shape bar-times) across all: ${tot.events}; differing: ${tot.diffEvents} (${pct(tot.diffEvents,tot.events)}) — only-with-final-bars (missed by bot): ${tot.onlyRest}, only-with-bot-bars (spurious): ${tot.onlyBot}`);
+console.log(`restricted to bars after the restart (where bot bars were runtime-built): events ${tot.postEvents}, differing ${tot.postDiff} (${pct(tot.postDiff,tot.postEvents)})`);
+console.log(`script×cells with a differing event on the very last bar of the window: ${tot.lastBarDiff}`);
+console.log('\nscripts affected (script: cells differing/events):'); for (const [id,v] of Object.entries(perScript).sort((a,b)=>b[1].length-a[1].length).slice(0,14)) console.log(' ',id.slice(0,46).padEnd(47), v.join('; '));
+console.log('\nexamples:'); for (const e of examples) console.log(' ',e.cell, e.id.slice(0,40), '| bot-only', JSON.stringify(e.onlyBot).slice(0,120), '| final-only', JSON.stringify(e.onlyRest).slice(0,120));

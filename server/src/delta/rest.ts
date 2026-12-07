@@ -331,12 +331,14 @@ export class DeltaRest {
     startSec: number,
     endSec: number,
     maxBars = 20_000,
+    options: { retries?: number } = {},
   ): Promise<DeltaCandle[]> {
     const out: DeltaCandle[] = [];
     let end = endSec;
     for (let i = 0; i < 20 && end > startSec; i++) {
       const res = await this.request<DeltaCandle[]>('GET', '/v2/history/candles', {
         query: { symbol, resolution, start: startSec, end },
+        retries: options.retries,
       });
       if (!Array.isArray(res) || res.length === 0) break;
       out.push(...res);
