@@ -143,9 +143,13 @@ export function wireRealtime(app: App): void {
     log.warn('chart receipt indexes unavailable');
   }
   const trace =
-    process.env.VNEDGE_STALL_TRACE === '1' && app.config.get().execution.mode === 'paper'
+    process.env.VNEDGE_STALL_TRACE === '1' &&
+    process.env.VNEDGE_STALL_GC_ONLY !== '1' &&
+    app.config.get().execution.mode === 'paper'
       ? new StallTrace(path.join(DATA_DIR, 'stall-traces'), {
           allocations: process.env.VNEDGE_STALL_ALLOCATIONS === '1',
+          gcOnly: process.env.VNEDGE_STALL_GC_ONLY === '1',
+          windowMs: Number(process.env.VNEDGE_STALL_WINDOW_MS) || undefined,
         })
       : undefined;
   if (trace) app.executionLoops.push(() => trace.start());
