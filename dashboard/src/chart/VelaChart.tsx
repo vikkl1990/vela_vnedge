@@ -2,6 +2,8 @@ import { chartWindowKey, type ChartCohort, type ChartObservation } from '../../.
 import type { IndicatorHandle, ScriptRun, TimelineMark, Vela as VelaType } from '@luxalgo/vela'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
+import { useConfig } from '../api/queries'
+import { chartHistoryBars } from './historyBars'
 import { useTheme } from '../lib/theme'
 import { deltaToVelaTf, tfMs } from '../lib/timeframes'
 import { toastExternal } from '../lib/toast'
@@ -106,6 +108,13 @@ export function VelaChart({
   const [loading, setLoading] = useState(true)
   const { theme } = useTheme()
   const marketRef = useRef({ symbol, tf })
+  // as many bars as the bot's scan reads, so a script on the chart warms up the same way
+  const bars = chartHistoryBars(useConfig().data?.historyBars)
+  const barsRef = useRef(bars)
+  const loadedBarsRef = useRef(bars)
+  useEffect(() => {
+    barsRef.current = bars
+  }, [bars])
   const scriptsRef = useRef(scripts)
   useEffect(() => {
     scriptsRef.current = scripts
@@ -252,9 +261,11 @@ export function VelaChart({
                 : deltaProvider
         if (cancelled) return
         try {
+          loadedBarsRef.current = barsRef.current
           chart = new vela.Vela(el, {
             symbol: venueSymbol(symbol, venue),
             timeframe: deltaToVelaTf(tf),
+            bars: loadedBarsRef.current,
             live: true,
             theme,
             height,
@@ -548,12 +559,14 @@ export function VelaChart({
   useEffect(() => {
     const chart = chartRef.current
     if (!chart || !ready) return
-    if (marketRef.current.symbol === symbol && marketRef.current.tf === tf) return
+    if (marketRef.current.symbol === symbol && marketRef.current.tf === tf && loadedBarsRef.current === bars)
+      return
     marketRef.current = { symbol, tf }
+    loadedBarsRef.current = bars
     // `loading` is driven by Vela's own load:start / load:end events.
     try {
       chart
-        .setMarket({ symbol: venueSymbol(symbol, venue), timeframe: deltaToVelaTf(tf) })
+        .setMarket({ symbol: venueSymbol(symbol, venue), timeframe: deltaToVelaTf(tf), bars })
         .catch((e: unknown) => {
           console.error('[vela] setMarket failed', e)
           toastExternal('error', 'Failed to switch market', (e as Error)?.message)
@@ -563,7 +576,7 @@ export function VelaChart({
       console.error('[vela] setMarket threw', e)
       toastExternal('error', 'Failed to switch market', (e as Error)?.message)
     }
-  }, [symbol, tf, ready, venue])
+  }, [symbol, tf, ready, venue, bars])
 
   // ---- theme ------------------------------------------------------------------
   useEffect(() => {
