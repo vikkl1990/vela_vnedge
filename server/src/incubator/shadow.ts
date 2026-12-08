@@ -942,11 +942,11 @@ export class ShadowRunner {
     }
     this.deps.store.noteShadowScan?.(r, barAt - TF_SECONDS[r.tf] * 1000, 'running');
     const market = await this.deps.marketInfo(r.symbol);
-    if (this.stopped) return;
-    if (rank !== 3) {
+    // Already accepted scans still persist their receipts during shutdown.
+    // stop() releases waiters and the inbox defers application until recovery.
+    if (!this.stopped && rank !== 3) {
       const wait = this.prepareScan();
       if (wait) await wait;
-      if (this.stopped) return;
     }
     // the scanner's configured input overrides, exactly as a live run of it would use
     const inputs = cfg.scanners[s.id]?.inputs;
