@@ -612,3 +612,25 @@ test('footprint data waits outside workers and settlement time counts toward the
   assert.match((await waiting).error!, /expired/);
   assert.equal(workers[0].jobs.length, 1, 'expired footprint job never reaches a worker');
 });
+
+test('learned long live scans start earlier only among peers at the same close', async (t) => {
+  const { pool, workers } = setup();
+  t.after(() => pool.stop());
+  const w = workers[0];
+  w.ready();
+  const run = (scannerId: string, time: number, rank = 900) =>
+    pool.run(
+      { ...job, scannerId, bars: [{ time, open: 1, high: 1, low: 1, close: 1, volume: 1 }] },
+      { priority: 'live', rank },
+    );
+  const first = run('slow', 1);
+  w.emit('message', { id: w.jobs[0].id, ok: true, ms: 4400 });
+  await first;
+  const all = [run('busy', 2), run('older', 2), run('short', 3), run('slow', 3), run('higher', 3, 3600)];
+  for (let i = 0; i < 5; i++) w.finish();
+  await Promise.all(all);
+  assert.deepEqual(
+    w.jobs.map((j) => j.scannerId),
+    ['slow', 'busy', 'higher', 'older', 'slow', 'short'],
+  );
+});

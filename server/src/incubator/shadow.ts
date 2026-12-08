@@ -96,6 +96,27 @@ export class ShadowRunner {
   private scheduledBars = new Map<string, number>();
   private syncing: Promise<void> | null = null;
   private syncRequested = false;
+  // Market-info promises often resolve together. Bound synchronous hashing and
+  // cloning across all markets, after taking the candle snapshot and before
+  // calculating the remaining age budget. Account exits bypass this queue.
+  private prepWaiters: Array<() => void> = [];
+  private prepTimer?: ReturnType<typeof setImmediate>;
+  private prepSlots = 4;
+  private prepareScan(): Promise<void> | undefined {
+    if (!this.prepTimer) this.prepTimer = setImmediate(() => this.resumePreparation());
+    if (this.prepSlots > 0) {
+      this.prepSlots--;
+      return;
+    }
+    return new Promise<void>((resolve) => this.prepWaiters.push(resolve));
+  }
+  private resumePreparation() {
+    this.prepTimer = undefined;
+    const batch = this.prepWaiters.splice(0, 4);
+    this.prepSlots = 4 - batch.length;
+    if (batch.length) this.prepTimer = setImmediate(() => this.resumePreparation());
+    for (const resume of batch) resume();
+  }
   private qualificationTimer: ReturnType<typeof setImmediate> | null = null;
   private qualificationQueue: Array<{
     read: () => boolean;
@@ -499,6 +520,10 @@ export class ShadowRunner {
     for (const wave of this.waves.values()) if (wave.timer) clearTimeout(wave.timer);
     this.waves.clear();
     this.dispatch.stop();
+    if (this.prepTimer) clearImmediate(this.prepTimer);
+    this.prepTimer = undefined;
+    this.prepSlots = 4;
+    for (const resume of this.prepWaiters.splice(0)) resume();
     if (this.qualificationTimer) clearImmediate(this.qualificationTimer);
     this.qualificationTimer = null;
     for (const job of this.qualificationQueue.splice(0)) job.resolve(false);
@@ -917,6 +942,12 @@ export class ShadowRunner {
     }
     this.deps.store.noteShadowScan?.(r, barAt - TF_SECONDS[r.tf] * 1000, 'running');
     const market = await this.deps.marketInfo(r.symbol);
+    // Already accepted scans still persist their receipts during shutdown.
+    // stop() releases waiters and the inbox defers application until recovery.
+    if (!this.stopped && rank !== 3) {
+      const wait = this.prepareScan();
+      if (wait) await wait;
+    }
     // the scanner's configured input overrides, exactly as a live run of it would use
     const inputs = cfg.scanners[s.id]?.inputs;
     const budget = this.budgetMs(cfg, barAt);

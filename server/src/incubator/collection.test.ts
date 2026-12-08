@@ -509,3 +509,20 @@ test('one failed qualification does not starve another market and stopping drops
   assert.equal(f.runner.qualificationQueue.length, 0);
   assert.equal(f.runner.qualificationTimer, null);
 });
+
+test('simultaneous scan preparation yields to execution and shutdown releases deferred scans', async (t) => {
+  const { runner } = fixture(t);
+  let prepared = 0;
+  const pending = Array.from({ length: 40 }, async () => {
+    const wait = runner.prepareScan();
+    if (wait) await wait;
+    if (!runner.stopped) prepared++;
+  });
+  assert.ok(prepared > 0 && prepared < 40);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.ok(prepared > 4 && prepared < 40);
+  const before = prepared;
+  runner.stop();
+  await Promise.all(pending);
+  assert.equal(prepared, before);
+});
