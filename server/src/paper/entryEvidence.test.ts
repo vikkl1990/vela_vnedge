@@ -12,7 +12,7 @@ import { allocationAudit } from '../analytics/allocationAudit.ts';
 
 const T = 1_794_410_403_000,
   cell = { scannerId: 's', symbol: 'BTCUSD', tf: '15m' };
-function setup(t: any, timed = false) {
+function setup(t: any, timed = false, book = 0) {
   const db = new Db(':memory:');
   t.after(() => db.db.close());
   const cfg = structuredClone(DEFAULT_CONFIG);
@@ -45,7 +45,7 @@ function setup(t: any, timed = false) {
     maxBookCostPct: 0.25,
     exempt: [],
   };
-  const engine = new PaperEngine(db, () => cfg, { now: () => now });
+  const engine = new PaperEngine(db, () => cfg, { book, now: () => now });
   const quotes = { executable: (_s: string, side: string) => (side === 'buy' ? 100 : 99.99) };
   engine.quotes = quotes;
   const event = {
@@ -336,4 +336,41 @@ test('pricing snapshot cannot mutate the cached depth used by another order', as
   assert.equal(gate.executionPrice(cell.symbol, 'long', 7).price, 100);
   f.setNow(T + 10001);
   assert.equal(gate.executionPrice(cell.symbol, 'long', 7).depth, undefined);
+});
+
+test('shadow pending rollback preserves unrelated entries, order and identity without deep copies', (t) => {
+  const f = setup(t, false, 2);
+  f.enter();
+  const e = f.engine as any;
+  const pe = [...e.pending.values()][0];
+  assert.ok(pe);
+  let reads = 0;
+  const other = {
+    ...pe,
+    id: -1,
+    symbol: 'ETHUSD',
+    get payload() {
+      reads++;
+      return 1;
+    },
+  };
+  e.pending.set(other.id, other);
+  const events: unknown[] = [];
+  f.engine.on('order', (o) => events.push(o));
+  f.db.run(
+    "CREATE TRIGGER fail_shadow BEFORE INSERT ON entry_fill_evidence BEGIN SELECT RAISE(ABORT,'test abort'); END",
+  );
+  const fill = () => e.fillPending(pe, 99.8, T + 1000, 'candle', T + 1000);
+  assert.equal(fill(), null);
+  assert.deepEqual([...e.pending.keys()], [pe.id, other.id]);
+  assert.equal(e.pending.get(pe.id), pe);
+  assert.equal(e.pending.get(other.id), other);
+  assert.equal(e.open.size, 0);
+  assert.equal(events.length, 0);
+  assert.equal(f.db.all('SELECT * FROM orders').length, 0);
+  f.db.run('DROP TRIGGER fail_shadow');
+  assert.ok(fill());
+  assert.equal(events.length, 1);
+  assert.equal(f.db.all('SELECT * FROM entry_fill_evidence').length, 1);
+  assert.equal(reads, 0);
 });

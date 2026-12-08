@@ -318,17 +318,37 @@ export class PaperEngine extends EventEmitter {
   /** The signal outcome, paper mutations and inbox completion share one commit.
    * Keep original position identities on rollback; callers may still hold those objects. */
   commitDecision<T>(fn: () => T, exitPosition?: Position): T {
+    return this.commitWithCheckpoint(fn, exitPosition);
+  }
+
+  private commitWithCheckpoint<T>(fn: () => T, exitPosition?: Position, fill?: PendingEntry): T {
     if (this.db.inTransaction || this.decisionActive)
       throw new Error('account decision must own its transaction');
-    // A price tick/exit report mutates one held position only. Avoid cloning the
-    // entire shadow fleet on every tape print; entry/reversal decisions retain the full checkpoint.
+    // Preserve map membership and iteration order for rollback. Only isolated shadow
+    // fills have a bounded write set. Risk trips and execution hooks can affect other cells.
+    const touched = new Set<number>();
+    const scoped =
+      fill && this.book === 2 && !this.risk && !this.executionIntent && this.fillMode === 'simulated';
+    if (scoped) {
+      touched.add(fill.id);
+      if (fill.replacingId !== undefined) touched.add(fill.replacingId);
+      if (fill.executionPlan?.basket) {
+        const parent = this.findOpen(fill.scannerId, fill.symbol, fill.tf);
+        if (parent) touched.add(parent.id);
+      }
+    }
+    const snapshot = <V>(id: number, ref: V) => ({
+      id,
+      ref,
+      saved: !scoped || touched.has(id) ? structuredClone(ref) : undefined,
+    });
     const open = (exitPosition ? [[exitPosition.id, exitPosition] as const] : [...this.open]).map(
-      ([id, ref]) => ({ id, ref, saved: structuredClone(ref) }),
+      ([id, ref]) => snapshot(id, ref),
     );
     const partial = exitPosition ? this.pending.get(exitPosition.id) : undefined;
     const pending = (
       exitPosition ? (partial ? [[partial.id, partial] as const] : []) : [...this.pending]
-    ).map(([id, ref]) => ({ id, ref, saved: structuredClone(ref) }));
+    ).map(([id, ref]) => snapshot(id, ref));
     const state = {
       peak: this.peak,
       maxDd: this.maxDd,
@@ -349,13 +369,17 @@ export class PaperEngine extends EventEmitter {
         this.pending.clear();
       } else this.pending.delete(exitPosition.id);
       for (const x of open) {
-        for (const k of Object.keys(x.ref)) delete (x.ref as any)[k];
-        Object.assign(x.ref, x.saved);
+        if (x.saved) {
+          for (const k of Object.keys(x.ref)) delete (x.ref as any)[k];
+          Object.assign(x.ref, x.saved);
+        }
         this.open.set(x.id, x.ref);
       }
       for (const x of pending) {
-        for (const k of Object.keys(x.ref)) delete (x.ref as any)[k];
-        Object.assign(x.ref, x.saved);
+        if (x.saved) {
+          for (const k of Object.keys(x.ref)) delete (x.ref as any)[k];
+          Object.assign(x.ref, x.saved);
+        }
         this.pending.set(x.id, x.ref);
       }
       const { priceSource, ...rest } = state;
@@ -3321,7 +3345,11 @@ export class PaperEngine extends EventEmitter {
   ): Position | null {
     if (!this.decisionActive) {
       try {
-        return this.commitDecision(() => this.fillPending(pe, priceIn, at, source, receivedAt));
+        return this.commitWithCheckpoint(
+          () => this.fillPending(pe, priceIn, at, source, receivedAt),
+          undefined,
+          pe,
+        );
       } catch (e) {
         log.error(`pending ${source} fill for #${pe.id} ${pe.symbol} rolled back: ${String(e)}`);
         return null;
