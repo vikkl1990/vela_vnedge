@@ -2932,14 +2932,18 @@ export class PaperEngine extends EventEmitter {
         continue;
       }
       try {
-        this.commitDecision(() => {
-          pe.makerArrival = { at, depth };
-          this.db.run(
-            "UPDATE positions SET fills=? WHERE id=? AND status='pending'",
-            JSON.stringify({ limitEntry: pe }),
-            pe.id,
-          );
-        });
+        this.commitWithCheckpoint(
+          () => {
+            pe.makerArrival = { at, depth };
+            this.db.run(
+              "UPDATE positions SET fills=? WHERE id=? AND status='pending'",
+              JSON.stringify({ limitEntry: pe }),
+              pe.id,
+            );
+          },
+          undefined,
+          pe,
+        );
       } catch (error) {
         log.error(`maker arrival #${pe.id} rolled back: ${String(error)}`);
       }
@@ -3688,7 +3692,8 @@ export class PaperEngine extends EventEmitter {
   cancelPending(id: number, reason = 'cancelled'): boolean {
     const pe = this.pending.get(id);
     if (!pe) return false;
-    if (!this.decisionActive) return this.commitDecision(() => this.cancelPending(id, reason));
+    if (!this.decisionActive)
+      return this.commitWithCheckpoint(() => this.cancelPending(id, reason), undefined, pe);
     if (!pe.makerPartial) this.recordPendingGate(pe, reason);
     this.auditReclaim(pe, 'cancelled', this.now(), reason);
     this.pending.delete(id);
@@ -3848,7 +3853,7 @@ export class PaperEngine extends EventEmitter {
         if (pos) filled.add(pos.id);
       } else
         try {
-          const pos = this.commitDecision(fill);
+          const pos = this.commitWithCheckpoint(fill, undefined, pe);
           if (pos) filled.add(pos.id);
         } catch (e) {
           log.error(`tape fill for #${pe.id} ${symbol} rolled back: ${String(e)}`);
@@ -4270,7 +4275,7 @@ export class PaperEngine extends EventEmitter {
             if (this.decisionActive) fill();
             else {
               try {
-                this.commitDecision(fill);
+                this.commitWithCheckpoint(fill, undefined, pe);
               } catch (e) {
                 log.error(`resting candle fill for #${pe.id} ${symbol} rolled back: ${String(e)}`);
               }

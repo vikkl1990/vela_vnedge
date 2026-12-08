@@ -151,7 +151,7 @@ interface Pending {
   queuedAt: number;
   deadline?: number;
   live: boolean;
-  /** Dispatch order inside the live or mirror queue: higher rank first, equal ranks retain arrival order. */ rank?: number;
+  /** Dispatch order inside the live or mirror queue: higher rank first, equal ranks normally retain arrival order. */ rank?: number;
   /** Decision 201: the tier it was queued in, so the memory guard can spare the account's own runs. */ priority?: JobPriority;
 }
 /**
@@ -194,6 +194,11 @@ export class PinePool {
   private expiredShadow = 0;
   private queue: Pending[] = [];
   private nextId = 1;
+  // Successful live worker time only. Bound the cache as the scanned universe changes.
+  private liveCost = new Map<string, number>();
+  private costKey(j: WorkerJob) {
+    return JSON.stringify([j.scannerId, j.symbol, j.tf]);
+  }
   readonly size: number;
   /**
    * Workers background work may never occupy, so a bar close always finds one free. A pool of fewer
@@ -443,6 +448,13 @@ export class PinePool {
         slot.busy = null;
         slot.runs++;
         this.completed++;
+        if (p.priority === 'live' && msg.ok && Number.isFinite(msg.ms) && msg.ms > 0) {
+          const key = this.costKey(p.job);
+          const old = this.liveCost.get(key) ?? msg.ms;
+          this.liveCost.delete(key);
+          this.liveCost.set(key, (old + msg.ms) / 2);
+          if (this.liveCost.size > 2048) this.liveCost.delete(this.liveCost.keys().next().value!);
+        }
         p.resolve(msg);
         if (slot.runs >= this.maxRuns) {
           this.recycled++;
@@ -539,11 +551,20 @@ export class PinePool {
       if ((live || opts.priority === 'mirror') && p.rank !== undefined) {
         // Decision 268: every bar close of a longer timeframe lands with the closes of the shorter ones (a 4h close is also a
         // 1h and a 15m close), and a plain first-in-first-out queue made the 4h scan wait behind two dozen shorter ones.
-        // A ranked job goes ahead of queued jobs of lower rank and behind those of equal or higher rank.
+        // A ranked job goes ahead of queued jobs of lower rank and behind higher ranks.
         // Mirror ranking serves account exits and qualified copy candidates before
         // shadow-only positions, without moving any job above the live tier.
         const queue = live ? this.live : this.mirror;
-        const at = queue.findIndex((q) => (q.rank ?? -Infinity) < p.rank!);
+        // Give expensive jobs a head start only within the same ranked live close.
+        // Keep FIFO for short or unknown jobs, mirrors and previous closes.
+        const cost = live ? (this.liveCost.get(this.costKey(p.job)) ?? 0) : 0;
+        const bar = p.job.bars.at(-1)?.time;
+        const at = queue.findIndex((q) => {
+          if (q.rank !== p.rank) return (q.rank ?? -Infinity) < p.rank!;
+          if (cost < 2500 || bar === undefined || q.job.tf !== p.job.tf || q.job.bars.at(-1)?.time !== bar)
+            return false;
+          return cost > (this.liveCost.get(this.costKey(q.job)) ?? 0);
+        });
         if (at < 0) queue.push(p);
         else queue.splice(at, 0, p);
       } else
