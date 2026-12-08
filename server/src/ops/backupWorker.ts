@@ -6,7 +6,7 @@ import { Db } from '../db.ts';
 const db = new Db(workerData.file, { readOnly: true });
 try {
   db.db.exec('PRAGMA query_only=OFF'); // VACUUM INTO may write only its new destination.
-  const result = db.backup(workerData.dir, workerData.keepDays);
+  const result = db.backup(workerData.dir, workerData.keepDays, workerData.now);
   const authFile = path.join(path.dirname(workerData.file), 'auth.db');
   const marker = path.join(path.dirname(workerData.file), 'auth-migration.json');
   if (fs.existsSync(marker)) {
