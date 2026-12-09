@@ -585,11 +585,32 @@ export class PinePool {
    * deadline. Background work never takes the last `reserved` workers, so a warm-up sweep of
    * 4,000-bar backtests cannot leave a bar close waiting for a free worker.
    */
+  private pullLive(): Pending {
+    const head = this.live[0];
+    const long = (p: Pending) => (this.liveCost.get(this.costKey(p.job)) ?? 0) >= 2500;
+    if (this.live.length > 1 && long(head)) {
+      const occupied = this.workers.filter((w) => w.busy?.priority === 'live' && long(w.busy)).length;
+      if (occupied >= Math.ceil(this.size / 2)) {
+        const bar = head.job.bars.at(-1)?.time;
+        for (let i = 1; bar !== undefined && i < this.live.length; i++) {
+          const candidate = this.live[i];
+          if (
+            candidate.rank !== head.rank ||
+            candidate.job.tf !== head.job.tf ||
+            candidate.job.bars.at(-1)?.time !== bar
+          )
+            break;
+          if (!long(candidate)) return this.live.splice(i, 1)[0];
+        }
+      }
+    }
+    return this.live.shift()!;
+  }
   private next(canTakeReserved: boolean, closeQuiet: boolean): Pending | undefined {
     const now = Date.now();
     const expired = (p: Pending) => p.deadline !== undefined && now > p.deadline;
     while (this.live.length) {
-      const p = this.live.shift()!;
+      const p = this.pullLive();
       if (expired(p)) {
         this.expiredLive++;
         this.fail(p, `expired after ${Math.round((now - p.queuedAt) / 1000)}s in the queue`);

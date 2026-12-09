@@ -659,3 +659,29 @@ test('early shadow mirror arrivals leave room for account jobs at the hourly clo
     ['account-exit', 'account', 'shadow-held'],
   );
 });
+
+test('an hourly burst can run a short peer while half the pool is serving long live jobs', async (t) => {
+  const ws: FakeWorker[] = [];
+  const pool = new PinePool(2, 90000, () => {
+    const w = new FakeWorker();
+    ws.push(w);
+    return w;
+  });
+  t.after(() => pool.stop());
+  for (const w of ws) w.ready();
+  const run = (scannerId: string, time: number) =>
+    pool.run(
+      { ...job, scannerId, bars: [{ time, open: 1, high: 1, low: 1, close: 1, volume: 1 }] },
+      { priority: 'live', rank: 3600 },
+    );
+  const training = [run('slowA', 0), run('slowB', 0)];
+  for (const w of ws) w.emit('message', { id: w.jobs[0].id, ok: true, ms: 4000 });
+  await Promise.all(training);
+  const work = [run('slowA', 1), run('busy', 1), run('slowB', 1), run('short', 1)];
+  ws[1].finish();
+  assert.equal(ws[1].jobs.at(-1)?.scannerId, 'short');
+  ws[1].finish();
+  ws[0].finish();
+  ws[1].finish();
+  await Promise.all(work);
+});
