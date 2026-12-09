@@ -326,7 +326,8 @@ while (sliceArg !== 'none') {
     cursor = { ...cursor, retry: due };
     saveCursor(cursor);
   }
-  const retrying = new Set((cursor.retry ?? []).filter((id) => !ScriptHealth.operatorHeld(id)));
+  // Keep the saved order: scriptIdx indexes this list across restarts.
+  const retrying = new Set(cursor.retry ?? []);
   if (retrying.size) {
     const head = [...retrying]
       .map((id) => registry.get(id))
@@ -469,7 +470,7 @@ while (sliceArg !== 'none') {
       }
       break;
     }
-    if (health.isQuarantined(s.id)) {
+    if ((retrying.has(s.id) && ScriptHealth.operatorHeld(s.id)) || health.isQuarantined(s.id)) {
       summary.skippedSick++;
       continue;
     }
