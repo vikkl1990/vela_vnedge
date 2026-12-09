@@ -22,6 +22,7 @@ export class EngineBridge {
   private dropped = 0;
   private timer: ReturnType<typeof setInterval>;
   private detach: Array<() => void> = [];
+  private continuation?: ReturnType<typeof setImmediate>;
   private lastState = 0;
   private ready = false;
   private lastWindowAt = 0;
@@ -102,14 +103,7 @@ export class EngineBridge {
         this.offer('depth', `advisory:${symbol}:${kind}`, { symbol, kind, payload, at, feed: 'advisory' }),
       ),
     );
-    this.timer = setInterval(() => {
-      try {
-        this.flush();
-      } catch {
-        this.dropped++;
-        this.response?.destroy();
-      }
-    }, 100);
+    this.timer = setInterval(() => this.flushSafely(), 100);
     this.timer.unref();
   }
   setReady() {
@@ -252,6 +246,14 @@ export class EngineBridge {
       apiMirror: this.status(),
     };
   }
+  private flushSafely() {
+    try {
+      this.flush();
+    } catch {
+      this.dropped++;
+      this.response?.destroy();
+    }
+  }
   private flush() {
     if (!this.response || this.blocked) return;
     if (this.needsReset) {
@@ -293,12 +295,18 @@ export class EngineBridge {
         return;
       }
     }
-    while (!this.blocked && this.pending.size) {
+    const until = performance.now() + 4;
+    while (!this.blocked && this.pending.size && performance.now() < until) {
       const [key, p] = this.pending.entries().next().value!;
       this.pending.delete(key);
       this.queuedBytes -= p.bytes;
       if (!this.write(p.kind, p.json, p.at)) this.blocked = true;
     }
+    if (this.pending.size && !this.blocked && !this.continuation)
+      this.continuation = setImmediate(() => {
+        this.continuation = undefined;
+        this.flushSafely();
+      });
   }
   handle(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     if (req.method !== 'GET') {
@@ -410,6 +418,7 @@ export class EngineBridge {
   }
   close() {
     clearInterval(this.timer);
+    if (this.continuation) clearImmediate(this.continuation);
     for (const off of this.detach) off();
     this.response?.end();
     this.response = null;

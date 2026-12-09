@@ -326,7 +326,7 @@ while (sliceArg !== 'none') {
     cursor = { ...cursor, retry: due };
     saveCursor(cursor);
   }
-  const retrying = new Set(cursor.retry ?? []);
+  const retrying = new Set((cursor.retry ?? []).filter((id) => !ScriptHealth.operatorHeld(id)));
   if (retrying.size) {
     const head = [...retrying]
       .map((id) => registry.get(id))

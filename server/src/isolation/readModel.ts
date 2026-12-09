@@ -154,8 +154,9 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
       app.candles.emit('bar', d);
     }
     if (f.kind === 'depth') {
-      if (['snapshot', 'update', 'checkpoint'].includes(d.kind)) app.depthRecorder.onDepth(d.payload, d.at);
-      else if (d.kind === 'gap') app.depthRecorder.invalidateSymbols([d.symbol], d.at);
+      const recorder = d.feed === 'advisory' ? advisoryDepth : app.depthRecorder;
+      if (['snapshot', 'update', 'checkpoint'].includes(d.kind)) recorder.onDepth(d.payload, d.at);
+      else if (d.kind === 'gap') recorder.invalidateSymbols([d.symbol], d.at);
     }
     if (f.kind === 'state') {
       x.startedAt = d.startedAt;

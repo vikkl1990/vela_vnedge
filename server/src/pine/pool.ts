@@ -585,7 +585,7 @@ export class PinePool {
    * deadline. Background work never takes the last `reserved` workers, so a warm-up sweep of
    * 4,000-bar backtests cannot leave a bar close waiting for a free worker.
    */
-  private next(canTakeReserved: boolean): Pending | undefined {
+  private next(canTakeReserved: boolean, closeQuiet: boolean): Pending | undefined {
     const now = Date.now();
     const expired = (p: Pending) => p.deadline !== undefined && now > p.deadline;
     while (this.live.length) {
@@ -598,6 +598,9 @@ export class PinePool {
       return p;
     }
     while (this.mirror.length) {
+      // Account exits keep their reserved lane. A shadow-only close can arrive
+      // before the clock announces the account closes for the same instant.
+      if (closeQuiet && this.mirror[0].rank !== undefined && this.mirror[0].rank! < 3) return undefined;
       const p = this.mirror.shift()!;
       if (expired(p)) {
         this.expiredMirror++;
@@ -642,7 +645,8 @@ export class PinePool {
       )
         continue;
       const busyOnBackground = this.workers.filter((w) => w.busy && !w.busy.live).length;
-      const p = this.next(busyOnBackground < this.size - this.reserved && !this.lowerTierQuiet(Date.now()));
+      const quiet = this.lowerTierQuiet(Date.now());
+      const p = this.next(busyOnBackground < this.size - this.reserved && !quiet, quiet);
       if (!p) continue;
       slot.busy = p;
       p.startedAt = Date.now();

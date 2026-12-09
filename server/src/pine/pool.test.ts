@@ -634,3 +634,28 @@ test('learned long live scans start earlier only among peers at the same close',
     ['slow', 'busy', 'higher', 'older', 'slow', 'short'],
   );
 });
+
+test('early shadow mirror arrivals leave room for account jobs at the hourly close', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 3600000 - 2000 });
+  const { pool, workers } = setup();
+  t.after(() => pool.stop());
+  pool.setLivePeriods(() => [3600000]);
+  workers[0].ready();
+  const run = (scannerId: string, priority: 'live' | 'mirror', rank: number) =>
+    pool.run({ ...job, scannerId }, { priority, rank });
+  const shadow = run('shadow-held', 'mirror', 1);
+  assert.equal(workers[0].jobs.length, 0);
+  const exit = run('account-exit', 'mirror', 3);
+  workers[0].finish();
+  await exit;
+  const live = run('account', 'live', 3600);
+  workers[0].finish();
+  await live;
+  t.mock.timers.tick(7001);
+  workers[0].finish();
+  await shadow;
+  assert.deepEqual(
+    workers[0].jobs.map((j) => j.scannerId),
+    ['account-exit', 'account', 'shadow-held'],
+  );
+});
