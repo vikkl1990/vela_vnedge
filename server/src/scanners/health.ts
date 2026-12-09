@@ -175,10 +175,23 @@ export class ScriptHealth {
       !!reason && !/\(retried /.test(reason) && /timed out|never finishes|runtime gap|^memory:/i.test(reason)
     );
   }
+  /** A nightly screen cannot lift the operator hold on either ML RSI reader. */
+  static operatorHeld(scannerId: string): boolean {
+    return (
+      scannerId === 'machine-learning-rsi-ai-classification-ranking-zeiierman' ||
+      scannerId === 'machine-learning-rsi-ai-classification-ranking-zeiierman-author-native-v1'
+    );
+  }
   /** Quarantined scripts whose verdict is retryable and at least `minAgeMs` old, oldest first. */
   dueForRetry(minAgeMs: number, now = Date.now()): HealthRow[] {
     return this.list()
-      .filter((r) => r.quarantined && ScriptHealth.retryable(r.reason) && now - r.lastAt >= minAgeMs)
+      .filter(
+        (r) =>
+          r.quarantined &&
+          !ScriptHealth.operatorHeld(r.scannerId) &&
+          ScriptHealth.retryable(r.reason) &&
+          now - r.lastAt >= minAgeMs,
+      )
       .sort((a, b) => a.lastAt - b.lastAt);
   }
   /** The retry failed again: the verdict is marked so no night retries it twice. */

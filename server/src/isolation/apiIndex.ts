@@ -38,6 +38,12 @@ const api = new ApiServer(model.app, {
   forward: client.forward.bind(client),
   beforeRead: async (url) => {
     // Health explicitly reports disconnection. No other read can disguise stale runtime state.
+    if (url.pathname === '/api/health') {
+      // A health read needs current engine frames, not a full journal refresh.
+      // On a genuine disconnect the handler still returns degraded with HTTP 503.
+      if (!client.fresh) await client.waitFresh().catch(() => {});
+      return;
+    }
     if (url.pathname.match(/^\/api\/scanners\/[^/]+\/overlay$/)) {
       await client.waitFresh();
       const id = decodeURIComponent(url.pathname.split('/')[3]);
@@ -49,7 +55,7 @@ const api = new ApiServer(model.app, {
       );
       (model.app.scanners as any).overlays.set(`${id}:${symbol}:${tf}`, value);
     }
-    await model.refresh(url.pathname !== '/api/health');
+    await model.refresh();
   },
 });
 const positionViews = paperPositionViews(model.app);

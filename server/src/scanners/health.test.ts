@@ -134,3 +134,12 @@ test('decision 108: runtime verdicts get one retry after a week, permanent ones 
     ['gap', 'hog'],
   );
 });
+
+test('nightly retry leaves both operator-held ML RSI readers quarantined', () => {
+  const h = new ScriptHealth(new Db(':memory:'));
+  const id = 'machine-learning-rsi-ai-classification-ranking-zeiierman';
+  for (const name of [id, id + '-author-native-v1', 'other'])
+    h.quarantine(name, 'timed out in the daily screen', 1);
+  for (const row of h.dueForRetry(7 * 86400000)) h.releaseOne(row.scannerId);
+  assert.deepEqual([...h.quarantined()].sort(), [id, id + '-author-native-v1']);
+});
