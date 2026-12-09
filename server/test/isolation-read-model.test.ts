@@ -297,3 +297,17 @@ test('signal timeline API stays authenticated and reads existing journals only',
   assert.equal((await fetch(`${base}/api/signals/99999999/timeline`, { headers })).status, 404);
   assert.deepEqual(source.db.all('SELECT * FROM orders'), rows);
 });
+
+test('the reporting learning journal preserves the original ordering, limit and shadow exclusions', () => {
+  for (const engine of [model.app.paper, model.app.shadow]) {
+    const since = 0;
+    const steps = engine.learningTrades(7, since);
+    let r = steps.next();
+    while (!r.done) r = steps.next();
+    const expected = engine
+      .trades({ limit: 7 })
+      .filter((t) => !t.scannerId.startsWith('plan:') && (t.exitAt ?? 0) >= since)
+      .map(({ accountingPending: _, ...trade }) => trade);
+    assert.deepEqual(r.value, expected);
+  }
+});

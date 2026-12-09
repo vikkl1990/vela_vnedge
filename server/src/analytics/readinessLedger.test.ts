@@ -46,7 +46,7 @@ test('learning and live readiness use the same compatible outcomes while preserv
   saveTradePolicy(db, changed);
   add(changed, 100);
   cfg.paper.marginPerTrade = margin;
-  const ctx = {
+  const ctx = Object.assign(Object.create(App.prototype), {
     db,
     paper,
     shadow,
@@ -57,7 +57,7 @@ test('learning and live readiness use the same compatible outcomes while preserv
     ops: { alerts: { configured: false } },
     equityReturnsPct: App.prototype.equityReturnsPct,
     realisedRiskPct: App.prototype.realisedRiskPct,
-  };
+  });
   const before = JSON.stringify({
     cfg,
     rows: db.all('SELECT * FROM positions'),

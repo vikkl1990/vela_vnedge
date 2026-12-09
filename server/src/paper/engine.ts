@@ -5136,6 +5136,29 @@ export class PaperEngine extends EventEmitter {
     return this.journalTrades(this.filterClosed(opts).slice(0, opts.limit ?? 200));
   }
 
+  /** Preserve the journal's newest-N boundary before excluding plan trades.
+   * Fetch report rows in bounded batches without loading every closed policy. */
+  *learningTrades(limit: number, since?: number) {
+    const ids = this.db
+      .all<{ id: number; scanner_id: string; exit_at: number }>(
+        "SELECT id,scanner_id,exit_at FROM positions WHERE bt=? AND status='closed' ORDER BY exit_at DESC,id DESC LIMIT ?",
+        this.book,
+        limit,
+      )
+      .filter((r) => since === undefined || (r.exit_at >= since && !r.scanner_id.startsWith('plan:')));
+    const trades: ReturnType<typeof tradeOf>[] = [];
+    for (let i = 0; i < ids.length; i += 96) {
+      const chunk = ids.slice(i, i + 96).map((r) => r.id);
+      const rows = this.db.all<any>(
+        `SELECT * FROM positions WHERE id IN (${chunk.map(() => '?').join(',')}) ORDER BY exit_at DESC,id DESC`,
+        ...chunk,
+      );
+      for (const row of rows) trades.push(tradeOf(rowToPosition(row)));
+      yield;
+    }
+    return trades;
+  }
+
   private journalTrades(positions: Position[]) {
     const pending = new Set(
       this.db

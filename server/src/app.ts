@@ -1852,15 +1852,39 @@ export class App {
   }
 
   learning() {
+    const report = this.learningSteps();
+    let step = report.next();
+    while (!step.done) step = report.next();
+    return step.value;
+  }
+
+  async reportingLearning() {
+    if (!this.db.readOnly) throw Error('reporting requires a read-only journal');
+    const report = this.learningSteps();
+    let step = report.next();
+    while (!step.done) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      step = report.next();
+    }
+    return step.value;
+  }
+
+  private *learningSteps() {
     const since = Date.now() - 30 * 86_400_000;
-    const paperTrades = this.paper.trades({ limit: 5000 });
-    const shadowTrades = this.shadow
-      .trades({ limit: 20000 })
-      .filter((t) => !t.scannerId.startsWith('plan:') && (t.exitAt ?? 0) >= since);
-    const peaks = peakCaptures(
-      this.db,
-      [...paperTrades, ...shadowTrades].map((t) => t.id),
-    );
+    const paperTrades = this.db.readOnly
+      ? yield* this.paper.learningTrades(5000)
+      : this.paper.trades({ limit: 5000 });
+    const shadowTrades = this.db.readOnly
+      ? yield* this.shadow.learningTrades(20000, since)
+      : this.shadow
+          .trades({ limit: 20000 })
+          .filter((t) => !t.scannerId.startsWith('plan:') && (t.exitAt ?? 0) >= since);
+    const ids = [...paperTrades, ...shadowTrades].map((t) => t.id);
+    const peaks: ReturnType<typeof peakCaptures> = new Map();
+    for (let i = 0; i < ids.length; i += 400) {
+      for (const [id, peak] of peakCaptures(this.db, ids.slice(i, i + 400))) peaks.set(id, peak);
+      yield;
+    }
     const toLearn = (book: number) => (t: any) => ({
       scannerId: t.scannerId,
       scannerName: t.scannerName,
@@ -1879,13 +1903,21 @@ export class App {
       configFp: t.configFp ?? null,
       features: this.featuresOf(book, t),
     });
-    const liveAll = paperTrades.map(toLearn(this.paper.book));
+    function* materialize(trades: typeof paperTrades, convert: ReturnType<typeof toLearn>) {
+      const values: ReturnType<typeof convert>[] = [];
+      for (const trade of trades) {
+        values.push(convert(trade));
+        if (values.length % 64 === 0) yield;
+      }
+      return values;
+    }
+    const liveAll = yield* materialize(paperTrades, toLearn(this.paper.book));
     const live = learnBook(liveAll);
     // Exact policies plus verified readiness compatibility (decisions 272–273); recorded P&L is never rewritten.
     const policyEvidence = currentPolicyEvidence(this.db, this.paper),
       currentIds = policyEvidence.ids;
-    const current = learnBook(paperTrades.filter((t) => currentIds.has(t.id)).map(toLearn(this.paper.book)));
-    const shadow = learnBook(shadowTrades.map(toLearn(this.shadow.book)));
+    const current = learnBook(liveAll.filter((_t, i) => currentIds.has(paperTrades[i].id)));
+    const shadow = learnBook(yield* materialize(shadowTrades, toLearn(this.shadow.book)));
     this.enricher.flush();
     const counts = this.incubatorStore.counts();
     const hunt = this.db.kvGet<any>('incubator.lastHunt') ?? null;
@@ -1904,9 +1936,9 @@ export class App {
     };
     // the go-live rule (decision 65): the journal's R series through the fleet's own halts, plus the checks a rule can state
     const cfg = this.config.get();
-    const liveTrades = this.paper
-      .trades({ limit: 5000 })
-      .filter((t) => currentIds.has(t.id) && Number.isFinite(t.exitAt) && t.exitAt! >= since);
+    const liveTrades = paperTrades.filter(
+      (t) => currentIds.has(t.id) && Number.isFinite(t.exitAt) && t.exitAt! >= since,
+    );
     const readinessIds = new Set(liveTrades.map((t) => t.id));
     const span =
       liveTrades.length > 1
@@ -1915,7 +1947,7 @@ export class App {
         : 1;
     const halts = this.db.get<{ n: number }>('SELECT COUNT(*) n FROM risk_halts WHERE at>=?', since)?.n ?? 0;
     const equityPcts = cfg.paper.sizingMode === 'margin' ? this.equityReturnsPct(readinessIds) : null;
-    const readyBook = learnBook(liveTrades.map(toLearn(this.paper.book)));
+    const readyBook = learnBook(liveAll.filter((_t, i) => readinessIds.has(paperTrades[i].id)));
     const golive = goLive({
       equityPcts,
       lbPct90: equityPcts && equityPcts.length >= 10 ? band(equityPcts).lb : null,

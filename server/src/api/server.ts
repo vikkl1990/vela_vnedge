@@ -1255,7 +1255,7 @@ export class ApiServer {
       a.dailyReport(Number(url.searchParams.get('days')) || 30),
     );
     this.add('GET', '/api/policy-health', () => a.policyHealth());
-    this.add('GET', '/api/learning', () => a.learning());
+    this.add('GET', '/api/learning', () => (a.db.readOnly ? a.reportingLearning() : a.learning()));
     this.add('GET', '/api/gates', () => a.gates());
     this.add('GET', '/api/context', () => a.context.latest());
     this.add('GET', '/api/context/history', (_r, _s, _p, url) => ({
