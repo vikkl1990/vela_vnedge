@@ -1,10 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { MarketCanvas } from '../components/MarketCanvas'
 import { fmtDateTime, fmtPct, fmtPnl, fmtRecordedPrice, pnlClass } from '../lib/format'
 import { useLiveTick } from '../sse/prices'
+import { SignalTimelineButton } from '../components/SignalTimeline'
+import { EthOperations, EthResearch, EthJournal } from './EthScalpingViews'
 import './ethScalping.css'
+
+const EthChart = lazy(() => import('./ChartPage').then(({ ChartPage }) => ({ default: ChartPage })))
+const views = [
+  ['overview', 'Overview'],
+  ['chart', 'Vela chart'],
+  ['journal', 'Trade journal'],
+  ['research', 'Research'],
+  ['operations', 'Operations'],
+] as const
 
 const symbol = 'ETHUSD'
 const frames = ['1m', '3m', '5m', '15m', '30m']
@@ -30,8 +42,53 @@ function useEthJournal(tf: string, status: 'closed' | 'open') {
 
 export default function EthScalping() {
   const [params, setParams] = useSearchParams()
+  const requestedView = useParams().view
+  const view = views.some(([id]) => id === requestedView) ? requestedView : 'overview'
   const selected = params.get('tf') ?? ''
   const tf = frames.includes(selected) ? selected : '15m'
+  return (
+    <main className="eth-desk">
+      <header className="eth-top">
+        <Link to="/">VN Edge</Link>
+        <span>ETHUSD · Paper workspace</span>
+      </header>
+      <div className="eth-heading">
+        <h1>ETH scalping</h1>
+        {(view === 'overview' || view === 'research' || view === 'operations') && (
+          <div className="eth-frames" role="group" aria-label="Scalping timeframe">
+            {frames.map((frame) => (
+              <button key={frame} aria-pressed={frame === tf} onClick={() => setParams({ tf: frame })}>
+                {frame}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <nav className="eth-nav" aria-label="ETH workspace">
+        {views.map(([id, label]) => (
+          <Link
+            key={id}
+            aria-current={id === view ? 'page' : undefined}
+            to={`/eth-scalping${id === 'overview' ? '' : '/' + id}?tf=${tf}`}
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+      {view === 'overview' && <EthOverview tf={tf} />}
+      {view === 'chart' && (
+        <Suspense fallback={<p>Loading Vela chart…</p>}>
+          <EthChart fixedSymbol={symbol} />
+        </Suspense>
+      )}
+      {view === 'journal' && <EthJournal />}
+      {view === 'research' && <EthResearch key={tf} tf={tf} />}
+      {view === 'operations' && <EthOperations tf={tf} />}
+    </main>
+  )
+}
+
+function EthOverview({ tf }: { tf: string }) {
   const candles = useQuery({
     queryKey: ['eth-scalping', 'candles', tf],
     queryFn: ({ signal }) => api.candles({ symbol, tf, limit: 80 }, signal),
@@ -49,24 +106,7 @@ export default function EthScalping() {
   const summary = closed.data?.summary
   const incomplete = !!(summary?.accountingPending || summary?.unknownNet)
   return (
-    <main className="eth-desk">
-      <header className="eth-top">
-        <Link to="/">VN Edge</Link>
-        <span>Paper account</span>
-      </header>
-      <div className="eth-heading">
-        <div>
-          <small>ETHUSD · Ethereum</small>
-          <h1>ETH scalping</h1>
-        </div>
-        <div className="eth-frames" role="group" aria-label="Scalping timeframe">
-          {frames.map((frame) => (
-            <button key={frame} aria-pressed={frame === tf} onClick={() => setParams({ tf: frame })}>
-              {frame}
-            </button>
-          ))}
-        </div>
-      </div>
+    <>
       <section className="eth-market" aria-label="ETH price chart">
         <header>
           <div>
@@ -111,7 +151,9 @@ export default function EthScalping() {
           {open.data?.rows.map((r) => (
             <article key={r.id}>
               <div>
-                <b>{r.scannerName}</b>
+                <Link to={`/eth-scalping/journal?tf=${tf}&trade=${r.id}&status=${r.status}`}>
+                  {r.scannerName}
+                </Link>
                 <small>
                   {r.side} · {fmtDateTime(r.entryAt)}
                 </small>
@@ -131,7 +173,9 @@ export default function EthScalping() {
           {closed.data?.rows.map((r) => (
             <article key={r.id}>
               <div>
-                <b>{r.scannerName}</b>
+                <Link to={`/eth-scalping/journal?tf=${tf}&trade=${r.id}&status=${r.status}`}>
+                  {r.scannerName}
+                </Link>
                 <small>
                   {r.side} · {r.exitReason} · {fmtDateTime(r.exitAt)}
                 </small>
@@ -145,7 +189,10 @@ export default function EthScalping() {
         </section>
         <section>
           <h2>
-            Scanner signals <small>Latest 8</small>
+            Scanner signals{' '}
+            <Link className="small" to={`/signals?symbol=${symbol}&tf=${tf}`}>
+              Full decision feed
+            </Link>
           </h2>
           {signals.isError && <p role="status">Signal refresh failed.</p>}
           {signals.isPending && <p>Loading signals…</p>}
@@ -158,11 +205,12 @@ export default function EthScalping() {
                   {s.kind} · {s.side ?? '—'} · {fmtDateTime(s.at)}
                 </small>
                 <small>{s.action}</small>
+                <SignalTimelineButton id={s.id} />
               </div>
             </article>
           ))}
         </section>
       </div>
-    </main>
+    </>
   )
 }

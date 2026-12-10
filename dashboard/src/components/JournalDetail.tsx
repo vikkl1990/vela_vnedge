@@ -1,11 +1,23 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useJournalDetail } from '../api/queries'
 import { fmtR, fmtRecordedMoney as money, fmtRecordedPrice as price } from '../lib/format'
 import { Callout, Pill, Pnl, QueryState, Section, Time } from './kit'
+import { FillComparisons } from '../chart/FillComparisons'
 import { SourceTag } from './SourceTag'
 
-export function JournalDetailPanel({ book, id, onClose }: { book: string; id: number; onClose: () => void }) {
+export function JournalDetailPanel({
+  book,
+  id,
+  onClose,
+  fixedSymbol,
+}: {
+  book: string
+  id: number
+  onClose: () => void
+  fixedSymbol?: string
+}) {
+  const [comparison, setComparison] = useState(false)
   const q = useJournalDetail(book, id)
   const ref = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -38,6 +50,7 @@ export function JournalDetailPanel({ book, id, onClose }: { book: string; id: nu
         <QueryState {...q} data={q.data} onRetry={() => q.refetch()}>
           {(d) => {
             const r = d.row
+            if (fixedSymbol && r.symbol !== fixedSymbol) return <p>This trade belongs to another market.</p>
             return (
               <>
                 <p>
@@ -336,6 +349,12 @@ export function JournalDetailPanel({ book, id, onClose }: { book: string; id: nu
                     </Link>
                   )}
                 </p>
+                {fixedSymbol && book === 'paper' && !r.missingPosition && !r.archived && (
+                  <details onToggle={(e) => setComparison(e.currentTarget.open)}>
+                    <summary>Fill verification and maker evidence</summary>
+                    {comparison && <FillComparisons id={r.id} />}
+                  </details>
+                )}
                 <details>
                   <summary>Frozen policy, ML features and entry execution audit</summary>
                   <p>

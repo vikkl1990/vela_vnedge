@@ -46,7 +46,7 @@ import '../styles/pages/chart.css'
 
 const LS_KEY = 'vnedge.chart'
 
-export function ChartPage() {
+export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   const markets = useMarkets()
   const config = useConfig()
   const scanners = useScannerIndex()
@@ -61,19 +61,30 @@ export function ChartPage() {
       return ''
     }
   })
-  const [tf, setTf] = useState<string>(() => {
+  const [storedTf, setStoredTf] = useState<string>(() => {
     const linked = params.get('tf')
     if (linked && ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '1d'].includes(linked))
       return linked
+    if (fixedSymbol) return '15m'
     try {
       return JSON.parse(localStorage.getItem(LS_KEY) ?? '{}').tf ?? '15m'
     } catch {
       return '15m'
     }
   })
+  const frame = params.get('tf')
+  const tf = fixedSymbol && frame && DELTA_TIMEFRAMES.some((item) => item === frame) ? frame : storedTf
+  const setTf = (next: string) => {
+    setStoredTf(next)
+    if (fixedSymbol) {
+      const nextParams = new URLSearchParams(params)
+      nextParams.set('tf', next)
+      setParams(nextParams, { replace: true })
+    }
+  }
   // single chart or several timeframes side by side (decision 97), remembered with the symbol
   const [view, setView] = useState<'single' | 'frames'>(() => {
-    if (params.get('cohort')) return 'single'
+    if (fixedSymbol || params.get('cohort')) return 'single'
     try {
       return JSON.parse(localStorage.getItem(LS_KEY) ?? '{}').view === 'frames' ? 'frames' : 'single'
     } catch {
@@ -118,12 +129,13 @@ export function ChartPage() {
   const [comparisonOpen, setComparisonOpen] = useState(false)
 
   const symbolOptions = useMemo(() => {
+    if (fixedSymbol) return [fixedSymbol]
     const list = (markets.data ?? []).map((m) => m.symbol)
     for (const s of config.data?.symbols ?? []) if (!list.includes(s)) list.unshift(s)
     return list
-  }, [markets.data, config.data])
+  }, [markets.data, config.data, fixedSymbol])
 
-  const symbol = symbolSel || symbolOptions[0] || 'BTCUSD'
+  const symbol = fixedSymbol || symbolSel || symbolOptions[0] || 'BTCUSD'
   const comparisonActive = Boolean(comparisonId && view === 'single')
   const displayedBook = comparisonActive ? 'shadow' : journalBook
   const comparisons = useQuery({
@@ -134,11 +146,11 @@ export function ChartPage() {
   const comparisonOptions = Array.isArray(comparisons.data) ? comparisons.data : []
   useEffect(() => {
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify({ symbol, tf, view, frames }))
+      if (!fixedSymbol) localStorage.setItem(LS_KEY, JSON.stringify({ symbol, tf, view, frames }))
     } catch {
       /* ignore */
     }
-  }, [symbol, tf, view, frames])
+  }, [symbol, tf, view, frames, fixedSymbol])
 
   const availableScanners = useMemo(
     () => (scanners.data ?? []).filter((s) => s.status === 'ok' && !s.hidden),
@@ -159,12 +171,13 @@ export function ChartPage() {
     () => (positions.data ?? []).filter((p) => p.symbol === symbol),
     [positions.data, symbol],
   )
+  const quickPositions = fixedSymbol ? symbolPositions : positions.data
   const position = useMemo(
     () =>
       positionId !== null
-        ? symbolPositions.find((p) => p.id === positionId)
-        : (symbolPositions.find((p) => p.tf === tf) ?? symbolPositions[0]),
-    [symbolPositions, positionId, tf],
+        ? symbolPositions.find((p) => p.id === positionId && (!fixedSymbol || p.tf === tf))
+        : (symbolPositions.find((p) => p.tf === tf) ?? (fixedSymbol ? undefined : symbolPositions[0])),
+    [symbolPositions, positionId, tf, fixedSymbol],
   )
   // Establish the derived initial selection before painting, then retain it across a close.
   if (position && (focusedScannerId !== position.scannerId || positionId === null)) {
@@ -537,6 +550,7 @@ export function ChartPage() {
             <select
               className="select"
               value={symbol}
+              disabled={!!fixedSymbol}
               onChange={(e) => {
                 setSymbol(e.target.value)
                 setPositionId(null)
@@ -575,7 +589,13 @@ export function ChartPage() {
               <select
                 className="select"
                 value={tf}
-                onChange={(e) => setTf(e.target.value)}
+                onChange={(e) => {
+                  if (fixedSymbol) {
+                    setPositionId(null)
+                    setFocusedScannerId(null)
+                  }
+                  setTf(e.target.value)
+                }}
                 aria-label="Timeframe"
               >
                 {DELTA_TIMEFRAMES.map((t) => (
@@ -644,10 +664,10 @@ export function ChartPage() {
           )}
         </Toolbar>
 
-        {(positions.data?.length ?? 0) > 0 && (
+        {(quickPositions?.length ?? 0) > 0 && (
           <div className="chart-row">
             <span className="chips-label">Open positions</span>
-            {positions.data?.map((p) => (
+            {quickPositions?.map((p) => (
               <button
                 key={p.id}
                 className={`btn btn-xs ${position?.id === p.id ? 'btn-on' : ''}`}

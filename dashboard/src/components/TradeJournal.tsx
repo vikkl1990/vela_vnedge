@@ -62,13 +62,20 @@ function entryModel(source: string | null) {
 export function TradeJournal({
   exportOpen = false,
   onExportClose,
+  fixedSymbol,
 }: {
+  fixedSymbol?: string
   exportOpen?: boolean
   onExportClose?: () => void
 }) {
   const [urlParams, setParams] = useSearchParams()
   const { scope: bookScope } = useBook()
   const params = new URLSearchParams(urlParams)
+  if (fixedSymbol) {
+    params.set('symbol', fixedSymbol)
+    params.delete('group')
+    params.delete('sector')
+  }
   if (bookScope === 'paper' || bookScope === 'shadow') params.set('book', bookScope)
   const f = journalFilters(params, useNow(60_000), JOURNAL_PAGE_SIZE)
   const book = params.get('book') ?? 'paper',
@@ -258,7 +265,9 @@ export function TradeJournal({
     scope !== 'all' ||
     list !== 'all' ||
     dateBy !== (['open', 'pending', 'all'].includes(status) ? 'entry' : 'exit')
-  const filtersActive = [...params.keys()].some((k) => !['book', 'trade'].includes(k))
+  const filtersActive = [...params.keys()].some(
+    (k) => !['book', 'trade'].includes(k) && !(fixedSymbol && k === 'symbol'),
+  )
   const bookItems: Array<{ id: JournalBook; label: string }> = [
     { id: 'paper', label: 'Paper journal' },
     { id: 'shadow', label: 'Shadow journal' },
@@ -337,48 +346,53 @@ export function TradeJournal({
                     ))}
                   </select>
                 </label>
-                <label>
-                  Asset class
-                  <select
-                    className="select"
-                    aria-label="Journal asset class"
-                    value={f.group}
-                    onChange={(e) => update({ group: e.target.value })}
-                  >
-                    <option value="">All classes</option>
-                    {ASSET_GROUPS.map((g) => (
-                      <option key={g.key} value={g.key} title={g.hint}>
-                        {g.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Sector
-                  <select
-                    className="select"
-                    aria-label="Journal sector"
-                    value={f.sector}
-                    onChange={(e) => update({ sector: e.target.value })}
-                  >
-                    <option value="">All sectors</option>
-                    {ASSET_SECTORS.filter((s) => s.key !== 'other').map((s) => (
-                      <option key={s.key} value={s.key}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {!fixedSymbol && (
+                  <>
+                    <label>
+                      Asset class
+                      <select
+                        className="select"
+                        aria-label="Journal asset class"
+                        value={f.group}
+                        onChange={(e) => update({ group: e.target.value })}
+                      >
+                        <option value="">All classes</option>
+                        {ASSET_GROUPS.map((g) => (
+                          <option key={g.key} value={g.key} title={g.hint}>
+                            {g.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Sector
+                      <select
+                        className="select"
+                        aria-label="Journal sector"
+                        value={f.sector}
+                        onChange={(e) => update({ sector: e.target.value })}
+                      >
+                        <option value="">All sectors</option>
+                        {ASSET_SECTORS.filter((s) => s.key !== 'other').map((s) => (
+                          <option key={s.key} value={s.key}>
+                            {s.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
                 <label>
                   Market
                   <select
                     className="select"
                     aria-label="Journal market"
                     value={f.symbol}
+                    disabled={!!fixedSymbol}
                     onChange={(e) => update({ symbol: e.target.value })}
                   >
-                    <option value="">All markets</option>
-                    {symbols.map((s) => (
+                    {!fixedSymbol && <option value="">All markets</option>}
+                    {(fixedSymbol ? [fixedSymbol] : symbols).map((s) => (
                       <option key={s}>{s}</option>
                     ))}
                   </select>
@@ -688,6 +702,7 @@ export function TradeJournal({
           </Section>
           {id !== null && (
             <JournalDetailPanel
+              fixedSymbol={fixedSymbol}
               book={book}
               id={id}
               onClose={() => {

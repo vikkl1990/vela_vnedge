@@ -115,7 +115,13 @@ export function Lab() {
 // Backtest
 // ---------------------------------------------------------------------------------------------------------------
 
-function BacktestSection({ onRun }: { onRun: (r: SessionRun) => void }) {
+export function BacktestSection({
+  onRun,
+  scope,
+}: {
+  onRun?: (r: SessionRun) => void
+  scope?: { symbol: string; tf: string }
+}) {
   const index = useScannerIndex()
   const config = useConfig()
   const markets = useMarkets()
@@ -150,8 +156,8 @@ function BacktestSection({ onRun }: { onRun: (r: SessionRun) => void }) {
       : (config.data?.symbols ?? [])
     return own.length ? own : (markets.data ?? []).map((m) => m.symbol).slice(0, 20)
   }, [config.data, markets.data])
-  const symbol = symbolSel || symbols[0] || ''
-  const tf = tfSel || config.data?.timeframes?.[0] || '15m'
+  const symbol = scope?.symbol ?? (symbolSel || symbols[0] || '')
+  const tf = scope?.tf ?? (tfSel || config.data?.timeframes?.[0] || '15m')
 
   const stored = useBacktest(scanner?.id, symbol, tf)
   // a result from this page's own run wins while it still matches the form; otherwise the stored one for the cell
@@ -173,7 +179,7 @@ function BacktestSection({ onRun }: { onRun: (r: SessionRun) => void }) {
       {
         onSuccess: (r) => {
           toast.success('Backtest complete', `${r.trades?.length ?? 0} trades over ${r.bars} bars`)
-          onRun({
+          onRun?.({
             key: Date.now(),
             scannerId: scanner.id,
             scannerName: scanner.name,
@@ -261,9 +267,11 @@ function BacktestSection({ onRun }: { onRun: (r: SessionRun) => void }) {
                 className="select"
                 value={symbol}
                 onChange={(e) => setSymbol(e.target.value)}
-                disabled={!symbols.length}
+                disabled={!!scope || !symbols.length}
               >
-                {symbols.length ? (
+                {scope ? (
+                  <option>{scope.symbol}</option>
+                ) : symbols.length ? (
                   symbols.map((s) => (
                     <option key={s} value={s}>
                       {s}
@@ -278,7 +286,13 @@ function BacktestSection({ onRun }: { onRun: (r: SessionRun) => void }) {
               <label className="field-label" htmlFor="lab-tf">
                 Timeframe
               </label>
-              <select id="lab-tf" className="select" value={tf} onChange={(e) => setTf(e.target.value)}>
+              <select
+                id="lab-tf"
+                className="select"
+                disabled={!!scope}
+                value={tf}
+                onChange={(e) => setTf(e.target.value)}
+              >
                 {DELTA_TIMEFRAMES.map((t) => (
                   <option key={t} value={t}>
                     {t}

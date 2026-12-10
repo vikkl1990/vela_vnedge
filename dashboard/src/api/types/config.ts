@@ -13,6 +13,13 @@ export interface Health {
   attention?: Array<{ key: string; text: string; href: string }>
   worker: { size: number; queued: number; busy: number }
   lastError: string | null
+  runtime?: { state: string; reason?: string | null }
+  apiIsolation?: {
+    engineFresh: boolean
+    engineAt: number | null
+    windowsReady?: number
+    windowsExpected?: number
+  }
   signalRecovery?: {
     pending: number
     oldest: number | null

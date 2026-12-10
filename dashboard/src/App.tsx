@@ -51,7 +51,7 @@ export default function App() {
       <BookProvider>
         <AuthGate>
           <Routes>
-            <Route path="eth-scalping" element={<EthScalping />} />
+            <Route path="eth-scalping/:view?" element={<EthScalping />} />
             <Route element={<Layout />}>
               <Route index element={<Terminal />} />
               <Route path="overview" element={<Overview />} />
