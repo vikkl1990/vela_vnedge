@@ -1,12 +1,13 @@
 /** SQLite snapshots (`VACUUM INTO`), retention pruning, integrity check and the backup scheduler. */
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Db } from '../src/db.ts';
-import { BackupService } from '../src/ops/backup.ts';
+import { BackupService, RETRY_AFTER_MS, SNAPSHOT_LIMIT_MS, type SnapshotJob } from '../src/ops/backup.ts';
 import { logger } from '../src/log.ts';
 
 logger.minLevel = 'error';
@@ -100,4 +101,108 @@ test('isolated authentication and original session restore beside the financial 
   const financial = new Db(r.file, { readOnly: true });
   t.after(() => financial.db.close());
   assert.deepEqual(financial.kvGet('protected-paper-state'), { mode: 'paper', riskPct: 1 });
+});
+
+class FakeWorker extends EventEmitter {
+  terminated = 0;
+  readonly job: SnapshotJob;
+  constructor(job: SnapshotJob) {
+    super();
+    this.job = job;
+  }
+  /** Like a worker inside a native call: asking it to stop does not stop it. */
+  terminate() {
+    this.terminated++;
+    return Promise.resolve(0);
+  }
+}
+
+function fixture(
+  t: TestContext,
+  opts: { limitMs?: number; clock?: () => number } = {},
+  started?: (w: FakeWorker) => void,
+) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vnedge-bk-slow-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const db = new Db(path.join(dir, 'vnedge.db'));
+  t.after(() => db.db.close());
+  const backups = path.join(dir, 'backups'),
+    workers: FakeWorker[] = [];
+  fs.mkdirSync(backups);
+  const svc = new BackupService(db, backups, () => ({ hourUtc: 2, keepDays: 3 }), {
+    ...opts,
+    spawn: (job) => {
+      const w = new FakeWorker(job);
+      workers.push(w);
+      started?.(w);
+      return w as any;
+    },
+  });
+  return { db, svc, backups, workers };
+}
+const settle = () => new Promise((r) => setTimeout(r, 25));
+
+test('a snapshot past its limit is not replaced while its worker is still writing', async (t) => {
+  assert.equal(SNAPSHOT_LIMIT_MS, 30 * 60_000);
+  const { svc, backups, workers } = fixture(t, { limitMs: 5 });
+  const first = svc.run('scheduled');
+  const outcome = assert.rejects(first, /timed out/);
+  await settle();
+  assert.equal(workers[0]!.terminated, 1);
+  assert.equal(svc.status().running, true, 'still running until the worker has gone');
+  assert.equal(svc.run('again'), first);
+  svc.tick();
+  assert.equal(workers.length, 1, 'no second copy beside the first');
+  fs.writeFileSync(Db.backupFile(backups, workers[0]!.job.now), 'written after the limit');
+  workers[0]!.emit('exit', 1);
+  await outcome;
+  assert.deepEqual(fs.readdirSync(backups), [], 'an unrecorded copy is not left on disk');
+  assert.equal(svc.status().running, false);
+});
+
+test('a result that arrives after the limit is still recorded and its file kept', async (t) => {
+  const { svc, backups, workers } = fixture(t, { limitMs: 5 });
+  const run = svc.run();
+  await settle();
+  const { now } = workers[0]!.job,
+    file = Db.backupFile(backups, now);
+  fs.writeFileSync(file, 'complete');
+  workers[0]!.emit('message', { result: { file, bytes: 8, at: now, ms: 9, pruned: [] } });
+  workers[0]!.emit('exit', 0);
+  assert.equal((await run).file, file);
+  assert.equal(svc.status().lastFile, file);
+  assert.ok(fs.existsSync(file));
+});
+
+test('a failed scheduled snapshot waits an hour and stops after three tries a night', async (t) => {
+  const due = Date.UTC(2026, 11, 8, 2, 0);
+  let now = due;
+  const { svc, workers } = fixture(t, { clock: () => now }, (w) =>
+    queueMicrotask(() => w.emit('message', { error: 'no space' })),
+  );
+  const tickAt = async (at: number) => {
+    now = at;
+    svc.tick();
+    await settle();
+    return workers.length;
+  };
+  assert.equal(await tickAt(due + 60_000), 1);
+  assert.equal(await tickAt(due + 120_000), 1, 'not again a minute later');
+  assert.equal(await tickAt(due + 60_000 + RETRY_AFTER_MS), 2);
+  assert.equal(await tickAt(due + 60_000 + 2 * RETRY_AFTER_MS), 3);
+  assert.equal(await tickAt(due + 60_000 + 5 * RETRY_AFTER_MS), 3, 'three tries, then wait for tomorrow');
+  assert.equal(await tickAt(due + 86_400_000 + 60_000), 4);
+});
+
+test('a failed VACUUM leaves no partial snapshot behind', (t) => {
+  const { db, backups } = fixture(t);
+  const exec = db.db.exec;
+  db.db.exec = () => {
+    throw Error('database or disk is full');
+  };
+  t.after(() => {
+    db.db.exec = exec;
+  });
+  assert.throws(() => db.backup(backups, 3, Date.UTC(2026, 11, 8, 2, 0)), /disk is full/);
+  assert.deepEqual(fs.readdirSync(backups), []);
 });

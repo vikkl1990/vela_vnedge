@@ -467,8 +467,7 @@ export class Db {
    */
   backup(dir: string, keepDays: number, now = Date.now()): BackupResult {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const stamp = new Date(now).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-    const file = path.join(dir, `vnedge-${stamp}.db`);
+    const file = Db.backupFile(dir, now);
     const t0 = Date.now();
     try {
       fs.rmSync(file, { force: true });
@@ -482,11 +481,18 @@ export class Db {
       this.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
     } catch (e) {
       this.noteError(e);
+      fs.rmSync(file, { force: true }); // a failed VACUUM leaves part of a copy, never a usable one
       throw e;
     }
     const bytes = fs.statSync(file).size;
     const pruned = Db.pruneBackups(dir, keepDays, now, file);
     return { file, bytes, at: now, ms: Date.now() - t0, pruned };
+  }
+
+  /** The snapshot path for a run started at `now`. */
+  static backupFile(dir: string, now: number): string {
+    const stamp = new Date(now).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    return path.join(dir, `vnedge-${stamp}.db`);
   }
 
   /** Delete `vnedge-*.db` snapshots in `dir` older than `keepDays` (never the file just written). Returns the removed paths. */
