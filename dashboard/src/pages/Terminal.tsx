@@ -95,6 +95,7 @@ export function Terminal() {
             <Pill tone={health.data?.mode === 'paper' ? 'accent' : 'warn'}>
               {health.data ? `${health.data.mode.toUpperCase()} ACCOUNT` : 'MODE LOADING'}
             </Pill>
+            <Link to="/eth-scalping">ETH scalping ↗</Link>
             <Link to="/incubator?section=plans">Shadow research ↗</Link>
           </div>
         }
@@ -335,6 +336,7 @@ export function Terminal() {
               New readers, flexible sizing and target variants need their own results before account
               admission.
             </p>
+            <Link to="/eth-scalping">ETH scalping ↗</Link>
             <Link to="/incubator?section=plans">View shadow experiments →</Link>
           </div>
         </aside>

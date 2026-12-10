@@ -5,6 +5,7 @@ import { Layout } from './components/Layout'
 import { RouteScroll } from './components/RouteScroll'
 import { BookProvider } from './lib/bookScope'
 import { canonicalPath, HUB_ROUTES } from './lib/routeHubs'
+import EthScalping from './pages/EthScalping'
 import { Terminal } from './pages/Terminal'
 
 /**
@@ -50,6 +51,7 @@ export default function App() {
       <BookProvider>
         <AuthGate>
           <Routes>
+            <Route path="eth-scalping" element={<EthScalping />} />
             <Route element={<Layout />}>
               <Route index element={<Terminal />} />
               <Route path="overview" element={<Overview />} />
