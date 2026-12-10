@@ -201,6 +201,23 @@ test('a replay cursor hides every event the script had not yet reported', () => 
   assert.equal(new Set([...full.lines, ...full.labels].map((d) => d.id)).size, 14)
 })
 
+test('nothing is drawn before the first loaded bar of the chart', () => {
+  const overlay = {
+    symbol: 'ETHUSD',
+    tf: '5m',
+    sets: [{ scannerId: 'ltm', through: at(30), trades: [short, long] }],
+  }
+  const full = scriptLifecycleOutput(overlay)
+  const first = Math.min(...full.lines.map((l) => l.x1)) + M
+  const cut = scriptLifecycleOutput(overlay, Infinity, first)
+  assert.ok(cut.lines.length > 0 && cut.lines.length <= full.lines.length)
+  assert.ok(cut.lines.every((l) => l.x1 >= first && l.x2 >= first))
+  assert.ok(cut.labels.every((l) => l.x >= first))
+  assert.ok(cut.labels.length < full.labels.length, 'the entry label before the first bar is dropped')
+  const none = scriptLifecycleOutput(overlay, Infinity, at(1000))
+  assert.deepEqual(none, { lines: [], labels: [] })
+})
+
 test('the native indicator paints live levels, clips a replay to its newest bar and ignores other markets and timeframes', () => {
   const payload = JSON.stringify({
     symbol: 'ETHUSD',

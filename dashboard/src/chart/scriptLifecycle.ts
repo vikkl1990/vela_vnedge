@@ -312,10 +312,15 @@ const LINE_COLOR: Record<LifecycleLine['role'], string> = {
   tp3: SCRIPT_COLOR.target,
 }
 
-/** The native output for one frame, clipped to `cursor` so a replay never shows a later event. */
+/**
+ * The native output for one frame, clipped to `cursor` so a replay never shows a later event, and to
+ * `from`, the chart's first loaded bar: the server replays more history than the chart may hold, and a
+ * drawing dated before the first bar would be piled onto it.
+ */
 export function scriptLifecycleOutput(
   overlay: ScriptLifecycleOverlay,
   cursor = Infinity,
+  from = -Infinity,
 ): { lines: DrawingLine[]; labels: DrawingLabel[] } {
   const lines: DrawingLine[] = []
   const labels: DrawingLabel[] = []
@@ -324,12 +329,13 @@ export function scriptLifecycleOutput(
     const trades = clipScriptTrades(set.trades, cursor).slice(-MAX_DRAWN_TRADES)
     const last = trades.reduce((at, t) => Math.max(at, t.entryTime, t.exit?.time ?? 0), 0)
     const drawing = scriptLifecycleDrawing(trades, Math.min(set.through ?? last, cursor))
-    for (const l of drawing.lines)
+    for (const l of drawing.lines) {
+      if (l.x2 < from) continue
       lines.push({
         id: `${set.scannerId}:${l.id}`,
         paneId: '',
         xloc: 'bar_time',
-        x1: l.x1,
+        x1: Math.max(l.x1, from),
         y1: l.y,
         x2: l.x2,
         y2: l.y,
@@ -341,7 +347,9 @@ export function scriptLifecycleOutput(
         arrowLeft: false,
         arrowRight: false,
       })
-    for (const l of drawing.labels)
+    }
+    for (const l of drawing.labels) {
+      if (l.x < from) continue
       labels.push({
         id: `${set.scannerId}:${l.id}`,
         paneId: '',
@@ -359,6 +367,7 @@ export function scriptLifecycleOutput(
         tooltip: l.tooltip,
         fontFamily: 'default',
       })
+    }
   }
   return { lines, labels }
 }
@@ -385,7 +394,8 @@ export const scriptLifecycleIndicator: NativeIndicatorDescriptor = {
     const paint = (force = true) => {
       if (!context) return
       const at = cursor()
-      const key = `${at}:${payload}`
+      const first = context.bars()[0]?.time ?? -Infinity
+      const key = `${at}:${first}:${payload}`
       if (!force && key === painted) return
       painted = key
       let out: NativeIndicatorOutput = { lines: [], labels: [] }
@@ -397,7 +407,7 @@ export const scriptLifecycleIndicator: NativeIndicatorDescriptor = {
           velaToDeltaTf(context.timeframe) === p.tf &&
           Array.isArray(p.sets)
         )
-          out = scriptLifecycleOutput(p, at)
+          out = scriptLifecycleOutput(p, at, first)
       } catch {
         /* Malformed display data must not break the chart. */
       }
@@ -416,9 +426,9 @@ export const scriptLifecycleIndicator: NativeIndicatorDescriptor = {
           paint()
         }
       },
-      // Live levels do not depend on new bars; a replay step moves the cursor and must repaint.
+      // A replay step moves the cursor, and older history arriving moves the first bar: both repaint.
       onBars() {
-        if (context && !context.live) paint(false)
+        if (context) paint(false)
       },
       onViewport() {},
       suspend() {},
