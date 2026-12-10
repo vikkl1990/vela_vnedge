@@ -44,6 +44,9 @@ import { useNow } from '../lib/useNow'
 import { useLivePrice } from '../sse/prices'
 import '../styles/pages/chart.css'
 
+import { ethOverlays } from '../chart/ethOverlays'
+import { willyContract } from '../../../shared/willyContracts'
+
 const LS_KEY = 'vnedge.chart'
 
 export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
@@ -51,7 +54,8 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   const config = useConfig()
   const scanners = useScannerIndex()
   const [params, setParams] = useSearchParams()
-  const comparisonId = params.get('cohort') ?? ''
+  const requestedCohort = params.get('cohort') ?? ''
+  const willyOnly = fixedSymbol === 'ETHUSD' && params.get('family') === 'willy'
 
   const [symbolSel, setSymbol] = useState<string>(() => {
     if (params.get('symbol')) return params.get('symbol')!
@@ -117,6 +121,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     setParams(p, { replace: true })
   }
   const [showPosition, setShowPosition] = useState(true)
+  const [contextScripts, setContextScripts] = useState<string[]>([])
   const [scriptErrors, setScriptErrors] = useState<Record<string, string>>({})
   const [signalChecks, setSignalChecks] = useState<Record<string, ChartObservation>>({})
   const [runs, setRuns] = useState<Record<string, ScriptSnapshot>>({})
@@ -136,14 +141,18 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   }, [markets.data, config.data, fixedSymbol])
 
   const symbol = fixedSymbol || symbolSel || symbolOptions[0] || 'BTCUSD'
-  const comparisonActive = Boolean(comparisonId && view === 'single')
-  const displayedBook = comparisonActive ? 'shadow' : journalBook
   const comparisons = useQuery({
     queryKey: ['chart-cohorts', symbol, tf],
     queryFn: () => api.chartCohorts(symbol, tf),
     staleTime: 30000,
   })
-  const comparisonOptions = Array.isArray(comparisons.data) ? comparisons.data : []
+  const comparisonOptions = (Array.isArray(comparisons.data) ? comparisons.data : []).filter(
+    (cohort) => !willyOnly || !!willyContract(cohort.sourceScannerId),
+  )
+  const comparisonId =
+    !willyOnly || comparisonOptions.some((cohort) => cohort.id === requestedCohort) ? requestedCohort : ''
+  const comparisonActive = Boolean(comparisonId && view === 'single')
+  const displayedBook = comparisonActive ? 'shadow' : journalBook
   useEffect(() => {
     try {
       if (!fixedSymbol) localStorage.setItem(LS_KEY, JSON.stringify({ symbol, tf, view, frames }))
@@ -153,8 +162,11 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   }, [symbol, tf, view, frames, fixedSymbol])
 
   const availableScanners = useMemo(
-    () => (scanners.data ?? []).filter((s) => s.status === 'ok' && !s.hidden),
-    [scanners.data],
+    () =>
+      (scanners.data ?? []).filter(
+        (s) => s.status === 'ok' && !s.hidden && (!willyOnly || !!willyContract(s.id)),
+      ),
+    [scanners.data, willyOnly],
   )
   const scannerLabelById = useMemo(() => scannerLabels(scanners.data ?? []), [scanners.data])
   const scannerNames = useMemo(
@@ -168,8 +180,11 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   const [positionId, setPositionId] = useState<number | null>(null)
   const [focusedScannerId, setFocusedScannerId] = useState<string | null>(null)
   const symbolPositions = useMemo(
-    () => (positions.data ?? []).filter((p) => p.symbol === symbol),
-    [positions.data, symbol],
+    () =>
+      (positions.data ?? []).filter(
+        (p) => p.symbol === symbol && (!willyOnly || !!willyContract(p.scannerId)),
+      ),
+    [positions.data, symbol, willyOnly],
   )
   const quickPositions = fixedSymbol ? symbolPositions : positions.data
   const position = useMemo(
@@ -199,8 +214,10 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     () =>
       addedIds
         .map((id) => (scanners.data ?? []).find((s) => s.id === id))
-        .filter((s): s is NonNullable<typeof s> => Boolean(s && s.status === 'ok')),
-    [addedIds, scanners.data],
+        .filter((s): s is NonNullable<typeof s> =>
+          Boolean(s && s.status === 'ok' && (!willyOnly || willyContract(s.id))),
+        ),
+    [addedIds, scanners.data, willyOnly],
   )
   const selectedIds = useMemo(() => {
     const ids = availableScanners
@@ -272,8 +289,10 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           timezone: src.timezone,
         })
     })
+    if (fixedSymbol === 'ETHUSD')
+      out.push(...ethOverlays.filter((overlay) => contextScripts.includes(overlay.id)))
     return out
-  }, [selectedIds, sources, scanners.data, symbol, tf])
+  }, [selectedIds, sources, scanners.data, symbol, tf, fixedSymbol, contextScripts])
 
   const peakR = position?.peakR ?? null
 
@@ -524,6 +543,26 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
       )}
 
       <div className="chart-controls panel chart-section" id="chart-price">
+        {fixedSymbol === 'ETHUSD' && (
+          <div className="chart-row" role="group" aria-label="ETH Vela overlays">
+            {ethOverlays.map((overlay) => (
+              <label key={overlay.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={contextScripts.includes(overlay.id)}
+                  onChange={(e) =>
+                    setContextScripts(
+                      e.target.checked
+                        ? [...contextScripts, overlay.id]
+                        : contextScripts.filter((id) => id !== overlay.id),
+                    )
+                  }
+                />{' '}
+                {overlay.title}
+              </label>
+            ))}
+          </div>
+        )}
         <Toolbar
           end={
             <>

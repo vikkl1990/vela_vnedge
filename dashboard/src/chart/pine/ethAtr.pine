@@ -1,0 +1,9 @@
+//@version=6
+indicator("ETH Scalp ATR Channel", overlay=true)
+length = input.int(20, "Basis EMA", minval=2)
+atrLength = input.int(14, "ATR length", minval=1)
+width = input.float(1.5, "ATR multiplier", minval=0.1)
+basis = ta.ema(close, length)
+deviation = width * ta.atr(atrLength)
+plot(basis + deviation, "Upper ATR band", color=#9FAFEB)
+plot(basis - deviation, "Lower ATR band", color=#9FAFEB)

@@ -9,9 +9,11 @@ import { SignalTimelineButton } from '../components/SignalTimeline'
 import { EthOperations, EthResearch, EthJournal } from './EthScalpingViews'
 import './ethScalping.css'
 
+const EthWilly = lazy(() => import('./EthWilly'))
 const EthChart = lazy(() => import('./ChartPage').then(({ ChartPage }) => ({ default: ChartPage })))
 const views = [
   ['overview', 'Overview'],
+  ['willy', 'Willy Algo'],
   ['chart', 'Vela chart'],
   ['journal', 'Trade journal'],
   ['research', 'Research'],
@@ -54,10 +56,20 @@ export default function EthScalping() {
       </header>
       <div className="eth-heading">
         <h1>ETH scalping</h1>
-        {(view === 'overview' || view === 'research' || view === 'operations') && (
+        {(view === 'overview' || view === 'research' || view === 'operations' || view === 'willy') && (
           <div className="eth-frames" role="group" aria-label="Scalping timeframe">
             {frames.map((frame) => (
-              <button key={frame} aria-pressed={frame === tf} onClick={() => setParams({ tf: frame })}>
+              <button
+                key={frame}
+                aria-pressed={frame === tf}
+                onClick={() =>
+                  setParams((current) => {
+                    const next = new URLSearchParams(current)
+                    next.set('tf', frame)
+                    return next
+                  })
+                }
+              >
                 {frame}
               </button>
             ))}
@@ -79,6 +91,11 @@ export default function EthScalping() {
       {view === 'chart' && (
         <Suspense fallback={<p>Loading Vela chart…</p>}>
           <EthChart fixedSymbol={symbol} />
+        </Suspense>
+      )}
+      {view === 'willy' && (
+        <Suspense fallback={<p>Loading Willy Algo scanners…</p>}>
+          <EthWilly tf={tf} />
         </Suspense>
       )}
       {view === 'journal' && <EthJournal />}

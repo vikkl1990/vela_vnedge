@@ -195,3 +195,38 @@
   padding-inline: 0;
   max-width: none;
 }
+
+.eth-script-list,
+.eth-cohorts {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+}
+.eth-script-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 6px;
+}
+.eth-script-list .btn {
+  display: block;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  white-space: normal;
+}
+.eth-script-list .btn[aria-pressed='true'] {
+  border-color: var(--accent-2);
+}
+.eth-willy dd {
+  margin: 3px 0 12px;
+}
+.eth-willy dt {
+  color: var(--muted);
+}
+.eth-willy select {
+  max-width: 100%;
+}
+.eth-cohorts li {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}

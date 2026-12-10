@@ -1,0 +1,6 @@
+//@version=6
+indicator("ETH Scalp EMAs", overlay=true)
+fast = input.int(9, "Fast EMA", minval=1)
+slow = input.int(21, "Slow EMA", minval=2)
+plot(ta.ema(close, fast), "Fast EMA", color=#65D7C4)
+plot(ta.ema(close, slow), "Slow EMA", color=#E1B568)
