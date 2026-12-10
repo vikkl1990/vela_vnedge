@@ -8668,6 +8668,19 @@ The prospective intrabar studies previously replayed a saved entry book using th
 
 Verify entries at `entry_fill_evidence.depth.requestedQty`, with an integer positive quantity, matching side, reproducible recorded VWAP, and the existing quote, timestamp, freshness and cost checks. Keep the independently frozen exit quantity unchanged for hypothetical exits. Missing or inconsistent entry evidence remains unavailable; never substitute an exit quantity or refetch a historical book. This observation-only correction affects future study enrollment, not actual orders, fills, paper admission or promotion rules. Previously unverified cohorts stay unverified, including across restarts; no missed study observations or historical eligibility are reconstructed. Tests cover both sides crossing a depth level, retained exit quantity, malformed proof, and unchanged orders/configuration/promotion exclusion.
 
+## 348. The chart loads as much history as the bot scans (7 December 2026)
+
+**Problem.** Vela loads 500 bars unless told otherwise (`MarketConfig.bars`), and the dashboard never told it. The bot scans `historyBars` (1,000 by default). Some indicators depend on where their history starts, so the chart could draw signals the bot never saw on identical candles. Replaying 71 scanner scripts on four markets over the same final candles and comparing the signals on the last 200 bars:
+
+- 500 bars against 1,000: 21 of 276 script-by-market runs differ (7.6%), 161 of 5,577 events (2.9%). Worst: the Zeiierman ML RSI classifier 80 of 148 events, ML Adaptive DMI 20 of 60, Trend Impulse Channels 19 of 42, Smart Swing VWAP 7 of 24.
+- 1,000 bars against 3,000: 4 of 277 runs differ (1.4%), 0.5% of events, so the bot's own window is adequate for almost all.
+
+The test is freqtrade's "recursive analysis" idea, reimplemented; no code from it is used.
+
+**Change.** Every `VelaChart` passes `bars` from the server's `historyBars` (200 to 4,000, else 1,000), on creation and on every market switch; a changed setting reloads the chart's history. No server, scanner, trading or evidence change. The order-flow footprints stay capped at 500 bars by their own endpoint.
+
+**Validation.** Two unit tests for the bound and fallback; 136 dashboard tests, type check, lint, format and build pass. In a throwaway local instance the chart requested `limit=1000` on first load and again after switching to 1h, where it had requested 500 before, with no new console errors. The effect on signals comes from the replay above, not from a pixel comparison.
+
 ## 346. Compare explicit entry contracts without rewriting paper readers (28 November 2026)
 
 The live Market Regime source is MIEZDvM9 (zebris_boris), not the different DocMarkets script with the same name. Its confirmed regime changes are context, not authored entry orders. Smart Money Engine's dynamic OB/FVG first-retest alerts retain its proximity/grade settings; its static flags intentionally bypass some of those alert settings, its OTE area can move onto price, and BOS/CHoCH drawings are placed retrospectively. ML RSI's classifier Long/Short signals are distinct from Supertrend flips.
