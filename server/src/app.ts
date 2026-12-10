@@ -594,10 +594,19 @@ export class App {
               this.paper.policyForCell(p),
             )
           : 'production alert channel unavailable';
-    this.tapeAudit = new TapeAudit(this.db, [
-      { engine: this.paper, book: 0 },
-      { engine: this.shadow, book: 2 },
-    ]);
+    this.tapeAudit = new TapeAudit(
+      this.db,
+      [
+        { engine: this.paper, book: 0 },
+        { engine: this.shadow, book: 2 },
+      ],
+      (symbol, at) =>
+        this.config.get().execution.mode === 'paper'
+          ? (this.tradeMonitor?.depth.recorder.bookAt(symbol, at, 1000) ??
+            this.depthRecorder?.bookAt(symbol, at, 1000) ??
+            null)
+          : null,
+    );
     wireRealtime(this);
     // flow intelligence from public data, once an hour (decision 101)
     this.context = new ContextCollector({

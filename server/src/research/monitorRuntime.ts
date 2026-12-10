@@ -18,7 +18,8 @@ export class MonitorRuntime {
   readonly depth: AdvisoryDepthPool;
   readonly intrabarFlow = new IntrabarFlow();
   private intrabarTimer: ReturnType<typeof setInterval> | null = null;
-  private intrabarBusy = false;
+  private lastPaperDepth = new Map<string, { exchangeAt: number; seq: number }>();
+  private intrabarBusy = new Set<number>();
   private app: App;
   private symbols: string[] = [];
   private markets = new Map<string, MarketObservation>();
@@ -111,44 +112,68 @@ export class MonitorRuntime {
     };
   }
   async intrabarTick() {
-    if (this.stopped || this.intrabarBusy) return;
-    this.intrabarBusy = true;
+    if (this.stopped) return;
+    this.intrabarFlow.pulse();
+    const books = this.app.config.get().execution.mode === 'paper' ? [0, 2] : [2];
+    await Promise.all(books.map((book) => this.observeBook(book)));
+  }
+  private paperDepth(symbol: string, now: number) {
+    const advisory = this.depth.recorder.bookAt(symbol, now, 1000);
+    const execution = this.app.depthRecorder?.bookAt(symbol, now, 1000);
+    const latest =
+      !execution ||
+      (advisory &&
+        (advisory.exchangeAt > execution.exchangeAt ||
+          (advisory.exchangeAt === execution.exchangeAt && advisory.seq >= execution.seq)))
+        ? advisory
+        : execution;
+    if (!latest) return null;
+    const previous = this.lastPaperDepth.get(symbol);
+    if (
+      previous &&
+      (latest.exchangeAt < previous.exchangeAt ||
+        (latest.exchangeAt === previous.exchangeAt && latest.seq < previous.seq))
+    )
+      return null;
+    this.lastPaperDepth.set(symbol, { exchangeAt: latest.exchangeAt, seq: latest.seq });
+    return latest;
+  }
+  private async observeBook(bookId: number) {
+    if (this.intrabarBusy.has(bookId)) return;
+    this.intrabarBusy.add(bookId);
     try {
-      this.intrabarFlow.pulse();
+      const engine = bookId === 0 ? this.app.paper : this.app.shadow;
       const scopes = new Set(
         this.app.db
           .all<{ id: number }>(
-            "SELECT id FROM positions WHERE status='open' AND (bt=0 OR (bt=2 AND evidence_scope='shadow'))",
+            "SELECT id FROM positions WHERE status='open' AND bt=? AND (bt=0 OR evidence_scope='shadow')",
+            bookId,
           )
-          .map((x) => x.id),
+          .map((r) => r.id),
       );
       let batch = 0;
-      const engines =
-        this.app.config.get().execution.mode === 'paper'
-          ? [this.app.paper, this.app.shadow]
-          : [this.app.shadow];
-      for (const engine of engines)
-        for (const p of engine.openPositions()) {
-          if (this.stopped) break;
-          if (!scopes.has(p.id) || p.entryAt < this.monitor.intrabar.startedAt || p.executionPlan || p.basket)
-            continue;
-          const now = Date.now(),
-            book = this.depth.recorder.bookAt(p.symbol, now, 1000);
-          this.monitor.observeIntrabar(
-            {
-              position: p,
-              book: engine === this.app.paper ? 0 : 2,
-              scope: engine === this.app.paper ? 'paper' : 'shadow',
-              ...engine.advisoryObservation(p),
-            },
-            this.intrabarFlow.snapshot(p.symbol, now),
-            book,
-            now,
-          );
-          if (++batch % 8 === 0) await yieldToExecution();
-        }
+      for (const p of engine.openPositions()) {
+        if (this.stopped) break;
+        if (!scopes.has(p.id) || p.entryAt < this.monitor.intrabar.startedAt || p.executionPlan || p.basket)
+          continue;
+        const now = Date.now();
+        const book =
+          bookId === 0 ? this.paperDepth(p.symbol, now) : this.depth.recorder.bookAt(p.symbol, now, 1000);
+        this.monitor.observeIntrabar(
+          {
+            position: p,
+            book: engine === this.app.paper ? 0 : 2,
+            scope: engine === this.app.paper ? 'paper' : 'shadow',
+            ...engine.advisoryObservation(p),
+          },
+          this.intrabarFlow.snapshot(p.symbol, now),
+          book,
+          now,
+        );
+        if (++batch % 8 === 0) await yieldToExecution();
+      }
     } finally {
-      this.intrabarBusy = false;
+      this.intrabarBusy.delete(bookId);
     }
   }
   /** Called after an actual entry commits. Capture must never affect the fill or invent its past. */
