@@ -5,7 +5,6 @@ import { Layout } from './components/Layout'
 import { RouteScroll } from './components/RouteScroll'
 import { BookProvider } from './lib/bookScope'
 import { canonicalPath, HUB_ROUTES } from './lib/routeHubs'
-import EthScalping from './pages/EthScalping'
 import { Terminal } from './pages/Terminal'
 
 /**
@@ -18,6 +17,7 @@ function page<M extends Record<string, unknown>>(load: () => Promise<M>, name: k
 function pageDefault(load: () => Promise<{ default: ComponentType }>) {
   return lazy(load)
 }
+const EthScalping = pageDefault(() => import('./pages/EthScalping'))
 const Profile = pageDefault(() => import('./pages/Profile'))
 const Users = pageDefault(() => import('./pages/Users'))
 const Incubator = pageDefault(() => import('./pages/Incubator'))
@@ -51,7 +51,6 @@ export default function App() {
       <BookProvider>
         <AuthGate>
           <Routes>
-            <Route path="eth-scalping/:view?" element={<EthScalping />} />
             <Route element={<Layout />}>
               <Route index element={<Terminal />} />
               <Route path="overview" element={<Overview />} />
@@ -66,6 +65,7 @@ export default function App() {
               <Route path="trades" element={<Trades />} />
               <Route path="trades/:id/replay" element={<TradeReplay />} />
               <Route path="chart" element={<ChartPage />} />
+              <Route path="eth-scalping/:view?" element={<EthScalping />} />
               <Route path="analytics" element={<Analytics />} />
               <Route path="analytics/daily" element={<Daily />} />
               <Route path="strategies/trackers" element={<Trackers />} />

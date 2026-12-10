@@ -84,3 +84,19 @@ export function updateJournalFilters(params: URLSearchParams, updates: Record<st
   }
   return next
 }
+
+/**
+ * The journal a `TradeJournal` shows for this URL and book scope: a Paper or Shadow scope decides, otherwise the
+ * journal's own `book` parameter, otherwise Paper. A page that embeds the journal for one book passes `pinned`:
+ * then the scope is ignored and only the journal's own `book` parameter (its book tabs) can move it off that book.
+ */
+export function shownJournalBook(
+  params: URLSearchParams,
+  scope: string,
+  pinned?: 'paper' | 'shadow',
+): 'paper' | 'shadow' {
+  const own = params.get('book')
+  if (pinned) return own === 'paper' || own === 'shadow' ? own : pinned
+  const book = scope === 'paper' || scope === 'shadow' ? scope : own
+  return book === 'shadow' ? 'shadow' : 'paper'
+}

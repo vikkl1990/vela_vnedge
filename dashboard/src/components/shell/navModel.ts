@@ -92,6 +92,13 @@ export const GROUPS: NavGroup[] = [
         keywords: 'price frames vela',
         blurb: 'Price charts with scripts and positions',
       },
+      {
+        to: '/eth-scalping',
+        label: 'ETH scalping',
+        key: 'z',
+        keywords: 'ethusd ethereum scalp willy paper 1m 3m 5m 15m 30m workspace',
+        blurb: 'ETHUSD on the five scalping frames, Paper book',
+      },
     ],
   },
   {

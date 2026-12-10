@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { journalFilters, updateJournalFilters } from '../src/lib/journalFilters.ts'
+import { journalFilters, shownJournalBook, updateJournalFilters } from '../src/lib/journalFilters.ts'
 
 const now = Date.parse('2026-10-31T20:00:00Z') // 1 Nov in India: still 31 Oct in Daily.
 test('UTC closing windows agree with Daily across local midnight and month boundaries', () => {
@@ -72,4 +72,17 @@ test('bounded journal pages keep history, filters and date scope across the sing
   assert.equal(next.get('history'), 'all')
   assert.equal(next.get('scanner'), 'abc')
   assert.equal(journalFilters(next, now, 10).query.offset, 40)
+})
+
+test('an embedded journal is labelled with the book it actually shows', () => {
+  const none = new URLSearchParams()
+  assert.equal(shownJournalBook(none, 'all'), 'paper')
+  assert.equal(shownJournalBook(none, 'shadow'), 'shadow')
+  assert.equal(shownJournalBook(new URLSearchParams({ book: 'shadow' }), 'all'), 'shadow')
+  assert.equal(shownJournalBook(new URLSearchParams({ book: 'shadow' }), 'paper'), 'paper')
+  assert.equal(shownJournalBook(new URLSearchParams({ book: 'live' }), 'backtest'), 'paper')
+  // A pinned journal ignores the dashboard scope; only its own book parameter moves it.
+  assert.equal(shownJournalBook(none, 'shadow', 'paper'), 'paper')
+  assert.equal(shownJournalBook(new URLSearchParams({ book: 'shadow' }), 'paper', 'paper'), 'shadow')
+  assert.equal(shownJournalBook(new URLSearchParams({ book: 'live' }), 'shadow', 'paper'), 'paper')
 })

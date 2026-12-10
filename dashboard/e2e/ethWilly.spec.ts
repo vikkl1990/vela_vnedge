@@ -72,6 +72,40 @@ test('Willy workspace opens the correct scanner and frozen ETH cohort in Vela', 
     '/eth-scalping/chart?tf=15m&family=willy&add=precision-sniper',
   )
   await expect(page.getByRole('link', { name: /^Open on \d+m$/ })).toHaveCount(0)
+  // The script list is a bounded scroll area and each script states its role.
+  await page.getByRole('searchbox', { name: 'Find a script' }).fill('')
+  const list = page.getByRole('list', { name: 'Willy Algo scripts' })
+  await expect(list.getByRole('button', { pressed: true })).toContainText('Precision Sniper')
+  expect(await list.getByRole('button').count()).toBeGreaterThan(10)
+  const box = await list.evaluate((el) => ({ own: el.clientHeight, content: el.scrollHeight }))
+  expect(box.content).toBeGreaterThan(box.own)
+  if ((page.viewportSize()?.width ?? 0) < 600) {
+    // On a phone the selected script starts within two screens, not after every script button.
+    expect(box.own).toBeLessThanOrEqual(240)
+    const top = await page
+      .getByRole('link', { name: 'Open scanner on Vela' })
+      .evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
+    expect(top).toBeLessThan(2 * (page.viewportSize()?.height ?? 0))
+  }
+  await expect(page.getByRole('group', { name: 'Scalping timeframe' })).toBeVisible()
+  await expect(page).toHaveTitle('VN EDGE · ETH scalping')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('ETH scalping')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  // No role pill is cut off: the list never scrolls sideways, including the narrow two-pane width.
+  const clipped = () =>
+    list.evaluate(
+      (el) =>
+        el.scrollWidth > el.clientWidth ||
+        [...el.querySelectorAll('.pill')].some(
+          (pill) => pill.getBoundingClientRect().right > el.getBoundingClientRect().right + 1,
+        ),
+    )
+  expect(await clipped()).toBe(false)
+  if ((page.viewportSize()?.width ?? 0) > 1000) {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await expect(list.getByRole('button', { pressed: true })).toBeVisible()
+    expect(await clipped()).toBe(false)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  }
   expect(writes).toEqual([])
 })

@@ -598,37 +598,40 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   const market = markets.data?.find((m) => m.symbol === symbol)
   const live = useLivePrice(symbol, market?.markPrice)
 
+  const jumps = (
+    <nav className="chart-jumps" aria-label="Chart sections">
+      <a className="btn btn-sm" href="#chart-price">
+        Price &amp; frames
+      </a>
+      <a className="btn btn-sm" href="#chart-order-flow" title="Measured crypto footprints: BTC, ETH, SOL">
+        Order flow · Delta / CVD
+      </a>
+      <a
+        className="btn btn-sm"
+        href="#chart-venues"
+        onClick={() => setComparisonOpen(true)}
+        title="Measured crypto footprints: BTC, ETH, SOL"
+      >
+        Compare venues
+      </a>
+      <a className="btn btn-sm" href="#chart-values" onClick={() => setReadoutOpen(true)}>
+        Scanner values
+      </a>
+    </nav>
+  )
+
   return (
     <div className="page page-chart">
-      <PageHeader
-        title="Chart"
-        subtitle="Price, the bot's decisions and the scripts behind them. Indicator plots are a live preview; the marks and the decision feed come from the bot journal."
-        actions={
-          <nav className="chart-jumps" aria-label="Chart sections">
-            <a className="btn btn-sm" href="#chart-price">
-              Price &amp; frames
-            </a>
-            <a
-              className="btn btn-sm"
-              href="#chart-order-flow"
-              title="Measured crypto footprints: BTC, ETH, SOL"
-            >
-              Order flow · Delta / CVD
-            </a>
-            <a
-              className="btn btn-sm"
-              href="#chart-venues"
-              onClick={() => setComparisonOpen(true)}
-              title="Measured crypto footprints: BTC, ETH, SOL"
-            >
-              Compare venues
-            </a>
-            <a className="btn btn-sm" href="#chart-values" onClick={() => setReadoutOpen(true)}>
-              Scanner values
-            </a>
-          </nav>
-        }
-      />
+      {/* Embedded in a workspace, that page owns the title: one h1, and only the section jumps remain here. */}
+      {fixedSymbol ? (
+        <div className="ph-actions">{jumps}</div>
+      ) : (
+        <PageHeader
+          title="Chart"
+          subtitle="Price, the bot's decisions and the scripts behind them. Indicator plots are a live preview; the marks and the decision feed come from the bot journal."
+          actions={jumps}
+        />
+      )}
       {heldScanner && !heldScanner.enabled && (
         <Callout tone="info" title="Read-only script">
           Selected scanner {heldScanner.name} is drawn read-only because it is disabled for new entries.

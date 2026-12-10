@@ -1,0 +1,142 @@
+/* ETH scalping workspace. The kit and the shared table, panel and list classes carry the layout; only what is
+   particular to this page lives here. */
+
+/* the view links sit in the page header, which already spaces what follows */
+.eth-workspace .hub-nav {
+  margin-bottom: 0;
+}
+
+/* ---------- overview: price header and canvas ---------- */
+.eth-price {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.eth-price-value {
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.eth-market .market-canvas {
+  width: 100%;
+  min-height: 0;
+}
+.eth-market .market-canvas svg {
+  height: auto;
+  max-height: 320px;
+}
+
+/* ---------- rows that are not tabular: signals, cohorts, model status ---------- */
+.eth-list,
+.eth-script-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.eth-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+/* the name takes the room and wraps; what follows it (a button, a status) keeps its place on the right */
+.eth-list > li > * {
+  min-width: 0;
+}
+.eth-list > li > :not(:first-child) {
+  flex: none;
+}
+.eth-list > li:first-child {
+  border-top: 0;
+}
+.eth-list-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+  flex: 1 1 0;
+}
+/* long scanner and cohort names wrap inside their cell so the numbers beside them stay in view */
+.eth-workspace .table td.eth-cell-wrap {
+  min-width: 150px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* the retreat cohort carries a rule, hashes and its review, so it keeps a readable measure; headings wrap instead */
+.eth-workspace .eth-retreat td.eth-cell-wrap {
+  min-width: 240px;
+}
+.eth-workspace .eth-retreat th {
+  white-space: normal;
+}
+.eth-note {
+  margin: 0;
+}
+.eth-review p {
+  margin: var(--s-1) 0 0;
+  color: var(--muted);
+}
+
+/* ---------- Willy Algo: script list beside the selected script ---------- */
+.eth-willy {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
+  gap: var(--gap-page);
+  align-items: start;
+}
+.eth-willy > * {
+  min-width: 0;
+}
+/* bounded, so 48 scripts never push the selected script off the screen */
+.eth-script-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-1);
+  margin-top: var(--s-3);
+  max-height: 62vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.eth-script-list .btn {
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  white-space: normal;
+}
+.eth-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-2) var(--s-4);
+  margin: 0;
+}
+.eth-facts dt {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.eth-facts dd {
+  margin: 0;
+  line-height: 1.5;
+}
+@media (max-width: 900px) {
+  .eth-willy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .eth-script-list {
+    max-height: 232px;
+  }
+  .eth-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-1);
+  }
+  .eth-facts dd {
+    margin-bottom: var(--s-2);
+  }
+}

@@ -44,6 +44,12 @@ export function MarketCanvas({
       ),
     ])
     .filter((l) => l.value >= min && l.value <= max)
+  // The label describes what is drawn: a caller without positions must not announce position levels.
+  const levelNote = !positions.length
+    ? ''
+    : levels.length
+      ? ' Open position levels in the visible range.'
+      : ' No open position levels in the visible range.'
   return (
     <div className="market-canvas">
       <div className="candle-readout mono">
@@ -56,7 +62,7 @@ export function MarketCanvas({
       <svg
         viewBox={`0 0 ${width} ${height}`}
         role="img"
-        aria-label={`${symbol}, ${data.length} price candles. Open position levels in the visible range.`}
+        aria-label={`${symbol}, ${data.length} price candles.${levelNote}`}
         onPointerLeave={() => setHover(null)}
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect()

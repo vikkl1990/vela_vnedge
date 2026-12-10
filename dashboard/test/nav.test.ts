@@ -38,6 +38,7 @@ test('the navigation keeps the three groups and every page that existed before t
     '/monitor',
     '/trades',
     '/chart',
+    '/eth-scalping',
     '/scanners',
     '/library',
     '/incubator',
@@ -83,6 +84,9 @@ test('route titles come from the navigation, scanner pages from the scanner', ()
     section: 'Work',
     parent: { label: 'Trades', to: '/trades' },
   })
+  // the ETH workspace and each of its views share one title, so the tab, crumb and heading agree
+  for (const path of ['/eth-scalping', '/eth-scalping/willy', '/eth-scalping/chart', '/eth-scalping/journal'])
+    assert.deepEqual(routeMeta(path), { title: 'ETH scalping', section: 'Markets' })
   assert.deepEqual(routeMeta('/nope'), { title: 'Not found', section: null })
 })
 

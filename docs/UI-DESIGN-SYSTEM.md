@@ -73,7 +73,7 @@ one, never a page of its own.
   not exist yet the page says so instead of showing a placeholder.
 
 The sidebar groups canonical hubs as **Work** (Home, Workspace, Strategies, Trades), **Markets** (Signals,
-Trade health, Chart), **Lab** (Lab, Performance) and **Control** (Live control, Exchange, Settings).
+Trade health, Chart, ETH scalping), **Lab** (Lab, Performance) and **Control** (Live control, Exchange, Settings).
 Strategies owns Scanners, Library, Incubator, Trackers and Decisions; Signals owns Radar and Gates; Performance
 owns Daily; Lab owns Learn; Settings owns Logs. Breadcrumbs use the owning hub's group. Old URLs remain redirects.
 Hub navigation and a page's local filters are different levels; do not flatten them into one ambiguous tab set.

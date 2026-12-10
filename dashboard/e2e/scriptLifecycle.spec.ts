@@ -150,6 +150,12 @@ test('a Willy script draws its own reported lifecycle on the 5m ETH chart beside
     })
   })
   await page.goto(`/eth-scalping/chart?tf=5m&family=willy&add=${maker}`)
+  // Embedded in the workspace the chart has no heading of its own, and its Timeframe select is the only frame control.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('ETH scalping')
+  await expect(page).toHaveTitle('VN EDGE · ETH scalping')
+  await expect(page.getByRole('combobox', { name: 'Timeframe', exact: true })).toHaveValue('5m')
+  await expect(page.getByRole('group', { name: 'Scalping timeframe' })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Chart sections' })).toBeVisible()
   const toggle = page.getByRole('checkbox', { name: 'Script lifecycle' })
   await expect(toggle).toBeChecked()
   // Entry, TP1, stop moved and exit for the short; entry for the open long.
@@ -188,7 +194,10 @@ test('a Willy script draws its own reported lifecycle on the 5m ETH chart beside
   await expect(ledger).toContainText('outside the loaded trade window')
   await expect(ledger).not.toContainText('no bot trade')
   await expect(ledger).not.toContainText('no paper trade loaded')
-  await expect(ledger.locator('summary')).toContainText('indicator · script lifecycle from the server')
+  // On a phone each trade card adds its own "More details" summary; the ledger's heading is the first.
+  await expect(ledger.locator('summary').first()).toContainText(
+    'indicator · script lifecycle from the server',
+  )
   await expect(ledger).not.toContainText('This indicator has no strategy round trips')
   await expect(page.getByText('Script lifecycle · read-only')).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

@@ -2,12 +2,29 @@ import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
+import {
+  ActionPill,
+  EmptyState,
+  ExitReasonPill,
+  Loading,
+  PageHeader,
+  Pill,
+  Pnl,
+  QueryState,
+  Section,
+  SidePill,
+  Stat,
+  StatGrid,
+  Time,
+  ToggleGroup,
+} from '../components/kit'
 import { MarketCanvas } from '../components/MarketCanvas'
-import { fmtDateTime, fmtPct, fmtPnl, fmtRecordedPrice, pnlClass } from '../lib/format'
-import { useLiveTick } from '../sse/prices'
 import { SignalTimelineButton } from '../components/SignalTimeline'
-import { EthOperations, EthResearch, EthJournal } from './EthScalpingViews'
-import './ethScalping.css'
+import { fmtPct, fmtPnl, fmtRecordedPrice, isNum } from '../lib/format'
+import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
+import { useLiveTick } from '../sse/prices'
+import { EthJournal, EthOperations, EthResearch } from './EthScalpingViews'
+import '../styles/pages/ethScalping.css'
 
 const EthWilly = lazy(() => import('./EthWilly'))
 const EthChart = lazy(() => import('./ChartPage').then(({ ChartPage }) => ({ default: ChartPage })))
@@ -19,9 +36,19 @@ const views = [
   ['research', 'Research'],
   ['operations', 'Operations'],
 ] as const
+type View = (typeof views)[number][0]
+/** The chart has its own Timeframe select and the journal its own filters, so the page control is not repeated there. */
+const framed: readonly View[] = ['overview', 'willy', 'research', 'operations']
 
 const symbol = 'ETHUSD'
-const frames = ['1m', '3m', '5m', '15m', '30m']
+/** Journal rows carry the side as recorded text; anything else renders as unknown. */
+const sideOf = (side: string | null) => (side === 'long' || side === 'short' ? side : null)
+/** A recorded action such as "rejected: fee risk too high" as its outcome and its reason. */
+function actionParts(action: string | null | undefined): [string | null, string] {
+  const at = action?.indexOf(':') ?? -1
+  return !action || at < 1 ? [action ?? null, ''] : [action.slice(0, at), action.slice(at + 1).trim()]
+}
+
 function useEthJournal(tf: string, status: 'closed' | 'open') {
   return useQuery({
     queryKey: ['eth-scalping', 'journal', tf, status],
@@ -44,64 +71,65 @@ function useEthJournal(tf: string, status: 'closed' | 'open') {
 
 export default function EthScalping() {
   const [params, setParams] = useSearchParams()
-  const requestedView = useParams().view
-  const view = views.some(([id]) => id === requestedView) ? requestedView : 'overview'
+  const requested = useParams().view
+  const view: View = views.find(([id]) => id === requested)?.[0] ?? 'overview'
   const selected = params.get('tf') ?? ''
-  const tf = frames.includes(selected) ? selected : '15m'
+  const tf = ETH_SCALPING_FRAMES.includes(selected) ? selected : '15m'
   return (
-    <main className="eth-desk">
-      <header className="eth-top">
-        <Link to="/">VN Edge</Link>
-        <span>ETHUSD · Paper workspace</span>
-      </header>
-      <div className="eth-heading">
-        <h1>ETH scalping</h1>
-        {(view === 'overview' || view === 'research' || view === 'operations' || view === 'willy') && (
-          <div className="eth-frames" role="group" aria-label="Scalping timeframe">
-            {frames.map((frame) => (
-              <button
-                key={frame}
-                aria-pressed={frame === tf}
-                onClick={() =>
+    <div className="page eth-workspace">
+      <PageHeader
+        title="ETH scalping"
+        subtitle="ETHUSD on the 1m to 30m scalping frames. Numbers come from the Paper book unless a view names another."
+        meta={<Pill tone="muted">{symbol}</Pill>}
+        actions={
+          framed.includes(view) && (
+            <div className="field-inline">
+              <span className="chips-label">Timeframe</span>
+              <ToggleGroup
+                options={ETH_SCALPING_FRAMES}
+                value={tf}
+                ariaLabel="Scalping timeframe"
+                onChange={(frame) =>
                   setParams((current) => {
                     const next = new URLSearchParams(current)
                     next.set('tf', frame)
                     return next
                   })
                 }
+              />
+            </div>
+          )
+        }
+        tabs={
+          <nav className="hub-nav" aria-label="ETH workspace">
+            {views.map(([id, label]) => (
+              <Link
+                key={id}
+                className="hub-link"
+                aria-current={id === view ? 'page' : undefined}
+                to={`/eth-scalping${id === 'overview' ? '' : '/' + id}?tf=${tf}`}
               >
-                {frame}
-              </button>
+                {label}
+              </Link>
             ))}
-          </div>
-        )}
-      </div>
-      <nav className="eth-nav" aria-label="ETH workspace">
-        {views.map(([id, label]) => (
-          <Link
-            key={id}
-            aria-current={id === view ? 'page' : undefined}
-            to={`/eth-scalping${id === 'overview' ? '' : '/' + id}?tf=${tf}`}
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
+          </nav>
+        }
+      />
       {view === 'overview' && <EthOverview tf={tf} />}
       {view === 'chart' && (
-        <Suspense fallback={<p>Loading Vela chart…</p>}>
+        <Suspense fallback={<Loading kind="chart" height={420} label="Loading the Vela chart" />}>
           <EthChart fixedSymbol={symbol} />
         </Suspense>
       )}
       {view === 'willy' && (
-        <Suspense fallback={<p>Loading Willy Algo scanners…</p>}>
+        <Suspense fallback={<Loading kind="cards" rows={2} label="Loading Willy Algo scanners" />}>
           <EthWilly tf={tf} />
         </Suspense>
       )}
       {view === 'journal' && <EthJournal />}
       {view === 'research' && <EthResearch key={tf} tf={tf} />}
       {view === 'operations' && <EthOperations tf={tf} />}
-    </main>
+    </div>
   )
 }
 
@@ -122,111 +150,210 @@ function EthOverview({ tf }: { tf: string }) {
   const tick = useLiveTick(symbol, last?.close)
   const summary = closed.data?.summary
   const incomplete = !!(summary?.accountingPending || summary?.unknownNet)
+  const net = incomplete ? null : summary?.net
+  const book = `Paper book · ${tf}`
+  const tradeLink = (r: { id: number; status: string }) =>
+    `/eth-scalping/journal?tf=${tf}&trade=${r.id}&status=${r.status}`
   return (
     <>
-      <section className="eth-market" aria-label="ETH price chart">
-        <header>
-          <div>
-            <small>{tick.stale ? 'Last known price' : 'Latest trade price'}</small>
-            <strong>{tick.price == null ? '—' : '$' + fmtRecordedPrice(tick.price)}</strong>
+      <section className="panel eth-market" aria-label="ETH price chart">
+        <header className="panel-head">
+          <div className="eth-price">
+            <span className="muted small">{tick.stale ? 'Last known price' : 'Latest trade price'}</span>
+            <span className="eth-price-value mono">
+              {tick.price == null ? '—' : '$' + fmtRecordedPrice(tick.price)}
+            </span>
           </div>
-          <span>{tf} candles</span>
+          <Pill tone="muted">{tf} candles</Pill>
         </header>
-        {candles.isError && <p role="status">Candle refresh failed.</p>}
-        {candles.isPending ? (
-          <p>Loading candles…</p>
-        ) : (
-          <MarketCanvas key={tf} bars={candles.data ?? []} positions={[]} symbol={symbol} />
-        )}
-      </section>
-      <section aria-label="Paper performance over the last 24 hours" className="eth-metrics">
-        <div>
-          <small>Net after fees · 24h</small>
-          <strong className={pnlClass(incomplete ? null : summary?.net)}>
-            {incomplete ? 'Pending' : fmtPnl(summary?.net)}
-          </strong>
-        </div>
-        <div>
-          <small>Closed trades · 24h</small>
-          <strong>{summary?.closed ?? '—'}</strong>
-        </div>
-        <div>
-          <small>Win rate · 24h</small>
-          <strong>{incomplete ? 'Pending' : fmtPct(summary?.winRate)}</strong>
-        </div>
-        <div>
-          <small>Open positions</small>
-          <strong>{open.data?.total ?? '—'}</strong>
+        <div className="panel-body nopad">
+          <QueryState
+            isLoading={candles.isLoading}
+            isError={candles.isError}
+            error={candles.error}
+            data={candles.data}
+            skeleton="chart"
+            skeletonHeight={320}
+            empty="No candles available for this market and timeframe."
+            onRetry={() => candles.refetch()}
+          >
+            {(bars) => <MarketCanvas key={tf} bars={bars} positions={[]} symbol={symbol} />}
+          </QueryState>
         </div>
       </section>
-      <div className="eth-grid">
-        <section>
-          <h2>Paper positions</h2>
-          {open.isError && <p role="status">Position refresh failed.</p>}
-          {open.isPending && <p>Loading positions…</p>}
-          {open.data?.total === 0 && <p>No open ETHUSD positions on {tf}.</p>}
-          {open.data?.rows.map((r) => (
-            <article key={r.id}>
-              <div>
-                <Link to={`/eth-scalping/journal?tf=${tf}&trade=${r.id}&status=${r.status}`}>
-                  {r.scannerName}
-                </Link>
-                <small>
-                  {r.side} · {fmtDateTime(r.entryAt)}
-                </small>
-              </div>
-              <div>
-                Entry {fmtRecordedPrice(r.entryPrice)}
-                <small>Stop {fmtRecordedPrice(r.sl)}</small>
-              </div>
-            </article>
-          ))}
-          <h2>
-            Closed trades <small>Last 24h · latest 12</small>
-          </h2>
-          {closed.isError && <p role="status">Trade history refresh failed.</p>}
-          {closed.isPending && <p>Loading trades…</p>}
-          {closed.data?.total === 0 && <p>No closed ETHUSD trades on {tf} in the last 24 hours.</p>}
-          {closed.data?.rows.map((r) => (
-            <article key={r.id}>
-              <div>
-                <Link to={`/eth-scalping/journal?tf=${tf}&trade=${r.id}&status=${r.status}`}>
-                  {r.scannerName}
-                </Link>
-                <small>
-                  {r.side} · {r.exitReason} · {fmtDateTime(r.exitAt)}
-                </small>
-                <small>
-                  Entry {fmtRecordedPrice(r.entryPrice)} · Exit {fmtRecordedPrice(r.exitPrice)}
-                </small>
-              </div>
-              <strong className={pnlClass(r.net)}>{r.accountingPending ? 'Pending' : fmtPnl(r.net)}</strong>
-            </article>
-          ))}
-        </section>
-        <section>
-          <h2>
-            Scanner signals{' '}
-            <Link className="small" to={`/signals?symbol=${symbol}&tf=${tf}`}>
+      <section aria-label="Paper performance over the last 24 hours">
+        <StatGrid min={160}>
+          <Stat
+            label="Net after fees · 24h"
+            value={incomplete ? 'Pending' : fmtPnl(summary?.net)}
+            tone={isNum(net) && net !== 0 ? (net > 0 ? 'gain' : 'loss') : undefined}
+            sub={incomplete ? `${book} · accounting not final` : book}
+          />
+          <Stat label="Closed trades · 24h" value={summary?.closed ?? '—'} sub={book} />
+          <Stat
+            label="Win rate · 24h"
+            value={incomplete ? 'Pending' : fmtPct(summary?.winRate)}
+            sub={incomplete ? `${book} · accounting not final` : book}
+          />
+          <Stat label="Open positions" value={open.data?.total ?? '—'} sub={book} />
+        </StatGrid>
+      </section>
+      <div className="grid-2-1">
+        <div className="stack">
+          <Section variant="panel" pad={false} title="Paper positions" hint={`Open on ${tf}`}>
+            <QueryState
+              isLoading={open.isLoading}
+              isError={open.isError}
+              error={open.error}
+              data={open.data}
+              skeleton="table"
+              skeletonRows={2}
+              skeletonCols={5}
+              onRetry={() => open.refetch()}
+            >
+              {(data) =>
+                data.rows.length ? (
+                  <div className="table-wrap">
+                    <table className="table">
+                      <caption className="sr-only">Open ETHUSD paper positions on {tf}</caption>
+                      <thead>
+                        <tr>
+                          <th>Scanner</th>
+                          <th>Side</th>
+                          <th>Opened</th>
+                          <th className="num">Entry</th>
+                          <th className="num">Stop</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.rows.map((r) => (
+                          <tr key={r.id}>
+                            <td className="eth-cell-wrap">
+                              <Link to={tradeLink(r)}>{r.scannerName}</Link>
+                            </td>
+                            <td>
+                              <SidePill side={sideOf(r.side)} />
+                            </td>
+                            <td>
+                              <Time t={r.entryAt} mode="datetime" />
+                            </td>
+                            <td className="num mono">{fmtRecordedPrice(r.entryPrice)}</td>
+                            <td className="num mono">{fmtRecordedPrice(r.sl)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <EmptyState title={`No open ETHUSD positions on ${tf}.`} />
+                )
+              }
+            </QueryState>
+          </Section>
+          <Section
+            variant="panel"
+            pad={false}
+            title="Closed trades"
+            hint="Paper book · last 24h · latest 12 · prices in the journal"
+          >
+            <QueryState
+              isLoading={closed.isLoading}
+              isError={closed.isError}
+              error={closed.error}
+              data={closed.data}
+              skeleton="table"
+              skeletonRows={3}
+              skeletonCols={5}
+              onRetry={() => closed.refetch()}
+            >
+              {(data) =>
+                data.rows.length ? (
+                  <div className="table-wrap">
+                    <table className="table">
+                      <caption className="sr-only">
+                        ETHUSD paper trades closed on {tf} in the last 24 hours
+                      </caption>
+                      <thead>
+                        <tr>
+                          <th>Scanner</th>
+                          <th className="num">Net after fees</th>
+                          <th>Side</th>
+                          <th>Exit reason</th>
+                          <th>Closed</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.rows.map((r) => (
+                          <tr key={r.id}>
+                            <td className="eth-cell-wrap">
+                              <Link to={tradeLink(r)}>{r.scannerName}</Link>
+                            </td>
+                            <td className="num mono">
+                              {r.accountingPending ? <Pill tone="warn">Pending</Pill> : <Pnl value={r.net} />}
+                            </td>
+                            <td>
+                              <SidePill side={sideOf(r.side)} />
+                            </td>
+                            <td>
+                              <ExitReasonPill reason={r.exitReason} />
+                            </td>
+                            <td>
+                              <Time t={r.exitAt} mode="datetime" />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <EmptyState title={`No closed ETHUSD trades on ${tf} in the last 24 hours.`} />
+                )
+              }
+            </QueryState>
+          </Section>
+        </div>
+        <Section
+          variant="panel"
+          title="Scanner signals"
+          hint={`Latest 8 on ${tf}`}
+          actions={
+            <Link className="btn btn-sm" to={`/signals?symbol=${symbol}&tf=${tf}`}>
               Full decision feed
             </Link>
-          </h2>
-          {signals.isError && <p role="status">Signal refresh failed.</p>}
-          {signals.isPending && <p>Loading signals…</p>}
-          {signals.data?.length === 0 && <p>No ETHUSD signals recorded on {tf}.</p>}
-          {signals.data?.map((s) => (
-            <article key={s.id}>
-              <div>
-                <b>{s.scannerName}</b>
-                <small>
-                  {s.kind} · {s.side ?? '—'} · {fmtDateTime(s.at)}
-                </small>
-                <small>{s.action}</small>
-                <SignalTimelineButton id={s.id} />
-              </div>
-            </article>
-          ))}
-        </section>
+          }
+        >
+          <QueryState
+            isLoading={signals.isLoading}
+            isError={signals.isError}
+            error={signals.error}
+            data={signals.data}
+            skeletonRows={4}
+            empty={`No ETHUSD signals recorded on ${tf}.`}
+            onRetry={() => signals.refetch()}
+          >
+            {(rows) => (
+              <ul className="eth-list">
+                {rows.slice(0, 8).map((s) => {
+                  // "rejected: fee risk …" reads as a short outcome plus the recorded reason in full.
+                  const [outcome, reason] = actionParts(s.action)
+                  return (
+                    <li key={s.id}>
+                      <div className="eth-list-main">
+                        <b>{s.scannerName}</b>
+                        <span className="muted small">
+                          {s.kind} · <SidePill side={s.side} /> · <Time t={s.at} mode="datetime" />
+                        </span>
+                        <ActionPill action={outcome} />
+                        {reason && <span className="muted small">{reason}</span>}
+                      </div>
+                      <SignalTimelineButton id={s.id} />
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </QueryState>
+        </Section>
       </div>
     </>
   )

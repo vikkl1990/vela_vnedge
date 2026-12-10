@@ -27,7 +27,12 @@ import {
 
 import '../styles/pages/trades.css'
 
-import { JOURNAL_PERIODS, journalFilters, updateJournalFilters } from '../lib/journalFilters'
+import {
+  JOURNAL_PERIODS,
+  journalFilters,
+  shownJournalBook,
+  updateJournalFilters,
+} from '../lib/journalFilters'
 import { DELTA_TIMEFRAMES } from '../lib/timeframes'
 import { useNow } from '../lib/useNow'
 
@@ -58,13 +63,19 @@ function entryModel(source: string | null) {
   }
 }
 
-/** The journal: a book switch, filters, the totals for every match, and the rows. `exportOpen` is owned by the page so its header can open it. */
+/**
+ * The journal: a book switch, filters, the totals for every match, and the rows. `exportOpen` is owned by the page
+ * so its header can open it. `defaultBook` pins an embedded journal to one book whatever the dashboard's book scope
+ * is; the journal's own book tabs still switch it.
+ */
 export function TradeJournal({
   exportOpen = false,
   onExportClose,
   fixedSymbol,
+  defaultBook,
 }: {
   fixedSymbol?: string
+  defaultBook?: JournalBook
   exportOpen?: boolean
   onExportClose?: () => void
 }) {
@@ -76,7 +87,8 @@ export function TradeJournal({
     params.delete('group')
     params.delete('sector')
   }
-  if (bookScope === 'paper' || bookScope === 'shadow') params.set('book', bookScope)
+  if (defaultBook) params.set('book', shownJournalBook(params, bookScope, defaultBook))
+  else if (bookScope === 'paper' || bookScope === 'shadow') params.set('book', bookScope)
   const f = journalFilters(params, useNow(60_000), JOURNAL_PAGE_SIZE)
   const book = params.get('book') ?? 'paper',
     status = params.get('status') ?? 'closed',
