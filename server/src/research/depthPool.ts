@@ -50,8 +50,8 @@ export class AdvisoryDepthPool {
       const shard = { feed: this.factory(), symbols: added.splice(0, 100), connected: false };
       this.shards.push(shard);
       // Ignore any late event from a retired socket; ownership is explicit.
-      shard.feed.on('depth', (m: any) => {
-        if (shard.symbols.includes(String(m.sy ?? m.symbol ?? ''))) this.recorder.onDepth(m);
+      shard.feed.on('depth', (m: any, receivedAt = Date.now()) => {
+        if (shard.symbols.includes(String(m.sy ?? m.symbol ?? ''))) this.recorder.onDepth(m, receivedAt);
       });
       shard.feed.on('status', ({ connected }: { connected: boolean }) => {
         shard.connected = connected;

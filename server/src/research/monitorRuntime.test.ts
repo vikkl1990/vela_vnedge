@@ -270,3 +270,49 @@ test('entry enrollment respects paper mode without changing existing controls', 
     3,
   );
 });
+
+test('paper observation uses a fresh second stream without rewinding or refreshing stale books', async (t) => {
+  const x = setup(t);
+  const emitted: Array<number | null> = [];
+  const sample = { receivedAt: T, exchangeAt: T, seq: 4, bids: [], asks: [] };
+  x.runtime.depth.recorder.bookAt = () => null;
+  Object.assign(x.app, {
+    depthRecorder: {
+      bookAt: (_s: string, now: number, age: number) => (now - sample.receivedAt <= age ? sample : null),
+    },
+  });
+  x.runtime.monitor.observeIntrabar = (_i, _f, book) => {
+    emitted.push(book?.exchangeAt ?? null);
+  };
+  await x.runtime.intrabarTick();
+  sample.exchangeAt--;
+  await x.runtime.intrabarTick();
+  t.mock.timers.setTime(T + 1100);
+  await x.runtime.intrabarTick();
+  assert.deepEqual(emitted, [T, null, null]);
+});
+
+test('a yielded shadow sweep does not suppress the next paper observation', async (t) => {
+  const x = setup(t);
+  const positions = Array.from({ length: 16 }, () => ({ ...x.p, entryAt: T, status: 'open' as const }));
+  // The fake engines share an ID in this test, so supply the research scope independently.
+  const original = x.db.all.bind(x.db);
+  t.mock.method(x.db, 'all', (sql: string, ...args: any[]) =>
+    sql.includes("SELECT id FROM positions WHERE status='open' AND bt=?")
+      ? [{ id: x.p.id }]
+      : original(sql, ...args),
+  );
+  Object.assign(x.app.shadow, {
+    openPositions: () => positions,
+    advisoryObservation: () => ({ config: x.cfg.paper, marketQty: 1, exitPending: false }),
+  });
+  const books: number[] = [];
+  x.runtime.monitor.observeIntrabar = (input) => {
+    books.push(input.book);
+  };
+  const first = x.runtime.intrabarTick();
+  await x.runtime.intrabarTick();
+  await first;
+  assert.equal(books.filter((b) => b === 0).length, 2);
+  assert.equal(books.filter((b) => b === 2).length, 16);
+});

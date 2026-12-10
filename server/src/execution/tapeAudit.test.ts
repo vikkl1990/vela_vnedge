@@ -505,3 +505,54 @@ test('legacy maker partial audit rows are relabelled on read without changing th
     'historical rows remain intact',
   );
 });
+
+test('resting paper audit retains a post-latency trade and its original book separately from the fill', () => {
+  const db = new Db(':memory:'),
+    eng = fakeEngine(),
+    at = 1800000000000;
+  try {
+    const book = {
+      receivedAt: at + 18,
+      exchangeAt: at + 17,
+      bids: [{ price: 98, size: 3 }],
+      asks: [{ price: 100, size: 4 }],
+    };
+    const audit = new TapeAudit(db, [{ engine: eng, book: 0 }], () => book);
+    eng.emit('pending', {
+      type: 'placed',
+      entry: {
+        id: 7,
+        symbol: 'XUSD',
+        tf: '1h',
+        side: 'long',
+        at,
+        dueAt: at + 10,
+        market: { tickSize: 0.01 },
+        limit: { price: 100, expiresAt: at + 500 },
+      },
+    });
+    for (const offset of [5, 20, 30])
+      audit.onTrade({
+        ...trade('XUSD', 99, 8, at + offset),
+        id: String(offset),
+        receivedAt: at + offset + 1,
+      });
+    eng.emit('order', {
+      at: at + 40,
+      positionId: 7,
+      symbol: 'XUSD',
+      side: 'buy',
+      qty: 2,
+      price: 100,
+      reason: 'entry',
+    });
+    const row = db.get<any>('SELECT at,extra FROM tape_audit');
+    const witness = JSON.parse(row.extra).firstEligibleThrough;
+    assert.equal(row.at, at + 40);
+    assert.equal(witness.print.id, '20');
+    assert.equal(witness.print.qty, 8);
+    assert.deepEqual(witness.depth, book);
+  } finally {
+    db.db.close();
+  }
+});

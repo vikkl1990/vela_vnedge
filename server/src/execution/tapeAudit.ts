@@ -12,6 +12,7 @@
  *
  * Slippage is signed so that positive is worse than paper: in basis points of price and in R of the trade's own stop.
  */
+import type { ExitBook } from '../paper/exitExecution.ts';
 import type { Db } from '../db.ts';
 import type { PaperEngine } from '../paper/engine.ts';
 import type { WsTrade } from '../delta/ws.ts';
@@ -57,6 +58,8 @@ type Limit = {
   price: number;
   since: number;
   expiresAt: number | null;
+  dueAt?: number;
+  firstEligibleThrough?: { print: WsTrade; depth: ExitBook | null };
   tick: number;
   volAt: number;
   volBeforeThrough: number | null;
@@ -71,6 +74,7 @@ type PendingLike = {
   tf: string;
   side: 'long' | 'short';
   at: number;
+  dueAt?: number;
   market: { tickSize: number };
   limit?: { price: number; expiresAt: number };
 };
@@ -101,6 +105,7 @@ export interface TapeAuditSummary {
 }
 
 export class TapeAudit {
+  private observedBook?: (symbol: string, at: number) => ExitBook | null;
   private prints = new Map<string, Print[]>();
   /** The first print this process saw per symbol: a stop whose cross came before it was never watched. */
   private firstSeen = new Map<string, number>();
@@ -110,7 +115,12 @@ export class TapeAudit {
   private db: Db;
   private books: Array<{ engine: PaperEngine; book: number }>;
 
-  constructor(db: Db, books: Array<{ engine: PaperEngine; book: number }>) {
+  constructor(
+    db: Db,
+    books: Array<{ engine: PaperEngine; book: number }>,
+    observedBook?: (symbol: string, at: number) => ExitBook | null,
+  ) {
+    this.observedBook = observedBook;
     this.db = db;
     this.books = books;
     db.run(`CREATE TABLE IF NOT EXISTS tape_audit (
@@ -178,6 +188,7 @@ export class TapeAudit {
       side: pe.side,
       price: pe.limit.price,
       since: pe.at,
+      dueAt: pe.dueAt,
       expiresAt: pe.limit.expiresAt ?? null,
       tick: pe.market.tickSize || 0,
       volAt: 0,
@@ -222,6 +233,30 @@ export class TapeAudit {
       if (L.symbol !== t.symbol || t.timeMs < L.since) continue;
       const at = Math.abs(t.price - L.price) <= L.tick / 2;
       const through = L.side === 'long' ? t.price < L.price - L.tick / 2 : t.price > L.price + L.tick / 2;
+      if (
+        through &&
+        L.book === 0 &&
+        !L.firstEligibleThrough &&
+        !L.recovered &&
+        L.dueAt !== undefined &&
+        t.timeMs >= L.dueAt &&
+        L.expiresAt !== null &&
+        t.timeKnown !== false &&
+        Number.isSafeInteger(t.qty) &&
+        t.qty > 0 &&
+        t.receivedAt !== undefined &&
+        t.receivedAt >= t.timeMs &&
+        t.receivedAt - t.timeMs <= 1000 &&
+        t.receivedAt < L.expiresAt &&
+        this.observedBook
+      ) {
+        // The paper candle still owns its fill. This print is independent corroboration only.
+        try {
+          L.firstEligibleThrough = { print: { ...t }, depth: this.observedBook(t.symbol, t.receivedAt) };
+        } catch {
+          L.firstEligibleThrough = { print: { ...t }, depth: null };
+        }
+      }
       if (at && L.throughAt === null) {
         L.volAt += t.qty;
         L.touchAt ??= t.timeMs;
@@ -242,7 +277,7 @@ export class TapeAudit {
       const key = `${book}:${o.positionId}`;
       const lim = this.limits.get(key);
       if (o.reason === 'entry' && lim) {
-        this.finishLimit(lim, 'filled', o.at, null);
+        this.finishLimit(lim, 'filled', o.at, null, o);
         this.limits.delete(key);
         return; // a maker fill at its own price: the queue is the question, recorded with the limit
       }
@@ -431,8 +466,27 @@ export class TapeAudit {
     }
   }
 
-  private finishLimit(L: Limit, outcome: 'filled' | 'cancelled' | 'gone', at: number, reason: string | null) {
+  private finishLimit(
+    L: Limit,
+    outcome: 'filled' | 'cancelled' | 'gone',
+    at: number,
+    reason: string | null,
+    fill?: Fill,
+  ) {
     const filled = outcome === 'filled';
+    let makerDecision;
+    if (fill && L.book === 0 && this.observedBook) {
+      const observedAt = Date.now();
+      let depth = null;
+      // Never fetch a later book or use the candle time as its observation time.
+      try {
+        if (observedAt >= fill.at && observedAt - fill.at <= 1000)
+          depth = this.observedBook(fill.symbol, fill.at);
+      } catch {
+        /* unavailable evidence cannot affect an order */
+      }
+      makerDecision = { at: fill.at, observedAt, qty: fill.qty, price: fill.price, depth };
+    }
     try {
       this.db.run(
         'UPDATE limit_lifecycle SET touched_at=?, through_at=?, vol_at=?, vol_before_through=?, ended_at=?, outcome=?, reason=? WHERE book=? AND position_id=?',
@@ -465,8 +519,10 @@ export class TapeAudit {
         null,
         JSON.stringify({
           filled,
+          ...(makerDecision ? { makerDecision } : {}),
           outcome,
           reason,
+          ...(L.firstEligibleThrough ? { firstEligibleThrough: L.firstEligibleThrough, dueAt: L.dueAt } : {}),
           touched: L.touchAt !== null,
           through: L.throughAt !== null,
           volAtLimit: L.volAt,

@@ -465,7 +465,11 @@ export class IntrabarProtectionStudy {
       mid = (bid + ask) / 2;
     const stop = p.sl !== null && (p.side === 'long' ? mid <= p.sl : mid >= p.sl);
     const liquidating = p.liqPrice !== null && (p.side === 'long' ? mid <= p.liqPrice : mid >= p.liqPrice);
-    const bookKey = `${book.receivedAt}:${book.exchangeAt}`;
+    // The same exchange update may reach two sockets at different local times.
+    const sequence = (book as ExitBook & { seq?: number }).seq;
+    const bookKey = Number.isSafeInteger(sequence)
+      ? `${book.exchangeAt}:seq:${sequence}`
+      : `${book.receivedAt}:${book.exchangeAt}`;
     const previous = c.retreat;
     const spec = this.profile;
     const flowState = spec?.requireFlow ? pressure(flow, book, p.side, now) : null;
