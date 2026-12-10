@@ -60,6 +60,7 @@ import type {
   ScannerUpdate,
   ScreenJob,
   ScreenQueueView,
+  ScriptLifecycle,
   Session,
   ShareLink,
   Signal,
@@ -148,6 +149,8 @@ export const api = {
     get<Array<ChartCohort & { id: string; label: string; role: string }>>(
       `/chart/cohorts${qs({ symbol, tf })}`,
     ),
+  scriptLifecycle: (scanner: string, symbol: string, tf: string, signal?: AbortSignal) =>
+    request<ScriptLifecycle>(`/chart/script-lifecycle${qs({ scanner, symbol, tf })}`, { signal }),
   chartWindow: (id: string, symbol: string, tf: string, barTime: number) =>
     get<{ bars: Candle[] } | null>(
       `/scanners/${encodeURIComponent(id)}/chart-window${qs({ symbol, tf, barTime })}`,

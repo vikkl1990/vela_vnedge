@@ -53,3 +53,6 @@ export function tfMs(tf: string): number {
 
 /** The frames view's default: the four timeframes a scanner is usually read on. */
 export const FRAME_PRESET = ['15m', '1h', '4h', '1d']
+
+/** The ETH scalping workspace reads a script on these five frames. */
+export const ETH_SCALPING_FRAMES = ['1m', '3m', '5m', '15m', '30m']

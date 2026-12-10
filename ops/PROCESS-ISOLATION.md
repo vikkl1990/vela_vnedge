@@ -18,6 +18,14 @@ only its reporting mirror. Depth remains unavailable until actual new verified
 checkpoints arrive. Do not relabel buffered depth or reconstructed candles as
 fresh execution observations.
 
+The API process runs no scanner workers, with one exception (decision 361):
+`GET /api/chart/script-lifecycle` replays an author script read-only in one
+disposable Pine worker process inside the API cgroup. It is started on demand,
+capped at a 384 MB heap, runs one replay at a time, stops after 120 s idle or
+when the API closes, and never uses the engine's pool. Its memory counts against
+`vnedge-api.service` (`MemoryHigh`/`MemoryMax`); measure one replay on the VM
+before relying on it, and raise those limits in the unit, not the worker cap.
+
 Backups are a bundle: `vnedge-<stamp>.db`, `vnedge-<stamp>.auth.db`, and
 `vnedge-<stamp>.auth-migration.json`. Restore all three with both services stopped.
 An unfinished migration or missing migrated auth file requires verification/recovery, never deleting the marker to

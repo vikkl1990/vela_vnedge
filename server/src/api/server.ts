@@ -4,6 +4,7 @@ import { signalTimeline } from '../signals/timeline.ts';
 import { selectionStudyView } from '../research/candidateSelection.ts';
 import { peakCapture, fixedPathExposure } from '../analytics/peakCapture.ts';
 import { chartSource, chartCohorts } from './chartSubjects.ts';
+import { appScriptLifecycle, scriptLifecycleRoute, type ScriptLifecycle } from './scriptLifecycle.ts';
 import { fillComparison } from './fillComparison.ts';
 import { signalFees } from './signalFees.ts';
 import { productFees } from '../paper/productFees.ts';
@@ -125,6 +126,7 @@ export class ApiServer {
   private server: http.Server;
   private app: App;
   private reports = new ReportLane();
+  private scriptLifecycle?: ScriptLifecycle;
   private reportCache = new Map<string, { at: number; expiresAt: number; task: Promise<unknown> }>();
   private positionViews: ReturnType<typeof paperPositionViews>;
 
@@ -190,6 +192,7 @@ export class ApiServer {
 
   close() {
     this.reports.close();
+    void this.scriptLifecycle?.close();
     for (const timer of this.background) clearInterval(timer);
     this.background = [];
     for (const r of this.sse) r.end();
@@ -931,6 +934,9 @@ export class ApiServer {
     this.add('GET', '/api/chart/cohorts', (_r, _s, _p, url) =>
       chartCohorts(a.db, url.searchParams.get('symbol') ?? '', url.searchParams.get('tf') ?? ''),
     );
+    // The script's own reported trades for the chart: a read-only replay, never a signal or an order.
+    this.scriptLifecycle = appScriptLifecycle(a);
+    this.add('GET', '/api/chart/script-lifecycle', scriptLifecycleRoute(this.scriptLifecycle));
     this.add('GET', '/api/scanners/:id/source', (_r, _s, p) => {
       if (!p.id.startsWith('plan:') && !a.registry.get(p.id)) throw new HttpError(404, 'unknown scanner');
       try {

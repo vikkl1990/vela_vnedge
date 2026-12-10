@@ -631,3 +631,18 @@ export function willyNativeReady(id: string | undefined): boolean {
       ].includes(c.scannerIds[0]))
   );
 }
+
+/** Scripts whose own alert lifecycle has a validated reader-3 adapter, by first contract scanner id. */
+const WILLY_LIFECYCLE_PROFILES: Record<string, string> = {
+  'structure-anchored-vwap': 'structure-anchored-vwap-upstream-2-0',
+  'liquidity-trail-matrix': 'liquidity-trail-matrix-author-native',
+  'synapse-trail-pro': 'synapse-trail-pro-author-native',
+  'reactive-trail-system': 'reactive-trail-system-author-native',
+  'reaction-level-matrix': 'reaction-level-matrix-author-native',
+  'strat-trap-vwap-engine': 'strat-trap-vwap-engine-author-native',
+};
+/** The disabled research profile that reads a script's own entry, stop, targets and exit; null when none is validated. */
+export function willyNativeProfileId(id: string | undefined): string | null {
+  const c = willyContract(id);
+  return (c && willyNativeReady(id) && WILLY_LIFECYCLE_PROFILES[c.scannerIds[0]]) || null;
+}

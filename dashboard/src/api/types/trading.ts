@@ -1,5 +1,25 @@
 import type { LogLevel, LogScope, Side, SignalKind } from './common.ts'
 import type { ScannerStats } from './scanner.ts'
+import type { ScriptTrade } from '../../../../shared/willyLifecycle.ts'
+
+/**
+ * GET /api/chart/script-lifecycle. The script's own alert lifecycle replayed by the server on closed
+ * bars. Read-only: these are script-reported levels and outcomes, never bot fills.
+ */
+export interface ScriptLifecycle {
+  scannerId: string
+  /** The native profile the server actually ran; null when the script has no validated adapter. */
+  sourceScannerId: string | null
+  symbol: string
+  tf: string
+  status: 'ok' | 'unsupported'
+  reason: string | null
+  /** Open time (ms) of the first and last closed bar replayed. */
+  from: number | null
+  through: number | null
+  bars: number
+  trades: ScriptTrade[]
+}
 
 // ---------- Signals, positions, trades ----------
 

@@ -131,6 +131,54 @@ re-subscribes the feed and re-warms scanners.
   "labels": [{ "time": 1, "y": 80000, "text": "TP1 81021", "color": "#fff" }] }
 ```
 
+### Script-reported lifecycle (chart)
+
+`GET /api/chart/script-lifecycle?scanner=<scannerId>&symbol=ETHUSD&tf=5m` → what a Willy Algo script's own
+alerts reported over the configured history (`historyBars`, closed bars only): entry, stop, three targets,
+stop moves and the script's exit, per trade. These are script-reported levels, not bot fills. Read access,
+like the other `GET /api/chart/*` routes.
+
+```json
+{ "scannerId": "liquidity-trail-matrix", "sourceScannerId": "liquidity-trail-matrix-author-native",
+  "symbol": "ETHUSD", "tf": "5m", "status": "ok", "reason": null,
+  "from": 1789601100000, "through": 1789900800000, "bars": 1000,
+  "trades": [{ "id": "1789890000000:long", "side": "long", "entryTime": 1789890000000,
+    "entryPrice": 3120.5, "stop": 3105.2, "targets": [3135.8, 3151.1, 3166.4], "score": null,
+    "events": [{ "type": "tp1", "time": 1789891200000, "price": 3135.8 },
+               { "type": "stop_update", "time": 1789891200000, "price": 3120.5 },
+               { "type": "be", "time": 1789893000000, "price": 3120.5 }],
+    "exit": { "type": "be", "time": 1789893000000, "price": 3120.5 } }] }
+```
+
+- `scanner` is any registered scanner id (a comparison cohort id `plan:…` resolves to its source scanner).
+  When it belongs to one of the six Willy contracts with a validated author adapter (Structure-Anchored VWAP,
+  Liquidity Trail Matrix, Synapse Trail Pro, Reactive Trail System, Reaction Level Matrix, STRAT Trap & VWAP
+  Engine), the server replays that contract's research profile (`sourceScannerId`: `<base>-author-native`, or
+  `structure-anchored-vwap-upstream-2-0`) with the profile's own inputs and reader 3. The profile stays
+  disabled for trading; the replay does not need it enabled.
+- Any other script answers `200` with `"status": "unsupported"`, `"sourceScannerId": null`, a short `reason`,
+  `from`/`through` null, `bars` 0 and no trades.
+- Times are bar open times in ms. `from`/`through` are the first and last closed bar replayed. Event types:
+  `tp1`, `tp2`, `tp3`, `stop_update` (`price` is the new stop), `sl`, `be`, `flip`, `close`; `price` is null when
+  the script reported none. `exit` is the event that ended the trade (`tp3`, `sl`, `be`, `flip` or `close`) and
+  is also the last entry of `events`; `exit: null` means the script reported no exit up to `through`. Nothing
+  is inferred from candles, so trades opened before the window or closed without an alert are not completed.
+  When an entry and an exit share a bar, the exit goes to the trade already open before that bar if it fits
+  it, otherwise to the trade entered on that bar when their sides agree.
+- `400` for a missing, lower-case or otherwise invalid `symbol` (upper-case only: `ETHUSD`, not `ethusd`), a
+  symbol the exchange does not list (`Unknown symbol`; answered only for a script with an adapter), an invalid
+  `tf`, or an unknown `scanner` or cohort (`Unknown scanner`). `503` with `{ "error": … }` when the replay
+  could not run: too few closed candles, the replay queue full or stopped, or the script run failed or timed
+  out. These are transient; retry later. An unknown symbol and too few candles are remembered for 60 s, a
+  failed or timed-out script run for 5 minutes, and answered from memory meanwhile.
+- Read-only: it writes nothing, creates no signal, position or order, changes no configuration and subscribes
+  no candle stream. Replays run one at a time in a queue of their own (at most 12 waiting, then `503`), so
+  they never hold a slot of the dashboard's report queue. The result is cached per profile, symbol, timeframe
+  and last closed bar, so polling within a bar does not run the script again.
+- In the isolated reporting process the replay runs in one disposable Pine worker process (384 MB heap cap),
+  started on demand and stopped after 120 s without a request or when the API closes; it is never the
+  engine's worker pool. A window the candle store does not track is fetched from public REST.
+
 ## Signals, positions, trades
 
 `GET /api/signals?limit=200&scanner=<id>&symbol=BTCUSD&kind=entry&since=<ms>` → newest first

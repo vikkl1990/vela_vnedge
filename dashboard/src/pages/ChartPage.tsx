@@ -15,9 +15,12 @@ import { useChartJournal } from '../chart/useChartJournal'
 import { OrderFlowPanel } from '../chart/OrderFlowPanel'
 import { positionOverlay } from '../chart/positionOverlay'
 import { TradeComparisonPanel } from '../chart/TradeComparisonPanel'
+import { ScriptLifecycleTable, type ScriptLifecycleView } from '../chart/ScriptLifecycleTable'
+import { scriptLifecycleMarks, type ScriptLifecycleOverlay } from '../chart/scriptLifecycle'
 import {
   authorTradeMarks,
   botTradeMarks,
+  ledgerCarriesLifecycle,
   scriptContextKey,
   type AuthorLedger,
 } from '../chart/tradeComparison'
@@ -39,7 +42,7 @@ import {
 import { protectionText, quantityText } from '../lib/protection'
 
 import { fmtPct, fmtPrice, pnlClass } from '../lib/format'
-import { DELTA_TIMEFRAMES, FRAME_PRESET } from '../lib/timeframes'
+import { DELTA_TIMEFRAMES, ETH_SCALPING_FRAMES, FRAME_PRESET, tfMs } from '../lib/timeframes'
 import { useNow } from '../lib/useNow'
 import { useLivePrice } from '../sse/prices'
 import '../styles/pages/chart.css'
@@ -96,6 +99,8 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     }
   })
   const [frames, setFrames] = useState<string[]>(() => {
+    // The ETH workspace compares a script across its scalping frames, not the global preset.
+    if (fixedSymbol === 'ETHUSD') return ETH_SCALPING_FRAMES
     try {
       const f = JSON.parse(localStorage.getItem(LS_KEY) ?? '{}').frames
       return Array.isArray(f) && f.length ? f : FRAME_PRESET
@@ -128,6 +133,8 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   const [readoutOpen, setReadoutOpen] = useState(false)
   const [showFills, setShowFills] = useState(true)
   const [showAuthors, setShowAuthors] = useState(true)
+  // Null follows the default: on while a Willy script is on the chart, until the user chooses.
+  const [lifecycleChoice, setLifecycleChoice] = useState<boolean | null>(null)
   const [journalBook, setJournalBook] = useState<'paper' | 'shadow'>('paper')
   const [tradeDays, setTradeDays] = useState('7')
   const [ledgers, setLedgers] = useState<Record<string, AuthorLedger>>({})
@@ -361,6 +368,25 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     () => (position ? positionSignals.data?.[0] : undefined),
     [positionSignals.data, position],
   )
+  // The script's own lifecycle, replayed by the server per frame. A cohort is read through its source.
+  const lifecycleSubjects = useMemo(() => {
+    if (comparisonActive) {
+      const cohort = comparisonOptions.find((c) => c.id === comparisonId)
+      return cohort && willyContract(cohort.sourceScannerId)
+        ? [{ id: cohort.id, scanner: cohort.sourceScannerId, title: cohort.label }]
+        : []
+    }
+    return chartScannerIds
+      .filter((id) => willyContract(id))
+      .map((id) => ({
+        id,
+        scanner: id,
+        title: (scanners.data ?? []).find((s) => s.id === id)?.name ?? id,
+      }))
+    // comparisonOptions is rebuilt every render; its content follows comparisons.data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comparisonActive, comparisonId, comparisons.data, willyOnly, chartScannerIds, scanners.data])
+  const showLifecycle = lifecycleChoice ?? (willyOnly || lifecycleSubjects.length > 0)
   const tradeFrom =
     tradeDays === 'all' ? undefined : Math.floor(now / 86400000) * 86400000 - Number(tradeDays) * 86400000
   const journalQuery = {
@@ -376,11 +402,15 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     from: tradeFrom,
     limit: 200,
   }
-  const closedTrades = useChartJournal(journalQuery, chartScannerIds, showFills || showAuthors)
+  const closedTrades = useChartJournal(
+    journalQuery,
+    chartScannerIds,
+    showFills || showAuthors || (showLifecycle && lifecycleSubjects.length > 0),
+  )
   const openTrades = useChartJournal(
     { ...journalQuery, status: 'open', history: 'current', dateBy: 'entry', from: undefined },
     chartScannerIds,
-    showFills,
+    showFills || (showLifecycle && lifecycleSubjects.length > 0),
   )
   const tradeRows = useMemo(
     () => [
@@ -410,6 +440,65 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     ],
     [openRows, tradeRows],
   )
+  // Only then can the journal say a script trade has no bot trade: both lists answered, no page left.
+  const journalComplete =
+    closedTrades.isSuccess && openTrades.isSuccess && !closedTrades.hasNextPage && !openTrades.hasNextPage
+  const lifecycleFrames = useMemo(() => (view === 'frames' ? frames : [tf]), [view, frames, tf])
+  const lifecycleCells = useMemo(
+    () => lifecycleSubjects.flatMap((subject) => lifecycleFrames.map((frame) => ({ ...subject, frame }))),
+    [lifecycleSubjects, lifecycleFrames],
+  )
+  const lifecycleQueries = useQueries({
+    queries: (showLifecycle ? lifecycleCells : []).map((cell) => ({
+      queryKey: ['script-lifecycle', cell.scanner, symbol, cell.frame],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        api.scriptLifecycle(cell.scanner, symbol, cell.frame, signal),
+      // The replay only changes when a bar closes; never poll faster than every 30 seconds.
+      refetchInterval: Math.max(30_000, tfMs(cell.frame)),
+      staleTime: 30_000,
+      retry: 1,
+    })),
+  })
+  const lifecycleKey = lifecycleQueries
+    .map((q) => `${q.dataUpdatedAt}:${q.errorUpdatedAt}:${q.isLoading}`)
+    .join('|')
+  const lifecycleViews = useMemo<ScriptLifecycleView[]>(
+    () =>
+      (showLifecycle ? lifecycleCells : []).map((cell, i) => {
+        const query = lifecycleQueries[i]
+        return {
+          id: cell.id,
+          title: cell.title,
+          tf: cell.frame,
+          loading: !!query?.isLoading,
+          error: query?.error ? (query.error as Error).message : undefined,
+          data: query?.data,
+          rows: fillRows.filter((r) => r.scannerId === cell.id && r.symbol === symbol && r.tf === cell.frame),
+          loaded: { book: displayedBook, from: tradeFrom, complete: journalComplete },
+        }
+      }),
+    // lifecycleKey stands for the query results, which are a new array on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      showLifecycle,
+      lifecycleCells,
+      lifecycleKey,
+      fillRows,
+      symbol,
+      displayedBook,
+      tradeFrom,
+      journalComplete,
+    ],
+  )
+  const lifecycleByFrame = useMemo(() => {
+    const out: Record<string, ScriptLifecycleOverlay> = {}
+    for (const v of lifecycleViews) {
+      if (v.data?.status !== 'ok' || v.data.symbol !== symbol || v.data.tf !== v.tf) continue
+      out[v.tf] ??= { symbol, tf: v.tf, sets: [] }
+      out[v.tf].sets.push({ scannerId: v.id, through: v.data.through, trades: v.data.trades })
+    }
+    return out
+  }, [lifecycleViews, symbol])
   const shownLedgers = useMemo(
     () =>
       Object.values(ledgers).filter(
@@ -420,6 +509,17 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           scripts.some((s) => s.id === l.id && scriptContextKey(s) === l.contextKey),
       ),
     [ledgers, symbol, view, frames, tf, scriptErrors, scripts],
+  )
+  // A lifecycle is shown inside its script's ledger block; with no such block (comparison off, a cohort,
+  // a failed or unfinished chart run, a strategy) it is listed on its own so its state is never hidden.
+  const standaloneLifecycles = useMemo(
+    () =>
+      showAuthors && !comparisonActive
+        ? lifecycleViews.filter(
+            (v) => !shownLedgers.some((l) => l.id === v.id && l.tf === v.tf && ledgerCarriesLifecycle(l)),
+          )
+        : lifecycleViews,
+    [showAuthors, comparisonActive, lifecycleViews, shownLedgers],
   )
   const marksByFrame = useMemo(() => {
     const build = (frame: string) => [
@@ -434,6 +534,9 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
       ...(showAuthors && !comparisonActive
         ? authorTradeMarks(shownLedgers.filter((l) => l.tf === frame))
         : []),
+      ...lifecycleViews
+        .filter((v) => v.tf === frame && lifecycleByFrame[frame]?.sets.some((set) => set.scannerId === v.id))
+        .flatMap((v) => scriptLifecycleMarks(v.data!.trades, { scannerId: v.id, title: v.title, tf: frame })),
     ]
     return Object.fromEntries([...new Set([tf, ...frames])].map((frame) => [frame, build(frame)]))
   }, [
@@ -447,6 +550,8 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     frames,
     tf,
     comparisonActive,
+    lifecycleViews,
+    lifecycleByFrame,
   ])
   const marks = marksByFrame[tf] ?? []
 
@@ -776,6 +881,17 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
             <input type="checkbox" checked={showAuthors} onChange={(e) => setShowAuthors(e.target.checked)} />{' '}
             Author comparison
           </label>
+          <label
+            className="field-inline"
+            title="The script's own entry, stop, targets and exit, replayed by the server on closed bars"
+          >
+            <input
+              type="checkbox"
+              checked={showLifecycle}
+              onChange={(e) => setLifecycleChoice(e.target.checked)}
+            />{' '}
+            Script lifecycle
+          </label>
           <label className="field-inline">
             Trade book{' '}
             <select
@@ -808,9 +924,10 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           trades and {tradeRows.length} of {closedTrades.data?.pages[0]?.total ?? '…'} closed {displayedBook}{' '}
           trades
           {comparisonActive ? ' for this exact cohort' : ''} loaded, including reset archives. B = bot entry ·
-          P = partial exit · X = final exit · A/x = author simulation. Fill marks use recorded execution
-          times; signal decisions stay on their source candles. Only selected scanners appear on their
-          recorded timeframe. Click timeline marks for prices, fees, net R and exit reasons.
+          P = partial exit · X = final exit · A/x = author simulation · S/1/2/3/m/s = script-reported
+          lifecycle, not bot fills. Fill marks use recorded execution times; signal decisions stay on their
+          source candles. Only selected scanners appear on their recorded timeframe. Click timeline marks for
+          prices, fees, net R and exit reasons.
         </p>
         {closedTrades.isError && (
           <ErrorState
@@ -864,6 +981,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
               tfs={frames}
               scripts={scripts}
               positionOverlay={positionLevels}
+              scriptLifecycleByFrame={lifecycleByFrame}
               tickSize={market?.tickSize}
               onScriptError={(id, err) => setScriptErrors((e) => ({ ...e, [id]: err.message }))}
               onScriptReady={(id) =>
@@ -887,6 +1005,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
               height="100%"
               scripts={scripts}
               positionOverlay={positionLevels}
+              scriptLifecycle={lifecycleByFrame[tf]}
               tickSize={market?.tickSize}
               onScriptError={(id, err) => setScriptErrors((e) => ({ ...e, [id]: err.message }))}
               onScriptReady={(id) =>
@@ -955,7 +1074,22 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           selectedCount={scripts.filter((s) => !s.cohort).length}
           loading={closedTrades.isLoading}
           error={closedTrades.error?.message}
+          lifecycles={lifecycleViews}
         />
+      )}
+      {standaloneLifecycles.length > 0 && (
+        <Section title="Script lifecycle · read-only" variant="panel">
+          {standaloneLifecycles.map((v) => (
+            <details key={v.id + v.tf} className="chart-ledger" open>
+              <summary>
+                <strong>
+                  {v.title} · {v.tf}
+                </strong>
+              </summary>
+              <ScriptLifecycleTable view={v} />
+            </details>
+          ))}
+        </Section>
       )}
       <Section title="Shadow reader comparison">
         <label className="chart-comparison-picker">

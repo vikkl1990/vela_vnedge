@@ -176,3 +176,7 @@ export function authorTradeMarks(ledgers: AuthorLedger[]): TimelineMark[] {
       ),
     )
 }
+
+/** A ledger block that carries its script's lifecycle table; in any other state the table stands alone. */
+export const ledgerCarriesLifecycle = (l: Pick<AuthorLedger, 'error' | 'complete' | 'kind'>) =>
+  !l.error && l.complete && l.kind === 'indicator'

@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { WILLY_CONTRACTS, willyContract, willyNativeReady } from '../../../shared/willyContracts'
 import { api } from '../api/client'
 import { useScannerIndex } from '../api/queries'
+import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 
 const symbol = 'ETHUSD'
 const initialScanner = 'liquidity-trail-matrix-atr-maker'
@@ -22,6 +23,12 @@ export default function EthWilly({ tf }: { tf: string }) {
   const selected = willyContract(scanner)
   const entries = library.data ?? []
   const selectedEntry = entries.find((entry) => entry.id === scanner)
+  // Context and manual scripts pass the adapter check but report no trade lifecycle.
+  const lifecycleReady =
+    !!selected &&
+    selected.role !== 'Context' &&
+    selected.role !== 'Manual / restricted' &&
+    willyNativeReady(scanner)
   const eligible = (cohorts.data ?? []).filter(
     (cohort) =>
       cohort.symbol === symbol && cohort.tf === tf && willyContract(cohort.sourceScannerId) === selected,
@@ -106,9 +113,32 @@ export default function EthWilly({ tf }: { tf: string }) {
               </dd>
             </dl>
             {selectedEntry?.status === 'ok' ? (
-              <Link className="btn" to={chart({ add: scanner })}>
-                Open scanner on Vela
-              </Link>
+              <>
+                <Link className="btn" to={chart({ add: scanner })}>
+                  Open scanner on Vela
+                </Link>
+                {lifecycleReady && (
+                  <p className="eth-frame-links">
+                    Open on{' '}
+                    {ETH_SCALPING_FRAMES.map((frame, i) => (
+                      <span key={frame}>
+                        {i > 0 && ' · '}
+                        <Link
+                          aria-label={`Open on ${frame}`}
+                          to={
+                            '/eth-scalping/chart?' +
+                            new URLSearchParams({ tf: frame, family: 'willy', add: scanner }).toString()
+                          }
+                        >
+                          {frame}
+                        </Link>
+                      </span>
+                    ))}
+                    <br />
+                    <small>Each frame draws the script-reported entry, stop, targets and exit.</small>
+                  </p>
+                )}
+              </>
             ) : (
               <p>
                 {library.isPending

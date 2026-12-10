@@ -14,6 +14,13 @@ import { scriptContextKey, settledTrades, type AuthorLedger } from './tradeCompa
 import { venueSymbol, type ChartVenue } from './venues'
 import { POSITION_LEVELS, positionLevelsIndicator, type PositionOverlay } from './positionOverlay'
 import { pineStartup } from './pineStartup'
+import {
+  SCRIPT_LIFECYCLE,
+  SCRIPT_LIFECYCLE_GROUP,
+  scriptLifecycleIndicator,
+  scriptLifecyclePayload,
+  type ScriptLifecycleOverlay,
+} from './scriptLifecycle'
 
 export interface ChartScript {
   cohort?: ChartCohort
@@ -37,6 +44,8 @@ interface Props {
   height?: number | string
   scripts?: ChartScript[]
   positionOverlay?: PositionOverlay | null
+  /** Script-reported entry, stop, targets and exit per trade for this market and timeframe. */
+  scriptLifecycle?: ScriptLifecycleOverlay | null
   /** Called when a script fails to compile/run (also toasts). */
   onScriptError?: (id: string, err: Error) => void
   onScriptReady?: (id: string) => void
@@ -60,6 +69,7 @@ function loadVela() {
     velaPromise = import('@luxalgo/vela').then((vela) => {
       void vela.clockCorrection.setServerTimeSource(async () => (await api.clock()).now)
       vela.registerNativeIndicator(positionLevelsIndicator)
+      vela.registerNativeIndicator(scriptLifecycleIndicator)
       return vela
     })
     velaPromise.catch(() => {
@@ -80,6 +90,7 @@ export function VelaChart({
   height = 520,
   scripts = [],
   positionOverlay,
+  scriptLifecycle,
   onScriptError,
   onScriptReady,
   tickSize,
@@ -103,6 +114,7 @@ export function VelaChart({
   const [pineReady, setPineReady] = useState(false)
   const ensurePineRef = useRef<(() => Promise<void>) | null>(null)
   const positionHandleRef = useRef<{ handle: IndicatorHandle; payload: string } | null>(null)
+  const lifecycleHandleRef = useRef<{ handle: IndicatorHandle; payload: string } | null>(null)
   const [loading, setLoading] = useState(true)
   const { theme } = useTheme()
   const marketRef = useRef({ symbol, tf })
@@ -520,6 +532,7 @@ export function VelaChart({
       collectRef.current = null
       ensurePineRef.current = null
       positionHandleRef.current = null
+      lifecycleHandleRef.current = null
       cbRef.current.onChartReady?.(null)
       const c = chartRef.current ?? chart
       chartRef.current = null
@@ -603,6 +616,29 @@ export function VelaChart({
       positionHandleRef.current = { handle, payload }
     }
   }, [ready, positionOverlay])
+
+  // Script-reported levels are host drawings: no Pine compile, and no repaint of the script itself.
+  // During a bar replay the indicator clips itself to the chart's newest bar; nothing is pushed per step.
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart || !ready) return
+    const old = lifecycleHandleRef.current
+    if (!scriptLifecycle?.sets.length) {
+      old?.handle.remove()
+      lifecycleHandleRef.current = null
+      return
+    }
+    const payload = scriptLifecyclePayload(scriptLifecycle)
+    if (old) {
+      if (old.payload !== payload) {
+        old.handle.setInputs({ lifecycle: payload })
+        old.payload = payload
+      }
+    } else {
+      const handle = chart.addNativeIndicator(SCRIPT_LIFECYCLE, { inputs: { lifecycle: payload } })
+      lifecycleHandleRef.current = { handle, payload }
+    }
+  }, [ready, scriptLifecycle])
 
   // ---- scripts diff -------------------------------------------------------------
   useEffect(() => {
@@ -759,6 +795,10 @@ export function VelaChart({
     chartRef.current.marks.defineGroup({
       id: 'author-simulation',
       label: 'Author simulation · not bot fills',
+    })
+    chartRef.current.marks.defineGroup({
+      id: SCRIPT_LIFECYCLE_GROUP,
+      label: 'Script lifecycle · script-reported, not bot fills',
     })
     chartRef.current.marks.set(marks ?? [])
   }, [marks, ready, symbol, tf])

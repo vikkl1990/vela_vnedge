@@ -230,3 +230,9 @@
   padding: 8px 0;
   border-top: 1px solid var(--border);
 }
+.eth-frame-links {
+  margin: 12px 0 0;
+}
+.eth-frame-links small {
+  color: var(--muted);
+}
