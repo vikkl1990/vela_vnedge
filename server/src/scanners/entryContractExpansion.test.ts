@@ -47,7 +47,7 @@ test('expansion appends 24 arms to all 145 existing plans and changes no saved t
     { ...after, executionPlans: [] },
     { ...JSON.parse(JSON.stringify(cfg)), executionPlans: [] },
   );
-  assert.equal(after.executionPlans.length, MAX_RESEARCH_PLANS);
+  assert.equal(after.executionPlans.length, 169);
   assert.deepEqual(validateConfig(after), []);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   const saved = fs.readFileSync(file, 'utf8');
@@ -90,7 +90,9 @@ test('activation refuses production, disabled shadow and capacity overflow witho
       c.incubator.enabled = false;
     },
     (c: typeof cfg) => {
-      c.executionPlans!.push({ ...CONTRACT_PLANS[0], id: 'overflow', comparison: undefined });
+      // One more than the allowance leaves room for after the 24 arms are appended.
+      for (let i = 0; i <= MAX_RESEARCH_PLANS - 169; i++)
+        c.executionPlans!.push({ ...CONTRACT_PLANS[0], id: 'overflow-' + i, comparison: undefined });
     },
   ]) {
     const c = structuredClone(cfg);

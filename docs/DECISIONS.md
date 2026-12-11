@@ -8823,3 +8823,17 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Validation.** See the tests added with this change: `server/src/scanners/willyLifecycleFold.test.ts` (the `shared/willyLifecycle.ts` fold) and `server/src/api/scriptLifecycle.test.ts` (server); `dashboard/test/scriptLifecycle.test.ts` and `dashboard/e2e/scriptLifecycle.spec.ts` (dashboard); `server/src/paper/ethScalpingLifecycleShadow.test.ts` (installer: dry run, apply and backup, idempotence, `--tfs` subsets, refusals, unchanged account settings, no collision with the 15m plan ids). No profit effect is claimed.
 
 **Revisit if** closed-bar reconciliation is extended below 15m (the replay and the low-frame plans then read final candles); a seventh Willy script gains a validated native adapter (add it to the endpoint's profile map and to the installer); the low-frame plans add measurable scan latency on the VM (drop frames with `--tfs`, or disable plans); or the operator wants the paper account itself to follow the script's entry and stop, which is a separate decision with its own evidence.
+
+## 362 — Raise the research-plan allowance to 193 for the scalping-frame author plans (2026-12-11)
+
+**Problem.** The installer from decision 361 was refused on the VM in dry run: the configuration already held 169 research plans, exactly `MAX_RESEARCH_PLANS`, so none of the 24 ETHUSD author-lifecycle plans for 1m, 3m, 5m and 30m could be added. The operator asked for all four frames.
+
+**Change.** `MAX_RESEARCH_PLANS` increases from 169 to exactly 193 (169 held plans plus these 24). Decision 361's statement that the allowance is not raised is superseded by this entry. The plans are installed with `ops/enable-eth-scalping-lifecycle-shadow.ts`, dry run first, with the execution service stopped while the file is written.
+
+**What it does not do.** Paper mode, the $150 margin, the 3% stop ceiling, risk caps, account scanner enablement, copying and mirroring, evidence eligibility and every existing plan are unchanged. The new plans are experimental shadow research and cannot qualify a cell for copying, promotion or sizing. No profit effect is claimed.
+
+**Known cost.** Each plan is one Pine run per closed bar on the shadow scan lane: six a minute on 1m, two a minute on 3m, and proportionally fewer on 5m and 30m. Scan latency on the VM was not measured before installation.
+
+**Validation.** `server/src/paper/sourceReaderRollout.test.ts` pins the new allowance; `server/src/paper/ethScalpingLifecycleShadow.test.ts` covers the installer.
+
+**Revisit if** shadow scan latency or skipped scans rise after installation (remove the 1m plans first, then 3m), or more plans are wanted (raise the allowance by another explicit entry, not silently).

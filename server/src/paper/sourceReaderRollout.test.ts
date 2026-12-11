@@ -78,7 +78,7 @@ test('Fisher comparison rejects different economics and keeps the existing bound
   assert.ok(
     validateExecutionPlans(cfg.executionPlans, { '15m': 900 }, cfg).some((e) => /Fisher source arms/.test(e)),
   );
-  assert.equal(MAX_RESEARCH_PLANS, 169);
+  assert.equal(MAX_RESEARCH_PLANS, 193);
   const reg = new ScannerRegistry(),
     fresh = new ConfigStore(file).get();
   for (const p of READER_PLANS) {
