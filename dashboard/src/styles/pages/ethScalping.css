@@ -22,9 +22,19 @@
   width: 100%;
   min-height: 0;
 }
+/* the canvas is drawn at the panel's own width (see EthOverview), so it fills the panel instead of letterboxing */
 .eth-market .market-canvas svg {
+  display: block;
+  width: 100%;
   height: auto;
-  max-height: 320px;
+}
+
+/* ---------- overview: shadow plans and the script's own trades ---------- */
+.eth-plans {
+  gap: var(--s-3);
+}
+.eth-script-trades .eth-note + .eth-note {
+  margin-top: var(--s-1);
 }
 
 /* ---------- rows that are not tabular: signals, cohorts, model status ---------- */

@@ -20,6 +20,7 @@ import {
 } from '../components/kit'
 import { TradeDiagnosticsTable } from '../components/TradeDiagnostics'
 import { useBook } from '../lib/bookScope'
+import { positionCap } from '../lib/ethPlans'
 import { fmtInt, fmtPct, fmtRecordedPrice } from '../lib/format'
 import { shownJournalBook } from '../lib/journalFilters'
 
@@ -410,11 +411,11 @@ export function EthOperations({ tf }: { tf: string }) {
                   <Fact label="Account drawdown" mono>
                     {fmtPct(data.drawdownPct)}
                   </Fact>
-                  <Fact label="Position cap per symbol" mono>
-                    {config.data?.risk?.maxPositionsPerSymbol ?? '—'}
+                  <Fact label="Position cap per symbol" mono={!!config.data?.risk?.maxPositionsPerSymbol}>
+                    {positionCap(config.data?.risk?.maxPositionsPerSymbol)}
                   </Fact>
-                  <Fact label="Position cap total" mono>
-                    {config.data?.risk?.maxPositionsTotal ?? '—'}
+                  <Fact label="Position cap total" mono={!!config.data?.risk?.maxPositionsTotal}>
+                    {positionCap(config.data?.risk?.maxPositionsTotal)}
                   </Fact>
                 </dl>
               )}

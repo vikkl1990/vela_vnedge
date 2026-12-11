@@ -8,18 +8,20 @@ export function MarketCanvas({
   positions,
   symbol,
   tickSize,
+  width = 900,
 }: {
   bars: Candle[]
   positions: Position[]
   symbol: string
   tickSize?: number
+  /** Drawing width in SVG units. A wide panel passes its own width so the chart fills it at a fixed height. */
+  width?: number
 }) {
   const [hover, setHover] = useState<number | null>(null)
   const data = bars.filter((b) => [b.open, b.high, b.low, b.close, b.time].every(Number.isFinite)).slice(-100)
   if (!data.length)
     return <div className="terminal-empty">No candles available for this market and timeframe.</div>
-  const width = 900,
-    height = 340,
+  const height = 340,
     left = 12,
     right = 78,
     top = 25,

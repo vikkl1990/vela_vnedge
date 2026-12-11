@@ -14,7 +14,16 @@ test('ETH desk keeps paper fills, signals and chart on the selected scalp frame'
       const tf = q.get('tf')
       seen.add(path + ':' + tf)
       if (path === 'journal') {
+        // The shadow-plan section reads the Shadow book beside the paper tables; this test holds no plan trades.
+        if (q.get('book') === 'shadow') {
+          expect(q.get('scope')).toBe('plans')
+          return route.fulfill({
+            json: { total: 0, rows: [], summary: { closed: 0, net: 0, winRate: null } },
+          })
+        }
         expect(q.get('book')).toBe('paper')
+        expect(q.get('scope')).toBe('all')
+        expect(q.get('limit')).toBe('12')
         const closed = q.get('status') === 'closed'
         expect(q.has('from')).toBe(closed)
         // 5m holds one open and one closed paper trade; the other frames hold none.
@@ -424,5 +433,347 @@ test('a failing view is caught by the route error boundary and the shell stays u
   await expect(broken).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('ETH scalping')
   await expect(page.getByRole('heading', { name: 'Engine and feed' })).toBeVisible()
+  expect(writes).toEqual([])
+})
+
+test("every scalp frame shows the script-following shadow plans and the script's own trades", async ({
+  page,
+  faults,
+  writes,
+}) => {
+  void faults
+  // Enabled scanners run ETHUSD on 15m only; both position caps are switched off.
+  await page.route('**/api/config', (route) =>
+    route.fulfill({
+      json: {
+        symbols: ['ETHUSD'],
+        timeframes: ['15m'],
+        paper: { initialEquity: 1000, sizingMode: 'margin', marginPerTrade: 150, tpSplit: [0.3, 0.3, 0.4] },
+        risk: { maxPositionsPerSymbol: 0, maxPositionsTotal: 0 },
+        scanners: {
+          'order-block': { enabled: true, symbols: ['ETHUSD'], timeframes: null, exitMode: 'script' },
+          'liquidity-trail-matrix-author-native': {
+            enabled: false,
+            symbols: ['ETHUSD'],
+            timeframes: ['1m', '3m', '5m', '15m', '30m'],
+            exitMode: 'script',
+          },
+        },
+        execution: { mode: 'paper' },
+      },
+    }),
+  )
+  await page.route('**/api/candles?**', (route) =>
+    route.fulfill({
+      json: [1, 2, 3].map((i) => ({
+        time: i * 60000,
+        open: 101,
+        high: 103,
+        low: 100,
+        close: 102,
+        volume: 7,
+      })),
+    }),
+  )
+  await page.route('**/api/signals?**', (route) => route.fulfill({ json: [] }))
+  const liquidity = 'plan:author-liquidity-eth-5m-v1:v1:abc'
+  const synapse = 'plan:author-synapse-eth-5m-v1:v1:def'
+  const plan = (id: number, scannerId: string, sourceScannerId: string, net: number | null, more = {}) => ({
+    id,
+    book: 'shadow',
+    status: net === null ? 'open' : 'closed',
+    scannerId,
+    scannerName: `Plan ${id} (experimental) v1`,
+    sourceScannerId,
+    symbol: 'ETHUSD',
+    tf: '5m',
+    side: 'long',
+    entryAt: 1_765_000_000_000,
+    exitAt: net === null ? null : 1_765_000_600_000,
+    entryPrice: 3412.55,
+    sl: 3400,
+    exitReason: net === null ? null : net > 0 ? 'tp1' : 'sl',
+    net,
+    accountingPending: false,
+    ...more,
+  })
+  const closedPlans = [
+    plan(21, liquidity, 'liquidity-trail-matrix-author-native', 4.5),
+    // This row does not name its script: the cohort with the same id places it.
+    plan(22, synapse, synapse, -1.5),
+    plan(23, 'plan:control-eth-5m-v1:v1:ghi', 'liquidity-trail-matrix-author-native', 100),
+    plan(24, 'plan:author-liquidity-sol-5m-v1:v1:jkl', 'liquidity-trail-matrix-author-native', 50, {
+      symbol: 'SOLUSD',
+    }),
+    plan(25, 'plan:author-other-eth-5m-v1:v1:mno', 'order-block', 70),
+  ]
+  const openPlans = [
+    plan(31, liquidity, 'liquidity-trail-matrix-author-native', null),
+    plan(32, 'plan:candidate-eth-5m-v1:v1:pqr', 'order-block', null),
+  ]
+  const shadow: URLSearchParams[] = []
+  await page.route('**/api/journal?**', (route) => {
+    const q = new URL(route.request().url()).searchParams
+    expect(q.get('symbol')).toBe('ETHUSD')
+    const closed = q.get('status') === 'closed'
+    if (q.get('book') !== 'shadow') {
+      expect(q.get('book')).toBe('paper')
+      return route.fulfill({ json: { total: 0, rows: [], summary: { closed: 0, net: 0, winRate: null } } })
+    }
+    shadow.push(q)
+    expect(q.get('scope')).toBe('plans')
+    expect(q.has('from')).toBe(closed)
+    const rows = q.get('tf') === '5m' ? (closed ? closedPlans : openPlans) : []
+    // The server's summary covers every plan on the frame, so the page must not show it as the script plans' own.
+    return route.fulfill({
+      json: { total: rows.length, rows, summary: { closed: rows.length, net: 223, winRate: 80 } },
+    })
+  })
+  await page.route('**/api/chart/cohorts?**', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: synapse,
+          label: 'Author lifecycle: synapse 5m (experimental)',
+          role: 'research',
+          planId: 'author-synapse-eth-5m-v1',
+          revision: 1,
+          signature: 'def',
+          sourceScannerId: 'synapse-trail-pro-author-native',
+          symbol: 'ETHUSD',
+          tf: '5m',
+        },
+      ],
+    }),
+  )
+  const replays: string[] = []
+  await page.route('**/api/chart/script-lifecycle?**', (route) => {
+    const q = new URL(route.request().url()).searchParams
+    expect(q.get('symbol')).toBe('ETHUSD')
+    const scanner = q.get('scanner') ?? '',
+      tf = q.get('tf') ?? ''
+    replays.push(`${scanner}:${tf}`)
+    if (scanner === 'synapse-trail-pro')
+      return route.fulfill({ status: 503, json: { error: 'Replay queue is busy' } })
+    const base = { scannerId: scanner, sourceScannerId: null, symbol: 'ETHUSD', tf }
+    if (scanner === 'reactive-trail-system')
+      return route.fulfill({
+        json: { ...base, status: 'unsupported', reason: 'Not enough closed bars.', bars: 0, trades: [] },
+      })
+    const at = 1_765_000_000_000
+    return route.fulfill({
+      json: {
+        ...base,
+        status: 'ok',
+        reason: null,
+        from: at - 3_600_000,
+        through: at + 3_600_000,
+        bars: 24,
+        trades:
+          tf === '5m'
+            ? [
+                {
+                  id: 'a',
+                  side: 'long',
+                  entryTime: at,
+                  entryPrice: 3401.5,
+                  stop: 3390.25,
+                  targets: [3411, 3421, 3431],
+                  score: null,
+                  events: [{ type: 'tp1', time: at + 300_000, price: 3411 }],
+                  exit: { type: 'be', time: at + 600_000, price: 3401.5 },
+                },
+                {
+                  id: 'b',
+                  side: 'short',
+                  entryTime: at + 900_000,
+                  entryPrice: 3399,
+                  stop: 3408,
+                  targets: [3391, 3383, 3375],
+                  score: null,
+                  events: [],
+                  exit: null,
+                },
+              ]
+            : [],
+      },
+    })
+  })
+
+  await page.goto('/eth-scalping')
+  const work = page.locator('.eth-workspace')
+  const plans = work.locator('.eth-plans')
+  const own = work.locator('.eth-script-trades')
+  const notScanned = work.getByText('The paper account scans ETHUSD on 15m only.')
+  // 15m is scanned: the plain paper empty states stay and nothing claims otherwise.
+  await expect(work.getByText('No closed ETHUSD trades on 15m in the last 24 hours.')).toBeVisible()
+  await expect(plans.getByText('No closed plan trades on 15m yet.')).toBeVisible()
+  await expect(own.getByText('The script reported no entries on 15m in the replayed bars.')).toBeVisible()
+  await expect(notScanned).toHaveCount(0)
+  expect(replays).toEqual(['liquidity-trail-matrix-atr-maker:15m'])
+
+  await work
+    .getByRole('group', { name: 'Scalping timeframe' })
+    .getByRole('button', { name: '5m', exact: true })
+    .click()
+  // 5m is not scanned by the paper account: one message replaces the three bare paper blocks.
+  await expect(notScanned).toBeVisible()
+  await expect(
+    work.getByText(
+      'No open paper positions and no paper trades closed in the last 24 hours on 5m, and no recent signals. Script-following shadow plans below cover this frame.',
+    ),
+  ).toBeVisible()
+  await expect(work.getByText('No open ETHUSD positions on 5m.')).toHaveCount(0)
+  await expect(work.getByText('No closed ETHUSD trades on 5m in the last 24 hours.')).toHaveCount(0)
+  await expect(work.getByText('No ETHUSD signals recorded on 5m.')).toHaveCount(0)
+  for (const label of ['Net after fees · 24h', 'Closed trades · 24h', 'Win rate · 24h', 'Open positions'])
+    await expect(work.locator('.stat').filter({ hasText: label })).toContainText('Paper book · 5m')
+
+  // Only the author plans of Willy scripts on ETHUSD are listed, and the tiles are theirs alone.
+  await expect(plans.getByRole('heading', { name: 'Script-following shadow plans' })).toBeVisible()
+  await expect(plans.getByText('Experimental research on the Shadow book. Not paper fills.')).toBeVisible()
+  const closedTable = plans.getByRole('table', {
+    name: 'ETHUSD shadow plan trades closed on 5m in the last 7 days',
+  })
+  await expect(closedTable.locator('tbody tr')).toHaveCount(2)
+  await expect(closedTable.getByRole('link', { name: 'Liquidity Trail Matrix' })).toHaveAttribute(
+    'href',
+    '/eth-scalping/chart?tf=5m&family=willy&cohort=' + encodeURIComponent(liquidity),
+  )
+  await expect(closedTable.getByRole('link', { name: 'Synapse Trail Pro' })).toHaveAttribute(
+    'href',
+    '/eth-scalping/chart?tf=5m&family=willy&cohort=' + encodeURIComponent(synapse),
+  )
+  await expect(closedTable.getByText('+4.50')).toBeVisible()
+  await expect(closedTable.getByText('+100.00')).toHaveCount(0)
+  const openTable = plans.getByRole('table', { name: 'Open ETHUSD shadow plan positions on 5m' })
+  await expect(openTable.locator('tbody tr')).toHaveCount(1)
+  await expect(openTable.getByRole('link')).toHaveText('Liquidity Trail Matrix')
+  const tile = (label: string) => plans.locator('.stat').filter({ hasText: label })
+  await expect(tile('Net after fees · 7d').locator('.stat-value')).toHaveText('+3.00')
+  await expect(tile('Closed trades · 7d').locator('.stat-value')).toHaveText('2')
+  await expect(tile('Win rate · 7d').locator('.stat-value')).toHaveText('50.0%')
+  await expect(tile('Open plan positions').locator('.stat-value')).toHaveText('1')
+  for (const label of ['Net after fees · 7d', 'Closed trades · 7d', 'Win rate · 7d', 'Open plan positions'])
+    await expect(tile(label)).toContainText('Shadow plans · 5m')
+  for (const q of shadow) {
+    expect(q.get('book')).toBe('shadow')
+    expect(q.get('scope')).toBe('plans')
+    expect(q.get('symbol')).toBe('ETHUSD')
+  }
+  for (const tf of ['15m', '5m'])
+    for (const status of ['closed', 'open'])
+      expect(shadow.some((q) => q.get('tf') === tf && q.get('status') === status)).toBe(true)
+
+  // The script's own trades: one replay per frame change, newest first, with the script's levels and outcome.
+  const trades = own.getByRole('table', {
+    name: 'Latest script-reported trades of Liquidity Trail Matrix on 5m',
+  })
+  await expect(trades.locator('tbody tr')).toHaveCount(2)
+  await expect(trades.locator('tbody tr').first()).toContainText('open')
+  await expect(trades.locator('tbody tr').nth(1)).toContainText('TP1 · BE stop-out')
+  await expect(trades.locator('tbody tr').nth(1)).toContainText('3,390.25')
+  await expect(
+    own.getByText('Script-reported on closed bars, replayed by the server. Not bot fills, not a backtest.'),
+  ).toBeVisible()
+  await expect(own.getByRole('link', { name: 'Open on Vela chart' })).toHaveAttribute(
+    'href',
+    '/eth-scalping/chart?tf=5m&family=willy&add=liquidity-trail-matrix-atr-maker',
+  )
+  expect(replays).toEqual(['liquidity-trail-matrix-atr-maker:15m', 'liquidity-trail-matrix-atr-maker:5m'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+  // Six scripts are offered. A busy server is reported once and not asked again; an unsupported replay says why.
+  const select = own.getByLabel('Script')
+  await expect(select.locator('option')).toHaveCount(6)
+  await select.selectOption('synapse-trail-pro')
+  await expect(page).toHaveURL(/script=synapse-trail-pro/)
+  await expect(own.getByText('The replay is not ready yet')).toBeVisible()
+  await page.waitForTimeout(1500)
+  expect(replays.filter((key) => key === 'synapse-trail-pro:5m')).toHaveLength(1)
+  await select.selectOption('reactive-trail-system')
+  await expect(own.getByText('No replay for this script on 5m.')).toBeVisible()
+  await expect(own.getByText('Not enough closed bars.')).toBeVisible()
+  expect(replays).toHaveLength(4)
+
+  // The price canvas fills its panel instead of sitting letterboxed in the middle of it.
+  expect(
+    await work.locator('.eth-market').evaluate((panel) => {
+      const svg = panel.querySelector('.market-canvas svg')!
+      const [, , width, height] = svg.getAttribute('viewBox')!.split(' ').map(Number)
+      const box = svg.getBoundingClientRect()
+      return Math.abs(box.width / box.height - width / height) < 0.05 && box.width > panel.clientWidth - 40
+    }),
+  ).toBe(true)
+
+  // Operations: a position cap of 0 means the ceiling is off.
+  await work
+    .getByRole('navigation', { name: 'ETH workspace' })
+    .getByRole('link', { name: 'Operations', exact: true })
+    .click()
+  const risk = work.locator('.panel').filter({ hasText: 'Position cap per symbol' }).last()
+  await expect(risk.locator('dd').filter({ hasText: /^No cap$/ })).toHaveCount(2)
+  // Words are set in the interface face; only figures use the numeric one.
+  await expect(risk.locator('dd.mono').filter({ hasText: /^No cap$/ })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  expect(writes).toEqual([])
+})
+
+test('shadow plan figures are not shown as seven-day totals when the plan list fails', async ({
+  page,
+  faults,
+  writes,
+}) => {
+  void faults
+  const named = 'plan:author-liquidity-eth-15m-v1:v1:abc'
+  const unnamed = 'plan:author-synapse-eth-15m-v1:v1:def'
+  const plan = (id: number, scannerId: string, sourceScannerId: string) => ({
+    id,
+    book: 'shadow',
+    status: 'closed',
+    scannerId,
+    scannerName: `Plan ${id} (experimental) v1`,
+    sourceScannerId,
+    symbol: 'ETHUSD',
+    tf: '15m',
+    side: 'long',
+    entryAt: 1_765_000_000_000,
+    exitAt: 1_765_000_600_000,
+    entryPrice: 3412.55,
+    sl: 3400,
+    exitReason: 'tp1',
+    net: 4.5,
+    accountingPending: false,
+  })
+  await page.route('**/api/journal?**', (route) => {
+    const q = new URL(route.request().url()).searchParams
+    const rows =
+      q.get('book') === 'shadow' && q.get('status') === 'closed'
+        ? [plan(41, named, 'liquidity-trail-matrix-author-native'), plan(42, unnamed, unnamed)]
+        : []
+    return route.fulfill({
+      json: { total: rows.length, rows, summary: { closed: 0, net: 0, winRate: null } },
+    })
+  })
+  let lookups = 0
+  await page.route('**/api/chart/cohorts?**', async (route) => {
+    lookups++
+    // Held briefly so the waiting state is observable before the failure.
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    return route.fulfill({ status: 500, json: { error: 'plan list unavailable' } })
+  })
+  await page.goto('/eth-scalping')
+  const plans = page.locator('.eth-workspace .eth-plans')
+  const tile = (label: string) => plans.locator('.stat').filter({ hasText: label })
+  // While the plan list is on its way nothing is counted.
+  await expect(tile('Closed trades · 7d').locator('.stat-value')).toHaveText('—')
+  await expect(plans.getByText('Some plan trades are not shown')).toBeVisible()
+  await expect(tile('Closed trades · 1 placed').locator('.stat-value')).toHaveText('1')
+  await expect(tile('Net after fees · 1 placed')).toContainText('some plan trades not placed')
+  await expect(tile('Win rate · 1 placed')).toContainText('some plan trades not placed')
+  await expect(plans.locator('.stat').filter({ hasText: '· 7d' })).toHaveCount(0)
+  await expect(tile('Open plan positions').locator('.stat-value')).toHaveText('0+')
+  await expect(plans.getByText('No open plan positions placed on 15m.')).toBeVisible()
+  expect(lookups).toBeGreaterThan(0)
   expect(writes).toEqual([])
 })
