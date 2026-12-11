@@ -18,7 +18,9 @@ export function ownCellKeys(cfg: Pick<AppConfig, 'scanners' | 'timeframes'>): Se
 }
 
 /** Correlated read over retained admission receipts, never today's allocation or pilot scale. */
-export const entryOriginSql = `(SELECT d.snapshot FROM decision_trace d WHERE d.position_id=p.id AND d.book=0
+// The index is named because the planner otherwise picks the signal index: `signal_id IS p.signal_id` matches every
+// trace row without a signal for a position that has none (research plans), which read ~100 ms a row on the VM.
+export const entryOriginSql = `(SELECT d.snapshot FROM decision_trace d INDEXED BY idx_trace_journal WHERE d.position_id=p.id AND d.book=0
   AND d.scanner_id=p.scanner_id AND d.symbol=p.symbol AND d.tf=p.tf AND d.signal_id IS p.signal_id
   AND d.stage IN ('pending','opened','reversed') ORDER BY d.id LIMIT 1)`;
 const parsed = (v: unknown): any => {
