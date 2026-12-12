@@ -13,6 +13,8 @@ import { decisionMarks } from '../chart/decisionMarks'
 import { OrderFlowPanel } from '../chart/OrderFlowPanel'
 import { LiveMarketPanel } from '../chart/LiveMarketPanel'
 import { MarketScreener } from '../chart/MarketScreener'
+import { DensitiesPanel } from '../chart/DensitiesPanel'
+import { BtcReference } from '../chart/BtcReference'
 import { positionOverlay } from '../chart/positionOverlay'
 import { TradeComparisonPanel } from '../chart/TradeComparisonPanel'
 import {
@@ -363,6 +365,13 @@ export function ChartPage() {
               title="Delta perpetuals ranked by what is moving now"
             >
               Screener
+            </a>
+            <a
+              className="btn btn-sm"
+              href="#chart-densities"
+              title="Large resting orders across the bot's markets"
+            >
+              Densities
             </a>
             <a
               className="btn btn-sm"
@@ -773,8 +782,10 @@ export function ChartPage() {
           )
           .map(([, r]) => r)}
       />
+      <BtcReference symbol={symbol} />
       <LiveMarketPanel symbol={symbol} />
       <MarketScreener symbol={symbol} onSelect={setSymbol} />
+      <DensitiesPanel onSelect={setSymbol} />
       <OrderFlowPanel symbol={symbol} />
       <CryptoComparison
         symbol={symbol}

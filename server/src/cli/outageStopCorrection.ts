@@ -53,7 +53,7 @@ const reason = stopReason(pos);
 const ref = stopRunaway(pos.side, stopMarketReference(pos.side, pos.sl, barOpen), policy.paper, undefined);
 const qty = pos.qtyOpen;
 const fill = fillExit(pos, ref, qty, reason, at, policy.paper, true);
-if (pos.status !== 'closed') { console.error('the stop fill did not close the position'); process.exit(1); }
+if ((pos.status as string) !== 'closed') { console.error('the stop fill did not close the position'); process.exit(1); }
 
 // 3. what else was written after the stop bar
 const q = (sql: string, ...a: any[]) => db.prepare(sql).all(...a) as any[];

@@ -11,7 +11,7 @@ import type { DeltaConnectionStatus, DeltaEnvironment } from './deltaConnection'
 import type { TelegramStatus, TelegramPairing } from './telegram'
 import type { ExecutionPlansView } from './executionPlans'
 import type { Footprint, OrderFlowView } from './orderFlow'
-import type { LiveMarketView } from './liveMarket'
+import type { LiveBooksView, LiveMarketView } from './liveMarket'
 import type { ScreenerView } from '../chart/screener'
 import type { PairAgentsView } from './pairAgents'
 import type { TradeMonitorView } from './tradeMonitor'
@@ -169,6 +169,7 @@ export const api = {
   removeDeltaConnection: () => del<DeltaConnectionStatus>('/connections/delta'),
   pineLibrary: (path: string, hash: string) =>
     request<{ path: string; sha256: string; source: string }>(`/pine-library${qs({ path, hash })}`),
+  liveBooks: () => request<LiveBooksView>('/live/books'),
   liveScreener: () => request<ScreenerView>('/live/screener'),
   liveMarket: (symbol: string) => request<LiveMarketView>(`/live/market${qs({ symbol })}`),
   orderFlow: (symbol: string, tf: string) =>

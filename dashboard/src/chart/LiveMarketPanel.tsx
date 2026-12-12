@@ -9,13 +9,24 @@ import {
   buyShare,
   compact,
   gapBps,
+  markLargePrints,
   spreadBps,
   windowLabel,
   type Ladder,
+  type TradePrint,
   type VenueView,
 } from './liveMarket'
 
-const EMPTY: VenueView = { status: 'connecting', last: null, bid: null, ask: null, tape: [], ladder: null }
+const EMPTY: VenueView = {
+  status: 'connecting',
+  last: null,
+  bid: null,
+  ask: null,
+  tape: [],
+  ladder: null,
+  trades: [],
+}
+const LOG = 50
 const DEPTH = 12
 
 /**
@@ -29,6 +40,7 @@ function useBinanceFutures(deltaSymbol: string, enabled: boolean): VenueView {
   useEffect(() => {
     if (!enabled || !symbol) return
     const buckets = new TapeBuckets()
+    const prints: Array<Omit<TradePrint, 'large'>> = []
     const book = {
       last: null as number | null,
       bids: [] as Array<[number, number]>,
@@ -76,6 +88,8 @@ function useBinanceFutures(deltaSymbol: string, enabled: boolean): VenueView {
             // m: the buyer was the maker, so the aggressor sold
             buckets.add(Number(d.T), d.m ? 'sell' : 'buy', price * qty)
             book.last = price
+            prints.unshift({ at: Number(d.T), price, value: price * qty, side: d.m ? 'sell' : 'buy' })
+            if (prints.length > LOG) prints.length = LOG
           }
         } else if (d.e === 'depthUpdate') {
           book.bids = (d.b ?? []).map((x): [number, number] => [Number(x[0]), Number(x[1])])
@@ -116,6 +130,7 @@ function useBinanceFutures(deltaSymbol: string, enabled: boolean): VenueView {
         ask: ladder?.asks[0]?.price ?? null,
         tape: buckets.rows(now),
         ladder,
+        trades: markLargePrints(prints),
       }
       setState({ symbol, view })
     }, 500)
@@ -178,6 +193,14 @@ function useDeltaIndia(symbol: string, enabled: boolean): VenueView {
       sellTrades: w.sellTrades,
     })),
     ladder,
+    trades: markLargePrints(
+      (d.tape.recent ?? []).map((p) => ({
+        at: p.at,
+        price: p.price,
+        value: p.price * p.qty * unit,
+        side: p.side,
+      })),
+    ),
   }
 }
 
@@ -219,8 +242,34 @@ function LadderView({ ladder }: { ladder: Ladder }) {
   )
 }
 
+function TradeLog({ trades }: { trades: TradePrint[] }) {
+  if (!trades.length) return <p className="small muted">No trades yet.</p>
+  const time = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour12: false })
+  return (
+    <div className="lm-log">
+      <table className="lm-ladder" aria-label="Trade log">
+        <tbody>
+          {trades.map((p, i) => (
+            <tr
+              key={`${p.at}-${i}`}
+              className={`${p.side === 'buy' ? 'lm-bid' : p.side === 'sell' ? 'lm-ask' : ''}${p.large ? ' lm-large' : ''}`}
+            >
+              <td className="mono">{fmtPrice(p.price)}</td>
+              <td className="mono lm-size">
+                <span>{compact(p.value)}</span>
+              </td>
+              <td className="mono small muted lm-time">{time(p.at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 function VenueCard({ title, role, v }: { title: string; role: string; v: VenueView }) {
   const spread = spreadBps(v)
+  const [show, setShow] = useState<'book' | 'trades'>('book')
   return (
     <div className="lm-venue">
       <div className="lm-head">
@@ -272,7 +321,29 @@ function VenueCard({ title, role, v }: { title: string; role: string; v: VenueVi
           })}
         </tbody>
       </table>
-      {v.ladder ? <LadderView ladder={v.ladder} /> : <p className="small muted">No order book yet.</p>}
+      <span className="seg" role="group" aria-label={`${title} detail`}>
+        <button
+          className={`btn btn-xs ${show === 'book' ? 'btn-on' : ''}`}
+          onClick={() => setShow('book')}
+          aria-pressed={show === 'book'}
+        >
+          Order book
+        </button>
+        <button
+          className={`btn btn-xs ${show === 'trades' ? 'btn-on' : ''}`}
+          onClick={() => setShow('trades')}
+          aria-pressed={show === 'trades'}
+        >
+          Trade log
+        </button>
+      </span>
+      {show === 'trades' ? (
+        <TradeLog trades={v.trades} />
+      ) : v.ladder ? (
+        <LadderView ladder={v.ladder} />
+      ) : (
+        <p className="small muted">No order book yet.</p>
+      )}
     </div>
   )
 }

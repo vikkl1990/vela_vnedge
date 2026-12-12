@@ -622,6 +622,32 @@ export class ApiServer {
         quote: q && q.bestBid && q.bestAsk ? { bid: q.bestBid, ask: q.bestAsk, at: q.quoteAt ?? null } : null,
         tape: a.liveTape.view(symbol, now), book };
     });
+    // decision 358: the order books of the bot's markets, for the densities list. The account's own depth stream where
+    // it is fresh, REST for the rest (four at a time); the whole answer is cached for ten seconds.
+    let booksCache: { at: number; v: unknown } | null = null, booksRun: Promise<unknown> | null = null;
+    this.add('GET', '/api/live/books', async () => {
+      if (booksCache && Date.now() - booksCache.at < 10_000) return booksCache.v;
+      booksRun ??= (async () => {
+        const symbols = [...a.resolvedSymbols], out: unknown[] = [];
+        const markets = new Map((await a.markets().catch(() => [] as any[])).map((m: any) => [m.symbol, m]));
+        const one = async (symbol: string) => {
+          const now = Date.now(), stream = a.depthRecorder?.bookAt(symbol, now, 5000);
+          let book: { source: string; at: number; bids: Array<{ price: number; size: number }>; asks: Array<{ price: number; size: number }> } | null =
+            stream ? { source: 'stream', at: stream.receivedAt, ...topOfBook(stream, 50) } : null;
+          if (!book) try {
+            const raw = await a.rest.orderbook(symbol, 50, { retries: 0, timeoutMs: 3000 });
+            book = { source: 'rest', at: Date.now(), ...topOfBook({ bids: raw.buy.map((x: any) => ({ price: Number(x.price), size: Number(x.size) })), asks: raw.sell.map((x: any) => ({ price: Number(x.price), size: Number(x.size) })) }, 50) };
+          } catch { book = null; }
+          const m: any = markets.get(symbol);
+          out.push({ symbol, contractValue: m?.contractValue > 0 ? m.contractValue : null, turnover24h: m?.volume24h > 0 ? m.volume24h : null, book });
+        };
+        for (let i = 0; i < symbols.length; i += 4) await Promise.all(symbols.slice(i, i + 4).map(one));
+        const v = { at: Date.now(), venue: 'delta-india', markets: out };
+        booksCache = { at: Date.now(), v };
+        return v;
+      })().finally(() => { booksRun = null; });
+      return booksRun;
+    });
     // decision 357: every Delta perpetual with its recent moves and, for the bot's markets, five minutes of tape
     this.add('GET', '/api/live/screener', async () => {
       const markets = await a.markets();

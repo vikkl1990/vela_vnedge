@@ -22,11 +22,16 @@ export interface TapeWindow {
   /** High and low traded in the window (null when it had no print). */
   high: number | null; low: number | null;
 }
-export interface TapeView { symbol: string; lastPrice: number | null; lastAt: number | null; windows: TapeWindow[] }
+/** One print of the trade log; `qty` in contracts, `side` the aggressor (null when the exchange did not say). */
+export interface TapePrint { at: number; price: number; qty: number; side: 'buy' | 'sell' | null }
+export interface TapeView { symbol: string; lastPrice: number | null; lastAt: number | null; windows: TapeWindow[]; recent: TapePrint[] }
+/** Prints kept per market for the trade log. */
+export const RECENT_PRINTS = 50;
 
 export class LiveTape {
   private buckets = new Map<string, Map<number, Bucket>>();
   private last = new Map<string, { price: number; at: number }>();
+  private recent = new Map<string, TapePrint[]>();
 
   onTrade(t: WsTrade, now = Date.now()): void {
     if (!(t.price > 0) || !(t.qty > 0)) return;
@@ -48,6 +53,10 @@ export class LiveTape {
     else if (t.aggressor === 'sell') { b.sell += t.qty; b.sellValue += t.price * t.qty; b.sellTrades++; }
     else b.unknown += t.qty;
     b.high = Math.max(b.high, t.price); b.low = Math.min(b.low, t.price);
+    let log = this.recent.get(t.symbol);
+    if (!log) { log = []; this.recent.set(t.symbol, log); }
+    log.push({ at, price: t.price, qty: t.qty, side: t.aggressor });
+    if (log.length > RECENT_PRINTS) log.splice(0, log.length - RECENT_PRINTS);
     const prev = this.last.get(t.symbol);
     if (!prev || at >= prev.at) this.last.set(t.symbol, { price: t.price, at });
   }
@@ -65,7 +74,9 @@ export class LiveTape {
       return w;
     });
     const last = this.last.get(symbol);
-    return { symbol, lastPrice: last?.price ?? null, lastAt: last?.at ?? null, windows };
+    // newest first; a print stamped ahead of an earlier one keeps its arrival order
+    const recent = [...(this.recent.get(symbol) ?? [])].reverse();
+    return { symbol, lastPrice: last?.price ?? null, lastAt: last?.at ?? null, windows, recent };
   }
 }
 
