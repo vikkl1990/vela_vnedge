@@ -9280,3 +9280,34 @@ on BTC, ETH, SOL, XRP, DOGE, ADA and BNB at 15m, 1h and 4h.
 - *Confirm* each selected scanner × timeframe on the 3,000 Delta candles before its selection window (`CANDLES_TO`).
   It passes when, pooled, mean R is above zero, PSR at least 90%, and at least four of seven markets are positive.
 - Only a pass is proposed for the paper account, and only with the operator's yes. Nothing is enabled by this decision.
+
+**Result.** 34 of the 36 ran: Wyckoff Range Engine stays quarantined for memory, and ICT Structure Engine has no source
+in the repo yet (fetching it from TradingView needs the operator's approval in this session). Reports:
+`data/reports/willy-select-{4h,1h,15m}.jsonl` and `willy-confirm-{4h,1h}.jsonl`.
+
+*Select* (newest 3,000 candles: 4h from 30 July 2025, 1h from 9 August 2026, 15m from 11 November 2026, all to
+12 December 2026). Pooled over the 34 scripts: 4h +50.7R on 6,809 trades, 1h −13.2R on 3,756, 15m −100.1R on 1,290.
+Eight cells selected, six at 4h and two at 1h; none at 15m.
+
+*Confirm* (the 3,000 candles before each window: 4h from March–April 2024 to 30 July 2025, 1h from 6 April to
+9 August 2026):
+
+| scanner × tf | select: trades, R a trade, PSR, up | confirm: trades, R a trade, PSR, up | verdict |
+|---|---|---|---|
+| Pulse Trend Radar 4h | 176, +0.129, 90.5%, 6/7 | 183, +0.175 (+32.0R), 97.0%, 6/7 | **pass** |
+| StealthTrail Supertrend ML Pro 4h | 129, +0.189, 99.3%, 6/7 | 118, +0.137 (+16.1R), 95.5%, 5/7 | **pass** |
+| Liquidity Trail Matrix 4h | 220, +0.141, 95.4%, 5/7 | 267, +0.082 (+21.8R), 88.0%, 6/7 | fail (PSR) |
+| Self-Aware Trend System 4h | 778, +0.042, 90.9%, 6/7 | 733, +0.036 (+26.2R), 84.7%, 5/7 | fail (PSR) |
+| Precision Sniper 4h | 170, +0.143, 94.2%, 5/7 | 151, −0.012, 45%, 4/7 | fail |
+| StealthTrail Supertrend 4h | 236, +0.137, 95.6%, 6/7 | 235, −0.071, 18%, 2/7 | fail |
+| StealthTrail ML Pro 1h | 166, +0.132, 98.2%, 7/7 | 199, −0.056, 16%, 2/7 | fail |
+| Fibonacci Structure Engine 1h | 67, +0.291, 98.8%, 6/7 | 50, −0.048, 36%, 4/7 | fail |
+
+**Reading.** Two cells pass both windows, both trend followers at 4h. Two more 4h trend scripts stay positive in both
+windows but miss the PSR bar. Every 1h and 15m cell fails. This is the first Willy result to hold out of sample, on
+the execution venue's own candles under the account's live rules, but it is two passes from 102 cells tried, the two
+windows together are under three years of 4h data, and the trade counts are small (about 120–180 a window). Some
+selection luck is expected at this scale.
+
+**What.** Nothing is enabled. Pulse Trend Radar 4h and StealthTrail Supertrend ML Pro 4h on the seven markets are
+proposed for the paper account, to start only on the operator's yes.
