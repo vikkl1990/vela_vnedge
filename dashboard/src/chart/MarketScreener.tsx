@@ -1,17 +1,10 @@
+import '../styles/market.css'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { api } from '../api/client'
 import { fmtPrice } from '../lib/format'
 import { binanceSymbol, compact } from './liveMarket'
-import {
-  STAT_OF,
-  binanceFor,
-  parseBinanceDay,
-  pct,
-  sortRows,
-  type BinanceDay,
-  type SortKey,
-} from './screener'
+import { STAT_OF, binanceFor, pct, sortRows, type BinanceDay, type SortKey } from './screener'
 import {
   STAT_PERIODS,
   STAT_TIMEFRAMES,
@@ -20,6 +13,7 @@ import {
   type CandleStats,
   type StatTimeframe,
 } from './screenerStats'
+import { useBinanceDay } from './densityFeed'
 
 const NO_BINANCE = new Map<string, BinanceDay>()
 
@@ -130,15 +124,8 @@ export function MarketScreener({ symbol, onSelect }: { symbol: string; onSelect:
     refetchInterval: open ? 5000 : false,
     enabled: open,
   })
-  // Binance's 24-hour figures, read by the browser from Binance's public API once a minute
-  const b = useQuery({
-    queryKey: ['binance-24h'],
-    queryFn: async () =>
-      parseBinanceDay(await (await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr')).json()),
-    refetchInterval: open ? 60_000 : false,
-    enabled: open,
-    retry: false,
-  })
+  // Binance's 24-hour figures, shared with the densities feed (decision 362)
+  const b = useBinanceDay(open)
   const binance = b.data ?? NO_BINANCE
   const all = useMemo(() => q.data?.rows ?? [], [q.data])
   const inScope = scope === 'bot' ? all.filter((r) => r.tracked) : all

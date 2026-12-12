@@ -8,6 +8,7 @@ import type { Position } from '../api/types'
 import { decisionMarks } from '../chart/decisionMarks'
 import { positionOverlay } from '../chart/positionOverlay'
 import { tradeBoxesFrom } from '../chart/tradeBoxes'
+import type { DensityOverlayPayload } from '../chart/densityOverlay'
 import { VelaChart, type ChartScript } from '../chart/VelaChart'
 
 /**
@@ -15,10 +16,25 @@ import { VelaChart, type ChartScript } from '../chart/VelaChart'
  * journal's decision marks, the account's trades as boxes and the open trade's levels. The Terminal shows one, two or
  * four of these; each loads only what its own timeframe needs.
  */
-export interface FrameCell { id: string; symbol: string; tf: string }
+export interface FrameCell {
+  id: string
+  symbol: string
+  tf: string
+}
 
 export function TerminalFrame({
-  symbol, tf, cells, hidden, tickSize, closed, positions, tag, onChartReady, onScriptError, onScriptReady,
+  symbol,
+  tf,
+  cells,
+  hidden,
+  tickSize,
+  closed,
+  positions,
+  tag,
+  densities,
+  onChartReady,
+  onScriptError,
+  onScriptReady,
 }: {
   symbol: string
   tf: string
@@ -29,17 +45,26 @@ export function TerminalFrame({
   positions: Position[]
   /** Show the timeframe in a corner tag (multi-chart view). */
   tag?: boolean
+  /** Large resting orders of this market as chart lines (decision 362). */
+  densities?: DensityOverlayPayload | null
   onChartReady?: (chart: Vela | null) => void
   onScriptError?: (id: string, err: Error) => void
   onScriptReady?: (id: string) => void
 }) {
   const scanners = useScannerIndex()
   const ids = useMemo(
-    () => [...new Set(cells.filter((c) => c.symbol === symbol && c.tf === tf && !hidden[c.id]).map((c) => c.id))],
+    () => [
+      ...new Set(cells.filter((c) => c.symbol === symbol && c.tf === tf && !hidden[c.id]).map((c) => c.id)),
+    ],
     [cells, symbol, tf, hidden],
   )
   const sources = useQueries({
-    queries: ids.map((id) => ({ queryKey: qk.scannerSource(id), queryFn: () => api.scannerSource(id), staleTime: 5 * 60_000, retry: 1 })),
+    queries: ids.map((id) => ({
+      queryKey: qk.scannerSource(id),
+      queryFn: () => api.scannerSource(id),
+      staleTime: 5 * 60_000,
+      retry: 1,
+    })),
   })
   const scripts = useMemo<ChartScript[]>(() => {
     const out: ChartScript[] = []
@@ -47,7 +72,15 @@ export function TerminalFrame({
       const src = sources[i]?.data
       const sc = (scanners.data ?? []).find((s) => s.id === id)
       if (src?.patched && sc)
-        out.push({ id, title: sc.name, source: src.patched, overlay: sc.overlay, inputs: src.inputs, sourceHash: src.sourceHash, timezone: src.timezone })
+        out.push({
+          id,
+          title: sc.name,
+          source: src.patched,
+          overlay: sc.overlay,
+          inputs: src.inputs,
+          sourceHash: src.sourceHash,
+          timezone: src.timezone,
+        })
     })
     return out
   }, [ids, sources, scanners.data])
@@ -72,6 +105,7 @@ export function TerminalFrame({
         marks={marks}
         positionOverlay={overlay}
         tradeBoxes={boxes}
+        densities={densities}
         tickSize={tickSize}
         onChartReady={onChartReady}
         onScriptError={onScriptError}

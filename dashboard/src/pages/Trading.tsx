@@ -6,9 +6,19 @@ import { useEquity, usePositions } from '../api/queries'
 import type { FunnelStage, ScannerOverview, TradingOverview } from '../api/tradingOverview'
 import { EquityChart } from '../components/charts'
 import { DataTable, type Column } from '../components/DataTable'
-import { Callout, Pill, QueryState, RouteHeader, Section, Stat, StatGrid, ToggleGroup } from '../components/kit'
+import {
+  Callout,
+  Pill,
+  QueryState,
+  RouteHeader,
+  Section,
+  Stat,
+  StatGrid,
+  ToggleGroup,
+} from '../components/kit'
 import { PaperPositions } from '../components/PaperPositions'
 import { EdgeWatchPanel } from '../components/EdgeWatchPanel'
+import { MarketPulse } from '../components/MarketPulse'
 import { fmtInt, fmtMoney, fmtNum, fmtPct, fmtPnl, fmtProfitFactor, fmtR, pnlClass } from '../lib/format'
 import '../styles/pages/trading.css'
 
@@ -44,41 +54,48 @@ export function Trading() {
         actions={<ToggleGroup ariaLabel="Window" options={WINDOWS} value={win} onChange={setWin} />}
       />
       <QueryState {...q} data={q.data} onRetry={() => q.refetch()}>
-        {(o) => (
-          <>
-            <AccountStats o={o} />
-            <Section
-              variant="panel"
-              title="Equity"
-              hint={`Started at ${fmtMoney(o.account.initialEquity, 0)} · peak ${fmtMoney(o.account.peakEquity, 2)}`}
-              actions={
-                <Link to="/analytics" className="btn btn-xs">
-                  Performance →
-                </Link>
-              }
-            >
-              <EquityChart data={equity.data ?? []} baseline={o.account.initialEquity} height={200} />
-            </Section>
-            <div className="grid-2-1">
-              <Funnel o={o} />
-              <Rules o={o} />
-            </div>
-            <Scanners o={o} />
-            <EdgeWatchPanel />
-            <Section
-              variant="panel"
-              title={`Open positions (${o.account.openPositions})`}
-              actions={
-                <Link to="/trades" className="btn btn-xs">
-                  Journal →
-                </Link>
-              }
-            >
-              <PaperPositions query={positions} compact />
-            </Section>
-          </>
-        )}
+        {(o) => <AccountStats o={o} />}
       </QueryState>
+      <Section
+        variant="panel"
+        title="Equity"
+        hint={
+          q.data
+            ? `Started at ${fmtMoney(q.data.account.initialEquity, 0)} · peak ${fmtMoney(q.data.account.peakEquity, 2)}`
+            : undefined
+        }
+        actions={
+          <Link to="/analytics" className="btn btn-xs">
+            Performance →
+          </Link>
+        }
+      >
+        <EquityChart data={equity.data ?? []} baseline={q.data?.account.initialEquity} height={200} />
+      </Section>
+      <div className="grid-2-1">
+        <Section
+          variant="panel"
+          title={`Open positions (${positions.data?.filter((p) => p.qtyOpen > 0).length ?? '–'})`}
+          actions={
+            <Link to="/trades" className="btn btn-xs">
+              Journal →
+            </Link>
+          }
+        >
+          <PaperPositions query={positions} compact />
+        </Section>
+        <MarketPulse positions={positions.data} />
+      </div>
+      {q.data && (
+        <>
+          <div className="grid-2-1">
+            <Funnel o={q.data} />
+            <Rules o={q.data} />
+          </div>
+          <Scanners o={q.data} />
+        </>
+      )}
+      <EdgeWatchPanel />
     </div>
   )
 }
@@ -96,7 +113,12 @@ function AccountStats({ o }: { o: TradingOverview }) {
         tone={tone(total)}
         sub={`${fmtPnl(total)} since start · ${o.account.mode}`}
       />
-      <Stat label={`P&L, ${label}`} value={fmtPnl(w.pnl)} tone={tone(w.pnl)} sub={`net of ${fmtMoney(w.fees)} fees`} />
+      <Stat
+        label={`P&L, ${label}`}
+        value={fmtPnl(w.pnl)}
+        tone={tone(w.pnl)}
+        sub={`net of ${fmtMoney(w.fees)} fees`}
+      />
       <Stat
         label="Closed trades"
         value={fmtInt(w.trades)}
@@ -108,8 +130,18 @@ function AccountStats({ o }: { o: TradingOverview }) {
         tone={winRate === null ? 'muted' : undefined}
         sub={`${w.wins} won · ${w.trades - w.wins} lost`}
       />
-      <Stat label="Profit factor" value={pf(w.profitFactor, w.trades)} tone={w.trades ? tone((w.profitFactor ?? 2) - 1) : 'muted'} sub="gross won ÷ gross lost" />
-      <Stat label="Average R" value={w.avgR === null ? '–' : fmtR(w.avgR)} tone={tone(w.avgR)} sub="net of fees, per trade" />
+      <Stat
+        label="Profit factor"
+        value={pf(w.profitFactor, w.trades)}
+        tone={w.trades ? tone((w.profitFactor ?? 2) - 1) : 'muted'}
+        sub="gross won ÷ gross lost"
+      />
+      <Stat
+        label="Average R"
+        value={w.avgR === null ? '–' : fmtR(w.avgR)}
+        tone={tone(w.avgR)}
+        sub="net of fees, per trade"
+      />
       <Stat
         label="Drawdown"
         value={fmtPct(o.account.drawdownPct, 1)}
@@ -121,7 +153,16 @@ function AccountStats({ o }: { o: TradingOverview }) {
 }
 
 const STAGE_TONE: Record<FunnelStage, string> = {
-  opened: 'gain', cost: 'accent', trend: 'accent', burst: 'warn', cooldown: 'warn', caps: 'warn', regime: 'warn', risk: 'loss', ignored: 'muted', other: 'muted',
+  opened: 'gain',
+  cost: 'accent',
+  trend: 'accent',
+  burst: 'warn',
+  cooldown: 'warn',
+  caps: 'warn',
+  regime: 'warn',
+  risk: 'loss',
+  ignored: 'muted',
+  other: 'muted',
 }
 
 export function Funnel({ o }: { o: TradingOverview }) {
@@ -146,7 +187,10 @@ export function Funnel({ o }: { o: TradingOverview }) {
             <li key={s.stage} className="funnel-row" title={s.example ?? undefined}>
               <span className="funnel-label">{s.label}</span>
               <span className="funnel-track" aria-hidden>
-                <span className={`funnel-bar tone-bg-${STAGE_TONE[s.stage]}`} style={{ width: `${(s.n / max) * 100}%` }} />
+                <span
+                  className={`funnel-bar tone-bg-${STAGE_TONE[s.stage]}`}
+                  style={{ width: `${(s.n / max) * 100}%` }}
+                />
               </span>
               <span className="funnel-n mono">{fmtInt(s.n)}</span>
               <span className="funnel-pct mono muted">{fmtPct((s.n / f.fired) * 100, 0)}</span>
@@ -170,13 +214,25 @@ export function Rules({ o }: { o: TradingOverview }) {
         ? `${p.trendGate.mode} EMA${p.trendGate.emaLen}${p.trendGate.tf ? ` on ${p.trendGate.tf}` : ''}${p.trendGate.tfs ? ` · ${p.trendGate.tfs.join(', ')} signals only` : ''}`
         : 'off',
     ],
-    ['Reversals', p.allowReversal ? 'an opposite signal closes the trade' : 'off: exits by stop, targets or script'],
+    [
+      'Reversals',
+      p.allowReversal ? 'an opposite signal closes the trade' : 'off: exits by stop, targets or script',
+    ],
     ['Sizing', `${p.sizing}${p.sizing === 'risk' ? ` · ${p.riskPerTradePct}% of equity a trade` : ''}`],
-    ['Exits', `stop ${p.fallbackAtrSl}× ATR when the script gives none · targets ${p.tpSplit.map((x) => Math.round(x * 100)).join('/')}%${p.breakEvenAfterTp1 ? ' · breakeven after the first' : ''}`],
-    ['Positions', `${r.maxPositionsTotal} total · ${r.maxPositionsPerSymbol} a market · ${r.perScannerMaxPositions} a scanner`],
+    [
+      'Exits',
+      `stop ${p.fallbackAtrSl}× ATR when the script gives none · targets ${p.tpSplit.map((x) => Math.round(x * 100)).join('/')}%${p.breakEvenAfterTp1 ? ' · breakeven after the first' : ''}`,
+    ],
+    [
+      'Positions',
+      `${r.maxPositionsTotal} total · ${r.maxPositionsPerSymbol} a market · ${r.perScannerMaxPositions} a scanner`,
+    ],
     ['Pacing', `${r.reentryCooldownMinutes} min after a stop · one entry a side per ${r.burstWindowSec}s`],
     ['Loss limits', `−${r.maxDailyLossPct}% a day · −${r.maxWeeklyLossPct}% a week`],
-    ['Regime', `${r.minAtrPct > 0 ? `ATR ≥ ${r.minAtrPct}%` : 'no ATR floor'} · weekends ${r.noWeekend ? 'off' : 'on'}`],
+    [
+      'Regime',
+      `${r.minAtrPct > 0 ? `ATR ≥ ${r.minAtrPct}%` : 'no ATR floor'} · weekends ${r.noWeekend ? 'off' : 'on'}`,
+    ],
   ]
   return (
     <Section
@@ -219,23 +275,64 @@ function Scanners({ o }: { o: TradingOverview }) {
       render: (s) => (
         <Link to={`/scanners/${encodeURIComponent(s.id)}`}>
           {s.name}
-          <span className="muted"> · {s.markets} markets · {s.timeframes.join(', ')}</span>
+          <span className="muted">
+            {' '}
+            · {s.markets} markets · {s.timeframes.join(', ')}
+          </span>
         </Link>
       ),
       mobile: 'primary',
     },
-    { key: 'fired', header: 'Signals', numeric: true, value: (s) => s.fired, render: (s) => `${fmtInt(s.opened)} / ${fmtInt(s.fired)}`, title: 'Opened / fired in the window' },
-    { key: 'trades', header: 'Trades', numeric: true, value: (s) => s.live.trades, render: (s) => `${s.live.trades}${s.open ? ` +${s.open} open` : ''}` },
-    { key: 'pnl', header: 'P&L', numeric: true, value: (s) => s.live.pnl, render: (s) => <span className={pnlClass(s.live.pnl)}>{fmtPnl(s.live.pnl)}</span> },
-    { key: 'pf', header: 'PF', numeric: true, value: (s) => s.live.profitFactor ?? 0, render: (s) => pf(s.live.profitFactor, s.live.trades) },
-    { key: 'avgR', header: 'Avg R', numeric: true, value: (s) => s.live.avgR ?? 0, render: (s) => <span className={pnlClass(s.live.avgR)}>{s.live.avgR === null ? '–' : fmtR(s.live.avgR)}</span> },
+    {
+      key: 'fired',
+      header: 'Signals',
+      numeric: true,
+      value: (s) => s.fired,
+      render: (s) => `${fmtInt(s.opened)} / ${fmtInt(s.fired)}`,
+      title: 'Opened / fired in the window',
+    },
+    {
+      key: 'trades',
+      header: 'Trades',
+      numeric: true,
+      value: (s) => s.live.trades,
+      render: (s) => `${s.live.trades}${s.open ? ` +${s.open} open` : ''}`,
+    },
+    {
+      key: 'pnl',
+      header: 'P&L',
+      numeric: true,
+      value: (s) => s.live.pnl,
+      render: (s) => <span className={pnlClass(s.live.pnl)}>{fmtPnl(s.live.pnl)}</span>,
+    },
+    {
+      key: 'pf',
+      header: 'PF',
+      numeric: true,
+      value: (s) => s.live.profitFactor ?? 0,
+      render: (s) => pf(s.live.profitFactor, s.live.trades),
+    },
+    {
+      key: 'avgR',
+      header: 'Avg R',
+      numeric: true,
+      value: (s) => s.live.avgR ?? 0,
+      render: (s) => (
+        <span className={pnlClass(s.live.avgR)}>{s.live.avgR === null ? '–' : fmtR(s.live.avgR)}</span>
+      ),
+    },
     {
       key: 'bt',
       header: 'Backtest R',
       numeric: true,
       title: 'Average R of the cached backtest on the same cells, net of fees',
       value: (s) => s.backtest?.avgR ?? null,
-      render: (s) => (s.backtest?.avgR == null ? '–' : <span className={pnlClass(s.backtest.avgR)}>{fmtR(s.backtest.avgR)}</span>),
+      render: (s) =>
+        s.backtest?.avgR == null ? (
+          '–'
+        ) : (
+          <span className={pnlClass(s.backtest.avgR)}>{fmtR(s.backtest.avgR)}</span>
+        ),
     },
     {
       key: 'pace',
@@ -243,7 +340,8 @@ function Scanners({ o }: { o: TradingOverview }) {
       numeric: true,
       title: 'Live beside backtest',
       value: (s) => s.live.perDay,
-      render: (s) => `${fmtNum(s.live.perDay, 1)} / ${s.backtest?.perDay == null ? '–' : fmtNum(s.backtest.perDay, 1)}`,
+      render: (s) =>
+        `${fmtNum(s.live.perDay, 1)} / ${s.backtest?.perDay == null ? '–' : fmtNum(s.backtest.perDay, 1)}`,
     },
     {
       key: 'verdict',
@@ -257,13 +355,25 @@ function Scanners({ o }: { o: TradingOverview }) {
   ]
   const losing = o.scanners.filter((s) => verdict(s).tone === 'danger')
   return (
-    <Section variant="panel" title="Scanners: live beside backtest" hint="A verdict needs at least 20 closed trades." pad={false}>
+    <Section
+      variant="panel"
+      title="Scanners: live beside backtest"
+      hint="A verdict needs at least 20 closed trades."
+      pad={false}
+    >
       {losing.length > 0 && (
         <Callout tone="warn" title={`${losing.map((s) => s.name).join(', ')} losing live`}>
           Over 20 trades with a negative average R. Consider switching it off in Scanners.
         </Callout>
       )}
-      <DataTable columns={columns} rows={o.scanners} rowKey={(s) => s.id} defaultSort={{ key: 'pnl', dir: 'desc' }} pageSize={0} emptyLabel="No scanners enabled." />
+      <DataTable
+        columns={columns}
+        rows={o.scanners}
+        rowKey={(s) => s.id}
+        defaultSort={{ key: 'pnl', dir: 'desc' }}
+        pageSize={0}
+        emptyLabel="No scanners enabled."
+      />
     </Section>
   )
 }

@@ -7,6 +7,7 @@ import { useFrameSync } from './useFrameSync'
 import type { AuthorLedger } from './tradeComparison'
 import { VelaChart, type ChartScript } from './VelaChart'
 import type { PositionOverlay } from './positionOverlay'
+import type { DensityOverlayPayload } from './densityOverlay'
 
 /**
  * One market on several timeframes at once, every frame drawing the same scripts, so a scanner's
@@ -18,6 +19,7 @@ export function ChartFrames({
   tfs,
   scripts,
   positionOverlay,
+  densities,
   tickSize,
   onScriptError,
   onScriptReady,
@@ -34,6 +36,7 @@ export function ChartFrames({
   tfs: string[]
   scripts: ChartScript[]
   positionOverlay?: PositionOverlay | null
+  densities?: DensityOverlayPayload | null
   tickSize?: number
   height?: number | string
   marks?: TimelineMark[]
@@ -71,6 +74,7 @@ export function ChartFrames({
               height="100%"
               scripts={scripts}
               positionOverlay={positionOverlay}
+              densities={densities}
               tickSize={tickSize}
               onScriptError={onScriptError}
               onScriptReady={onScriptReady}

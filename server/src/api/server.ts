@@ -618,7 +618,10 @@ export class ApiServer {
       const q = a.marks.markState(symbol);
       let contractValue: number | null = null;
       try { contractValue = (await a.scanners.marketInfo(symbol)).contractValue; } catch { /* an unknown market has no contract value */ }
-      return { symbol, at: now, venue: 'delta-india', contractValue, tracked: a.resolvedSymbols.includes(symbol),
+      // decision 362: the day's turnover sizes the ladder's density bands (the market list is cached)
+      const listed: any = (await a.markets().catch(() => [] as any[])).find((m: any) => m.symbol === symbol);
+      const turnover24h = listed?.volume24h > 0 ? listed.volume24h : null;
+      return { symbol, at: now, venue: 'delta-india', contractValue, turnover24h, tracked: a.resolvedSymbols.includes(symbol),
         quote: q && q.bestBid && q.bestAsk ? { bid: q.bestBid, ask: q.bestAsk, at: q.quoteAt ?? null } : null,
         tape: a.liveTape.view(symbol, now), book };
     });

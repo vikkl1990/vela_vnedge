@@ -918,3 +918,8 @@
     animation: none;
   }
 }
+
+/* a banner inside the page area already has the page's padding: full width, and room before the page title */
+.main > .banner {
+  margin: 0 0 14px;
+}

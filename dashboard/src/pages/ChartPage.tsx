@@ -15,6 +15,7 @@ import { LiveMarketPanel } from '../chart/LiveMarketPanel'
 import { MarketScreener } from '../chart/MarketScreener'
 import { DensitiesPanel } from '../chart/DensitiesPanel'
 import { BtcReference } from '../chart/BtcReference'
+import { useDensityLinesSwitch, useDensityOverlay } from '../chart/densityFeed'
 import { positionOverlay } from '../chart/positionOverlay'
 import { TradeComparisonPanel } from '../chart/TradeComparisonPanel'
 import {
@@ -115,6 +116,9 @@ export function ChartPage() {
   }, [markets.data, config.data])
 
   const symbol = symbolSel || symbolOptions[0] || 'BTCUSD'
+  // decision 362: the market's large resting orders as lines on the chart
+  const [densityLines, setDensityLines] = useDensityLinesSwitch()
+  const densities = useDensityOverlay(symbol, densityLines)
   useEffect(() => {
     try {
       localStorage.setItem(LS_KEY, JSON.stringify({ symbol, tf, view, frames }))
@@ -384,7 +388,7 @@ export function ChartPage() {
               className="btn btn-sm"
               href="#chart-venues"
               onClick={() => setComparisonOpen(true)}
-              title="Measured crypto footprints: BTC, ETH, SOL"
+              title="Delta India beside Binance and other venues: price gap, depth and spread"
             >
               Compare venues
             </a>
@@ -478,6 +482,14 @@ export function ChartPage() {
               Scalp 1m · 5m · 15m
             </button>
           </span>
+          <button
+            className={`btn btn-xs ${densityLines ? 'btn-on' : ''}`}
+            onClick={() => setDensityLines(!densityLines)}
+            aria-pressed={densityLines}
+            title="Large resting orders on Delta India (solid) and Binance (dashed), drawn from when they were first seen, coloured by band"
+          >
+            Densities on chart
+          </button>
           {view === 'single' ? (
             <label className="field-inline">
               <span className="chips-label">Timeframe</span>
@@ -675,6 +687,7 @@ export function ChartPage() {
               tfs={frames}
               scripts={scripts}
               positionOverlay={positionLevels}
+              densities={densities}
               tickSize={market?.tickSize}
               onScriptError={(id, err) => setScriptErrors((e) => ({ ...e, [id]: err.message }))}
               onScriptReady={(id) =>
@@ -698,6 +711,7 @@ export function ChartPage() {
               height="100%"
               scripts={scripts}
               positionOverlay={positionLevels}
+              densities={densities}
               tickSize={market?.tickSize}
               onScriptError={(id, err) => setScriptErrors((e) => ({ ...e, [id]: err.message }))}
               onScriptReady={(id) =>

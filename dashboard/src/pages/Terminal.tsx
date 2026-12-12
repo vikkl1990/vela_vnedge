@@ -18,6 +18,9 @@ import { openCapital } from '../lib/workspace'
 import { useLiveTick } from '../sse/prices'
 import { useNow } from '../lib/useNow'
 import { Funnel, Rules } from './Trading'
+import { TerminalBook } from '../chart/TerminalBook'
+import { DensityTable } from '../chart/DensitiesPanel'
+import { filterDensities, overlayLines, useDensityFeed, useDensityLinesSwitch } from '../chart/densityFeed'
 import '../styles/pages/scalp.css'
 
 /**
@@ -36,7 +39,9 @@ function scannerCells(cfg: Config): Array<{ id: string; symbol: string; tf: stri
     .flatMap(([id, s]) =>
       s.pairs?.length
         ? s.pairs.map((p) => ({ id, ...p }))
-        : (s.symbols ?? cfg.symbols).flatMap((symbol) => (s.timeframes ?? cfg.timeframes).map((tf) => ({ id, symbol, tf }))),
+        : (s.symbols ?? cfg.symbols).flatMap((symbol) =>
+            (s.timeframes ?? cfg.timeframes).map((tf) => ({ id, symbol, tf })),
+          ),
     )
 }
 
@@ -71,11 +76,15 @@ export function Terminal() {
   }, [config.data])
   const symbol = search.get('symbol') || bot.symbols[0] || 'BTCUSD'
   const reqTf = search.get('tf')
-  const frame = reqTf && (FRAMES as readonly string[]).includes(reqTf) ? reqTf : bot.tfs[0] ?? '15m'
+  const frame = reqTf && (FRAMES as readonly string[]).includes(reqTf) ? reqTf : (bot.tfs[0] ?? '15m')
   const [scope, setScope] = useState<'bot' | 'all'>('bot')
   const [filter, setFilter] = useState('')
   const [tapeOnly, setTapeOnly] = useState<'all' | 'opened'>('all')
-  const [dock, setDock] = useState<'positions' | 'stats' | 'funnel' | 'rules'>('positions')
+  const [dock, setDock] = useState<'positions' | 'stats' | 'funnel' | 'rules' | 'densities'>('positions')
+  const [side, setSide] = useState<'signals' | 'book'>('signals')
+  // decision 362: densities on the chart, in the market list and in the dock, from one shared feed
+  const [densityLines, setDensityLines] = useDensityLinesSwitch()
+  const densityFeed = useDensityFeed(densityLines || dock === 'densities')
   const reqCharts = Number(search.get('charts'))
   const charts: 1 | 2 | 4 = reqCharts === 2 || reqCharts === 4 ? reqCharts : 1
   const frames = viewFrames(frame, charts)
@@ -99,7 +108,17 @@ export function Terminal() {
   // the account's closed trades on this market (every timeframe): trade boxes and the scanner stats read them (the journal pages at most 200 rows)
   const journal = useQuery({
     queryKey: ['scalp-journal', symbol],
-    queryFn: () => api.journal({ book: 'paper', symbol, status: 'closed', scope: 'all', history: 'all', dateBy: 'exit', sort: 'newest', limit: 200 }),
+    queryFn: () =>
+      api.journal({
+        book: 'paper',
+        symbol,
+        status: 'closed',
+        scope: 'all',
+        history: 'all',
+        dateBy: 'exit',
+        sort: 'newest',
+        limit: 200,
+      }),
     refetchInterval: 30_000,
     staleTime: 20_000,
   })
@@ -117,7 +136,8 @@ export function Terminal() {
     return m
   }, [tape.data])
   const held = new Set((positions.data ?? []).map((p) => p.symbol))
-  const universe = scope === 'bot' && bot.symbols.length ? bot.symbols : (markets.data ?? []).map((m) => m.symbol)
+  // the Bot list is the bot's markets only, even when it trades none (it never falls back to every market)
+  const universe = scope === 'bot' ? bot.symbols : (markets.data ?? []).map((m) => m.symbol)
   const rows = universe
     .map((sym) => ({ sym, m: markets.data?.find((x) => x.symbol === sym) }))
     .filter((r) => !filter || r.sym.toLowerCase().includes(filter.toLowerCase()))
@@ -127,10 +147,30 @@ export function Terminal() {
   const st = stats.data
   const total = st ? st.equity - (config.data?.paper.initialEquity ?? st.equity) : null
   const cap = config.data
-    ? (accountPositionLimit(config.data.paper.maxOpenPositions, config.data.risk?.maxPositionsTotal ?? 0, config.data.risk?.enabled) ??
-      'no count cap')
+    ? (accountPositionLimit(
+        config.data.paper.maxOpenPositions,
+        config.data.risk?.maxPositionsTotal ?? 0,
+        config.data.risk?.enabled,
+      ) ?? 'no count cap')
     : '—'
   const halted = risk.data?.halted
+  const densities = useMemo(
+    () => (densityLines ? overlayLines(densityFeed.rows, symbol, densityFeed.now) : null),
+    [densityLines, densityFeed.rows, densityFeed.now, symbol],
+  )
+  const densityRows = densityFeed.rows
+  /** The strongest banded density within 0.5% of each market's price, for the market list. */
+  const nearest = useMemo(() => {
+    const m = new Map<string, (typeof densityRows)[number]>()
+    for (const r of densityRows)
+      if (
+        r.band &&
+        r.distPct <= 0.5 &&
+        (!m.has(r.symbol) || (m.get(r.symbol)!.ofBase ?? 0) < (r.ofBase ?? 0))
+      )
+        m.set(r.symbol, r)
+    return m
+  }, [densityRows])
 
   return (
     <div className="page scalp">
@@ -165,7 +205,9 @@ export function Terminal() {
           <strong className="mono">
             {overview.data
               ? `${overview.data.funnel.stages.find((x) => x.stage === 'opened')?.n ?? 0} / ${overview.data.funnel.fired}`
-              : '—'}
+              : overview.isError
+                ? 'unavailable'
+                : '—'}
           </strong>
           <small>opened / fired</small>
         </div>
@@ -208,8 +250,14 @@ export function Terminal() {
           <div className="scalp-scroll">
             {markets.isLoading && <Loading kind="cards" rows={4} />}
             {markets.isError && <ErrorState error={markets.error} onRetry={() => markets.refetch()} />}
+            {scope === 'bot' && config.data && !bot.symbols.length && (
+              <p className="terminal-empty">
+                No scanner is enabled, so the bot trades no market. All lists every market.
+              </p>
+            )}
             {rows.map(({ sym, m }) => {
               const sig = latestBySymbol.get(sym)
+              const wall = nearest.get(sym)
               return (
                 <button
                   key={sym}
@@ -221,6 +269,15 @@ export function Terminal() {
                     <span className="scalp-sym-top">
                       {held.has(sym) && <i className="scalp-dot on" title="Position open" />}
                       <b>{short(sym)}</b>
+                      {wall && (
+                        <span
+                          className={`dn-band dn-${wall.band} scalp-wall`}
+                          title={`${wall.venue === 'binance' ? 'Binance' : 'Delta'} ${wall.side === 'bid' ? 'bid below' : 'ask above'} the price: $${(wall.value / 1e6).toFixed(2)}M, ${wall.band}, ${wall.distPct.toFixed(2)}% away`}
+                        >
+                          {wall.side === 'bid' ? '▾' : '▴'}
+                          {wall.band === 'large' ? 'L' : wall.band === 'medium' ? 'M' : 'S'}
+                        </span>
+                      )}
                     </span>
                     {sig && (
                       <small
@@ -260,17 +317,34 @@ export function Terminal() {
               {FRAMES.map((tf) => (
                 <button key={tf} aria-pressed={frame === tf} onClick={() => update({ tf })}>
                   {tf}
-                  {bot.tfs.includes(tf) && <i className="scalp-dot on" title="The bot trades this timeframe" />}
+                  {bot.tfs.includes(tf) && (
+                    <i className="scalp-dot on" title="The bot trades this timeframe" />
+                  )}
                 </button>
               ))}
               <span className="scalp-seg scalp-charts" role="group" aria-label="Charts shown">
                 {([1, 2, 4] as const).map((n) => (
-                  <button key={n} aria-pressed={charts === n} onClick={() => update({ charts: n === 1 ? null : String(n) })} title={n === 1 ? 'One chart' : `${n} timeframes: ${viewFrames(frame, n).join(', ')}`}>
+                  <button
+                    key={n}
+                    aria-pressed={charts === n}
+                    onClick={() => update({ charts: n === 1 ? null : String(n) })}
+                    title={n === 1 ? 'One chart' : `${n} timeframes: ${viewFrames(frame, n).join(', ')}`}
+                  >
                     {n === 1 ? '▢' : n === 2 ? '▢▢' : '▦'}
                   </button>
                 ))}
               </span>
-              <Link className="scalp-link" to={`/chart?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(frame)}`}>
+              <button
+                aria-pressed={densityLines}
+                onClick={() => setDensityLines(!densityLines)}
+                title="Large resting orders on Delta India (solid) and Binance (dashed), drawn from when they were first seen"
+              >
+                Densities
+              </button>
+              <Link
+                className="scalp-link"
+                to={`/chart?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(frame)}`}
+              >
                 Full chart ↗
               </Link>
             </div>
@@ -282,14 +356,22 @@ export function Terminal() {
                   key={id}
                   aria-pressed={!hidden[id]}
                   onClick={() => setHidden((h) => ({ ...h, [id]: !h[id] }))}
-                  title={scriptErrors[id] ? `Script error: ${scriptErrors[id]}` : hidden[id] ? 'Show its Pine on the chart' : 'Hide its Pine'}
+                  title={
+                    scriptErrors[id]
+                      ? `Script error: ${scriptErrors[id]}`
+                      : hidden[id]
+                        ? 'Show its Pine on the chart'
+                        : 'Hide its Pine'
+                  }
                   className={scriptErrors[id] ? 'err' : ''}
                 >
                   <i className={`scalp-dot ${hidden[id] ? 'off' : 'on'}`} aria-hidden /> {nameOf(id)}
                 </button>
               ))
             ) : (
-              <small>No scanner trades {short(symbol)} on {frame}; the chart shows price and journal marks only.</small>
+              <small>
+                No scanner trades {short(symbol)} on {frame}; the chart shows price and journal marks only.
+              </small>
             )}
           </div>
           <div className={`scalp-canvas scalp-frames n${frames.length}`}>
@@ -298,6 +380,7 @@ export function Terminal() {
                 key={tf}
                 symbol={symbol}
                 tf={tf}
+                densities={densities}
                 cells={bot.cells}
                 hidden={hidden}
                 tickSize={selected?.tickSize}
@@ -325,72 +408,122 @@ export function Terminal() {
               <i className="lg lg-mark-x" /> × = refused by a rule
             </span>
             <span>
-              <i className="lg lg-box-win" /> <i className="lg lg-box-loss" /> account trades, won / lost · dashed = stop · dotted = targets
+              <i className="lg lg-box-win" /> <i className="lg lg-box-loss" /> account trades, won / lost ·
+              dashed = stop · dotted = targets
             </span>
             <span>click a mark for the decision</span>
           </div>
         </section>
 
-        <aside className="scalp-panel scalp-tape" aria-label="Signal tape">
+        <aside className="scalp-panel scalp-tape" aria-label={side === 'book' ? 'Order book' : 'Signal tape'}>
           <div className="scalp-head">
-            <h2>
-              Signal tape <i className="scalp-dot on live" aria-hidden />
-            </h2>
-            <div className="scalp-seg" role="group" aria-label="Tape filter">
-              <button aria-pressed={tapeOnly === 'all'} onClick={() => setTapeOnly('all')}>
-                All
+            <div className="scalp-seg" role="tablist" aria-label="Right panel">
+              <button
+                role="tab"
+                aria-selected={side === 'signals'}
+                aria-pressed={side === 'signals'}
+                onClick={() => setSide('signals')}
+              >
+                Signals <i className="scalp-dot on live" aria-hidden />
               </button>
-              <button aria-pressed={tapeOnly === 'opened'} onClick={() => setTapeOnly('opened')}>
-                Opened
+              <button
+                role="tab"
+                aria-selected={side === 'book'}
+                aria-pressed={side === 'book'}
+                onClick={() => setSide('book')}
+              >
+                Book · {short(symbol)}
               </button>
             </div>
-          </div>
-          <div className="scalp-scroll">
-            {tape.isLoading && <Loading kind="cards" rows={5} />}
-            {tape.isError && <ErrorState error={tape.error} onRetry={() => tape.refetch()} />}
-            {!tape.isLoading && !tapeRows.length && <p className="terminal-empty">No entry signals yet.</p>}
-            {tapeRows.slice(0, 80).map((s) => {
-              const g = gateOf(s.action)
-              return (
-                <button
-                  key={s.id}
-                  className={`scalp-tick side-${s.side} ${s.action === 'opened' ? 'opened' : ''}`}
-                  onClick={() => update({ symbol: s.symbol, tf: s.tf })}
-                  title={`${s.scannerName}\n${s.label}\n${s.action}`}
-                >
-                  <span className={`scalp-side ${s.side === 'long' ? 'gain' : 'loss'}`}>
-                    {s.side === 'long' ? '▲' : '▼'}
-                  </span>
-                  <span className="scalp-tick-main">
-                    <b>
-                      {short(s.symbol)} <small>{s.tf}</small>
-                    </b>
-                    <small>{s.scannerName}</small>
-                  </span>
-                  <span className="scalp-tick-end">
-                    <Pill tone={g.tone}>{g.label}</Pill>
-                    <small className="mono">{timeAgo(s.at, now)}</small>
-                  </span>
+            {side === 'signals' && (
+              <div className="scalp-seg" role="group" aria-label="Tape filter">
+                <button aria-pressed={tapeOnly === 'all'} onClick={() => setTapeOnly('all')}>
+                  All
                 </button>
-              )
-            })}
+                <button aria-pressed={tapeOnly === 'opened'} onClick={() => setTapeOnly('opened')}>
+                  Opened
+                </button>
+              </div>
+            )}
           </div>
+          {side === 'book' ? (
+            <TerminalBook symbol={symbol} active={side === 'book'} />
+          ) : (
+            <div className="scalp-scroll">
+              {tape.isLoading && <Loading kind="cards" rows={5} />}
+              {tape.isError && <ErrorState error={tape.error} onRetry={() => tape.refetch()} />}
+              {!tape.isLoading && !tapeRows.length && <p className="terminal-empty">No entry signals yet.</p>}
+              {tapeRows.slice(0, 80).map((s) => {
+                const g = gateOf(s.action)
+                return (
+                  <button
+                    key={s.id}
+                    className={`scalp-tick side-${s.side} ${s.action === 'opened' ? 'opened' : ''}`}
+                    onClick={() => update({ symbol: s.symbol, tf: s.tf })}
+                    title={`${s.scannerName}\n${s.label}\n${s.action}`}
+                  >
+                    <span className={`scalp-side ${s.side === 'long' ? 'gain' : 'loss'}`}>
+                      {s.side === 'long' ? '▲' : '▼'}
+                    </span>
+                    <span className="scalp-tick-main">
+                      <b>
+                        {short(s.symbol)} <small>{s.tf}</small>
+                      </b>
+                      <small>{s.scannerName}</small>
+                    </span>
+                    <span className="scalp-tick-end">
+                      <Pill tone={g.tone}>{g.label}</Pill>
+                      <small className="mono">{timeAgo(s.at, now)}</small>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </aside>
 
         <section className="scalp-panel scalp-dock">
           <div className="scalp-head">
             <div className="scalp-seg" role="tablist" aria-label="Dock">
-              <button role="tab" aria-selected={dock === 'positions'} aria-pressed={dock === 'positions'} onClick={() => setDock('positions')}>
+              <button
+                role="tab"
+                aria-selected={dock === 'positions'}
+                aria-pressed={dock === 'positions'}
+                onClick={() => setDock('positions')}
+              >
                 Positions <small>{positions.data?.length ?? 0}</small>
               </button>
-              <button role="tab" aria-selected={dock === 'stats'} aria-pressed={dock === 'stats'} onClick={() => setDock('stats')}>
+              <button
+                role="tab"
+                aria-selected={dock === 'stats'}
+                aria-pressed={dock === 'stats'}
+                onClick={() => setDock('stats')}
+              >
                 Scanner stats
               </button>
-              <button role="tab" aria-selected={dock === 'funnel'} aria-pressed={dock === 'funnel'} onClick={() => setDock('funnel')}>
+              <button
+                role="tab"
+                aria-selected={dock === 'funnel'}
+                aria-pressed={dock === 'funnel'}
+                onClick={() => setDock('funnel')}
+              >
                 Signal funnel · 24h
               </button>
-              <button role="tab" aria-selected={dock === 'rules'} aria-pressed={dock === 'rules'} onClick={() => setDock('rules')}>
+              <button
+                role="tab"
+                aria-selected={dock === 'rules'}
+                aria-pressed={dock === 'rules'}
+                onClick={() => setDock('rules')}
+              >
                 Rules in force
+              </button>
+              <button
+                role="tab"
+                aria-selected={dock === 'densities'}
+                aria-pressed={dock === 'densities'}
+                onClick={() => setDock('densities')}
+              >
+                Densities
               </button>
             </div>
             <div className="scalp-dock-links">
@@ -400,13 +533,49 @@ export function Terminal() {
           </div>
           <div className="scalp-dock-body trading">
             {dock === 'positions' && <PaperPositions query={positions} compact />}
-            {dock === 'stats' && <ScannerCellStats symbol={symbol} cells={bot.cells} closed={closed} names={nameOf} />}
-            {dock === 'funnel' && (overview.data ? <Funnel o={overview.data} /> : <Loading kind="cards" rows={3} />)}
-            {dock === 'rules' && (overview.data ? <Rules o={overview.data} /> : <Loading kind="cards" rows={3} />)}
+            {dock === 'stats' && (
+              <ScannerCellStats symbol={symbol} cells={bot.cells} closed={closed} names={nameOf} />
+            )}
+            {(dock === 'funnel' || dock === 'rules') &&
+              (overview.data ? (
+                dock === 'funnel' ? (
+                  <Funnel o={overview.data} />
+                ) : (
+                  <Rules o={overview.data} />
+                )
+              ) : overview.isError ? (
+                <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
+              ) : (
+                <Loading kind="cards" rows={3} />
+              ))}
+            {dock === 'densities' &&
+              (densityFeed.delta.isError ? (
+                <ErrorState error={densityFeed.delta.error} onRetry={() => densityFeed.delta.refetch()} />
+              ) : !densityFeed.delta.data ? (
+                <Loading kind="cards" rows={3} />
+              ) : (
+                (() => {
+                  const list = filterDensities(densityFeed.rows, densityFeed.now, {
+                    maxDist: 1,
+                    minX: 2,
+                  }).slice(0, 30)
+                  return list.length ? (
+                    <DensityTable
+                      rows={list}
+                      now={densityFeed.now}
+                      onSelect={(sym) => update({ symbol: sym })}
+                      dense
+                    />
+                  ) : (
+                    <p className="terminal-empty">
+                      No small-or-larger resting order within 1% of the price on the bot's markets.
+                    </p>
+                  )
+                })()
+              ))}
           </div>
         </section>
       </div>
-
     </div>
   )
 }

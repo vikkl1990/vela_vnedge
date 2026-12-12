@@ -1,5 +1,7 @@
 /** GET /api/live/market: Delta India's rolling tape and order book for one market (decision 356). */
 export interface LiveMarketView {
+  /** 24-hour turnover on Delta, USD (decision 362). */
+  turnover24h?: number | null
   symbol: string
   at: number
   venue: string

@@ -1,208 +1,19 @@
-import { useQuery } from '@tanstack/react-query'
+import '../styles/market.css'
 import { useEffect, useState } from 'react'
-import { api } from '../api/client'
 import { fmtPrice } from '../lib/format'
 import {
-  TapeBuckets,
-  binanceSymbol,
-  buildLadder,
   buyShare,
   compact,
   gapBps,
-  markLargePrints,
   spreadBps,
   windowLabel,
   type Ladder,
   type TradePrint,
   type VenueView,
 } from './liveMarket'
-
-const EMPTY: VenueView = {
-  status: 'connecting',
-  last: null,
-  bid: null,
-  ask: null,
-  tape: [],
-  ladder: null,
-  trades: [],
-}
-const LOG = 50
-const DEPTH = 12
-
-/**
- * Binance USDT-perpetual tape and book, read by the browser from Binance's public stream (the bot's server is not
- * involved). The reference market: it is far deeper than Delta and usually moves first.
- */
-function useBinanceFutures(deltaSymbol: string, enabled: boolean): VenueView {
-  // the view carries the market it belongs to, so a symbol change shows "connecting" at once instead of the old market
-  const [state, setState] = useState<{ symbol: string; view: VenueView } | null>(null)
-  const symbol = binanceSymbol(deltaSymbol)
-  useEffect(() => {
-    if (!enabled || !symbol) return
-    const buckets = new TapeBuckets()
-    const prints: Array<Omit<TradePrint, 'large'>> = []
-    const book = {
-      last: null as number | null,
-      bids: [] as Array<[number, number]>,
-      asks: [] as Array<[number, number]>,
-    }
-    let closed = false,
-      lastMessage = 0
-    const sockets = new Set<WebSocket>(),
-      retries = new Set<ReturnType<typeof setTimeout>>()
-    const started = Date.now()
-    const stream = symbol.toLowerCase()
-    // Binance serves futures trades and order books from separate stream groups (/market and /public)
-    const connect = (url: string) => {
-      if (closed) return
-      let ws: WebSocket
-      try {
-        ws = new WebSocket(url)
-      } catch {
-        return
-      }
-      sockets.add(ws)
-      ws.onmessage = (ev) => {
-        let d:
-          | {
-              e?: string
-              p?: string
-              q?: string
-              T?: number
-              m?: boolean
-              b?: Array<[string, string]>
-              a?: Array<[string, string]>
-            }
-          | undefined
-        try {
-          d = JSON.parse(String(ev.data))?.data
-        } catch {
-          return
-        }
-        if (!d) return
-        lastMessage = Date.now()
-        if (d.e === 'aggTrade') {
-          const price = Number(d.p),
-            qty = Number(d.q)
-          if (price > 0 && qty > 0) {
-            // m: the buyer was the maker, so the aggressor sold
-            buckets.add(Number(d.T), d.m ? 'sell' : 'buy', price * qty)
-            book.last = price
-            prints.unshift({ at: Number(d.T), price, value: price * qty, side: d.m ? 'sell' : 'buy' })
-            if (prints.length > LOG) prints.length = LOG
-          }
-        } else if (d.e === 'depthUpdate') {
-          book.bids = (d.b ?? []).map((x): [number, number] => [Number(x[0]), Number(x[1])])
-          book.asks = (d.a ?? []).map((x): [number, number] => [Number(x[0]), Number(x[1])])
-        }
-      }
-      ws.onclose = () => {
-        sockets.delete(ws)
-        if (closed) return
-        const t = setTimeout(() => {
-          retries.delete(t)
-          connect(url)
-        }, 3000)
-        retries.add(t)
-      }
-      ws.onerror = () => ws.close()
-    }
-    connect(`wss://fstream.binance.com/market/stream?streams=${stream}@aggTrade`)
-    connect(`wss://fstream.binance.com/public/stream?streams=${stream}@depth20@100ms`)
-    const tick = setInterval(() => {
-      const now = Date.now()
-      const ladder = book.bids.length || book.asks.length ? buildLadder(book.bids, book.asks, 1, DEPTH) : null
-      const status: VenueView['status'] = lastMessage
-        ? now - lastMessage < 5000
-          ? 'live'
-          : 'stale'
-        : now - started > 8000
-          ? 'unavailable'
-          : 'connecting'
-      const view: VenueView = {
-        status,
-        note:
-          status === 'unavailable'
-            ? `No data from Binance for ${symbol}: it is not listed there, or this network cannot reach Binance.`
-            : undefined,
-        last: book.last,
-        bid: ladder?.bids[0]?.price ?? null,
-        ask: ladder?.asks[0]?.price ?? null,
-        tape: buckets.rows(now),
-        ladder,
-        trades: markLargePrints(prints),
-      }
-      setState({ symbol, view })
-    }, 500)
-    return () => {
-      closed = true
-      clearInterval(tick)
-      for (const t of retries) clearTimeout(t)
-      for (const ws of sockets) ws.close()
-    }
-  }, [symbol, enabled])
-  if (!symbol)
-    return {
-      ...EMPTY,
-      status: 'unavailable',
-      note: `${deltaSymbol} has no Binance USDT perpetual to compare with.`,
-    }
-  return state?.symbol === symbol ? state.view : EMPTY
-}
-
-/** Delta India's tape and book, from the bot's own feed (GET /api/live/market). */
-function useDeltaIndia(symbol: string, enabled: boolean): VenueView {
-  const q = useQuery({
-    queryKey: ['live-market', symbol],
-    queryFn: () => api.liveMarket(symbol),
-    refetchInterval: enabled ? 1000 : false,
-    enabled,
-  })
-  const d = q.data
-  if (q.isError)
-    return { ...EMPTY, status: 'unavailable', note: `The bot's server did not answer: ${q.error.message}` }
-  if (!d) return EMPTY
-  const unit = d.contractValue ?? 1
-  const ladder = d.book
-    ? buildLadder(
-        d.book.bids.map((l) => [l.price, l.size] as [number, number]),
-        d.book.asks.map((l) => [l.price, l.size] as [number, number]),
-        unit,
-        DEPTH,
-      )
-    : null
-  // both stamps are the server's clock: how old the book was when the server answered
-  const fresh = d.book ? d.at - d.book.at < 15_000 : false
-  return {
-    status: fresh ? 'live' : d.book ? 'stale' : 'unavailable',
-    note: !d.tracked
-      ? `${symbol} is outside the bot's markets, so its tape is not recorded; the book is read every few seconds.`
-      : !d.book
-        ? 'No order book from Delta right now.'
-        : d.contractValue == null
-          ? 'Contract size unknown: amounts are price × contracts.'
-          : undefined,
-    last: d.tape.lastPrice,
-    bid: d.quote?.bid ?? ladder?.bids[0]?.price ?? null,
-    ask: d.quote?.ask ?? ladder?.asks[0]?.price ?? null,
-    tape: d.tape.windows.map((w) => ({
-      seconds: w.seconds,
-      buy: w.buyValue * unit,
-      sell: w.sellValue * unit,
-      buyTrades: w.buyTrades,
-      sellTrades: w.sellTrades,
-    })),
-    ladder,
-    trades: markLargePrints(
-      (d.tape.recent ?? []).map((p) => ({
-        at: p.at,
-        price: p.price,
-        value: p.price * p.qty * unit,
-        side: p.side,
-      })),
-    ),
-  }
-}
+import { ageLabel, type Band } from './densities'
+import { useLevelGrade, useNow, type LevelGrade } from './densityFeed'
+import { useBinanceFutures, useDeltaIndia } from './venueFeeds'
 
 const STATUS: Record<VenueView['status'], string> = {
   connecting: 'Connecting…',
@@ -211,17 +22,48 @@ const STATUS: Record<VenueView['status'], string> = {
   unavailable: 'Unavailable',
 }
 
-function LadderView({ ladder }: { ladder: Ladder }) {
-  const row = (side: 'ask' | 'bid', l: Ladder['bids'][number]) => (
-    <tr key={`${side}${l.price}`} className={`lm-${side}${l.large ? ' lm-large' : ''}`}>
-      <td className="mono">{fmtPrice(l.price)}</td>
-      <td className="mono lm-size">
-        <i style={{ width: `${Math.max(2, l.bar * 100)}%` }} aria-hidden />
-        <span>{compact(l.value)}</span>
-      </td>
-      <td className="lm-flag">{l.large ? 'large' : ''}</td>
-    </tr>
-  )
+const SHORT: Record<Band, string> = { small: 'S', medium: 'M', large: 'L' }
+
+/**
+ * The nearest levels of each side. With `grade`, a level is flagged by its density band (S, M, L) and, when the
+ * densities feed has seen it rest, its age; without one (no volume, so no base), by the ladder's own "large" test.
+ */
+export function LadderView({ ladder, grade }: { ladder: Ladder; grade?: LevelGrade | null }) {
+  const now = useNow(grade ? 5_000 : 0)
+  const row = (side: 'ask' | 'bid', l: Ladder['bids'][number]) => {
+    const g = grade?.(side, l.price, l.value) ?? null
+    const big = g ? g.band !== null : l.large
+    const age = g?.age ? ageLabel(g.age, now) : null
+    return (
+      <tr
+        key={`${side}${l.price}`}
+        className={`lm-${side}${big ? ' lm-large' : ''}${g?.band ? ` lm-${g.band}` : ''}`}
+      >
+        <td className="mono">{fmtPrice(l.price)}</td>
+        <td className="mono lm-size">
+          <i style={{ width: `${Math.max(2, l.bar * 100)}%` }} aria-hidden />
+          <span>{compact(l.value)}</span>
+        </td>
+        <td
+          className="lm-flag"
+          title={g?.band ? `${g.band} density${age ? `, resting ${age}` : ''}` : undefined}
+        >
+          {g ? (
+            g.band ? (
+              <span className={`dn-band dn-${g.band}`}>{SHORT[g.band]}</span>
+            ) : (
+              ''
+            )
+          ) : l.large ? (
+            'large'
+          ) : (
+            ''
+          )}
+          {age && <span className="mono small muted"> {age}</span>}
+        </td>
+      </tr>
+    )
+  }
   const total = ladder.bidTotal + ladder.askTotal
   return (
     <>
@@ -242,7 +84,7 @@ function LadderView({ ladder }: { ladder: Ladder }) {
   )
 }
 
-function TradeLog({ trades }: { trades: TradePrint[] }) {
+export function TradeLog({ trades }: { trades: TradePrint[] }) {
   if (!trades.length) return <p className="small muted">No trades yet.</p>
   const time = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour12: false })
   return (
@@ -267,9 +109,22 @@ function TradeLog({ trades }: { trades: TradePrint[] }) {
   )
 }
 
-function VenueCard({ title, role, v }: { title: string; role: string; v: VenueView }) {
+export function VenueCard({
+  title,
+  role,
+  v,
+  venue,
+  symbol,
+}: {
+  title: string
+  role: string
+  v: VenueView
+  venue: 'binance' | 'delta'
+  symbol: string
+}) {
   const spread = spreadBps(v)
   const [show, setShow] = useState<'book' | 'trades'>('book')
+  const grade = useLevelGrade(venue, symbol, v.volume24h)
   return (
     <div className="lm-venue">
       <div className="lm-head">
@@ -340,7 +195,7 @@ function VenueCard({ title, role, v }: { title: string; role: string; v: VenueVi
       {show === 'trades' ? (
         <TradeLog trades={v.trades} />
       ) : v.ladder ? (
-        <LadderView ladder={v.ladder} />
+        <LadderView ladder={v.ladder} grade={grade} />
       ) : (
         <p className="small muted">No order book yet.</p>
       )}
@@ -403,14 +258,28 @@ export function LiveMarketPanel({ symbol }: { symbol: string }) {
         <>
           <p className="small muted">
             Amounts are in USD / USDT. “Bought” and “Sold” are the volume of market orders that lifted the ask
-            or hit the bid in each window. A level marked “large” holds at least four times the typical level
-            on its side and a tenth of the depth shown there. Orders execute on Delta India; Binance is shown
-            as the deeper reference market. This is context for your reading: it does not place or block
-            orders.
+            or hit the bid in each window. Book levels carry the density bands of the densities list (S, M, L:
+            small, medium and large against the coin's base size on that venue), with how long the order has
+            rested when the densities list has seen it; without the venue's volume, “large” marks a level
+            holding four times the typical level on its side and a tenth of the depth shown. Orders execute on
+            Delta India; Binance is shown as the deeper reference market. This is context for your reading: it
+            does not place or block orders.
           </p>
           <div className="lm-grid">
-            <VenueCard title="Binance" role="USDT perpetual · reference" v={binance} />
-            <VenueCard title="Delta India" role="USD perpetual · execution venue" v={delta} />
+            <VenueCard
+              title="Binance"
+              role="USDT perpetual · reference"
+              v={binance}
+              venue="binance"
+              symbol={symbol}
+            />
+            <VenueCard
+              title="Delta India"
+              role="USD perpetual · execution venue"
+              v={delta}
+              venue="delta"
+              symbol={symbol}
+            />
           </div>
         </>
       )}

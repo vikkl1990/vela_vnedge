@@ -1,0 +1,374 @@
+/*
+ * Market views shared by the chart page and the terminal (decision 362): the live tape and order book ladder,
+ * the market screener table and the densities list with its band chips.
+ */
+/* ---- live tape & order book (decision 356): Binance reference beside Delta India ---- */
+.live-market {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
+.lm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+.lm-venue {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.lm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.lm-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.lm-status {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.lm-status.lm-live {
+  color: var(--gain);
+  border-color: var(--gain);
+  background: var(--gain-soft);
+}
+.lm-status.lm-stale {
+  color: var(--warn);
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+.lm-status.lm-unavailable {
+  color: var(--loss);
+  border-color: var(--loss);
+  background: var(--loss-soft);
+}
+.lm-quote {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lm-quote b {
+  font-size: 20px;
+}
+.lm-note {
+  margin: 0;
+}
+.lm-tape,
+.lm-ladder {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.lm-tape th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--muted-2);
+  padding: 2px 6px 4px 0;
+}
+.lm-tape td {
+  padding: 3px 6px 3px 0;
+  border-top: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+.lm-buy,
+.lm-bid td:first-child {
+  color: var(--gain);
+}
+.lm-sell,
+.lm-ask td:first-child {
+  color: var(--loss);
+}
+.lm-balance {
+  width: 100%;
+  min-width: 64px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--loss-soft);
+  overflow: hidden;
+}
+.lm-tape tr .lm-balance:empty {
+  background: var(--surface-3);
+}
+.lm-balance i {
+  display: block;
+  height: 100%;
+  background: var(--gain);
+}
+.lm-ladder td {
+  padding: 1px 6px 1px 0;
+  white-space: nowrap;
+}
+.lm-ladder {
+  table-layout: fixed;
+}
+.lm-ladder td:first-child {
+  width: 34%;
+}
+.lm-size {
+  position: relative;
+  text-align: right;
+}
+.lm-size i {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 2px;
+  opacity: 0.22;
+}
+.lm-bid .lm-size i {
+  background: var(--gain);
+}
+.lm-ask .lm-size i {
+  background: var(--loss);
+}
+.lm-size span {
+  position: relative;
+  padding-right: 4px;
+}
+.lm-large td {
+  font-weight: 700;
+}
+.lm-large .lm-size i {
+  opacity: 0.5;
+}
+.lm-ladder .lm-flag {
+  font-size: 10.5px;
+  color: var(--warn);
+  width: 42px;
+  padding: 1px 0 1px 6px;
+}
+.lm-mid td {
+  padding: 5px 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  white-space: normal;
+}
+/* ---- market screener (decision 357) ---- */
+.market-screener {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
+.ms-scroll {
+  overflow: auto;
+  max-height: 460px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.ms-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.ms-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  text-align: right;
+  padding: 0;
+  white-space: nowrap;
+  z-index: 1;
+}
+.ms-table th:first-child,
+.ms-table td:first-child {
+  text-align: left;
+}
+.ms-table th button {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-2);
+}
+.ms-table th button:hover,
+.ms-table th[aria-sort='ascending'] button,
+.ms-table th[aria-sort='descending'] button {
+  color: var(--text);
+}
+.ms-table th button:focus-visible,
+.ms-pick:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+.ms-table td {
+  padding: 5px 10px;
+  text-align: right;
+  white-space: nowrap;
+  border-top: 1px solid var(--border-subtle);
+}
+.ms-table tbody tr:hover {
+  background: var(--surface-2);
+}
+.ms-current {
+  background: var(--accent-soft);
+}
+.ms-pick {
+  all: unset;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-3);
+}
+.ms-pick:hover {
+  text-decoration: underline;
+}
+.ms-up {
+  color: var(--gain);
+}
+.ms-down {
+  color: var(--loss);
+}
+.ms-vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ms-balance {
+  display: inline-block;
+  width: 44px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--loss-soft);
+  overflow: hidden;
+}
+.ms-balance:empty {
+  background: var(--surface-3);
+}
+.ms-balance b {
+  display: block;
+  height: 100%;
+  background: var(--gain);
+}
+/* trade log (decision 358): the newest print on top, a large one in bold */
+.lm-log {
+  max-height: 420px;
+  overflow: auto;
+}
+.lm-log .lm-size {
+  text-align: right;
+}
+.lm-log .lm-time {
+  text-align: right;
+  width: 30%;
+}
+.ms-th {
+  display: block;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-2);
+}
+/* densities (decision 359): base-size bands, a round-price marker and the base settings */
+.dn-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+.dn-num {
+  width: 64px;
+}
+.dn-overrides input {
+  min-width: 280px;
+}
+.dn-round {
+  color: var(--accent-3);
+}
+.dn-band {
+  display: inline-block;
+  min-width: 52px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.dn-small {
+  background: var(--surface-3);
+  color: var(--muted);
+}
+.dn-medium {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.dn-large {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.dn-settings > .btn {
+  align-self: flex-start;
+}
+/* screener candle columns (decision 360): a spike of 2x or more */
+.ms-hot {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* Densities near the account (components/MarketPulse.tsx, decision 362) */
+.mp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.mp-row {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border, #30363d);
+  font-size: 12px;
+}
+.mp-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.mp-compact {
+  display: block;
+}
+.mp-head {
+  font-weight: 600;
+}
+.mp-sides {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+}
+.mp-level {
+  font-variant-numeric: tabular-nums;
+}
+.mp-warn {
+  color: var(--warn, #e0b04a);
+}
+.mp-note {
+  color: var(--muted, #8b949e);
+}

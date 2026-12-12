@@ -151,7 +151,7 @@ export function Overview() {
   return (
     <div className="page overview-page">
       <PageHeader
-        title="Home"
+        title="Books"
         subtitle="Four books, one view. Every number says which book it comes from."
         meta={health.data ? <AccountBadge mode={health.data.mode} /> : undefined}
         actions={

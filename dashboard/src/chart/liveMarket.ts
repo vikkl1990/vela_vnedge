@@ -38,6 +38,8 @@ export interface VenueView {
   ladder: Ladder | null
   /** The trade log, newest first. */
   trades: TradePrint[]
+  /** The market's 24-hour volume on this venue, USD; sizes the ladder's density bands (decision 362). */
+  volume24h?: number | null
 }
 
 /** Delta's USD-margined perpetual `BTCUSD` trades on Binance futures as `BTCUSDT`. */

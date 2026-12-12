@@ -9232,3 +9232,34 @@ execution venue's own candles.
 
 **What.** Nothing is switched off by this decision. Whether to pause BOS 4h, which would leave the account with no live
 cell, is put to the operator.
+
+## 362. UI pass: one density feed for every view, densities on the chart, the landing page (12 December 2026)
+
+**Why.** Decisions 358–360 added densities, the screener columns and the trade log as separate panels, each reading
+the books on its own. An audit of every page (desktop and phone) found the densities list, the order-book ladder and
+the chart disagreeing about which orders were large, a landing page that showed only "Failed to load" when one request
+failed, an empty chart canvas when candles failed, and Terminal tabs that loaded forever.
+
+**What.** Display only; nothing here places or changes an order.
+- `chart/densityFeed.ts`: one feed (Delta India books from the server, Binance futures depth from the browser) with
+  one store of band settings and order ages. The densities list, the ladder (S/M/L chip and age on each level), the
+  chart lines and the Terminal all read it, so a read is folded once and every view grades an order the same way.
+- `chart/densityOverlay.ts`: banded densities drawn on the chart as lines from the bar the order was first seen in,
+  coloured by band, Delta solid and Binance dashed, with a label naming venue, size, band and age. A "Densities on
+  chart" switch on the Chart page and the Terminal.
+- Terminal: a Book tab (graded ladder and trades for the selected market, either venue), a Densities dock tab, a chip
+  in the market list for the strongest density within 0.5%, the Bot tab listing only the bot's markets, error states
+  on the Funnel and Rules tabs, and a usable chart height on a phone.
+- Landing page (`/`): equity, open positions, edge watch and a new "Densities near the account" panel render even when
+  the overview request fails. For each open position the panel shows the nearest banded bid below and ask above, and
+  flags a density between price and the first target (it can stall the move) or between price and the stop.
+- Chart: a message over the canvas when the newest candles fail or come back empty.
+- `/api/live/market` returns the market's 24-hour turnover, which gives the ladder its base size.
+- The market panels' styles move to `styles/market.css`, shared by the Chart page and the Terminal.
+
+**Tests.** Unit tests for the chart lines (`test/densityOverlay.test.ts`); browser tests for the landing-page panel
+and the chart message (`e2e/marketPulse.spec.ts`). Four chart browser tests (`chartComparison` ×2,
+`chartPerformance`, `executionParity`) fail on the commit before this one as well; they are not changed here.
+
+**Left as proposals.** Navigation labels that differ from page titles, the length of `/settings`, mixed money
+formatting, `/overview` repeating the landing page, and heatmap cells on `/monitor` that do not link to the chart.

@@ -1,5 +1,12 @@
 import type { ChartObservation } from '../../../shared/chartVerification'
-import type { IndicatorHandle, ScriptRun, TimelineMark, Vela as VelaType } from '@luxalgo/vela'
+import type {
+  BarRange,
+  DataProvider,
+  IndicatorHandle,
+  ScriptRun,
+  TimelineMark,
+  Vela as VelaType,
+} from '@luxalgo/vela'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { useTheme } from '../lib/theme'
@@ -14,6 +21,7 @@ import { scriptContextKey, settledTrades, type AuthorLedger } from './tradeCompa
 import { venueSymbol, type ChartVenue } from './venues'
 import { POSITION_LEVELS, positionLevelsIndicator, type PositionOverlay } from './positionOverlay'
 import { TRADE_BOXES, tradeBoxesIndicator, type TradeBoxesPayload } from './tradeBoxes'
+import { DENSITY_LEVELS, densityLevelsIndicator, type DensityOverlayPayload } from './densityOverlay'
 
 /** Backoff between Pine engine start attempts after a failure; one more failure is final until the next selection. */
 const PINE_RETRY_MS = [2_000, 5_000, 15_000]
@@ -45,6 +53,8 @@ interface Props {
   positionOverlay?: PositionOverlay | null
   /** The account's trades on this market and timeframe as boxes (display only). */
   tradeBoxes?: TradeBoxesPayload | null
+  /** Large resting orders of this market as lines from when they were first seen (decision 362, display only). */
+  densities?: DensityOverlayPayload | null
   /** Called when a script fails to compile/run (also toasts). */
   onScriptError?: (id: string, err: Error) => void
   onScriptReady?: (id: string) => void
@@ -68,6 +78,7 @@ function loadVela() {
     velaPromise = import('@luxalgo/vela').then((vela) => {
       vela.registerNativeIndicator(positionLevelsIndicator)
       vela.registerNativeIndicator(tradeBoxesIndicator)
+      vela.registerNativeIndicator(densityLevelsIndicator)
       return vela
     })
     velaPromise.catch(() => {
@@ -89,6 +100,7 @@ export function VelaChart({
   scripts = [],
   positionOverlay,
   tradeBoxes,
+  densities,
   onScriptError,
   onScriptReady,
   tickSize,
@@ -113,7 +125,10 @@ export function VelaChart({
   const ensurePineRef = useRef<(() => Promise<void>) | null>(null)
   const positionHandleRef = useRef<{ handle: IndicatorHandle; payload: string } | null>(null)
   const tradeBoxesRef = useRef<{ handle: IndicatorHandle; payload: string } | null>(null)
+  const densitiesRef = useRef<{ handle: IndicatorHandle; payload: string } | null>(null)
   const [loading, setLoading] = useState(true)
+  // Why the newest candles did not arrive (decision 362): an empty canvas used to be all the user saw.
+  const [dataIssue, setDataIssue] = useState<string | null>(null)
   const { theme } = useTheme()
   const marketRef = useRef({ symbol, tf })
   const scriptsRef = useRef(scripts)
@@ -259,6 +274,20 @@ export function VelaChart({
                 ? new (await import('@luxalgo/vela/providers/coinbase')).CoinbaseProvider()
                 : deltaProvider
         if (cancelled) return
+        // Track the newest-page loads (no `to`): a failure or an empty answer shows a message over the chart.
+        const watched: DataProvider = Object.assign(Object.create(provider) as DataProvider, {
+          getBars: async (ticker: string, timeframe: string, range: BarRange) => {
+            const newest = range.to == null
+            try {
+              const bars = await provider.getBars(ticker, timeframe, range)
+              if (newest && !cancelled) setDataIssue(bars.length ? null : `no ${venue} candles for ${ticker}`)
+              return bars
+            } catch (e) {
+              if (newest && !cancelled) setDataIssue(`${venue} candles failed: ${(e as Error)?.message ?? e}`)
+              throw e
+            }
+          },
+        })
         try {
           chart = new vela.Vela(el, {
             symbol: venueSymbol(symbol, venue),
@@ -271,7 +300,7 @@ export function VelaChart({
             drawings: { clearOnSymbolChange: true },
           })
           try {
-            chart.data.registerProvider(venue, provider)
+            chart.data.registerProvider(venue, watched)
           } catch (e) {
             throw new Error(`registerProvider failed: ${(e as Error).message}`)
           }
@@ -469,6 +498,7 @@ export function VelaChart({
       ensurePineRef.current = null
       positionHandleRef.current = null
       tradeBoxesRef.current = null
+      densitiesRef.current = null
       cbRef.current.onChartReady?.(null)
       const c = chartRef.current ?? chart
       chartRef.current = null
@@ -569,9 +599,35 @@ export function VelaChart({
         old.payload = payload
       }
     } else {
-      tradeBoxesRef.current = { handle: chart.addNativeIndicator(TRADE_BOXES, { inputs: { trades: payload } }), payload }
+      tradeBoxesRef.current = {
+        handle: chart.addNativeIndicator(TRADE_BOXES, { inputs: { trades: payload } }),
+        payload,
+      }
     }
   }, [ready, tradeBoxes])
+
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart || !ready) return
+    const old = densitiesRef.current
+    if (!densities || !densities.lines.length) {
+      old?.handle.remove()
+      densitiesRef.current = null
+      return
+    }
+    const payload = JSON.stringify(densities)
+    if (old) {
+      if (old.payload !== payload) {
+        old.handle.setInputs({ levels: payload })
+        old.payload = payload
+      }
+    } else {
+      densitiesRef.current = {
+        handle: chart.addNativeIndicator(DENSITY_LEVELS, { inputs: { levels: payload } }),
+        payload,
+      }
+    }
+  }, [ready, densities])
 
   // ---- scripts diff -------------------------------------------------------------
   useEffect(() => {
@@ -747,6 +803,11 @@ export function VelaChart({
       {loading && (
         <div className="vela-loading" role="status">
           <span className="pulse-dot" aria-hidden /> loading {symbol} · {tf}
+        </div>
+      )}
+      {!loading && dataIssue && (
+        <div className="vela-data-issue" role="alert">
+          No candles for {symbol} · {tf}. {dataIssue}
         </div>
       )}
     </div>
