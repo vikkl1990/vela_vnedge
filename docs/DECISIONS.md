@@ -9263,3 +9263,20 @@ and the chart message (`e2e/marketPulse.spec.ts`). Four chart browser tests (`ch
 
 **Left as proposals.** Navigation labels that differ from page titles, the length of `/settings`, mixed money
 formatting, `/overview` repeating the landing page, and heatmap cells on `/monitor` that do not link to the chart.
+
+## 363. WillyAlgoTrader trade setups on Delta India: select, then confirm (12 December 2026)
+
+**Why.** Asked to integrate the WillyAlgo scanners. All 48 publications are already in the registry, with their roles
+reviewed (decision 247 onwards) and three native lifecycle adapters; earlier tests found no edge (decisions 49 and 131;
+the majors tracker lost 347.8R). Nothing has been tested on Delta India's own candles under the account's current
+rules, so this decision measures that before anything is enabled.
+
+**Rule, set before the run.** The 36 Willy scanners whose role is Trade setup or Signal only (Gold Breakout 15m left
+out: built for OANDA gold, quarantined), the account's reading and rules as live (`POLICY_SET=live`, policy `current`),
+on BTC, ETH, SOL, XRP, DOGE, ADA and BNB at 15m, 1h and 4h.
+- *Select* on each market's newest 3,000 Delta candles. A scanner × timeframe is selected when, pooled over the seven
+  markets, it has at least 60 trades, mean R above zero after fees, PSR at least 90%, and at least four of seven markets
+  positive.
+- *Confirm* each selected scanner × timeframe on the 3,000 Delta candles before its selection window (`CANDLES_TO`).
+  It passes when, pooled, mean R is above zero, PSR at least 90%, and at least four of seven markets are positive.
+- Only a pass is proposed for the paper account, and only with the operator's yes. Nothing is enabled by this decision.
