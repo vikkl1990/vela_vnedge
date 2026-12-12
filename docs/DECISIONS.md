@@ -9334,3 +9334,37 @@ but its Pine source was never imported, so the registry had no such scanner.
 a cell. It is very selective, 1–10 entries a cell, and its stops are tight (about 0.3% on ETH 15m), so the account's
 cost rule and trend gate refuse nearly all of them: 7 trades in all (−2.2R, at 4h). It is not selected.
 Reports: `data/reports/willy-ict-select-{4h,1h,15m}.jsonl`. Nothing is enabled.
+
+## 365. Pulse Trend Radar and StealthTrail ML Pro on paper at 4h; every other timeframe watched (12 December 2026)
+
+**Why.** The operator's yes to the two cells that passed decision 363, after asking for their entry and exit logic to be
+checked first, and for every timeframe to be watched.
+
+**Logic check, before anything was switched on** (ETH 4h, 3,000 candles, the account's rules as configured):
+- *Pulse Trend Radar.* Entry: the trend flips when the previous bar's close crosses the previous bar's adaptive band
+  (KAMA ± 1.8 × the 50-bar median range); the alert fires at the next bar's close. Flips are held back while the
+  efficiency ratio says the market is ranging, with a resume signal when the range ends. The script sends only entry
+  alerts. Its stop (3 × median range) and its TP1 (1R) and TP3 (3R) ride in the alert, and the bot trades exactly those:
+  stop as given, targets 1R and 3R, break-even after the first. Exits seen: 13 stops, 7 break-even, 4 at 3R. The
+  account's trend gate refused 25 of the 50 signals.
+- *StealthTrail SuperTrend ML Pro.* Entry: a SuperTrend flip with a feature score, filtered by a daily EMA 20/50 trend at
+  4h. Its entry alert carries the stop only, so the bot's targets are 1R, 2R and 3R of that stop, not the script's ATR
+  targets; the script's own stop and target alerts can also close the trade (`exitMode: both`). Exits seen: 6 stops,
+  3 break-even, 8 at 3R. An opposite signal does not reverse an open trade.
+- *No lookahead.* The daily filter is requested with `lookahead_off` and no offset, which can leak a forming daily bar
+  into a replay. A prefix check (each script run on candles cut at 24 bars, every recent entry bar among them, against
+  the full run) agreed 24 of 24 for both scripts: the replay reads no later candles.
+- One Pulse trade entered and reached 3R in the same 4h bar (19 August 2026, 20:00). The bar is real: low 2,101 against
+  a stop of 2,056, high 2,336 against a target of 2,238.
+
+**What.** `ops/enable-willy-trend-4h.ts`, run on the bot's machine with the bot stopped (dry run by default, `--apply`
+to write; it backs up `config.json`, refuses anything but paper execution and is idempotent):
+- Account: both scanners enabled with reader 4 on BTC, ETH, SOL, XRP, DOGE, ADA and BNB at 4h only (`pairs`). Every
+  other field of their entries is kept, and nothing else in the config changes.
+- Tracker "Willy trend pair, every timeframe": the same scanners and markets at 5m, 15m and 1h, 42 cells. Tracked cells
+  are shadow traded for the operator to watch; the incubator never judges them and the account never copies them. 4h is
+  watched by the account itself.
+- Test: `server/test/willyTrendConfig.test.ts`.
+
+The logic check used the copy of the config in the research container. The bot's own paper rules apply as they stand on
+its machine; the dry run there shows the exact entries that change.
