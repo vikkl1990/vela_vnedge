@@ -15,7 +15,7 @@ import { transientTradingBlock } from '../delta/tradingStatus.ts';
 import type { ExecutionPlanSnapshot } from './executionPlans.ts';
 import {makeTradePolicy,saveTradePolicy,loadTradePolicy,type TradePolicy} from './tradePolicy.ts';
 import {scannerExitPolicy} from './policy.ts';
-import {applyFundingSettlement, fillDriftR, restingEntryStop} from './logic.ts';
+import {applyFundingSettlement, fillDriftR, restingEntryStop, stopRunaway} from './logic.ts';
 import {recordFillBudget,fillBudget} from './decisionTrace.ts';
 import {depthBookKey} from './depthLiquidity.ts';
 import {depthPlan} from './depthPlan.ts';
@@ -128,6 +128,8 @@ export class PaperEngine extends EventEmitter {
   readonly partialExits:PartialExits;
   readonly partialMaker:PartialMakerLedger;
   private settlingExit=false;
+  /** Decision 355: positions not watched across an outage, by id, with the last moment the engine observed each. No price reaches them until the gap is replayed. */
+  private outageHold = new Map<number, number>();
   private decisionActive = false;
   private now:()=>number;
   private logInfo(message:string){this.db.afterCommit(()=>log.info(message));}
@@ -489,7 +491,7 @@ export class PaperEngine extends EventEmitter {
   }
   private mirrored(): boolean { return this.fillMode === 'mirrored' || Boolean(this.executionIntent); }
   private causal(p:Position){return this.causalExits&&!this.mirrored()&&this.cfgRef().execution.mode==='paper'&&(p.executionPlan?.executionVersion??p.policy?.sim??0)>=CAUSAL_EXIT_VERSION;}
-  pendingExits(){return this.exitExecution.pending().filter(i=>{const p=this.open.get(i.position_id);return !!p&&this.causal(p);});}
+  pendingExits(){return this.exitExecution.pending().filter(i=>{const p=this.open.get(i.position_id);return !!p&&this.causal(p)&&!this.outageHold.has(p.id);});}
   /** Reports and position accounting share one transaction and rollback checkpoint. */
   settleExits(symbol:string,book:ExitBook|null,at=this.now()):number {
     let n=0;
@@ -1497,6 +1499,7 @@ export class PaperEngine extends EventEmitter {
     if(reordered)return;
     const mark = this.markPrices.get(symbol)?.price;
     for (const pos of [...this.open.values()]) {
+      if (this.outageHold.has(pos.id)) continue;
       if(pos.symbol===symbol&&this.causal(pos)&&!filled.has(pos.id)&&time>=pos.entryAt){this.causalPrice(pos,price,observedAt,qty,time,tradeId);continue;}
       if (this.configFor(pos).fillSource !== 'tape' || pos.symbol !== symbol || filled.has(pos.id) || time < pos.entryAt) continue;
       const slBefore = pos.sl, offBefore = pos.trailOff;
@@ -1519,6 +1522,7 @@ export class PaperEngine extends EventEmitter {
     if (prev && at < prev.at) return;
     this.markPrices.set(symbol, { price, at });
     for (const pos of [...this.open.values()]) {
+      if (this.outageHold.has(pos.id)) continue;
       if(pos.symbol===symbol&&this.causal(pos)){
         const probe=structuredClone(pos),fills=applyMark(probe,price,at,this.configFor(pos));
         if(fills.length){const request=()=>this.requestExit(pos,'liquidation',pos.qtyOpen,price,this.now());if(this.decisionActive)request();else this.commitDecision(request);}
@@ -1732,7 +1736,7 @@ export class PaperEngine extends EventEmitter {
     }
     this.housekeeping(observedAt);
     for (const pos of [...this.open.values()]) {
-      if (pos.symbol !== symbol) continue;
+      if (pos.symbol !== symbol || this.outageHold.has(pos.id)) continue;
       if(this.causal(pos)){
         // Recovery candles cannot submit a past client order or retrospectively move a stop.
         if(!historical&&observedAt>=pos.entryAt&&!this.tapeActive(symbol,observedAt)){
@@ -1892,6 +1896,78 @@ export class PaperEngine extends EventEmitter {
     this.recordEquity(true);
     this.logInfo(`FILL RESTATED #${pos.id} ${pos.symbol} ${reason}: ${fill.qty} @ ${price} fee ${fee.toFixed(4)} (exchange)`);
     return pos;
+  }
+
+  // ---- outage replay (decision 355) ----
+  // The engine watches a stop only while it runs. After an outage it used to value an open trade at the first price it
+  // saw, so a trade whose stop was crossed in the gap came back showing a gain and could fill targets it never reached
+  // (decision 354). A live account's stop rests on the exchange and triggers whether or not the bot is up, so the gap
+  // is replayed from 1m candles before any new price reaches the trade.
+
+  /**
+   * Hold every open position the engine has not observed for longer than `minGapMs` (its last fill or path point).
+   * A held position takes no tape print, candle, mark or exit report until `releaseOutage`. Call once, before feeds start.
+   */
+  holdOutage(minGapMs = 180_000): Array<{ id: number; symbol: string; from: number }> {
+    const now = this.now();
+    for (const p of this.open.values()) {
+      const path = this.db.get<{ m: number | null }>('SELECT MAX(at) m FROM position_path WHERE position_id=?', p.id)?.m ?? 0;
+      const seen = Math.max(p.entryAt, path, ...p.fills.map(f => f.at));
+      if (now - seen > minGapMs) this.outageHold.set(p.id, seen);
+    }
+    return this.outageHeld();
+  }
+  outageHeld(): Array<{ id: number; symbol: string; from: number }> {
+    return [...this.outageHold].flatMap(([id, from]) => { const p = this.open.get(id); return p ? [{ id, symbol: p.symbol, from }] : []; });
+  }
+  /**
+   * Replay closed candles over the gap for the held positions of one market, oldest first (`barMs` is their length).
+   * The stop that was active when a bar opened fills the rest of the trade if the bar reached it: at the stop, or at the
+   * bar's open when the market gapped past it, with the bar-stop charge, slippage and taker fee, stamped at the bar's
+   * close. Nothing else is replayed for a causal trade: the bot was off, so it moved no stop and took no decision, and a
+   * candle does not prove a print through a resting target (the tape fills those once the trade is released). Legacy
+   * candle-model trades run the bar through the same model as a recovered live bar. Returns the positions it closed.
+   */
+  replayOutage(symbol: string, bars: PriceBar[], barMs = 60_000): Position[] {
+    const closed: Position[] = [];
+    const ordered = [...bars].filter(b => b.high > 0 && b.low > 0 && b.close > 0).sort((a, b) => a.time - b.time);
+    for (const [id, from] of [...this.outageHold]) {
+      const p = this.open.get(id);
+      if (!p || p.symbol !== symbol) continue;
+      const cfg = this.configFor(p), long = p.side === 'long', causal = this.causal(p);
+      // the bar in progress at the last observation is replayed whole: the stop active at its open decides, as it did live
+      const first = Math.floor(from / barMs) * barMs;
+      for (const bar of ordered) {
+        if (bar.time < first || p.status !== 'open') continue;
+        const at = Math.min(bar.time + barMs, this.now());
+        if (at <= p.entryAt) continue;
+        if (!causal) {
+          const fills = applyLiveBar(p, bar, cfg, at, (cfg.trailAtrMult ?? 0) > 0 ? this.atrFor?.(p.symbol, p.tf) : undefined);
+          if (fills.length && this.applyFills(p, fills, { source: 'outage-replay' })) for (const f of fills) this.recordPath(p, f.price, at, f.reason, `${f.qty} at ${f.price} (outage replay)`);
+          continue;
+        }
+        const stop = this.exitExecution.stopAt(p.id, bar.time) ?? p.sl;
+        if (stop === null || !(long ? bar.low <= stop : bar.high >= stop)) continue;
+        const reason = stopReason({ ...p, sl: stop });
+        const ref = stopRunaway(p.side, stopMarketReference(p.side, stop, bar.open), cfg, this.atrFor?.(p.symbol, p.tf));
+        try {
+          this.commitDecision(() => {
+            this.settlingExit = true;
+            try {
+              const f = fillExit(p, ref, p.qtyOpen, reason, at, cfg, true);
+              if (!this.applyFills(p, [f], { source: 'outage-replay', ref: stop })) throw Error('outage stop fill did not commit');
+              this.recordPath(p, f.price, at, f.reason, 'stop crossed while the engine was off (outage replay)');
+            } finally { this.settlingExit = false; }
+          }, p);
+        } catch (e) { log.error(`outage replay #${p.id} ${symbol} rolled back: ${String(e)}`); break; }
+      }
+      if (p.status === 'closed') { closed.push(p); this.outageHold.delete(id); }
+    }
+    return closed;
+  }
+  /** Let prices reach the held positions again (of one market, or all). A market whose candles could not be read is released unreplayed; the caller reports it. */
+  releaseOutage(symbol?: string): void {
+    for (const id of [...this.outageHold.keys()]) if (!symbol || this.open.get(id)?.symbol === symbol || !this.open.has(id)) this.outageHold.delete(id);
   }
 
   closeForFunding(id: number, at: number): boolean {

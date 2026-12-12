@@ -76,6 +76,7 @@ import { attachEntryState, EntryStateRecorder } from './ml/entryState.ts';
 import { theCall, yardstick, type YardTrade } from './ml/yardstick.ts';
 import { OpsService } from './ops/service.ts';
 import { EdgeWatch } from './ops/edgeWatch.ts';
+import { holdOutages, replayHeld } from './paper/outageReplay.ts';
 import { CandleArchive } from './data/candleArchive.ts';
 import { WorkerTracker } from './ops/workers.ts';
 import {telegramFromEnv} from './ops/alerts.ts';
@@ -415,7 +416,10 @@ export class App {
     this.tapeAudit.start();
     this.context.start();
     this.accountObserver.start();
+    // decision 355: trades not watched across an outage take no price until the candles of the gap have been replayed past their stops
+    const heldOverOutage = holdOutages([this.paper, this.shadow]);
     this.feed.start();
+    if (heldOverOutage.length) void replayHeld(heldOverOutage, (symbol, tf, a, b) => this.rest.candles(symbol, tf, a, b, 2000), { notify: text => { void this.ops.alerts.notify(text); } });
     // positions of removed scanners keep running to their levels (the engine manages exits regardless of scanner state)
     await this.resolveUniverse();
     this.feed.subscribe('v2/ticker', this.resolvedSymbols);

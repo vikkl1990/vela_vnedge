@@ -9067,3 +9067,34 @@ trace are restated; equity points from the restart on are restated, $1,013.45 to
 
 **Gap this leaves.** The engine does not replay the candles it missed, so any trade open across an outage can repeat
 this. Until it does, each restart after a gap needs the open trades checked against exchange candles by hand.
+
+## 355. Outage replay: the candles of a gap run past open trades before any new price does (12 December 2026)
+
+**Why.** Decision 354. The engine watched stops only while it ran, and for trades on the causal exit model a recovered
+candle was ignored by design ("recovery candles cannot submit a past client order"). That is right for decisions the
+bot takes, and wrong for the protective stop: a live account's stop rests on the exchange and triggers whether or not
+the bot is up. After a 12-day outage a short whose stop had been crossed came back valued at the restart price and
+filled a target it never reached.
+
+**What.**
+- `PaperEngine.holdOutage()` (called in `App.start()` before the feeds start) holds every open trade the engine has
+  not observed for more than three minutes (its last fill or path point). A held trade takes no tape print, candle,
+  mark price or exit report.
+- `paper/outageReplay.ts` reads 1m candles from each held trade's last observation to now, in day windows, and where
+  the exchange no longer serves 1m for the front of the gap, 5m for that part.
+- `PaperEngine.replayOutage()` walks them oldest first. For a causal trade only the stop is replayed: the stop that was
+  active when the bar opened fills the rest of the trade if the bar reached it, at the stop or at the bar's open when
+  the market gapped past it, with the bar-stop charge, slippage and taker fee, stamped at the bar's close
+  (`price_source` `outage-replay`). No stop is moved and no target is filled from a candle; once released, the tape
+  fills a target the price is still beyond, as before. Legacy candle-model trades run each bar through their own model.
+- Then the market is released. Unreadable candles are retried ten times over five minutes with the trades still held
+  (the replay covers the wait); after that they are released unreplayed and an alert says so. A close by replay raises
+  an alert too.
+
+**Checked.** Eight new tests (`paper/outageReplay.test.ts`); the paper and risk suites fail the same 10 tests with and
+without the change (672 → 680 passing). On a copy of the 12 December backup put back to its pre-restart state, the
+replay over 17,576 exchange candles closes BNB #43 `be` at 562.772532 on 1 December 02:37 UTC, net +$1.2997: the hand
+correction of decision 354 to the cent, in five seconds.
+
+**Known limit.** A target that filled and was followed by the stop inside the same gap is not credited: the whole
+remainder closes at the stop. The record errs low after an outage, never high.
