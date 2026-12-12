@@ -1,9 +1,25 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { api } from '../api/client'
 import { fmtPrice } from '../lib/format'
-import { compact } from './liveMarket'
-import { binanceFor, parseBinanceDay, pct, sortRows, type BinanceDay, type SortKey } from './screener'
+import { binanceSymbol, compact } from './liveMarket'
+import {
+  STAT_OF,
+  binanceFor,
+  parseBinanceDay,
+  pct,
+  sortRows,
+  type BinanceDay,
+  type SortKey,
+} from './screener'
+import {
+  STAT_PERIODS,
+  STAT_TIMEFRAMES,
+  candleStats,
+  fetchKlines,
+  type CandleStats,
+  type StatTimeframe,
+} from './screenerStats'
 
 const NO_BINANCE = new Map<string, BinanceDay>()
 
@@ -19,6 +35,67 @@ const COLUMNS: Array<{ key: SortKey; label: string; title: string }> = [
   { key: 'turnover', label: 'Delta 24h', title: '24-hour turnover on Delta India, USD' },
   { key: 'binance', label: 'Binance 24h', title: '24-hour volume of the same coin on Binance futures, USDT' },
 ]
+
+/** Candle columns (decision 360), from Binance futures candles on the chosen timeframe and period. */
+const STAT_COLUMNS: Array<{ key: SortKey; label: string; title: string; show: (s: CandleStats) => string }> =
+  [
+    {
+      key: 'natr',
+      label: 'NATR',
+      title: "Volatility: Wilder's average true range over the period, percent of price",
+      show: (s) => (s.natr == null ? '—' : `${s.natr.toFixed(2)}%`),
+    },
+    {
+      key: 'rangeP',
+      label: 'Range',
+      title: 'Highest high to lowest low over the period',
+      show: (s) => (s.rangePct == null ? '—' : `${s.rangePct.toFixed(2)}%`),
+    },
+    {
+      key: 'corr',
+      label: 'BTC corr',
+      title:
+        "Correlation of the coin's candle returns with Bitcoin's over the period: 1 moves with it, 0 on its own, −1 against",
+      show: (s) => (s.corr == null ? '—' : s.corr.toFixed(2)),
+    },
+    {
+      key: 'trades',
+      label: 'Trades',
+      title: 'Trades on Binance futures over the period',
+      show: (s) => (s.trades == null ? '—' : compact(s.trades)),
+    },
+    {
+      key: 'tradeSpike',
+      label: 'Trades ×',
+      title: 'Trades in the last closed candle over the average of the period before it',
+      show: (s) => (s.tradeSpike == null ? '—' : `${s.tradeSpike.toFixed(1)}×`),
+    },
+    {
+      key: 'volume',
+      label: 'Volume',
+      title: 'Traded value on Binance futures over the period, USDT',
+      show: (s) => (s.volume == null ? '—' : compact(s.volume)),
+    },
+    {
+      key: 'volumeSpike',
+      label: 'Volume ×',
+      title: 'Traded value of the last closed candle over the average of the period before it',
+      show: (s) => (s.volumeSpike == null ? '—' : `${s.volumeSpike.toFixed(1)}×`),
+    },
+  ]
+const DEFAULT_STATS: SortKey[] = ['natr', 'corr', 'tradeSpike', 'volumeSpike']
+const STATS_KEY = 'vn.chart.screenerStats'
+const loadStats = (): { tf: StatTimeframe; period: number; cols: SortKey[] } => {
+  const fallback = { tf: '5m' as StatTimeframe, period: 14, cols: DEFAULT_STATS }
+  try {
+    const v = JSON.parse(localStorage.getItem(STATS_KEY) ?? 'null')
+    return v && v.tf in STAT_TIMEFRAMES && Array.isArray(v.cols) ? { ...fallback, ...v } : fallback
+  } catch {
+    return fallback
+  }
+}
+/** A spike of 2× or more stands out. */
+const hot = (v: number | null) => (v != null && v >= 2 ? 'ms-hot' : '')
 
 const tone = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'ms-up' : 'ms-down')
 
@@ -36,6 +113,17 @@ export function MarketScreener({ symbol, onSelect }: { symbol: string; onSelect:
   })
   const [scope, setScope] = useState<'bot' | 'all'>('bot')
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: 'ch5', descending: true })
+  const [statSettings, setStatSettings] = useState(loadStats)
+  const { tf, period, cols } = statSettings
+  const updateStats = (patch: Partial<typeof statSettings>) => {
+    const next = { ...statSettings, ...patch }
+    setStatSettings(next)
+    try {
+      localStorage.setItem(STATS_KEY, JSON.stringify(next))
+    } catch {
+      /* a private window has no storage; the choice lasts for the visit */
+    }
+  }
   const q = useQuery({
     queryKey: ['live-screener'],
     queryFn: api.liveScreener,
@@ -52,13 +140,38 @@ export function MarketScreener({ symbol, onSelect }: { symbol: string; onSelect:
     retry: false,
   })
   const binance = b.data ?? NO_BINANCE
-  const all = q.data?.rows ?? []
-  const shown = sortRows(
-    scope === 'bot' ? all.filter((r) => r.tracked) : all,
-    sort.key,
-    sort.descending,
-    binance,
-  )
+  const all = useMemo(() => q.data?.rows ?? [], [q.data])
+  const inScope = scope === 'bot' ? all.filter((r) => r.tracked) : all
+  // Binance candles for the markets in view that are listed there, and Bitcoin's for the correlation
+  const wanted = [
+    ...new Set([
+      'BTCUSDT',
+      ...inScope
+        .map((r) => binanceSymbol(r.symbol))
+        .filter((s): s is string => !!s && (!b.isSuccess || binance.has(s))),
+    ]),
+  ].sort()
+  const k = useQuery({
+    queryKey: ['binance-klines', tf, wanted.join()],
+    queryFn: async () => ({ at: Date.now(), klines: await fetchKlines(wanted, tf) }),
+    refetchInterval: open ? 60_000 : false,
+    enabled: open && cols.length > 0 && inScope.length > 0 && (b.isSuccess || b.isError),
+    retry: false,
+  })
+  const stats = useMemo(() => {
+    const out = new Map<string, CandleStats>()
+    if (!k.data) return out
+    const btc = k.data.klines.get('BTCUSDT') ?? null
+    for (const r of all) {
+      const s = binanceSymbol(r.symbol),
+        kl = s ? k.data.klines.get(s) : undefined
+      if (kl) out.set(r.symbol, candleStats(kl, btc, period, STAT_TIMEFRAMES[tf], k.data.at))
+    }
+    return out
+  }, [k.data, all, period, tf])
+  const statCols = STAT_COLUMNS.filter((c) => cols.includes(c.key))
+  const columns = [...COLUMNS, ...statCols]
+  const shown = sortRows(inScope, sort.key, sort.descending, binance, stats)
   const toggle = () => {
     const next = !open
     setOpen(next)
@@ -72,6 +185,11 @@ export function MarketScreener({ symbol, onSelect }: { symbol: string; onSelect:
     setSort((s) =>
       s.key === key ? { key, descending: !s.descending } : { key, descending: key !== 'symbol' },
     )
+  const toggleCol = (key: SortKey) => {
+    const on = cols.includes(key)
+    updateStats({ cols: on ? cols.filter((c) => c !== key) : [...cols, key] })
+    if (on && sort.key === key) setSort({ key: 'ch5', descending: true })
+  }
   return (
     <section id="chart-screener" className="panel chart-section market-screener" aria-label="Market screener">
       <div className="row gap" style={{ flexWrap: 'wrap' }}>
@@ -100,6 +218,49 @@ export function MarketScreener({ symbol, onSelect }: { symbol: string; onSelect:
       </div>
       {open && (
         <>
+          <div className="row gap" style={{ flexWrap: 'wrap' }}>
+            <label className="field-inline">
+              <span className="chips-label">Candles</span>
+              <select
+                className="select"
+                aria-label="Candle timeframe"
+                value={tf}
+                onChange={(e) => updateStats({ tf: e.target.value as StatTimeframe })}
+              >
+                {Object.keys(STAT_TIMEFRAMES).map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field-inline">
+              <span className="chips-label">Period</span>
+              <select
+                className="select"
+                aria-label="Candle period"
+                value={period}
+                onChange={(e) => updateStats({ period: Number(e.target.value) })}
+              >
+                {STAT_PERIODS.map((p) => (
+                  <option key={p} value={p}>
+                    {p} candles
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="seg" role="group" aria-label="Candle columns">
+              {STAT_COLUMNS.map((c) => (
+                <button
+                  key={c.key}
+                  className={`btn btn-xs ${cols.includes(c.key) ? 'btn-on' : ''}`}
+                  onClick={() => toggleCol(c.key)}
+                  aria-pressed={cols.includes(c.key)}
+                  title={c.title}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </span>
+          </div>
           <p className="small muted">
             Click a column to rank by it; moves rank by size in either direction. Click a market to open it on
             the chart. The 5-minute tape columns cover the markets the bot follows. Binance volume shows how
@@ -107,7 +268,11 @@ export function MarketScreener({ symbol, onSelect }: { symbol: string; onSelect:
             {q.data && q.data.historyMinutes < 60
               ? ` The server has watched prices for ${Math.floor(q.data.historyMinutes)} minutes, so longer moves fill in as it runs.`
               : ''}
+            {statCols.length
+              ? ` The candle columns (${statCols.map((c) => c.label).join(', ')}) come from Binance futures ${tf} candles over the last ${period} closed candles; the spikes compare the last closed candle with the average of the ${period} before it. They refresh once a minute.`
+              : ''}
             {b.isError ? ' Binance figures could not be loaded on this network.' : ''}
+            {k.isFetching && !k.data ? ' Reading Binance candles…' : ''}
           </p>
           {q.isError ? (
             <p role="alert">The screener could not be loaded: {q.error.message}</p>
@@ -118,7 +283,7 @@ export function MarketScreener({ symbol, onSelect }: { symbol: string; onSelect:
               <table className="ms-table">
                 <thead>
                   <tr>
-                    {COLUMNS.map((c) => (
+                    {columns.map((c) => (
                       <th
                         key={c.key}
                         aria-sort={
@@ -175,6 +340,18 @@ export function MarketScreener({ symbol, onSelect }: { symbol: string; onSelect:
                         <td className="mono">{t ? t.trades : '—'}</td>
                         <td className="mono">{compact(r.turnover24h)}</td>
                         <td className="mono">{day ? compact(day.quoteVolume) : '—'}</td>
+                        {statCols.map((c) => {
+                          const st = stats.get(r.symbol),
+                            field = STAT_OF[c.key]!
+                          return (
+                            <td
+                              key={c.key}
+                              className={`mono ${field === 'tradeSpike' || field === 'volumeSpike' ? hot(st?.[field] ?? null) : ''}`}
+                            >
+                              {st ? c.show(st) : '—'}
+                            </td>
+                          )
+                        })}
                       </tr>
                     )
                   })}

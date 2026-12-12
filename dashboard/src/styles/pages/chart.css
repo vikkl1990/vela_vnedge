@@ -416,3 +416,9 @@
 .page-chart .dn-settings > .btn {
   align-self: flex-start;
 }
+
+/* screener candle columns (decision 360): a spike of 2x or more */
+.page-chart .ms-hot {
+  color: var(--warn);
+  font-weight: 600;
+}

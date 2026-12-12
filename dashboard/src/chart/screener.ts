@@ -3,6 +3,7 @@
  * Binance's 24-hour volume beside each so a coin's reference market can be judged at a glance. Display only.
  */
 import { binanceSymbol } from './liveMarket.ts'
+import type { CandleStats } from './screenerStats.ts'
 
 export interface ScreenerRow {
   symbol: string
@@ -35,13 +36,34 @@ export type SortKey =
   | 'tapeTrades'
   | 'range5'
   | 'binance'
+  | 'natr'
+  | 'rangeP'
+  | 'corr'
+  | 'trades'
+  | 'tradeSpike'
+  | 'volume'
+  | 'volumeSpike'
+
+/** The candle statistic behind each candle column (decision 360). */
+export const STAT_OF: Partial<Record<SortKey, keyof CandleStats>> = {
+  natr: 'natr',
+  rangeP: 'rangePct',
+  corr: 'corr',
+  trades: 'trades',
+  tradeSpike: 'tradeSpike',
+  volume: 'volume',
+  volumeSpike: 'volumeSpike',
+}
 
 /** Sort value of one row; null sorts last whichever way the column runs. Moves rank by size, not sign. */
 export function sortValue(
   r: ScreenerRow,
   key: SortKey,
   binance: Map<string, BinanceDay>,
+  stats?: Map<string, CandleStats>,
 ): number | string | null {
+  const stat = STAT_OF[key]
+  if (stat) return stats?.get(r.symbol)?.[stat] ?? null
   switch (key) {
     case 'symbol':
       return r.symbol
@@ -63,6 +85,8 @@ export function sortValue(
       return r.tape5m?.rangePct ?? null
     case 'binance':
       return binanceFor(r.symbol, binance)?.quoteVolume ?? null
+    default:
+      return null
   }
 }
 
@@ -71,10 +95,11 @@ export function sortRows(
   key: SortKey,
   descending: boolean,
   binance: Map<string, BinanceDay> = new Map(),
+  stats?: Map<string, CandleStats>,
 ): ScreenerRow[] {
   return [...rows].sort((a, b) => {
-    const x = sortValue(a, key, binance),
-      y = sortValue(b, key, binance)
+    const x = sortValue(a, key, binance, stats),
+      y = sortValue(b, key, binance, stats)
     if (x === null || y === null) return x === y ? a.symbol.localeCompare(b.symbol) : x === null ? 1 : -1
     const c = typeof x === 'string' ? x.localeCompare(String(y)) : x - Number(y)
     return c === 0 ? a.symbol.localeCompare(b.symbol) : descending ? -c : c
