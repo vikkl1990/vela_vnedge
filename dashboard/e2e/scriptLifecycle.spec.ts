@@ -28,6 +28,32 @@ const lifecycle = (scanner: string, tf: string) => {
     from: at(0),
     through: at(198),
     bars: 199,
+    reader: 'author',
+    // The author reader also lists its raw entry and exit events; the folded lifecycle is what is drawn.
+    signals: [
+      {
+        kind: 'entry',
+        side: 'short',
+        time: at(150),
+        price: 1469.2,
+        stop: 1475.97,
+        targets: [1462.43, 1455.66, 1448.88],
+        score: 71,
+        label: '',
+        exitType: null,
+      },
+      {
+        kind: 'exit',
+        side: 'short',
+        time: at(153),
+        price: 1462.43,
+        stop: null,
+        targets: [],
+        score: null,
+        label: '',
+        exitType: 'tp1',
+      },
+    ],
     trades: [
       {
         id: `${at(150)}:short`,
@@ -122,11 +148,13 @@ async function market(page: Page, ids: string[]) {
   })
   await page.route('**/api/signals?**', (r) => r.fulfill({ json: [] }))
 }
-const lifecycleMarks = (page: Page) =>
-  page.evaluate(() => {
+const marksIn = (page: Page, group: string) =>
+  page.evaluate((group) => {
     const chart = (window as unknown as { __vnChart?: Vela }).__vnChart
-    return (chart?.marks.all() ?? []).filter((m) => m.group === 'script-lifecycle').length
-  })
+    return (chart?.marks.all() ?? []).filter((m) => m.group === group).length
+  }, group)
+const lifecycleMarks = (page: Page) => marksIn(page, 'script-lifecycle')
+const signalMarks = (page: Page) => marksIn(page, 'script-signals')
 
 test('a Willy script draws its own reported lifecycle on the 5m ETH chart beside the bot trade', async ({
   page,
@@ -156,10 +184,12 @@ test('a Willy script draws its own reported lifecycle on the 5m ETH chart beside
   await expect(page.getByRole('combobox', { name: 'Timeframe', exact: true })).toHaveValue('5m')
   await expect(page.getByRole('group', { name: 'Scalping timeframe' })).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: 'Chart sections' })).toBeVisible()
-  const toggle = page.getByRole('checkbox', { name: 'Script lifecycle' })
+  const toggle = page.getByRole('checkbox', { name: 'Script signals and lifecycle' })
   await expect(toggle).toBeChecked()
   // Entry, TP1, stop moved and exit for the short; entry for the open long.
   await expect.poll(() => lifecycleMarks(page), { timeout: 30000 }).toBe(5)
+  // An author-reader script keeps its lifecycle drawing: its raw events are not marked a second time.
+  expect(await signalMarks(page)).toBe(0)
   expect(new Set(asked)).toEqual(new Set([`${maker} ETHUSD 5m`]))
   const mark = await page.evaluate(() => {
     const chart = (window as unknown as { __vnChart: Vela }).__vnChart
@@ -199,6 +229,7 @@ test('a Willy script draws its own reported lifecycle on the 5m ETH chart beside
     'indicator · script lifecycle from the server',
   )
   await expect(ledger).not.toContainText('This indicator has no strategy round trips')
+  await expect(ledger).not.toContainText('Script signals · 5m')
   await expect(page.getByText('Script lifecycle · read-only')).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('script-lifecycle.png'), fullPage: true })
@@ -270,6 +301,123 @@ test('a Willy script without a validated adapter says so and draws nothing', asy
   await expect(ledger.locator('summary')).not.toContainText('script lifecycle from the server')
   expect(await lifecycleMarks(page)).toBe(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(writes).toEqual([])
+})
+
+test('a script read through its configured reading marks its reported signals and lists them', async ({
+  page,
+  faults,
+  writes,
+}, info) => {
+  test.setTimeout(60000)
+  void faults
+  await market(page, [sniper])
+  const asked: string[] = []
+  const at = (bar: number) => T + bar * tfMs('15m')
+  const signal = (bar: number, patch: Record<string, unknown>) => ({
+    kind: 'entry',
+    side: 'long',
+    time: at(bar),
+    price: 1470 + bar * 0.1,
+    stop: null,
+    targets: [],
+    score: null,
+    label: '',
+    exitType: null,
+    ...patch,
+  })
+  await page.route('**/api/chart/script-lifecycle?**', (r) => {
+    const q = new URL(r.request().url()).searchParams
+    asked.push([q.get('scanner'), q.get('symbol'), q.get('tf')].join(' '))
+    return r.fulfill({
+      json: {
+        scannerId: q.get('scanner'),
+        sourceScannerId: q.get('scanner'),
+        symbol: 'ETHUSD',
+        tf: q.get('tf'),
+        status: 'ok',
+        reason: null,
+        from: at(0),
+        through: at(198),
+        bars: 199,
+        reader: 'configured',
+        trades: [],
+        signals: [
+          signal(120, { stop: 1476.5, targets: [1488.25, 1494], score: 64, label: 'Sniper Long' }),
+          signal(141, { kind: 'exit', exitType: 'tp1', price: 1488.25, label: 'TP1 hit' }),
+          signal(170, { side: 'short', label: 'Sniper Short' }),
+          // 24 more entries: the table shows the newest 20 of all 27 and says so.
+          ...Array.from({ length: 24 }, (_, i) => signal(171 + i, { side: i % 2 ? 'short' : 'long' })),
+        ],
+      },
+    })
+  })
+  await page.route('**/api/journal?**', (r) =>
+    r.fulfill({
+      json: { at: Date.now(), book: 'paper', total: 0, offset: 0, limit: 200, rows: [], summary: {} },
+    }),
+  )
+  await page.goto(`/eth-scalping/chart?tf=15m&family=willy&add=${sniper}`)
+  const toggle = page.getByRole('checkbox', { name: 'Script signals and lifecycle' })
+  await expect(toggle).toBeChecked()
+  await expect.poll(() => signalMarks(page), { timeout: 30000 }).toBe(27)
+  expect(await lifecycleMarks(page)).toBe(0)
+  expect(new Set(asked)).toEqual(new Set([`${sniper} ETHUSD 15m`]))
+  const marks = await page.evaluate(() => {
+    const chart = (window as unknown as { __vnChart: Vela }).__vnChart
+    return chart.marks
+      .all()
+      .filter((m) => m.group === 'script-signals')
+      .sort((a, b) => a.time - b.time)
+      .slice(0, 3)
+      .map((m) => ({ time: m.time, letter: m.glyph.letter, tooltip: m.tooltip }))
+  })
+  expect(marks.map((m) => [m.time, m.letter])).toEqual([
+    [at(120), '▲'],
+    [at(141), '×'],
+    [at(170), '▼'],
+  ])
+  expect(marks[0].tooltip).toBe(
+    [
+      'SCRIPT SIGNAL · Precision Sniper · 15m',
+      'long entry',
+      'price 1,482 · stop 1,476.5 · targets 1,488.25 / 1,494 · score 64',
+      'Label: Sniper Long',
+      'Script-reported · not a bot fill',
+    ].join('\n'),
+  )
+  expect(marks[1].tooltip).toContain('long exit · tp1')
+  expect(marks[2].tooltip).toContain('stop not reported')
+  // No lifecycle is folded for a configured reading: no level lines or labels are drawn for it.
+  expect(
+    await page.evaluate(() => {
+      const chart = (window as unknown as { __vnChart: Vela }).__vnChart
+      const drawn = chart.inspect().indicators.find((i) => i.nativeType === 'vnedge.script-lifecycle')
+      return drawn ? drawn.lines + drawn.labels : 0
+    }),
+  ).toBe(0)
+
+  const ledger = page.locator('.chart-ledger')
+  await expect(ledger).toContainText('Script signals · 15m', { timeout: 30000 })
+  await expect(ledger).toContainText(
+    "Read with the scanner's configured reading on closed bars. No lifecycle is modelled for this script.",
+  )
+  await expect(ledger).toContainText('20 of 27 script signals shown, newest first · 199 closed bars')
+  await expect(ledger).toContainText('Script-reported, not bot fills.')
+  await expect(ledger.locator('summary').first()).toContainText('indicator · script signals from the server')
+  await expect(ledger).not.toContainText('This indicator has no strategy round trips')
+  await expect(ledger).not.toContainText('no author fills are invented')
+  await expect(ledger).not.toContainText('Script lifecycle · 15m')
+  // Newest first: the last replayed entry leads, the three oldest signals are beyond the 20 shown.
+  const table = ledger.locator('table, .data-cards').first()
+  await expect(table).toContainText(`${new Date(at(194)).toISOString().slice(0, 16).replace('T', ' ')}`)
+  await expect(table).not.toContainText('Sniper Long')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: info.outputPath('script-signals.png'), fullPage: true })
+
+  await toggle.uncheck()
+  await expect.poll(() => signalMarks(page)).toBe(0)
+  await expect(ledger).toContainText('This indicator has no strategy round trips')
   expect(writes).toEqual([])
 })
 

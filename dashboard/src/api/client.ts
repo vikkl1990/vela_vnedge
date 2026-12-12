@@ -72,6 +72,7 @@ import type {
   Trade,
   TradePage,
   TradeQuery,
+  WillyBoard,
 } from './types'
 
 export class ApiError extends Error {
@@ -151,6 +152,7 @@ export const api = {
     ),
   scriptLifecycle: (scanner: string, symbol: string, tf: string, signal?: AbortSignal) =>
     request<ScriptLifecycle>(`/chart/script-lifecycle${qs({ scanner, symbol, tf })}`, { signal }),
+  willyBoard: (symbol: string, tf: string) => get<WillyBoard>(`/chart/willy-board${qs({ symbol, tf })}`),
   chartWindow: (id: string, symbol: string, tf: string, barTime: number) =>
     get<{ bars: Candle[] } | null>(
       `/scanners/${encodeURIComponent(id)}/chart-window${qs({ symbol, tf, barTime })}`,

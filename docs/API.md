@@ -133,15 +133,21 @@ re-subscribes the feed and re-warms scanners.
 
 ### Script-reported lifecycle (chart)
 
-`GET /api/chart/script-lifecycle?scanner=<scannerId>&symbol=ETHUSD&tf=5m` → what a Willy Algo script's own
-alerts reported over the configured history (`historyBars`, closed bars only): entry, stop, three targets,
-stop moves and the script's exit, per trade. These are script-reported levels, not bot fills. Read access,
-like the other `GET /api/chart/*` routes.
+`GET /api/chart/script-lifecycle?scanner=<scannerId>&symbol=ETHUSD&tf=5m` → what a Willy Algo script
+reported over the configured history (`historyBars`, closed bars only). Every Willy script whose catalogue
+role is `Trade setup` or `Signal only` is replayed: the six with a validated author adapter through it
+(`"reader": "author"`: entry, stop, three targets, stop moves and the script's exit, folded per trade), every
+other one through its scanner's own configured reading (`"reader": "configured"`: signals only). These are
+script-reported levels, not bot fills. Read access, like the other `GET /api/chart/*` routes.
 
 ```json
 { "scannerId": "liquidity-trail-matrix", "sourceScannerId": "liquidity-trail-matrix-author-native",
   "symbol": "ETHUSD", "tf": "5m", "status": "ok", "reason": null,
-  "from": 1789601100000, "through": 1789900800000, "bars": 1000,
+  "from": 1789601100000, "through": 1789900800000, "bars": 1000, "reader": "author",
+  "signals": [{ "kind": "entry", "side": "long", "time": 1789890000000, "price": 3120.5, "stop": 3105.2,
+    "targets": [3135.8, 3151.1, 3166.4], "score": null, "label": "🟢 LONG", "exitType": null },
+              { "kind": "exit", "side": "long", "time": 1789891200000, "price": 3135.8, "stop": null,
+    "targets": [], "score": null, "label": "TP1", "exitType": "tp1" }],
   "trades": [{ "id": "1789890000000:long", "side": "long", "entryTime": 1789890000000,
     "entryPrice": 3120.5, "stop": 3105.2, "targets": [3135.8, 3151.1, 3166.4], "score": null,
     "events": [{ "type": "tp1", "time": 1789891200000, "price": 3135.8 },
@@ -156,8 +162,24 @@ like the other `GET /api/chart/*` routes.
   Engine), the server replays that contract's research profile (`sourceScannerId`: `<base>-author-native`, or
   `structure-anchored-vwap-upstream-2-0`) with the profile's own inputs and reader 3. The profile stays
   disabled for trading; the replay does not need it enabled.
-- Any other script answers `200` with `"status": "unsupported"`, `"sourceScannerId": null`, a short `reason`,
-  `from`/`through` null, `bars` 0 and no trades.
+- Any other Willy script whose role is `Trade setup` or `Signal only` is replayed with `"reader":
+  "configured"`: the scanner's own patched source with its configured inputs and timezone, read exactly as
+  the bot's scan reads it (`readingOf` over the merged scanner config — reader revision, entry channels,
+  label allow-list, title sides, inversion, bar length, per-scanner or generic rule — then `extractEvents`),
+  whether or not the scanner is enabled. `sourceScannerId` is the scanner replayed: the one asked for when
+  it is registered with status `ok` and a source, otherwise the first of the contract's scanner ids (then
+  their `-author-native` ids) that is. A variant is resolved to a contract through its `variantOf`. `trades`
+  is `[]`: no lifecycle is folded for a configured reading.
+- `reader` and `signals` are present on `"status": "ok"` only. `signals` are the reader's entry and exit
+  events in time order, the newest 300 of the window: `time` is the open time of the reporting bar, `side`
+  is null when the reader gave none, `price`/`stop`/`score` are null and `targets` is empty when the script
+  reported none, `label` is the reader's label (at most 80 characters), `exitType` is null on entries.
+  Informational events are not listed. For the author reader they are the same events `trades` is folded
+  from.
+- A script that is not a Willy publication, a Willy script whose role is `Context` or `Manual / restricted`,
+  an author profile that is not installed or not on reader 3, and a Willy script with no registered scanner
+  that can run answer `200` with `"status": "unsupported"`, `"sourceScannerId": null`, a short `reason`,
+  `from`/`through` null, `bars` 0, no trades and no `reader`/`signals`.
 - Times are bar open times in ms. `from`/`through` are the first and last closed bar replayed. Event types:
   `tp1`, `tp2`, `tp3`, `stop_update` (`price` is the new stop), `sl`, `be`, `flip`, `close`; `price` is null when
   the script reported none. `exit` is the event that ended the trade (`tp3`, `sl`, `be`, `flip` or `close`) and
@@ -166,18 +188,88 @@ like the other `GET /api/chart/*` routes.
   When an entry and an exit share a bar, the exit goes to the trade already open before that bar if it fits
   it, otherwise to the trade entered on that bar when their sides agree.
 - `400` for a missing, lower-case or otherwise invalid `symbol` (upper-case only: `ETHUSD`, not `ethusd`), a
-  symbol the exchange does not list (`Unknown symbol`; answered only for a script with an adapter), an invalid
+  symbol the exchange does not list (`Unknown symbol`; answered only for a script that is replayed), an invalid
   `tf`, or an unknown `scanner` or cohort (`Unknown scanner`). `503` with `{ "error": … }` when the replay
   could not run: too few closed candles, the replay queue full or stopped, or the script run failed or timed
-  out. These are transient; retry later. An unknown symbol and too few candles are remembered for 60 s, a
-  failed or timed-out script run for 5 minutes, and answered from memory meanwhile.
+  out. These are transient; retry later. An unknown symbol, too few candles, a run dropped before it started
+  and a candle read that threw are remembered for 60 s, a failed or timed-out script run for 5 minutes, and
+  answered from memory meanwhile. (The board waits longer before it retries a failed script; see below.)
 - Read-only: it writes nothing, creates no signal, position or order, changes no configuration and subscribes
   no candle stream. Replays run one at a time in a queue of their own (at most 12 waiting, then `503`), so
-  they never hold a slot of the dashboard's report queue. The result is cached per profile, symbol, timeframe
-  and last closed bar, so polling within a bar does not run the script again.
+  they never hold a slot of the dashboard's report queue. A chart request always runs before any queued
+  board replay (below). The result is cached per replayed scanner, symbol, timeframe and last closed bar, so
+  polling within a bar does not run the script again. The cache holds at most 512 results, oldest out
+  first, and only what the two endpoints return.
 - In the isolated reporting process the replay runs in one disposable Pine worker process (384 MB heap cap),
   started on demand and stopped after 120 s without a request or when the API closes; it is never the
-  engine's worker pool. A window the candle store does not track is fetched from public REST.
+  engine's worker pool. In a combined process a chart's replay is queued in the engine's pool at background
+  priority, as before; board replays never enter that pool and use the same disposable capped worker.
+- A configured reading is the engine's backtest-mode reading over the replay window, not its live scan.
+  The window is `historyBars` clamped to 200–4000 closed bars (the engine's backtest may read deeper when
+  `validation.history.backtestBars` is larger); every event in the window is reported, where a live scan
+  keeps only entries on the newest bar; and a scanner is replayed whether or not the engine would schedule
+  it, so one that is disabled, hidden, quarantined or blocked from candle replay is still read. Inputs,
+  timezone, tick size, rule selection and reader options are the scanner's own. A window the candle store does not track is fetched from public REST.
+
+### Willy scanner board
+
+`GET /api/chart/willy-board?symbol=ETHUSD&tf=5m` → one row per catalogued WillyAlgoTrader publication (all
+48, in name order) with its latest signal on that frame. It answers at once from the replay cache of the
+route above and never waits for a script: rows whose result is missing or stale are queued and reported as
+they are now. Read access, like the other `GET /api/chart/*` routes.
+
+```json
+{ "symbol": "ETHUSD", "tf": "5m", "at": 1789900905000, "queue": { "running": true, "waiting": 30 },
+  "scripts": [
+    { "publication": "cdnBBG0A", "name": "Liquidity Trail Matrix", "role": "Trade setup",
+      "scannerId": "liquidity-trail-matrix-author-native", "reader": "author", "state": "ready",
+      "reason": null, "through": 1789900500000, "bars": 1000, "entries": 14,
+      "latest": { "side": "long", "time": 1789890000000, "price": 3120.5, "stop": 3105.2,
+        "targets": [3135.8, 3151.1, 3166.4], "score": null, "label": "🟢 LONG", "outcome": "be" } },
+    { "publication": "qieolCzm", "name": "Pulse Trend Radar", "role": "Trade setup",
+      "scannerId": "pulse-trend-radar", "reader": "configured", "state": "pending", "reason": null,
+      "through": null, "bars": 0, "entries": 0, "latest": null },
+    { "publication": "Z4DiNsKb", "name": "Bitcoin Almanac", "role": "Context", "scannerId": null,
+      "reader": null, "state": "unsupported",
+      "reason": "A \"Context\" script reports no trade signals to replay.",
+      "through": null, "bars": 0, "entries": 0, "latest": null }] }
+```
+
+- `scannerId` is the scanner replayed, chosen as for the lifecycle route from the contract's first scanner
+  id; asking `script-lifecycle` for it returns the same cached replay with the full signal list.
+- `state`: `ready` (a result exists; `through` is the last closed bar it covers and may be older than the
+  newest bar while its refresh is queued), `pending` (no result yet; queued, or waiting for room in the
+  queue), `unsupported` (not replayed; `reason` says why) or `error` (the last replay failed; `reason` is one
+  sentence — timed out, out of memory or worker stopped, dropped before it ran, too few candles, or the
+  script's first error line). A script whose run failed is retried by the board after 5 minutes, then 10,
+  20, 40, 80 and at most 160 minutes while it keeps failing; a successful run resets that. After a timeout or
+  a worker death (out of memory) the script's other frames of the same symbol that have no result yet are
+  `error` rows too — `reason` names the frame that failed — and are not run until that back-off ends, so a
+  hung script costs one timeout per back-off window, not one per frame. A chart's lifecycle request is not
+  held back by either rule beyond the lifecycle route's 5 minutes.
+- `entries` counts entry signals in the replayed window (`bars` closed bars). `latest` is the newest entry
+  signal that names a side, or null. `outcome` is set for the author reader only: the state of the trade
+  that entry opened — its exit (`tp3`, `sl`, `be`, `flip` or `close`) when the script reported one, otherwise
+  the furthest target it reported so far (`tp2`, `tp1`), or `open` when it reported neither —
+  and null when the entry opened no trade (a repeat on the side already open) and for configured readings.
+- A result is fresh while its `through` is the last closed bar, or while it was computed less than
+  max(one bar, 5 minutes) ago; so a row is replayed at most once per bar on 5m and longer frames and at most
+  once per 5 minutes on 1m and 3m.
+- Load bounds. Replays run one at a time in the lifecycle route's worker and queue. Board replays wait
+  behind every chart request, are deduplicated per (scanner, symbol, timeframe), number at most 64 waiting
+  (the excess stays `pending` until a later request), and each is followed by a pause at least as long as
+  the replay itself took and never under 250 ms, so board replays use at most half of the worker's time
+  (the worker shares the API's single core). The scripts of
+  one frame share one candle read. A frame whose board nobody has asked for in 120 s has its queued replays
+  discarded, so nothing runs without a viewer. `queue` reports the shared queue: whether a replay is running
+  and how many chart and board replays wait; `waiting` can be above zero while `running` is false (a refresh
+  just queued, or the pause between two board replays). Each row's reading is derived once and reused until
+  the scanner's config or source changes, so a poll does map lookups only. Reading a replay's result on the
+  API's main thread is timed and logged as a warning (`script-replay`) when it takes over 50 ms.
+- `400` for an invalid `symbol` or `tf`, and `Unknown symbol` once a queued replay has found that the
+  exchange does not list it (remembered for 60 s; the first request for such a symbol answers `200` with
+  pending rows). It writes nothing, creates no signal, position or order, changes no configuration and
+  enables no scanner.
 
 ## Signals, positions, trades
 

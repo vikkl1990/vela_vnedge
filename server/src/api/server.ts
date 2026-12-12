@@ -4,7 +4,12 @@ import { signalTimeline } from '../signals/timeline.ts';
 import { selectionStudyView } from '../research/candidateSelection.ts';
 import { peakCapture, fixedPathExposure } from '../analytics/peakCapture.ts';
 import { chartSource, chartCohorts } from './chartSubjects.ts';
-import { appScriptLifecycle, scriptLifecycleRoute, type ScriptLifecycle } from './scriptLifecycle.ts';
+import {
+  appScriptLifecycle,
+  scriptLifecycleRoute,
+  willyBoardRoute,
+  type ScriptLifecycle,
+} from './scriptLifecycle.ts';
 import { fillComparison } from './fillComparison.ts';
 import { signalFees } from './signalFees.ts';
 import { productFees } from '../paper/productFees.ts';
@@ -937,6 +942,8 @@ export class ApiServer {
     // The script's own reported trades for the chart: a read-only replay, never a signal or an order.
     this.scriptLifecycle = appScriptLifecycle(a);
     this.add('GET', '/api/chart/script-lifecycle', scriptLifecycleRoute(this.scriptLifecycle));
+    // Every catalogued Willy script on one frame, from the replay cache: it queues what is missing and never waits.
+    this.add('GET', '/api/chart/willy-board', willyBoardRoute(this.scriptLifecycle));
     this.add('GET', '/api/scanners/:id/source', (_r, _s, p) => {
       if (!p.id.startsWith('plan:') && !a.registry.get(p.id)) throw new HttpError(404, 'unknown scanner');
       try {

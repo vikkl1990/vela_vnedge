@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import { boardSignal, willyBoard } from './willyBoard'
 
 test('ETH desk keeps paper fills, signals and chart on the selected scalp frame', async ({
   page,
@@ -600,10 +601,98 @@ test("every scalp frame shows the script-following shadow plans and the script's
     })
   })
 
+  // The scanner board the Willy view shows; the overview lists its newest signals from the same request.
+  const boards: string[] = []
+  await page.route('**/api/chart/willy-board?*', (route) => {
+    const q = new URL(route.request().url()).searchParams
+    expect(q.get('symbol')).toBe('ETHUSD')
+    const tf = q.get('tf') ?? ''
+    boards.push(tf)
+    const ready = { state: 'ready' as const, through: 1_765_000_000_000, bars: 500 }
+    const named = [
+      'ICT Structure Engine',
+      'Precision Sniper',
+      'Wyckoff Range Engine',
+      'Smart Money Engine',
+      'Meridian Flow',
+      'Pulse Trend Radar',
+      'Liquidity Pools Pro',
+    ]
+    return route.fulfill({
+      json: willyBoard(tf, {
+        ...(tf === '5m'
+          ? Object.fromEntries(
+              named.map((name, i) => [
+                name,
+                { ...ready, entries: 1, latest: boardSignal(i % 2 ? 'short' : 'long', 2 + i * 5) },
+              ]),
+            )
+          : {
+              'ICT Structure Engine': {
+                ...ready,
+                entries: 3,
+                latest: boardSignal('short', 4, { stop: null, targets: [3380.5] }),
+              },
+              // A failed row has no result to show, whatever it carries.
+              'Precision Sniper': {
+                state: 'error',
+                reason: 'Replay timed out.',
+                latest: boardSignal('long', 1),
+              },
+            }),
+        'HTF Sweep CISD Setups': ready,
+        'Liquidity Trail Matrix': {
+          ...ready,
+          reader: 'author',
+          scannerId: 'liquidity-trail-matrix',
+          entries: 2,
+          latest: boardSignal('long', 40, { outcome: 'open' }),
+        },
+      }),
+    })
+  })
+
   await page.goto('/eth-scalping')
   const work = page.locator('.eth-workspace')
   const plans = work.locator('.eth-plans')
   const own = work.locator('.eth-script-trades')
+  // Willy signals now: the newest ready rows with a signal, above the script's own trades.
+  const now = work.locator('.eth-willy-signals')
+  await expect(now.getByRole('heading', { name: 'Willy signals now' })).toBeVisible()
+  await expect(now.getByText('Script-reported on 15m · latest 6 · not bot fills')).toBeVisible()
+  const nowRows = now.getByRole('table', { name: 'Newest script-reported Willy Algo signals on 15m' })
+  await expect(nowRows.locator('tbody tr')).toHaveCount(2)
+  await expect(nowRows.locator('tbody tr').nth(0)).toContainText('ICT Structure Engine')
+  await expect(nowRows.locator('tbody tr').nth(0)).toContainText('SHORT')
+  await expect(nowRows.locator('tbody tr').nth(0)).toContainText('4m ago')
+  await expect(nowRows.locator('tbody tr').nth(0)).toContainText('3,401.5')
+  await expect(nowRows.locator('tbody tr').nth(0)).toContainText('3,380.5')
+  // A stop the script did not report is a dash, never a word that reads as a level.
+  await expect(nowRows.locator('tbody tr').nth(0).locator('td').nth(4)).toHaveText('—')
+  await expect(nowRows.locator('tbody tr').nth(1)).toContainText('Liquidity Trail Matrix')
+  await expect(nowRows.getByText('Precision Sniper')).toHaveCount(0)
+  await expect(now.getByText('2 of 2 scripts with a signal.')).toBeVisible()
+  await expect(now.getByRole('link', { name: 'Open scanner board' })).toHaveAttribute(
+    'href',
+    '/eth-scalping/willy?tf=15m',
+  )
+  await expect(nowRows.getByRole('link', { name: 'ICT Structure Engine' })).toHaveAttribute(
+    'href',
+    '/eth-scalping/willy?tf=15m&scanner=ict-structure-engine',
+  )
+  expect(
+    await page.evaluate(
+      () =>
+        !!(
+          document
+            .querySelector('.eth-willy-signals')!
+            .compareDocumentPosition(document.querySelector('.eth-script-trades')!) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        ),
+    ),
+  ).toBe(true)
+  // One board request for the frame on load: the section adds no second poller.
+  expect(boards).toEqual(['15m'])
   const notScanned = work.getByText('The paper account scans ETHUSD on 15m only.')
   // 15m is scanned: the plain paper empty states stay and nothing claims otherwise.
   await expect(work.getByText('No closed ETHUSD trades on 15m in the last 24 hours.')).toBeVisible()
@@ -665,7 +754,20 @@ test("every scalp frame shows the script-following shadow plans and the script's
     for (const status of ['closed', 'open'])
       expect(shadow.some((q) => q.get('tf') === tf && q.get('status') === status)).toBe(true)
 
-  // The script's own trades: one replay per frame change, newest first, with the script's levels and outcome.
+  // The new frame asks for its own board once and lists at most six signals, newest first.
+  const fiveRows = now
+    .getByRole('table', { name: 'Newest script-reported Willy Algo signals on 5m' })
+    .locator('tbody tr')
+  await expect(fiveRows).toHaveCount(6)
+  await expect(fiveRows.nth(0)).toContainText('ICT Structure Engine')
+  await expect(fiveRows.nth(1)).toContainText('Precision Sniper')
+  await expect(now.getByText('6 of 8 scripts with a signal.')).toBeVisible()
+  await expect(now.getByRole('link', { name: 'Open scanner board' })).toHaveAttribute(
+    'href',
+    '/eth-scalping/willy?tf=5m',
+  )
+  expect(boards).toEqual(['15m', '5m'])
+
   const trades = own.getByRole('table', {
     name: 'Latest script-reported trades of Liquidity Trail Matrix on 5m',
   })

@@ -19,6 +19,67 @@ export interface ScriptLifecycle {
   through: number | null
   bars: number
   trades: ScriptTrade[]
+  /** Which reading produced the result: the validated author adapter or the scanner's configured reading. */
+  reader?: 'author' | 'configured'
+  /** What the reader reported, in time order (the newest 300). Empty for a script that reported nothing. */
+  signals?: ScriptSignal[]
+}
+
+/** One entry or exit the script reported on a closed bar. Never a bot fill. */
+export interface ScriptSignal {
+  kind: 'entry' | 'exit'
+  side: 'long' | 'short' | null
+  /** Open time (ms) of the reporting bar. */
+  time: number
+  price: number | null
+  stop: number | null
+  targets: number[]
+  score: number | null
+  label: string
+  exitType: string | null
+}
+
+export type WillyBoardState = 'ready' | 'pending' | 'unsupported' | 'error'
+
+/** The latest entry a script reported on the board's frame. `outcome` is set by the author reader only. */
+export interface WillyBoardSignal {
+  side: 'long' | 'short'
+  time: number
+  price: number | null
+  stop: number | null
+  targets: number[]
+  score: number | null
+  label: string
+  outcome: string | null
+}
+
+export interface WillyBoardScript {
+  publication: string
+  name: string
+  role: string
+  /** The scanner the server replayed for this publication. */
+  scannerId: string | null
+  reader: 'author' | 'configured' | null
+  state: WillyBoardState
+  reason: string | null
+  /** Open time (ms) of the last closed bar the result covers. */
+  through: number | null
+  bars: number
+  /** Entry signals in the replayed window. */
+  entries: number
+  latest: WillyBoardSignal | null
+}
+
+/**
+ * GET /api/chart/willy-board. One row per Willy publication with whatever replay the server has cached;
+ * it answers at once and replays missing or stale rows in the background.
+ */
+export interface WillyBoard {
+  symbol: string
+  tf: string
+  at: number
+  queue: { running: boolean; waiting: number }
+  scripts: WillyBoardScript[]
 }
 
 // ---------- Signals, positions, trades ----------

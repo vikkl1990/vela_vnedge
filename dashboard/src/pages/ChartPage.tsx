@@ -17,6 +17,7 @@ import { positionOverlay } from '../chart/positionOverlay'
 import { TradeComparisonPanel } from '../chart/TradeComparisonPanel'
 import { ScriptLifecycleTable, type ScriptLifecycleView } from '../chart/ScriptLifecycleTable'
 import { scriptLifecycleMarks, type ScriptLifecycleOverlay } from '../chart/scriptLifecycle'
+import { scriptSignalMarks, showsScriptSignals } from '../chart/scriptSignals'
 import {
   authorTradeMarks,
   botTradeMarks,
@@ -536,7 +537,12 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
         : []),
       ...lifecycleViews
         .filter((v) => v.tf === frame && lifecycleByFrame[frame]?.sets.some((set) => set.scannerId === v.id))
-        .flatMap((v) => scriptLifecycleMarks(v.data!.trades, { scannerId: v.id, title: v.title, tf: frame })),
+        .flatMap((v) =>
+          // A configured reading has no folded lifecycle: its signals are marked as the script reported them.
+          showsScriptSignals(v.data)
+            ? scriptSignalMarks(v.data!.signals ?? [], { scannerId: v.id, title: v.title, tf: frame })
+            : scriptLifecycleMarks(v.data!.trades, { scannerId: v.id, title: v.title, tf: frame }),
+        ),
     ]
     return Object.fromEntries([...new Set([tf, ...frames])].map((frame) => [frame, build(frame)]))
   }, [
@@ -886,14 +892,14 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           </label>
           <label
             className="field-inline"
-            title="The script's own entry, stop, targets and exit, replayed by the server on closed bars"
+            title="What the script itself reported, replayed by the server on closed bars: its signals, and its entry, stop, targets and exit where an author adapter exists"
           >
             <input
               type="checkbox"
               checked={showLifecycle}
               onChange={(e) => setLifecycleChoice(e.target.checked)}
             />{' '}
-            Script lifecycle
+            Script signals and lifecycle
           </label>
           <label className="field-inline">
             Trade book{' '}
@@ -928,9 +934,9 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           trades
           {comparisonActive ? ' for this exact cohort' : ''} loaded, including reset archives. B = bot entry ·
           P = partial exit · X = final exit · A/x = author simulation · S/1/2/3/m/s = script-reported
-          lifecycle, not bot fills. Fill marks use recorded execution times; signal decisions stay on their
-          source candles. Only selected scanners appear on their recorded timeframe. Click timeline marks for
-          prices, fees, net R and exit reasons.
+          lifecycle · ▲/▼/× = script-reported signals, not bot fills. Fill marks use recorded execution times;
+          signal decisions stay on their source candles. Only selected scanners appear on their recorded
+          timeframe. Click timeline marks for prices, fees, net R and exit reasons.
         </p>
         {closedTrades.isError && (
           <ErrorState

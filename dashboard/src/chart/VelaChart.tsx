@@ -21,6 +21,7 @@ import {
   scriptLifecyclePayload,
   type ScriptLifecycleOverlay,
 } from './scriptLifecycle'
+import { SCRIPT_SIGNALS_GROUP } from './scriptSignals'
 
 export interface ChartScript {
   cohort?: ChartCohort
@@ -799,6 +800,10 @@ export function VelaChart({
     chartRef.current.marks.defineGroup({
       id: SCRIPT_LIFECYCLE_GROUP,
       label: 'Script lifecycle · script-reported, not bot fills',
+    })
+    chartRef.current.marks.defineGroup({
+      id: SCRIPT_SIGNALS_GROUP,
+      label: 'Script signals · script-reported, not bot fills',
     })
     chartRef.current.marks.set(marks ?? [])
   }, [marks, ready, symbol, tf])

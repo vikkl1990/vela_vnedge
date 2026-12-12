@@ -26,7 +26,7 @@ import { frameList, scannedFrames } from '../lib/ethPlans'
 import { fmtPct, fmtPnl, fmtRecordedPrice, isNum } from '../lib/format'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { useLiveTick } from '../sse/prices'
-import { EthScriptTrades, EthShadowPlans } from './EthOverviewSections'
+import { EthScriptTrades, EthShadowPlans, EthWillySignals } from './EthOverviewSections'
 import { EthJournal, EthOperations, EthResearch } from './EthScalpingViews'
 import '../styles/pages/ethScalping.css'
 
@@ -403,6 +403,7 @@ function EthOverview({ tf }: { tf: string }) {
         </div>
       )}
       <EthShadowPlans tf={tf} />
+      <EthWillySignals tf={tf} />
       <EthScriptTrades tf={tf} />
     </>
   )

@@ -7,6 +7,7 @@ import {
   LIFECYCLE_WORKER_HEAP_MB,
   ScriptLifecycle,
   scriptLifecycleRoute,
+  willyBoardRoute,
   type ScriptLifecycleDeps,
 } from './scriptLifecycle.ts';
 import { ApiServer } from './server.ts';
@@ -14,7 +15,7 @@ import { ReportLane } from './reportLane.ts';
 import { PinePool, processWorker } from '../pine/pool.ts';
 import type { WorkerAlert, WorkerJob, WorkerResult } from '../pine/worker.ts';
 import type { ScannerConfig } from '../config.ts';
-import { willyNativeProfileId } from '../../../shared/willyContracts.ts';
+import { WILLY_CONTRACTS, willyNativeProfileId } from '../../../shared/willyContracts.ts';
 
 const root = new URL('../../../', import.meta.url);
 const specs = JSON.parse(fs.readFileSync(new URL('scripts/specs.json', root), 'utf8')) as Record<
@@ -48,6 +49,10 @@ const REGISTERED = [
   'adaptive-volatility-trend',
   'smart-money-engine',
   'half-trend',
+  'meridian-flow',
+  'pulse-trend-radar',
+  'manual-wedge-setup',
+  'bitcoin-almanac',
 ];
 function harness(alerts: WorkerAlert[], over: Partial<ScriptLifecycleDeps> = {}) {
   const state = {
@@ -84,6 +89,7 @@ function harness(alerts: WorkerAlert[], over: Partial<ScriptLifecycleDeps> = {})
       };
     },
     now: () => state.clock,
+    boardPauseMs: 0,
     ...over,
   });
   return { state, service };
@@ -120,23 +126,41 @@ test('the six reviewed scripts map to their author profiles; other roles have no
   }
 });
 
-test('a script without a validated author adapter is reported unsupported and runs nothing', async () => {
-  for (const id of ['adaptive-volatility-trend', 'smart-money-engine', 'half-trend']) {
+test('a script that is not a replayable Willy publication is reported unsupported and runs nothing', async () => {
+  for (const [id, reason] of [
+    ['half-trend', /not a WillyAlgoTrader script/],
+    ['manual-wedge-setup', /"Manual \/ restricted" script reports no trade signals/],
+    ['bitcoin-almanac', /"Context" script reports no trade signals/],
+  ] as const) {
     const { service, state } = harness([]);
-    assert.deepEqual(await service.read(id, 'ETHUSD', '5m'), {
-      scannerId: id,
-      sourceScannerId: null,
-      symbol: 'ETHUSD',
-      tf: '5m',
-      status: 'unsupported',
-      reason: 'This script has no validated author lifecycle adapter.',
-      from: null,
-      through: null,
-      bars: 0,
-      trades: [],
-    });
+    const body = await service.read(id, 'ETHUSD', '5m');
+    assert.match(body.reason!, reason);
+    assert.deepEqual(
+      { ...body, reason: null },
+      {
+        scannerId: id,
+        sourceScannerId: null,
+        symbol: 'ETHUSD',
+        tf: '5m',
+        status: 'unsupported',
+        reason: null,
+        from: null,
+        through: null,
+        bars: 0,
+        trades: [],
+      },
+    );
     assert.equal(state.jobs.length + state.candleReads, 0);
   }
+  // A Willy trading script whose only registered scanner cannot run has nothing to replay.
+  const broken = harness([], {
+    scanner: (id) =>
+      id === 'pulse-trend-radar' ? { patched: '// x', status: 'error', reason: 'compile' } : undefined,
+  });
+  const none = await broken.service.read('pulse-trend-radar', 'ETHUSD', '5m');
+  assert.equal(none.status, 'unsupported');
+  assert.match(none.reason!, /No registered scanner/);
+  assert.equal(broken.state.jobs.length, 0);
   const missing = harness([], {
     scanner: (id) => (id === 'synapse-trail-pro' ? { patched: '', status: 'ok' } : undefined),
   });
@@ -196,8 +220,34 @@ test('Liquidity Trail Matrix text alerts become script-reported trades through t
   assert.equal(body.sourceScannerId, 'liquidity-trail-matrix-author-native');
   assert.equal(body.status, 'ok');
   assert.equal(body.reason, null);
+  assert.equal(body.reader, 'author');
   assert.deepEqual([body.from, body.through, body.bars], [T0, T0 + 299 * TF, 300]);
   const at = (bar: number) => T0 + bar * TF;
+  // The reader's own entry and exit events, in time order; the fold above is built from the same events.
+  const signals = body.signals!;
+  assert.ok(signals.every((x, i) => i === 0 || x.time >= signals[i - 1].time));
+  assert.deepEqual(
+    signals.filter((x) => x.kind === 'entry').map((x) => [x.side, x.time, x.price, x.stop, x.targets]),
+    [
+      ['long', at(10), 100, 99, [101, 102, 103]],
+      ['short', at(20), 98, 99, [97, 96, 95]],
+      ['long', at(30), 97.5, 96.5, [98.5, 99.5, 100.5]],
+      ['short', at(40), 90, 91, [89, 88, 87]],
+    ],
+  );
+  assert.ok(signals.some((x) => x.kind === 'exit' && x.exitType === 'tp3' && x.time === at(33)));
+  for (const x of signals)
+    assert.deepEqual(Object.keys(x).sort(), [
+      'exitType',
+      'kind',
+      'label',
+      'price',
+      'score',
+      'side',
+      'stop',
+      'targets',
+      'time',
+    ]);
   assert.deepEqual(
     body.trades.map((t) => [t.id, t.entryPrice, t.stop, t.targets, t.exit?.type ?? null]),
     [
@@ -329,13 +379,28 @@ test('one run per closed bar: polls, other ids of the same script and concurrent
 
 test('the cache is bounded and a failed run is not repeated on every poll of the same bar', async () => {
   const { service, state } = harness([], { tickSize: async () => 0.05 });
-  for (let i = 0; i < 40; i++) await service.read('liquidity-trail-matrix', `SYM${i}USD`, '15m');
-  assert.equal(state.jobs.length, 40);
-  assert.ok((service as unknown as { cache: Map<string, unknown> }).cache.size <= 24);
-  await service.read('liquidity-trail-matrix', 'SYM39USD', '15m');
-  assert.equal(state.jobs.length, 40);
+  for (let i = 0; i < 530; i++) await service.read('liquidity-trail-matrix', `SYM${i}USD`, '15m');
+  assert.equal(state.jobs.length, 530);
+  const held = service as unknown as { cache: Map<string, object>; windows: Map<string, unknown> };
+  assert.equal(held.cache.size, 512);
+  assert.ok(held.windows.size <= 8, 'shared candle windows are bounded too');
+  await service.read('liquidity-trail-matrix', 'SYM529USD', '15m');
+  assert.equal(state.jobs.length, 530);
   await service.read('liquidity-trail-matrix', 'SYM0USD', '15m');
-  assert.equal(state.jobs.length, 41, 'the oldest entry was evicted');
+  assert.equal(state.jobs.length, 531, 'the oldest entry was evicted');
+  // Only what the endpoints return is kept: no alerts, shapes, labels or plots of the worker's result.
+  for (const c of held.cache.values())
+    assert.deepEqual(Object.keys((c as { core: object }).core).sort(), [
+      'bars',
+      'entries',
+      'from',
+      'latest',
+      'reader',
+      'signals',
+      'sourceScannerId',
+      'through',
+      'trades',
+    ]);
   const failing = harness([]);
   failing.state.result = { ok: false, error: 'timeout after 45s', ms: 45_000 };
   for (let i = 0; i < 3; i++)
@@ -541,8 +606,10 @@ test('GET /api/chart/script-lifecycle: session required, 400 for bad queries, 20
   assert.deepEqual(Object.keys(ok.body).sort(), [
     'bars',
     'from',
+    'reader',
     'reason',
     'scannerId',
+    'signals',
     'sourceScannerId',
     'status',
     'symbol',
@@ -550,6 +617,14 @@ test('GET /api/chart/script-lifecycle: session required, 400 for bad queries, 20
     'through',
     'trades',
   ]);
+  assert.equal(ok.body.reader, 'author');
+  assert.deepEqual(
+    ok.body.signals.map((x: { kind: string; exitType: string | null }) => [x.kind, x.exitType]),
+    [
+      ['entry', null],
+      ['exit', 'sl'],
+    ],
+  );
   assert.equal(ok.body.trades.length, 1);
   assert.deepEqual(ok.body.trades[0].exit, { type: 'sl', time: T0 + 11 * TF, price: 99 });
   assert.equal(state.jobs.length, 1);

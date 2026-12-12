@@ -646,3 +646,19 @@ export function willyNativeProfileId(id: string | undefined): string | null {
   const c = willyContract(id);
   return (c && willyNativeReady(id) && WILLY_LIFECYCLE_PROFILES[c.scannerIds[0]]) || null;
 }
+
+export type WillyContract = (typeof WILLY_CONTRACTS)[number];
+/** Roles whose scripts report entries that can be replayed; context and manual studies report none. */
+export function willyReplayable(role: string | undefined): boolean {
+  return role === 'Trade setup' || role === 'Signal only';
+}
+/** Every scanner id `willyContract()` resolves to this contract, in a fixed order: catalogue ids, then their author profiles. */
+export function willyScannerCandidates(c: WillyContract): string[] {
+  return [...c.scannerIds, ...c.scannerIds.map((id) => `${id}-author-native`)];
+}
+/** The catalogue in name order (case-insensitive), as the scanner board lists it. */
+export const WILLY_BOARD_ORDER: readonly WillyContract[] = [...WILLY_CONTRACTS].sort((a, b) => {
+  const x = a.name.toLowerCase(),
+    y = b.name.toLowerCase();
+  return x < y ? -1 : x > y ? 1 : 0;
+});

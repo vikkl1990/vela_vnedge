@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import { api, ApiError } from './client'
+import { boardBusy } from '../lib/willyBoard'
 import { METADATA_REFRESH, REFRESH, streamFallback } from './refreshPolicy'
 import type { ConfigPatch, LogLevel, ScannerUpdate, SignalQuery, TradeQuery } from './types'
 
@@ -565,4 +566,21 @@ export const useExecutionQuality = () =>
     queryFn: api.executionQuality,
     refetchInterval: REFRESH.normal,
     retry: 1,
+  })
+
+/** Poll quickly only while the server is still replaying rows for this frame. */
+export const WILLY_BOARD_BUSY_MS = 5_000
+export const WILLY_BOARD_IDLE_MS = 60_000
+/**
+ * The Willy scanner board for one market and frame. The overview and the Willy view share this cache, so
+ * one page never polls twice. A failed refresh keeps the last board; the caller says it is stale.
+ */
+export const useWillyBoard = (symbol: string, tf: string) =>
+  useQuery({
+    queryKey: ['willy-board', symbol, tf] as const,
+    queryFn: () => api.willyBoard(symbol, tf),
+    refetchInterval: (query) => (boardBusy(query.state.data) ? WILLY_BOARD_BUSY_MS : WILLY_BOARD_IDLE_MS),
+    refetchIntervalInBackground: false,
+    staleTime: WILLY_BOARD_BUSY_MS,
+    retry: false,
   })

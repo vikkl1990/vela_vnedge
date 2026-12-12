@@ -38,8 +38,7 @@
 }
 
 /* ---------- rows that are not tabular: signals, cohorts, model status ---------- */
-.eth-list,
-.eth-script-list {
+.eth-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -91,35 +90,82 @@
   color: var(--muted);
 }
 
-/* ---------- Willy Algo: script list beside the selected script ---------- */
+/* ---------- Willy Algo: scanner board beside the selected script ---------- */
 .eth-willy {
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gap-page);
   align-items: start;
 }
 .eth-willy > * {
   min-width: 0;
 }
-/* bounded, so 48 scripts never push the selected script off the screen */
-.eth-script-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-1);
-  margin-top: var(--s-3);
-  max-height: 62vh;
-  overflow-y: auto;
+/* wide screens: the board keeps most of the row, the selected script sits beside it */
+@media (min-width: 1500px) {
+  .eth-willy {
+    grid-template-columns: minmax(0, 2.6fr) minmax(300px, 1fr);
+  }
+}
+.eth-board-body {
+  gap: var(--s-3);
+}
+.eth-board .toolbar-main .input {
+  width: 180px;
+  max-width: 100%;
+}
+.eth-board .chip {
+  font-family: var(--font-ui);
+}
+/* bounded, so 48 scripts never push the selected script out of reach; the header stays in view */
+.eth-board-wrap {
+  max-height: 72vh;
+  overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.eth-script-list .btn {
-  width: 100%;
-  min-width: 0;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  border-radius: var(--radius-sm);
+.eth-board-table td {
+  vertical-align: top;
+}
+.eth-workspace .table td.eth-board-script {
+  min-width: 200px;
+}
+/* the script's name selects its row; it reads as the row's title, not as a button */
+.eth-board-name {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
   text-align: left;
-  white-space: normal;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.eth-board-name:hover,
+.eth-board-name[aria-pressed='true'] {
+  color: var(--accent-3);
+}
+.eth-board-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  margin-top: var(--s-1);
+}
+.eth-board-signal,
+.eth-board-state,
+.eth-board-targets {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+}
+.eth-board-targets {
+  align-items: flex-end;
+}
+.eth-board-state .sk {
+  display: inline-block;
 }
 .eth-facts {
   display: grid;
@@ -136,17 +182,72 @@
   line-height: 1.5;
 }
 @media (max-width: 900px) {
-  .eth-willy {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .eth-script-list {
-    max-height: 232px;
-  }
   .eth-facts {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--s-1);
   }
   .eth-facts dd {
     margin-bottom: var(--s-2);
+  }
+}
+/* narrow screens: each script becomes a card, so the board never scrolls the page sideways */
+@media (max-width: 760px) {
+  .eth-board-wrap {
+    max-height: 64vh;
+    overflow-x: hidden;
+  }
+  /* a card lists only what its script reported */
+  .eth-workspace .eth-board-table td.eth-board-blank {
+    display: none;
+  }
+  .eth-board-table,
+  .eth-board-table tbody,
+  .eth-board-table tr,
+  .eth-board-table td {
+    display: block;
+    width: auto;
+  }
+  .eth-board-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .eth-board-table tr {
+    padding: var(--s-2) 0;
+    border-top: 1px solid var(--border);
+  }
+  .eth-board-table tr:first-child {
+    border-top: 0;
+  }
+  .eth-workspace .eth-board-table td,
+  .eth-workspace .eth-board-table td.eth-cell-wrap {
+    display: grid;
+    grid-template-columns: minmax(96px, 34%) minmax(0, 1fr);
+    gap: var(--s-2);
+    min-width: 0;
+    padding: var(--s-1) var(--s-2);
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .eth-board-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-family: var(--font-ui);
+    font-size: var(--fs-2xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .eth-workspace .eth-board-table td.eth-board-script {
+    display: block;
+  }
+  .eth-board-table td.eth-board-script::before {
+    content: none;
+  }
+  .eth-board-targets {
+    align-items: flex-start;
   }
 }

@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { foldScriptLifecycle, type LifecycleEvent } from '../../../shared/willyLifecycle.ts';
+import {
+  foldScriptLifecycle,
+  latestScriptSignal,
+  scriptSignals,
+  type LifecycleEvent,
+} from '../../../shared/willyLifecycle.ts';
 
 const BAR = 60_000;
 const entry = (bar: number, side: 'long' | 'short', price = 100, extra: Partial<LifecycleEvent> = {}) =>
@@ -234,4 +239,18 @@ test('a close and a same-side re-entry on one bar: targets stay with the old tra
     named.map((t) => t.exit?.type),
     ['be', 'sl'],
   );
+});
+
+test('the latest entry reports its trade at the furthest target reached, its exit, or open', () => {
+  const outcome = (events: LifecycleEvent[]) =>
+    latestScriptSignal(scriptSignals(events), foldScriptLifecycle(events))?.outcome;
+  assert.equal(outcome([entry(1, 'long')]), 'open');
+  assert.equal(outcome([entry(1, 'long'), exit(2, 'stop_update', { price: 100 })]), 'open');
+  assert.equal(outcome([entry(1, 'long'), exit(2, 'tp1', { price: 101 })]), 'tp1');
+  assert.equal(outcome([entry(1, 'long'), exit(2, 'tp1'), exit(3, 'stop_update'), exit(4, 'tp2')]), 'tp2');
+  assert.equal(outcome([entry(1, 'long'), exit(2, 'tp1'), exit(4, 'be')]), 'be');
+  assert.equal(outcome([entry(1, 'long'), exit(2, 'tp1'), exit(3, 'tp2'), exit(4, 'tp3')]), 'tp3');
+  // A repeat on the side already open opened no trade, and a configured reading folds none.
+  assert.equal(outcome([entry(1, 'long'), exit(2, 'tp1'), entry(3, 'long', 104)]), null);
+  assert.equal(latestScriptSignal(scriptSignals([entry(1, 'short')]), null)?.outcome, null);
 });

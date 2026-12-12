@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '../api/client'
+import { useWillyBoard } from '../api/queries'
 import type { JournalRow } from '../api/journal'
 import { scriptOutcome, supersededTrades } from '../chart/scriptLifecycle'
 import {
@@ -17,6 +18,7 @@ import {
   Stat,
   StatGrid,
   Time,
+  TimeAgo,
 } from '../components/kit'
 import {
   authorWillyRows,
@@ -29,6 +31,7 @@ import {
   planStats,
 } from '../lib/ethPlans'
 import { fmtInt, fmtPct, fmtPnl, fmtRecordedPrice, isNum } from '../lib/format'
+import { boardCounts, newestSignals, reportedLevel, rowScanner } from '../lib/willyBoard'
 
 const symbol = 'ETHUSD'
 const WEEK_MS = 7 * 86_400_000
@@ -38,6 +41,7 @@ const MAX_PAGES = 3
 /** Rows drawn in each table; the tiles count every loaded row. */
 const SHOWN = 12
 const TRADES_SHOWN = 8
+const SIGNALS_SHOWN = 6
 const sideOf = (side: string | null) => (side === 'long' || side === 'short' ? side : null)
 
 interface PlanTrades {
@@ -299,6 +303,102 @@ export function EthShadowPlans({ tf }: { tf: string }) {
           </QueryState>
         </Section>
       </div>
+    </Section>
+  )
+}
+
+/** The newest signals the Willy scripts reported on this frame, from the same board the Willy view shows. */
+export function EthWillySignals({ tf }: { tf: string }) {
+  const board = useWillyBoard(symbol, tf)
+  const rows = newestSignals(board.data, SIGNALS_SHOWN)
+  const { pending, withSignal } = boardCounts(board.data)
+  const boardLink = `/eth-scalping/willy?tf=${tf}`
+  return (
+    <Section
+      variant="panel"
+      pad={false}
+      className="eth-willy-signals"
+      title="Willy signals now"
+      hint={`Script-reported on ${tf} · latest ${SIGNALS_SHOWN} · not bot fills`}
+      actions={
+        <Link className="btn btn-sm" to={boardLink}>
+          Open scanner board
+        </Link>
+      }
+    >
+      {board.data === undefined ? (
+        board.isError ? (
+          <div className="panel-body">
+            <Callout tone="warn" title="Scanner board unavailable">
+              {board.error.message}. No script signals are shown.
+            </Callout>
+          </div>
+        ) : (
+          <div role="status" aria-label="Loading Willy signals">
+            <Loading kind="table" rows={3} cols={5} />
+          </div>
+        )
+      ) : (
+        <>
+          {rows.length ? (
+            <div className="table-wrap">
+              <table className="table">
+                <caption className="sr-only">Newest script-reported Willy Algo signals on {tf}</caption>
+                <thead>
+                  <tr>
+                    <th>Script</th>
+                    <th>Side</th>
+                    <th>Signal time</th>
+                    <th className="num">Entry</th>
+                    <th className="num">Stop</th>
+                    <th className="num">TP1</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => {
+                    const latest = row.script!.latest!
+                    return (
+                      <tr key={row.publication}>
+                        <td className="eth-cell-wrap">
+                          <Link
+                            to={boardLink + '&scanner=' + encodeURIComponent(rowScanner(row, () => false))}
+                          >
+                            {row.name}
+                          </Link>
+                        </td>
+                        <td>
+                          <SidePill side={latest.side} />
+                        </td>
+                        <td>
+                          <Time t={latest.time} mode="datetime" />{' '}
+                          <span className="muted small">
+                            · <TimeAgo t={latest.time} />
+                          </span>
+                        </td>
+                        <td className="num mono">{reportedLevel(latest.price)}</td>
+                        <td className="num mono">{reportedLevel(latest.stop)}</td>
+                        <td className="num mono">{reportedLevel(latest.targets[0])}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState
+              title={`No script has reported a signal on ${tf} in the replayed bars.`}
+              hint={pending ? `${pending} scripts are still replaying.` : undefined}
+            />
+          )}
+          {(board.isError || rows.length > 0) && (
+            <p className="muted small eth-note panel-body" role="status">
+              {board.isError
+                ? 'The latest refresh failed; showing the last board loaded.'
+                : `${rows.length} of ${withSignal} scripts with a signal${pending ? ` · ${pending} still replaying` : ''}.`}
+            </p>
+          )}
+        </>
+      )}
     </Section>
   )
 }

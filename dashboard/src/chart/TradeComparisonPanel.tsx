@@ -4,6 +4,7 @@ import { DataTable } from '../components/DataTable'
 import { Section } from '../components/kit'
 import { fmtPnl, fmtRecordedPrice } from '../lib/format'
 import { ScriptLifecycleTable, type ScriptLifecycleView } from './ScriptLifecycleTable'
+import { showsScriptSignals } from './scriptSignals'
 import { compareTrades, ledgerCarriesLifecycle, type AuthorLedger } from './tradeComparison'
 
 const utc = (at: number | null | undefined) =>
@@ -49,7 +50,9 @@ export function TradeComparisonPanel({
               {l.kind === 'strategy'
                 ? `${l.trades.filter((t) => !t.open).length} simulated closed / ${l.trades.filter((t) => t.open).length} open`
                 : lifecycle?.data?.status === 'ok'
-                  ? 'indicator · script lifecycle from the server'
+                  ? showsScriptSignals(lifecycle.data)
+                    ? 'indicator · script signals from the server'
+                    : 'indicator · script lifecycle from the server'
                   : 'indicator · no strategy ledger'}
             </summary>
             <p className="small muted">
