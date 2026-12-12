@@ -9311,3 +9311,26 @@ selection luck is expected at this scale.
 
 **What.** Nothing is enabled. Pulse Trend Radar 4h and StealthTrail Supertrend ML Pro 4h on the seven markets are
 proposed for the paper account, to start only on the operator's yes.
+
+## 364. ICT Structure Engine imported and runnable (12 December 2026)
+
+**Why.** Asked to make ICT Structure Engine run. Its role had been reviewed (13 November, `scanners/willyContracts.ts`)
+but its Pine source was never imported, so the registry had no such scanner.
+
+**What.**
+- Source fetched from TradingView's open source service (version 1.0, updated 21 October 2026) into
+  `scripts/pine/4Y1T9TrB-ICT-Structure-Engine-WillyAlgoTrader.pine`, with a manifest entry, a spec (`sources: alert`)
+  and an author-review record: a source contract read from the code (entries are the `🟢 LONG` / `🔴 SHORT` alerts,
+  once per bar close; stop, three R targets, break-even after TP1 and reversal are its exits; the higher timeframe is
+  read from its last closed bar, so it does not repaint). The author page was not fetched, so the publication carries a
+  dated blocker, as the 37 other blocked publications do.
+- New patch `ict-htf-guard`, for this file only: removes the check that the higher timeframe is not below the chart's.
+  PineTS re-runs the script on that timeframe for `request.security`, where the check stopped every run (the same
+  reason as `htf-guard`, decision 158, whose pattern does not match this wording or CRLF line ends). Widening
+  `htf-guard` instead would have changed two other scripts, so it stays as it was.
+- A regression test (`pine/compat.test.ts`) checks the patch removes only that guard and only in this file.
+
+**Result under decision 363's rule.** It runs on all 21 cells (seven markets × 15m, 1h, 4h) with no error, about 13 s
+a cell. It is very selective, 1–10 entries a cell, and its stops are tight (about 0.3% on ETH 15m), so the account's
+cost rule and trend gate refuse nearly all of them: 7 trades in all (−2.2R, at 4h). It is not selected.
+Reports: `data/reports/willy-ict-select-{4h,1h,15m}.jsonl`. Nothing is enabled.

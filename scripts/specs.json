@@ -2764,5 +2764,10 @@
       "x": "none"
     },
     "exitMode": "both"
+  },
+  "ict-structure-engine": {
+    "sources": [
+      "alert"
+    ]
   }
 }

@@ -54,6 +54,12 @@ export const PATCH_RULES: PatchRule[] = [
     apply: (src) => src.replace(/^if (?:barstate\.isfirst and )?timeframe\.in_seconds\(\w+\)\s*<=\s*timeframe\.in_seconds\(timeframe\.period\)[ \t]*\n[ \t]+runtime\.error\([^\n]*\)[ \t]*\n(?![ \t])/gm, ''),
   },
   {
+    id: 'ict-htf-guard',
+    description: "ICT Structure Engine's guard that its higher timeframe is not below the chart's is removed, for the reason given at `htf-guard`: PineTS re-runs the script on that timeframe for request.security and the guard stops it there. The guard only checks the input, so removing it changes no signal.",
+    only: ['4Y1T9TrB-ICT-Structure-Engine-WillyAlgoTrader'],
+    apply: (src) => src.replace(/^if htfOnInput and timeframe\.in_seconds\(htfInput\) < timeframe\.in_seconds\(\)[ \t]*\r?\n[ \t]+runtime\.error\("Higher Timeframe must[^\n]*\n/m, ''),
+  },
+  {
     id: 'unused-ta-import',
     description: "An `import TradingView/ta/N` whose own functions the script never calls is removed; without that library's functions the import only names the built-in `ta` namespace the script already uses (decision 163).",
     apply: (src) => {

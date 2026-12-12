@@ -117,6 +117,15 @@ test('decision 158: the "timeframe above the chart" guard is removed, other time
   assert.equal(guard(more), more, 'a block that does more than stop the script stays');
 });
 
+test('decision 364: ICT Structure Engine loses only its timeframe guard, with CRLF line ends, and only in its own file', () => {
+  const src = 'a = 1\r\nif htfOnInput and timeframe.in_seconds(htfInput) < timeframe.in_seconds()\r\n    runtime.error("Higher Timeframe must be greater than or equal to chart timeframe")\r\nif intLenInput >= swingLenInput\r\n    runtime.error("Internal Swing Length must be smaller than External Swing Length")\r\n';
+  const own = applyPatches(src, '4Y1T9TrB-ICT-Structure-Engine-WillyAlgoTrader.pine');
+  assert.ok(own.applied.includes('ict-htf-guard'));
+  assert.ok(!own.source.includes('Higher Timeframe must'));
+  assert.ok(own.source.includes('Internal Swing Length must'), 'the other guards stay');
+  assert.ok(!applyPatches(src, 'other.pine').applied.includes('ict-htf-guard'));
+});
+
 test('decision 163: a comma that ends a statement is dropped, a comma that wraps a line is kept', () => {
   assert.equal(dropStatementCommas('if a\n    x := 1, y := 2,\n\nelse\n    x := 0'), 'if a\n    x := 1, y := 2\n\nelse\n    x := 0');
   assert.equal(dropStatementCommas('switch k\n    1 => f(a,\n         b),\n    => g()'), 'switch k\n    1 => f(a,\n         b)\n    => g()');
