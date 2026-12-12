@@ -1,0 +1,33 @@
+17:06:08.741 INFO  [pool] worker pool: 4 workers × 1024 MB heap, recycled after 12 runs (memory limit 16180 MB fits 6)
+BTCUSD: 17280 bars from 2026-05-31T00:00:00.000Z to 2026-07-29T23:55:00.000Z
+ETHUSD: 17280 bars from 2026-05-31T00:00:00.000Z to 2026-07-29T23:55:00.000Z
+SOLUSD: 17280 bars from 2026-05-31T00:00:00.000Z to 2026-07-29T23:55:00.000Z
+XRPUSD: 17280 bars from 2026-05-31T00:00:00.000Z to 2026-07-29T23:55:00.000Z
+DOGEUSD: 17280 bars from 2026-05-31T00:00:00.000Z to 2026-07-29T23:55:00.000Z
+EVAAUSD: 17280 bars from 2026-05-31T00:00:00.000Z to 2026-07-29T23:55:00.000Z
+BLESSUSD: 17280 bars from 2026-05-31T00:00:00.000Z to 2026-07-29T23:55:00.000Z
+AKEUSD: 2135 bars, under 15000: skipped
+LISTAUSD: 17280 bars from 2026-05-30T18:40:00.000Z to 2026-07-29T23:55:00.000Z
+ZECUSD: 17280 bars from 2026-05-31T00:00:00.000Z to 2026-07-29T23:55:00.000Z
+231 scanners × 10 markets; 0 cells already screened, 2079 to go, 4 workers
+100/2079 cells · 0 pass · 0.2 cells/s · ~147 min left
+200/2079 cells · 0 pass · 0.3 cells/s · ~112 min left
+300/2079 cells · 0 pass · 0.3 cells/s · ~110 min left
+400/2079 cells · 0 pass · 0.3 cells/s · ~106 min left
+500/2079 cells · 0 pass · 0.3 cells/s · ~95 min left
+600/2079 cells · 0 pass · 0.3 cells/s · ~90 min left
+700/2079 cells · 0 pass · 0.3 cells/s · ~83 min left
+800/2079 cells · 0 pass · 0.3 cells/s · ~76 min left
+900/2079 cells · 0 pass · 0.3 cells/s · ~68 min left
+1000/2079 cells · 0 pass · 0.3 cells/s · ~63 min left
+1100/2079 cells · 0 pass · 0.3 cells/s · ~56 min left
+1200/2079 cells · 5 pass · 0.3 cells/s · ~50 min left
+1300/2079 cells · 23 pass · 0.3 cells/s · ~45 min left
+1400/2079 cells · 31 pass · 0.3 cells/s · ~39 min left
+1500/2079 cells · 32 pass · 0.3 cells/s · ~33 min left
+1600/2079 cells · 32 pass · 0.3 cells/s · ~27 min left
+1700/2079 cells · 32 pass · 0.3 cells/s · ~22 min left
+1800/2079 cells · 32 pass · 0.3 cells/s · ~16 min left
+1900/2079 cells · 32 pass · 0.3 cells/s · ~10 min left
+2000/2079 cells · 32 pass · 0.3 cells/s · ~4 min left
+done: 2079 cells screened this run, 32 pass

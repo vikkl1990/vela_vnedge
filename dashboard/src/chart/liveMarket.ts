@@ -36,6 +36,8 @@ export interface VenueView {
   ask: number | null
   tape: TapeRow[]
   ladder: Ladder | null
+  /** The trade log, newest first. */
+  trades: TradePrint[]
 }
 
 /** Delta's USD-margined perpetual `BTCUSD` trades on Binance futures as `BTCUSDT`. */
@@ -154,3 +156,94 @@ export function compact(v: number | null | undefined): string {
   return a >= 100 ? v.toFixed(0) : a >= 1 ? v.toFixed(1) : v.toFixed(2)
 }
 export const windowLabel = (seconds: number): string => (seconds >= 60 ? `${seconds / 60}m` : `${seconds}s`)
+
+// ---- trade log (decision 358) ----
+export interface TradePrint {
+  at: number
+  price: number
+  /** Quote-currency value of the print. */
+  value: number
+  side: 'buy' | 'sell' | null
+  /** Far above the log's typical print (see markLargePrints). */
+  large: boolean
+}
+/**
+ * Flags the prints far above the log's typical size: at least `x` times its median and twice its mean, so a log of
+ * many small prints and a few ordinary ones does not light up. Expects newest first and keeps the order.
+ */
+export function markLargePrints(prints: Array<Omit<TradePrint, 'large'>>, x = 10): TradePrint[] {
+  const values = prints.map((p) => p.value),
+    m = median(values),
+    mean = values.reduce((s, v) => s + v, 0) / Math.max(values.length, 1)
+  return prints.map((p) => ({
+    ...p,
+    large: prints.length >= 10 && m > 0 && p.value >= x * m && p.value >= 2 * mean,
+  }))
+}
+
+// ---- densities: large resting orders near the price (decision 358) ----
+export interface Density {
+  symbol: string
+  venue: 'binance' | 'delta'
+  side: 'bid' | 'ask'
+  price: number
+  /** Resting size in quote currency. */
+  value: number
+  /** Distance from the mid price, percent. */
+  distPct: number
+  /** Multiple of the typical level on its side of the book (see findDensities). */
+  x: number
+  /** Minutes of the market's own 24-hour volume it would take to fill; null when the volume is unknown. */
+  minutes: number | null
+}
+/**
+ * Levels within `maxDistPct` of the mid that hold at least `minX` times the typical level of their own side: the median
+ * of that side's levels, leaving out dust (levels under 2% of its largest). A market maker's ladder that grows steadily
+ * away from the price is not a wall by this measure; a book padded with one-contract levels does not make every real
+ * level look large. `volume24h` (quote currency) gives each level its minutes of trading volume. Largest first.
+ */
+export function findDensities(
+  symbol: string,
+  venue: Density['venue'],
+  bids: Array<[number, number]>,
+  asks: Array<[number, number]>,
+  unit: number,
+  opts: { maxDistPct?: number; minX?: number; volume24h?: number | null } = {},
+): Density[] {
+  const { maxDistPct = 3, minX = 3, volume24h = null } = opts
+  const perMinute = volume24h && volume24h > 0 ? volume24h / 1440 : null
+  const clean = (l: Array<[number, number]>) => l.filter(([p, s]) => p > 0 && s > 0)
+  const b = clean(bids),
+    a = clean(asks)
+  if (!b.length || !a.length) return []
+  const bestBid = Math.max(...b.map(([p]) => p)),
+    bestAsk = Math.min(...a.map(([p]) => p))
+  if (!(bestAsk > bestBid)) return []
+  const mid = (bestBid + bestAsk) / 2
+  const out: Density[] = []
+  for (const [side, levels] of [
+    ['bid', b],
+    ['ask', a],
+  ] as const) {
+    if (levels.length < 5) continue
+    const values = levels.map(([p, s]) => p * s * unit),
+      floor = 0.02 * Math.max(...values),
+      typical = median(values.filter((v) => v >= floor))
+    levels.forEach(([price], i) => {
+      const value = values[i],
+        distPct = (Math.abs(price - mid) / mid) * 100
+      if (typical > 0 && value >= minX * typical && distPct <= maxDistPct)
+        out.push({
+          symbol,
+          venue,
+          side,
+          price,
+          value,
+          distPct,
+          x: value / typical,
+          minutes: perMinute ? value / perMinute : null,
+        })
+    })
+  }
+  return out.sort((p, q) => q.value - p.value)
+}

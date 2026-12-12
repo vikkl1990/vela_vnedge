@@ -1,0 +1,21 @@
+19:02:08.651 INFO  [pool] worker pool: 4 workers × 1024 MB heap, recycled after 12 runs (memory limit 16180 MB fits 6)
+BTCUSD: 16540 bars from 2026-02-02T13:40:00.000Z to 2026-03-31T23:55:00.000Z
+ETHUSD: 16540 bars from 2026-02-02T13:40:00.000Z to 2026-03-31T23:55:00.000Z
+SOLUSD: 16540 bars from 2026-02-02T13:40:00.000Z to 2026-03-31T23:55:00.000Z
+XRPUSD: 16540 bars from 2026-02-02T13:40:00.000Z to 2026-03-31T23:55:00.000Z
+DOGEUSD: 16540 bars from 2026-02-02T13:40:00.000Z to 2026-03-31T23:55:00.000Z
+EVAAUSD: 16540 bars from 2026-02-02T13:40:00.000Z to 2026-03-31T23:55:00.000Z
+BLESSUSD: 16535 bars from 2026-02-02T13:55:00.000Z to 2026-03-31T23:55:00.000Z
+AKEUSD: 0 bars, under 15000: skipped
+LISTAUSD: 16536 bars from 2026-02-02T13:45:00.000Z to 2026-03-31T23:55:00.000Z
+ZECUSD: 16540 bars from 2026-02-02T13:40:00.000Z to 2026-03-31T23:55:00.000Z
+95 scanners × 10 markets; 0 cells already screened, 855 to go, 4 workers
+100/855 cells · 0 pass · 0.3 cells/s · ~44 min left
+200/855 cells · 0 pass · 0.3 cells/s · ~37 min left
+300/855 cells · 0 pass · 0.3 cells/s · ~31 min left
+400/855 cells · 0 pass · 0.3 cells/s · ~26 min left
+500/855 cells · 0 pass · 0.3 cells/s · ~20 min left
+600/855 cells · 0 pass · 0.3 cells/s · ~15 min left
+700/855 cells · 0 pass · 0.3 cells/s · ~9 min left
+800/855 cells · 0 pass · 0.3 cells/s · ~3 min left
+done: 855 cells screened this run, 0 pass

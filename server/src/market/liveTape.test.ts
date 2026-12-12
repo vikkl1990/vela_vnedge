@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveTape, TAPE_WINDOWS, topOfBook } from './liveTape.ts';
+import { LiveTape, RECENT_PRINTS, TAPE_WINDOWS, topOfBook } from './liveTape.ts';
 
 const NOW = Date.UTC(2026, 11, 12, 16, 0, 0);
 const print = (secAgo: number, aggressor: 'buy' | 'sell' | null, qty: number, price = 100) => ({ symbol: 'BTCUSD', price, qty, timeMs: NOW - secAgo * 1000, aggressor });
@@ -33,6 +33,16 @@ test('prints age out of the windows and out of memory; a market with no prints i
   assert.ok(t.view('ETHUSD', NOW).windows.every(w => w.buy === 0 && w.high === null));
   t.onTrade({ ...print(0, 'buy', 0) }, NOW); t.onTrade({ ...print(0, 'buy', 1, 0) }, NOW);
   assert.equal(t.view('BTCUSD', NOW).windows[0].buyTrades, 0, 'a zero size or price is a feed fault');
+});
+
+test('the trade log keeps the latest prints, newest first, bounded', () => {
+  const t = new LiveTape();
+  for (let i = 0; i < RECENT_PRINTS + 10; i++) t.onTrade({ symbol: 'BTCUSD', price: 100 + i, qty: 1, timeMs: NOW - 60_000 + i * 100, aggressor: i % 2 ? 'buy' : 'sell' }, NOW);
+  const r = t.view('BTCUSD', NOW).recent;
+  assert.equal(r.length, RECENT_PRINTS);
+  assert.equal(r[0].price, 100 + RECENT_PRINTS + 9, 'newest first');
+  assert.equal(r.at(-1)!.price, 110, 'the oldest ten were dropped');
+  assert.deepEqual(t.view('ETHUSD', NOW).recent, []);
 });
 
 test('topOfBook keeps the nearest levels of each side, best first', () => {

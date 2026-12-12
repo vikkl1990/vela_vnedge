@@ -6,6 +6,8 @@ import {
   buildLadder,
   buyShare,
   compact,
+  findDensities,
+  markLargePrints,
   gapBps,
   spreadBps,
   windowLabel,
@@ -94,4 +96,98 @@ test('venue gap, spread, symbol mapping and labels', () => {
   assert.equal(compact(null), '—')
   assert.equal(windowLabel(5), '5s')
   assert.equal(windowLabel(120), '2m')
+})
+
+test('large prints stand out against both the median and the mean of the log', () => {
+  const prints = Array.from({ length: 12 }, (_, i) => ({
+    at: 12 - i,
+    price: 100,
+    value: i === 3 ? 5000 : i === 7 ? 1100 : 100,
+    side: 'buy' as const,
+  }))
+  const marked = markLargePrints(prints)
+  assert.deepEqual(
+    marked.map((p) => p.large),
+    prints.map((_, i) => i === 3),
+    '1,100 is eleven times the median but under twice the mean (1,200) once 5,000 is in the log',
+  )
+  assert.equal(marked[0].at, 12)
+  assert.ok(
+    markLargePrints(prints.slice(0, 5)).every((p) => !p.large),
+    'too few prints to judge',
+  )
+})
+
+test('densities: large levels near the mid on either side, with minutes of volume, largest first', () => {
+  const bids: Array<[number, number]> = [
+    [99.9, 10],
+    [99.8, 10],
+    [99.7, 10],
+    [99.6, 200],
+    [99.5, 10],
+    [90, 30],
+  ]
+  const asks: Array<[number, number]> = [
+    [100.1, 10],
+    [100.2, 10],
+    [100.3, 80],
+    [100.4, 10],
+    [100.5, 10],
+  ]
+  const d = findDensities('XUSD', 'delta', bids, asks, 0.1, { volume24h: 144_000 })
+  assert.deepEqual(
+    d.map((x) => [x.side, x.price]),
+    [
+      ['bid', 99.6],
+      ['ask', 100.3],
+    ],
+  )
+  // the bid side's typical level: the median of all six (none is under 2% of the largest), 99.8 × 10 and 99.9 × 10
+  assert.ok(Math.abs(d[0].x - (99.6 * 200) / ((99.8 * 10 + 99.9 * 10) / 2)) < 1e-9)
+  assert.ok(Math.abs(d[0].value - 99.6 * 200 * 0.1) < 1e-9)
+  assert.ok(Math.abs(d[0].distPct - 0.4) < 1e-9)
+  assert.ok(Math.abs(d[0].minutes! - (99.6 * 200 * 0.1) / 100) < 1e-9, '144,000 a day is 100 a minute')
+  assert.equal(findDensities('XUSD', 'delta', bids, asks, 0.1)[0].minutes, null)
+  // a book padded with dust: the real levels are not all "large"; nor is a ladder that grows away from the price
+  const ladder: Array<[number, number]> = [
+    [99.9, 80],
+    [99.8, 88],
+    [99.7, 97],
+    [99.6, 107],
+    [99.5, 117],
+  ]
+  assert.deepEqual(
+    findDensities(
+      'XUSD',
+      'delta',
+      ladder,
+      [
+        [100.1, 80],
+        [100.2, 88],
+        [100.3, 97],
+        [100.4, 107],
+        [100.5, 117],
+      ],
+      1,
+    ),
+    [],
+  )
+  const dusty: Array<[number, number]> = [
+    [99.9, 1000],
+    [99.8, 1],
+    [99.7, 1100],
+    [99.6, 1],
+    [99.5, 900],
+    [99.4, 1],
+  ]
+  const flat: Array<[number, number]> = [
+    [100.1, 10],
+    [100.2, 10],
+    [100.3, 10],
+    [100.4, 10],
+    [100.5, 10],
+  ]
+  assert.deepEqual(findDensities('XUSD', 'delta', dusty, flat, 1), [])
+  assert.deepEqual(findDensities('XUSD', 'delta', [], asks, 1), [])
+  assert.deepEqual(findDensities('XUSD', 'delta', [[101, 1]], [[100, 1]], 1), [], 'a crossed book has no mid')
 })
