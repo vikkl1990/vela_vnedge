@@ -8864,3 +8864,15 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Validation.** `server/src/api/willyBoard.test.ts` (configured reading through the real `readingOf`/`extractEvents`, config changes, scanner fallback, the 300 cap, the immediate board with nothing run synchronously, no duplicate jobs, chart requests overtaking and taking over board replays, the staleness rule on 1m and 15m, viewer expiry per frame, error rows and failure windows, the pause and the rest proportional to the replay, the board's failure back-off and its cap, one timeout for five frames, the reading derived once per config, the slow-read warning, board replays kept out of the engine pool, the 64 bound, unknown symbols, the route's 200/400/401, and the real Pulse Trend Radar source replayed through its configured reading in the 384 MB worker); `server/src/api/scriptLifecycle.test.ts` (existing behaviour, the new fields, unsupported roles, the 512 bound and the cached shape). No profit effect is claimed.
 
 **Revisit if** the API's event-loop delay or the unit's CPU throttling rises with a board open on the VM (lengthen the pause or the refresh floor, lower the bound, or restrict the board to fewer frames); a script's replay regularly times out or exceeds the heap on real bars (it stays an `error` row; consider a shorter window for board rows); the reader should run inside the worker (needs a change to `pine/worker.ts`); or more Willy scripts gain a validated author adapter (they move from the configured to the author reader through the profile map).
+
+## 364 — Raise the API service's memory limits for script replays (2026-12-12)
+
+**Problem.** With the scanner board in use the reporting process sat at its soft limit: `vnedge-api.service` recorded 2,253 `memory.high` events in twelve hours with its peak exactly at `MemoryHigh=1280M`. The API process alone holds about 1,125 MB (its heap cap is 1,024 MB) and each replay adds a worker of roughly 100–300 MB. One health check took 4.4 s during a 3m board pass; without a board open the slowest of 150 samples was 0.39 s. The reader's own main-thread time was at most 83 ms, so memory throttling is the likely cause. That is an inference from these counters, not a measured attribution.
+
+**Change.** `ops/systemd/vnedge-api.service.in` sets `MemoryHigh=2048M` and `MemoryMax=2560M` (from 1280M and 1536M). The API heap cap (1,024 MB) and the replay worker's cap (384 MB) are unchanged. The installed unit on the VM is edited to match and both services are restarted, execution first.
+
+**What it does not do.** No change to the execution service, its memory limits, paper mode, risk settings or any plan. It does not reduce what the API process itself holds.
+
+**Validation.** After the restart, `systemctl show vnedge-api` reports the new limits; `memory.events` is watched for new `high` events with a board open.
+
+**Revisit if** `memory.high` events return at the new limit (look at what the API process retains before raising it again), or the VM's free memory falls enough that 2.5 GB for reporting competes with execution.

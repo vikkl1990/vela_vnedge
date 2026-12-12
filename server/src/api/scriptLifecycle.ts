@@ -733,8 +733,8 @@ export function willyBoardRoute(service: Pick<ScriptLifecycle, 'board'>) {
 const IDLE_POOL_MS = 120_000;
 /**
  * Heap cap of the replay worker. The API unit's memory limit is sized for the API alone (its own heap is
- * capped at 1024 MB under MemoryMax 1536 MB), so the worker must stay well below the general 1024 MB
- * worker default.
+ * capped at 1024 MB under MemoryMax 2560 MB, decision 364), so the worker must stay well below the general
+ * 1024 MB worker default.
  */
 export const LIFECYCLE_WORKER_HEAP_MB = 384;
 type ReplayPool = Pick<PinePool, 'run' | 'stop'>;
