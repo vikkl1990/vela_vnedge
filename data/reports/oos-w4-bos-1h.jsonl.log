@@ -1,0 +1,10 @@
+13:52:57.955 INFO  [pool] worker pool: 3 workers × 1024 MB heap, recycled after 12 runs (memory limit 16180 MB fits 6)
+BTCUSD: 1378 bars from 2026-02-02T14:00:00.000Z to 2026-03-31T23:00:00.000Z
+ETHUSD: 1378 bars from 2026-02-02T14:00:00.000Z to 2026-03-31T23:00:00.000Z
+SOLUSD: 1378 bars from 2026-02-02T14:00:00.000Z to 2026-03-31T23:00:00.000Z
+XRPUSD: 1378 bars from 2026-02-02T14:00:00.000Z to 2026-03-31T23:00:00.000Z
+DOGEUSD: 1378 bars from 2026-02-02T14:00:00.000Z to 2026-03-31T23:00:00.000Z
+ADAUSD: 1378 bars from 2026-02-02T14:00:00.000Z to 2026-03-31T23:00:00.000Z
+BNBUSD: 1378 bars from 2026-02-02T14:00:00.000Z to 2026-03-31T23:00:00.000Z
+1 scanners × 7 markets; 0 cells already screened, 7 to go, 3 workers
+done: 7 cells screened this run, 0 pass

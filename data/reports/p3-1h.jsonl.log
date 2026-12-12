@@ -1,0 +1,56 @@
+13:03:21.079 INFO  [pool] worker pool: 3 workers × 1024 MB heap, recycled after 12 runs (memory limit 16180 MB fits 6)
+BTCUSD: 3999 bars from 2026-06-15T22:00:00.000Z
+ETHUSD: 3999 bars from 2026-06-15T22:00:00.000Z
+SOLUSD: 3999 bars from 2026-06-15T22:00:00.000Z
+XRPUSD: 3999 bars from 2026-06-15T22:00:00.000Z
+DOGEUSD: 3999 bars from 2026-06-15T22:00:00.000Z
+EVAAUSD: 3999 bars from 2026-06-15T22:00:00.000Z
+BLESSUSD: 3999 bars from 2026-06-15T22:00:00.000Z
+AKEUSD: 3119 bars from 2026-07-22T14:00:00.000Z
+LISTAUSD: 3999 bars from 2026-06-15T22:00:00.000Z
+ZECUSD: 3999 bars from 2026-06-15T22:00:00.000Z
+436 scanners × 10 markets; 0 cells already screened, 4360 to go, 3 workers
+100/4360 cells · 0 pass · 1.2 cells/s · ~61 min left
+200/4360 cells · 1 pass · 0.7 cells/s · ~105 min left
+300/4360 cells · 1 pass · 0.7 cells/s · ~97 min left
+400/4360 cells · 1 pass · 0.7 cells/s · ~94 min left
+500/4360 cells · 3 pass · 0.6 cells/s · ~101 min left
+600/4360 cells · 5 pass · 0.6 cells/s · ~97 min left
+700/4360 cells · 7 pass · 0.6 cells/s · ~94 min left
+800/4360 cells · 9 pass · 0.7 cells/s · ~86 min left
+900/4360 cells · 16 pass · 0.6 cells/s · ~90 min left
+1000/4360 cells · 24 pass · 0.7 cells/s · ~84 min left
+1100/4360 cells · 38 pass · 0.7 cells/s · ~83 min left
+1200/4360 cells · 46 pass · 0.7 cells/s · ~77 min left
+1300/4360 cells · 60 pass · 0.7 cells/s · ~73 min left
+1400/4360 cells · 61 pass · 0.7 cells/s · ~72 min left
+1500/4360 cells · 62 pass · 0.7 cells/s · ~70 min left
+1600/4360 cells · 62 pass · 0.7 cells/s · ~67 min left
+1700/4360 cells · 63 pass · 0.7 cells/s · ~66 min left
+1800/4360 cells · 64 pass · 0.6 cells/s · ~66 min left
+1900/4360 cells · 64 pass · 0.6 cells/s · ~66 min left
+2000/4360 cells · 64 pass · 0.6 cells/s · ~63 min left
+2100/4360 cells · 64 pass · 0.6 cells/s · ~59 min left
+2200/4360 cells · 66 pass · 0.6 cells/s · ~57 min left
+2300/4360 cells · 67 pass · 0.6 cells/s · ~54 min left
+2400/4360 cells · 70 pass · 0.6 cells/s · ~52 min left
+2500/4360 cells · 72 pass · 0.6 cells/s · ~48 min left
+2600/4360 cells · 77 pass · 0.7 cells/s · ~45 min left
+2700/4360 cells · 78 pass · 0.7 cells/s · ~42 min left
+2800/4360 cells · 80 pass · 0.7 cells/s · ~40 min left
+2900/4360 cells · 84 pass · 0.7 cells/s · ~37 min left
+3000/4360 cells · 88 pass · 0.7 cells/s · ~34 min left
+3100/4360 cells · 89 pass · 0.7 cells/s · ~32 min left
+3200/4360 cells · 90 pass · 0.7 cells/s · ~29 min left
+3300/4360 cells · 91 pass · 0.7 cells/s · ~26 min left
+3400/4360 cells · 93 pass · 0.7 cells/s · ~23 min left
+3500/4360 cells · 96 pass · 0.7 cells/s · ~21 min left
+3600/4360 cells · 96 pass · 0.7 cells/s · ~18 min left
+3700/4360 cells · 96 pass · 0.7 cells/s · ~16 min left
+3800/4360 cells · 96 pass · 0.7 cells/s · ~13 min left
+3900/4360 cells · 96 pass · 0.7 cells/s · ~11 min left
+4000/4360 cells · 109 pass · 0.7 cells/s · ~8 min left
+4100/4360 cells · 131 pass · 0.7 cells/s · ~6 min left
+4200/4360 cells · 146 pass · 0.7 cells/s · ~4 min left
+4300/4360 cells · 167 pass · 0.7 cells/s · ~1 min left
+done: 4360 cells screened this run, 180 pass

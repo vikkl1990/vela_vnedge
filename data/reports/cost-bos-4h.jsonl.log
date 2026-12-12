@@ -1,0 +1,10 @@
+18:57:17.297 INFO  [pool] worker pool: 3 workers × 1024 MB heap, recycled after 12 runs (memory limit 16180 MB fits 6)
+BTCUSD: 2999 bars from 2025-07-16T20:00:00.000Z
+ETHUSD: 2999 bars from 2025-07-16T20:00:00.000Z
+SOLUSD: 2999 bars from 2025-07-16T20:00:00.000Z
+XRPUSD: 2999 bars from 2025-07-16T20:00:00.000Z
+DOGEUSD: 2999 bars from 2025-07-16T20:00:00.000Z
+ADAUSD: 2999 bars from 2025-07-16T20:00:00.000Z
+BNBUSD: 2999 bars from 2025-07-16T20:00:00.000Z
+1 scanners × 7 markets; 0 cells already screened, 7 to go, 3 workers
+done: 7 cells screened this run, 3 pass

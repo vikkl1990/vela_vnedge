@@ -1,0 +1,194 @@
+{
+  "at": 1797088745800,
+  "reason": "stop touched during an outage",
+  "stopBar": {
+    "openAt": 1796092560000,
+    "open": 562.66
+  },
+  "position": {
+    "id": 43,
+    "status": "closed",
+    "scanner_id": "bos-adaptive-structure-average-zeiierman",
+    "scanner_name": "BOS Adaptive Structure Average (Zeiierman)",
+    "symbol": "BNBUSD",
+    "tf": "4h",
+    "side": "short",
+    "qty": 3,
+    "qty_open": 0,
+    "contract_value": 0.1,
+    "entry_price": 562.381,
+    "entry_at": 1795752642027,
+    "sl": 562.381,
+    "sl_original": 576.303,
+    "tp": "[548.459,534.537,520.616]",
+    "tp_hit": "[true,true,true]",
+    "break_even": 0,
+    "realized_pnl": 9.850205016890104,
+    "fees": 0.07733328240000001,
+    "risk_amount": 4.353020786926191,
+    "levels_source": "atr-fallback",
+    "exit_at": 1797088286558,
+    "exit_price": 520.616,
+    "exit_reason": "tp3",
+    "signal_id": 760,
+    "fills": "{\"openedAt\":1795752642027,\"fills\":[{\"at\":1795752642027,\"price\":562.381,\"qty\":3,\"reason\":\"entry\",\"fee\":0.0398165748,\"pnl\":0,\"liquidity\":\"maker\",\"feeWaived\":false,\"feeGross\":0.0398165748,\"feeDiscount\":0,\"orderId\":158},{\"at\":1795766400000,\"price\":564.96979192,\"qty\":0,\"reason\":\"funding\",\"fee\":0,\"pnl\":0.016949093757600002,\"orderId\":169},{\"at\":1795791714191,\"price\":548.459,\"qty\":1,\"reason\":\"tp1\",\"fee\":0.0129436324,\"pnl\":1.3922000000000025,\"liquidity\":\"maker\",\"feeWaived\":false,\"feeGross\":0.0129436324,\"feeDiscount\":0,\"orderId\":193},{\"at\":1795795200000,\"price\":553.8228885,\"qty\":0,\"reason\":\"funding\",\"fee\":0,\"pnl\":0.011076457770000003,\"orderId\":199},{\"at\":1795824000000,\"price\":554.51206469,\"qty\":0,\"reason\":\"funding\",\"fee\":0,\"pnl\":0.011090241293800002,\"orderId\":242},{\"at\":1795852800000,\"price\":552.07303505,\"qty\":0,\"reason\":\"funding\",\"fee\":0,\"pnl\":0.011041460701000004,\"orderId\":283},{\"at\":1795881600000,\"price\":552.29430174,\"qty\":0,\"reason\":\"funding\",\"fee\":0,\"pnl\":0.011045886034800003,\"orderId\":301},{\"at\":1795910400000,\"price\":552.04831516,\"qty\":0,\"reason\":\"funding\",\"fee\":0,\"pnl\":-0.0004650083260974373,\"orderId\":326},{\"at\":1795939200000,\"price\":550.99279971,\"qty\":0,\"reason\":\"funding\",\"fee\":0,\"pnl\":0.011019855994200002,\"orderId\":351},{\"at\":1795968000000,\"price\":552.43598266,\"qty\":0,\"reason\":\"funding\",\"fee\":0,\"pnl\":0.011048719653200003,\"orderId\":386},{\"at\":1795996800000,\"price\":554.93816573,\"qty\":0,\"reason\":\"funding\",\"fee\":0,\"pnl\":0.011098763314600003,\"orderId\":403},{\"at\":1796025600000,\"price\":554.97733485,\"qty\":0,\"reason\":\"funding\",\"fee\":0,\"pnl\":0.011099546697000003,\"orderId\":404},{\"at\":1797088282059,\"price\":520.616,\"qty\":1,\"reason\":\"tp3\",\"fee\":0.012286537600000001,\"pnl\":4.176499999999999,\"liquidity\":\"maker\",\"feeWaived\":false,\"feeGross\":0.012286537600000001,\"feeDiscount\":0,\"orderId\":407},{\"at\":1797088286558,\"price\":520.616,\"qty\":1,\"reason\":\"tp3\",\"fee\":0.012286537600000001,\"pnl\":4.176499999999999,\"liquidity\":\"maker\",\"feeWaived\":false,\"feeGross\":0.012286537600000001,\"feeDiscount\":0,\"orderId\":408}],\"legs\":[1,0,2],\"leverage\":0.17307065192254384,\"marginLeverage\":5,\"maintenanceMarginPct\":0.5,\"liqPrice\":672.045295,\"features\":{\"side_long\":0,\"score\":0,\"has_score\":0,\"hour\":0,\"dow\":5,\"atr_pct\":1.6507199596711084,\"sl_atr\":1.500025916996107,\"tp1_rr\":1,\"ret5\":1.4770803478285854,\"ret20\":0.6588252143867379,\"trend50\":0.5975830135927523,\"trend200\":-7.3172268478038465,\"vol_ratio\":1.0098282032494232,\"range_pos\":0.9358761172313458,\"lvl_script\":0,\"src_alert\":0,\"src_shape\":0,\"src_derived\":0,\"src_cond\":0,\"burst3\":-1.2476871224547443,\"bar_range_atr\":1.142958980569932,\"er20\":0.050438596491227124,\"chop14\":42.414297225521665,\"adx14\":14.941002648946009,\"day_range_used\":0.3925414170419497},\"mlProb\":0.22009274168533155,\"lastPriceBar\":{\"time\":1795752600000,\"open\":561.73,\"high\":562.78,\"low\":561.73,\"close\":562.78,\"volume\":200},\"peakR\":7.905545180290172,\"trailOff\":true}",
+    "bt": 0,
+    "config_fp": "0c4b3268933e",
+    "policy_id": "cefba39e97787a877b403ec13de1ef95b7e96091e657784799c5f73140d744f2",
+    "policy_adopted_at": null,
+    "evidence_scope": "account",
+    "peak_r": 7.905545180290172,
+    "peak_at": 1797088140361,
+    "worst_r": -0.4008406039049748,
+    "worst_at": 1795767585072
+  },
+  "orders": [
+    {
+      "id": 407,
+      "at": 1797088282059,
+      "position_id": 43,
+      "scanner_id": "bos-adaptive-structure-average-zeiierman",
+      "symbol": "BNBUSD",
+      "side": "buy",
+      "qty": 1,
+      "price": 520.616,
+      "fee": 0.012286537600000001,
+      "reason": "tp3",
+      "bt": 0,
+      "ref_price": null,
+      "bid": 452.05,
+      "ask": 452.09,
+      "quote_at": 1797088282039,
+      "price_source": "tape-limit-model"
+    },
+    {
+      "id": 408,
+      "at": 1797088286558,
+      "position_id": 43,
+      "scanner_id": "bos-adaptive-structure-average-zeiierman",
+      "symbol": "BNBUSD",
+      "side": "buy",
+      "qty": 1,
+      "price": 520.616,
+      "fee": 0.012286537600000001,
+      "reason": "tp3",
+      "bt": 0,
+      "ref_price": null,
+      "bid": 452.05,
+      "ask": 452.09,
+      "quote_at": 1797088286537,
+      "price_source": "tape-limit-model"
+    }
+  ],
+  "path": [
+    {
+      "position_id": 43,
+      "at": 1797088140361,
+      "price": 452.32,
+      "r": 5.38859012117275,
+      "sl": 562.381,
+      "event": null,
+      "note": null
+    },
+    {
+      "position_id": 43,
+      "at": 1797088201607,
+      "price": 452.32,
+      "r": 5.38859012117275,
+      "sl": 562.381,
+      "event": null,
+      "note": null
+    },
+    {
+      "position_id": 43,
+      "at": 1797088263182,
+      "price": 452.32,
+      "r": 5.38859012117275,
+      "sl": 562.381,
+      "event": null,
+      "note": null
+    }
+  ],
+  "targetPrints": [
+    {
+      "position_id": 43,
+      "print_key": "[1797088281686,452.09,1]",
+      "at": 1797088282059,
+      "qty": 1
+    },
+    {
+      "position_id": 43,
+      "print_key": "[1797088286097,452.09,2]",
+      "at": 1797088286558,
+      "qty": 1
+    }
+  ],
+  "trace": [
+    {
+      "id": 3829,
+      "at": 1797088286567,
+      "book": 0,
+      "signal_id": 760,
+      "position_id": 43,
+      "scanner_id": "bos-adaptive-structure-average-zeiierman",
+      "symbol": "BNBUSD",
+      "tf": "4h",
+      "stage": "closed",
+      "reason": "tp3",
+      "snapshot": "{}"
+    }
+  ],
+  "mlSamples": [
+    {
+      "id": 8787,
+      "scanner_id": "bos-adaptive-structure-average-zeiierman",
+      "symbol": "BNBUSD",
+      "tf": "4h",
+      "at": 1795752642027,
+      "features": "{\"side_long\":0,\"score\":0,\"has_score\":0,\"hour\":0,\"dow\":5,\"atr_pct\":1.6507199596711084,\"sl_atr\":1.500025916996107,\"tp1_rr\":1,\"ret5\":1.4770803478285854,\"ret20\":0.6588252143867379,\"trend50\":0.5975830135927523,\"trend200\":-7.3172268478038465,\"vol_ratio\":1.0098282032494232,\"range_pos\":0.9358761172313458,\"lvl_script\":0,\"src_alert\":0,\"src_shape\":0,\"src_derived\":0,\"src_cond\":0,\"burst3\":-1.2476871224547443,\"bar_range_atr\":1.142958980569932,\"er20\":0.050438596491227124,\"chop14\":42.414297225521665,\"adx14\":14.941002648946009,\"day_range_used\":0.3925414170419497}",
+      "win": 1,
+      "r": 2.2450781222643887,
+      "pnl": 9.772871734490105,
+      "exit_reason": "tp3",
+      "bt": 0,
+      "resolved_at": 1797088286558
+    }
+  ],
+  "equity": [
+    {
+      "rid": 5561,
+      "at": 1797088084195,
+      "equity": 1000.1075103338907,
+      "realized": 0.10751033389067732,
+      "unrealized": 0
+    },
+    {
+      "rid": 5562,
+      "at": 1797088085123,
+      "equity": 1005.1244156198907,
+      "realized": 5.124415619890681,
+      "unrealized": 0
+    },
+    {
+      "rid": 5563,
+      "at": 1797088155938,
+      "equity": 1027.1366156198906,
+      "realized": 5.124415619890681,
+      "unrealized": 22.012199999999996
+    },
+    {
+      "rid": 5564,
+      "at": 1797088282130,
+      "equity": 1020.3177290822906,
+      "realized": 9.28862908229068,
+      "unrealized": 11.0291
+    },
+    {
+      "rid": 5565,
+      "at": 1797088286598,
+      "equity": 1013.4528425446907,
+      "realized": 13.45284254469068,
+      "unrealized": 0
+    }
+  ]
+}

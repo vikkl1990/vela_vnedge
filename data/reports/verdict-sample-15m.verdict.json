@@ -1,0 +1,109 @@
+{
+ "rows": 1200,
+ "trials": 156,
+ "sized": 126,
+ "srVariance": 0.029273617114206965,
+ "pbo": {
+  "pbo": 0.7380952380952381,
+  "splits": 252,
+  "medianLogit": -0.7110581071264757
+ },
+ "passed": [
+  {
+   "id": "structure-anchored-vwap",
+   "policy": "current",
+   "trades": 22,
+   "meanR": 0.5174518866773653,
+   "sr": 0.4575774863784112,
+   "pf": 2.864758044729714,
+   "markets": 1,
+   "marketsUp": 1,
+   "dsr": 0.49734551284462925,
+   "sr0": 0.45909781009939665
+  },
+  {
+   "id": "adaptive-bounds-rsi",
+   "policy": "current_inv",
+   "trades": 27,
+   "meanR": 0.41478884637270064,
+   "sr": 0.3224403790910504,
+   "pf": 1.9958933648670822,
+   "markets": 1,
+   "marketsUp": 1,
+   "dsr": 0.24489929029431678,
+   "sr0": 0.45909781009939665
+  },
+  {
+   "id": "breakout-detector-previous-mtf-high-low-levels",
+   "policy": "current_inv",
+   "trades": 24,
+   "meanR": 0.2276722224543941,
+   "sr": 0.2707778756758553,
+   "pf": 1.8848337114636318,
+   "markets": 3,
+   "marketsUp": 3,
+   "dsr": 0.19016014817843957,
+   "sr0": 0.45909781009939665
+  },
+  {
+   "id": "ict-session-zones-sweep-signals",
+   "policy": "current_inv",
+   "trades": 37,
+   "meanR": 0.28073458296622794,
+   "sr": 0.252286113487936,
+   "pf": 1.7920220738482435,
+   "markets": 1,
+   "marketsUp": 1,
+   "dsr": 0.1039168970698624,
+   "sr0": 0.45909781009939665
+  },
+  {
+   "id": "adaptive-momentum-classifier",
+   "policy": "current_inv",
+   "trades": 34,
+   "meanR": 0.2566673913621396,
+   "sr": 0.21639296888870402,
+   "pf": 1.6085471741475013,
+   "markets": 1,
+   "marketsUp": 1,
+   "dsr": 0.07837629739893881,
+   "sr0": 0.45909781009939665
+  },
+  {
+   "id": "smarttrend-pro",
+   "policy": "current",
+   "trades": 78,
+   "meanR": 0.16577867258012374,
+   "sr": 0.15687180502920206,
+   "pf": 1.397842601580105,
+   "markets": 3,
+   "marketsUp": 3,
+   "dsr": 0.003436198188884243,
+   "sr0": 0.45909781009939665
+  },
+  {
+   "id": "power-hour-breakout-signals",
+   "policy": "current",
+   "trades": 73,
+   "meanR": 0.113373961062332,
+   "sr": 0.09673538036600451,
+   "pf": 1.2242768630283927,
+   "markets": 1,
+   "marketsUp": 1,
+   "dsr": 0.0008576238569989458,
+   "sr0": 0.45909781009939665
+  },
+  {
+   "id": "smart-money-engine",
+   "policy": "current",
+   "trades": 94,
+   "meanR": 0.14857524405479525,
+   "sr": 0.13169434055840787,
+   "pf": 1.339638485047617,
+   "markets": 2,
+   "marketsUp": 2,
+   "dsr": 0.0006312955860196534,
+   "sr0": 0.45909781009939665
+  }
+ ]
+}

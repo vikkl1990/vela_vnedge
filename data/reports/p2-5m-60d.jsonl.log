@@ -1,0 +1,43 @@
+11:52:12.348 INFO  [pool] worker pool: 3 workers × 1024 MB heap, recycled after 12 runs (memory limit 16180 MB fits 6)
+BTCUSD: 17280 bars from 2026-09-29T11:40:00.000Z
+ETHUSD: 17280 bars from 2026-09-29T11:40:00.000Z
+SOLUSD: 17280 bars from 2026-09-29T11:40:00.000Z
+XRPUSD: 17280 bars from 2026-09-29T11:40:00.000Z
+DOGEUSD: 17280 bars from 2026-09-29T11:35:00.000Z
+EVAAUSD: 17280 bars from 2026-09-29T11:40:00.000Z
+BLESSUSD: 17280 bars from 2026-09-29T11:40:00.000Z
+AKEUSD: 17280 bars from 2026-09-29T11:40:00.000Z
+LISTAUSD: 17280 bars from 2026-09-29T11:35:00.000Z
+ZECUSD: 17280 bars from 2026-09-29T11:40:00.000Z
+436 scanners × 10 markets; 1314 cells already screened, 3046 to go, 3 workers
+100/3046 cells · 0 pass · 0.2 cells/s · ~225 min left
+200/3046 cells · 0 pass · 0.2 cells/s · ~228 min left
+300/3046 cells · 0 pass · 0.2 cells/s · ~199 min left
+400/3046 cells · 0 pass · 0.2 cells/s · ~193 min left
+500/3046 cells · 0 pass · 0.2 cells/s · ~191 min left
+600/3046 cells · 0 pass · 0.2 cells/s · ~190 min left
+700/3046 cells · 0 pass · 0.2 cells/s · ~175 min left
+800/3046 cells · 0 pass · 0.2 cells/s · ~161 min left
+900/3046 cells · 0 pass · 0.2 cells/s · ~161 min left
+1000/3046 cells · 0 pass · 0.2 cells/s · ~155 min left
+1100/3046 cells · 1 pass · 0.2 cells/s · ~149 min left
+1200/3046 cells · 2 pass · 0.2 cells/s · ~139 min left
+1300/3046 cells · 3 pass · 0.2 cells/s · ~133 min left
+1400/3046 cells · 3 pass · 0.2 cells/s · ~126 min left
+1500/3046 cells · 3 pass · 0.2 cells/s · ~119 min left
+1600/3046 cells · 3 pass · 0.2 cells/s · ~109 min left
+1700/3046 cells · 3 pass · 0.2 cells/s · ~102 min left
+1800/3046 cells · 4 pass · 0.2 cells/s · ~95 min left
+1900/3046 cells · 4 pass · 0.2 cells/s · ~89 min left
+2000/3046 cells · 4 pass · 0.2 cells/s · ~81 min left
+2100/3046 cells · 4 pass · 0.2 cells/s · ~74 min left
+2200/3046 cells · 4 pass · 0.2 cells/s · ~67 min left
+2300/3046 cells · 4 pass · 0.2 cells/s · ~58 min left
+2400/3046 cells · 4 pass · 0.2 cells/s · ~50 min left
+2500/3046 cells · 4 pass · 0.2 cells/s · ~42 min left
+2600/3046 cells · 4 pass · 0.2 cells/s · ~34 min left
+2700/3046 cells · 4 pass · 0.2 cells/s · ~27 min left
+2800/3046 cells · 4 pass · 0.2 cells/s · ~19 min left
+2900/3046 cells · 4 pass · 0.2 cells/s · ~11 min left
+3000/3046 cells · 4 pass · 0.2 cells/s · ~3 min left
+done: 3046 cells screened this run, 4 pass
