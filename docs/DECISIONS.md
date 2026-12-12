@@ -9049,3 +9049,21 @@ This is the third test to say the same thing after PBO 64% (decision 343) and th
 **What.** Nothing is added to the account or the shadow book; the rule set before the run decides. The 5m library
 search ends here. What is left to test is where cost is a smaller share of the stop: 4h, the one timeframe whose live
 cell held up, on exchange history longer than the archive.
+
+## 354. A stop touched during an outage: BNB short restated (12 December 2026)
+
+**What happened.** The server was off from 30 November 11:11 UTC to 12 December 15:07 UTC. Two BOS 4h shorts were open
+across the gap. ETH's break-even stop was never touched and its third target was passed, so its close at that target on
+restart stands (+$8.89). BNB's break-even stop at 562.381 was touched on 1 December 02:36 UTC (1m bar, open 562.66,
+high 562.8; later 573.95). The engine watches stops only while it runs: on restart it valued BNB at 452, showed a $22
+open gain, and four minutes later filled the third target at 520.616 for +$8.35 that a watched account never had.
+
+**What.** `src/cli/outageStopCorrection.ts` rewrites such a trade as the engine's own candle model would have closed
+it: the remaining quantity exits at the stop, or the touching bar's open when that is worse, at that bar's close, as a
+taker with the trade's bound slippage and fees. For #43: two contracts at 562.7725 on 1 December 02:37 UTC, reason
+`be`; the trade's net goes from +$9.77 to +$1.30 (0.30R). The two target fills, their orders, target prints and three
+path points are removed and kept in `data/corrections/outage-stop-43-2026-12-12T1519.json`; the ML sample and the close
+trace are restated; equity points from the restart on are restated, $1,013.45 to $1,004.98. Operator's call, asked first.
+
+**Gap this leaves.** The engine does not replay the candles it missed, so any trade open across an outage can repeat
+this. Until it does, each restart after a gap needs the open trades checked against exchange candles by hand.
