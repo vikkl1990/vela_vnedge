@@ -9202,3 +9202,33 @@ market's first candle. The cell holds when all three are true:
 Anything else, including a positive result on fewer trades, is not a hold. The policy without the trend gate is
 reported, not judged. If BOS 4h holds, it stays as the account's cell with this as its first out-of-sample record. If
 it does not, pausing it too is put to the operator; nothing is switched off by this decision.
+
+**Check first.** The same run on the period it was chosen on (bars before 28 November 2026 16:00, 2,999 from 16 July
+2025) reproduces its record: 272 trades, +0.161R a trade, PSR 98%, six of seven markets up (decision 344: 270 trades,
++0.159R). `data/reports/repro-bos-4h.jsonl`.
+
+**Result.** `data/reports/oos-pre-bos-4h.jsonl`: BTC 3,392 bars from 29 December 2023, the others 2,720–3,159 from
+February–April 2024, all to 16 July 2025 16:00.
+
+| market | trades | R a trade | without the gate |
+|---|---|---|---|
+| BTC | 38 | −0.549 | −0.251 (97) |
+| ETH | 43 | −0.150 | −0.013 (114) |
+| SOL | 38 | +0.202 | +0.095 (74) |
+| XRP | 34 | −0.406 | −0.153 (86) |
+| DOGE | 43 | +0.033 | +0.058 (83) |
+| ADA | 42 | −0.143 | −0.077 (90) |
+| BNB | 32 | −0.227 | −0.296 (81) |
+| **pooled** | **270** | **−0.168 (−45.3R), PSR 1.4%** | −0.093 on 625 (−58R), PSR 3% |
+
+**The cell does not hold.** Test 1 fails (mean R below zero on 270 trades), test 2 fails (PSR 1.4%), test 3 fails (two
+of seven markets up). The losses are spread through the period, not one stretch: of ten equal time blocks pooled, two
+are clearly positive and the worst run is in the middle. On roughly the same number of trades as the period it was
+chosen on, the sign flips: +43.7R there, −45.3R here.
+
+**Reading.** The fourth test to say the same thing (decisions 343, 350, 353): a cell chosen on one stretch of history
+pays on that stretch and not elsewhere. BOS 4h was the last cell with no out-of-sample failure; it now has one, on the
+execution venue's own candles.
+
+**What.** Nothing is switched off by this decision. Whether to pause BOS 4h, which would leave the account with no live
+cell, is put to the operator.
