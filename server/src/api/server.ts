@@ -1,4 +1,5 @@
 import { topOfBook } from '../market/liveTape.ts';
+import { screenerRows } from '../market/screener.ts';
 import {fillComparison} from './fillComparison.ts';
 import {costRuleRatio,feeInR} from '../paper/logic.ts';
 import {scannerEntryConfig} from '../paper/entryProtection.ts';
@@ -620,6 +621,13 @@ export class ApiServer {
       return { symbol, at: now, venue: 'delta-india', contractValue, tracked: a.resolvedSymbols.includes(symbol),
         quote: q && q.bestBid && q.bestAsk ? { bid: q.bestBid, ask: q.bestAsk, at: q.quoteAt ?? null } : null,
         tape: a.liveTape.view(symbol, now), book };
+    });
+    // decision 357: every Delta perpetual with its recent moves and, for the bot's markets, five minutes of tape
+    this.add('GET', '/api/live/screener', async () => {
+      const markets = await a.markets();
+      const now = Date.now();
+      return { at: now, historyMinutes: a.movers.historyMinutes(now),
+        rows: screenerRows(markets, a.movers.movers(now, Infinity), new Set(a.resolvedSymbols), s => a.liveTape.view(s, now)) };
     });
     for (const route of ['/api/order-flow', '/api/footprints']) this.add('GET', route, (_r, _s, _p, url) => {
       let q; try { q = flowQuery(url.searchParams); } catch (e: any) { throw new HttpError(400, e.message); }

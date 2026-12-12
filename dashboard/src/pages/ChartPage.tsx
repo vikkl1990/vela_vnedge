@@ -12,6 +12,7 @@ import { CryptoComparison } from '../chart/CryptoComparison'
 import { decisionMarks } from '../chart/decisionMarks'
 import { OrderFlowPanel } from '../chart/OrderFlowPanel'
 import { LiveMarketPanel } from '../chart/LiveMarketPanel'
+import { MarketScreener } from '../chart/MarketScreener'
 import { positionOverlay } from '../chart/positionOverlay'
 import { TradeComparisonPanel } from '../chart/TradeComparisonPanel'
 import {
@@ -358,6 +359,13 @@ export function ChartPage() {
             </a>
             <a
               className="btn btn-sm"
+              href="#chart-screener"
+              title="Delta perpetuals ranked by what is moving now"
+            >
+              Screener
+            </a>
+            <a
+              className="btn btn-sm"
               href="#chart-order-flow"
               title="Measured crypto footprints: BTC, ETH, SOL"
             >
@@ -448,6 +456,17 @@ export function ChartPage() {
               title="The same market on several timeframes, every frame drawing the selected scripts"
             >
               Frames
+            </button>
+            <button
+              className={`btn btn-xs ${view === 'frames' && frames.join() === '1m,5m,15m' ? 'btn-on' : ''}`}
+              onClick={() => {
+                setFrames(['1m', '5m', '15m'])
+                setView('frames')
+              }}
+              aria-pressed={view === 'frames' && frames.join() === '1m,5m,15m'}
+              title="The scalper's view: 1m, 5m and 15m side by side"
+            >
+              Scalp 1m · 5m · 15m
             </button>
           </span>
           {view === 'single' ? (
@@ -755,6 +774,7 @@ export function ChartPage() {
           .map(([, r]) => r)}
       />
       <LiveMarketPanel symbol={symbol} />
+      <MarketScreener symbol={symbol} onSelect={setSymbol} />
       <OrderFlowPanel symbol={symbol} />
       <CryptoComparison
         symbol={symbol}

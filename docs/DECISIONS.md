@@ -9125,3 +9125,27 @@ on others); Binance's history can test the tape, the book has no history and mus
 
 **Checked.** Three server tests (`market/liveTape.test.ts`), three dashboard tests (`test/liveMarket.test.ts`), lint and
 type check clean. Viewed on BTCUSD with both venues live; EVAAUSD served from the REST book.
+
+## 357. Chart: market screener and a one-click 1m · 5m · 15m view (12 December 2026)
+
+**Why.** The operator asked for more of the scalper's workstation after decision 356: a list of what is moving
+across the exchange, and the short timeframes side by side.
+
+**What.**
+- *Market screener* (`dashboard/src/chart/MarketScreener.tsx`, `GET /api/live/screener`). Every Delta India perpetual
+  (or only the bot's 21 markets, the default) with its price change over 5, 15 and 60 minutes and 24 hours, and for
+  the bot's markets the last five minutes of the tape: high-to-low range, market-order volume in USD with its buy
+  share, and trade count. Delta's 24-hour turnover sits beside Binance futures' 24-hour volume for the same coin, so
+  a coin's depth on the reference market reads at a glance. Every column sorts (moves by size in either direction);
+  a market opens on the chart with one click, and the live tape panel follows it. The server joins what it already
+  holds (`market/screener.ts`): the market list, the movers ring and the live tape. Binance's figures are read by the
+  browser from Binance's public API once a minute.
+- *Scalp 1m · 5m · 15m*: a button in the chart's view controls that sets the frames view to those three timeframes.
+
+**Limits.** The 5-, 15- and 60-minute moves come from the server's own price ring, so they are blank after a restart
+until it has watched that long (the panel says so). The tape columns cover only the bot's markets. Display only:
+no scanner reads any of it.
+
+**Checked.** Two server tests (`market/screener.test.ts`), three dashboard tests (`test/screener.test.ts`); lint and
+type check clean. In the page: 21 rows for the bot's markets, 252 for all; sorting by Binance volume puts BTC and ETH
+first; clicking ETHUSD moved the chart and the live panel to it; the Scalp button showed 1m, 5m and 15m.

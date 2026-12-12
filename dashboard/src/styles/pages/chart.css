@@ -232,3 +232,104 @@
   border-bottom: 1px solid var(--border);
   white-space: normal;
 }
+
+/* ---- market screener (decision 357) ---- */
+.page-chart .market-screener {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
+.page-chart .ms-scroll {
+  overflow: auto;
+  max-height: 460px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.page-chart .ms-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.page-chart .ms-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  text-align: right;
+  padding: 0;
+  white-space: nowrap;
+  z-index: 1;
+}
+.page-chart .ms-table th:first-child,
+.page-chart .ms-table td:first-child {
+  text-align: left;
+}
+.page-chart .ms-table th button {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-2);
+}
+.page-chart .ms-table th button:hover,
+.page-chart .ms-table th[aria-sort='ascending'] button,
+.page-chart .ms-table th[aria-sort='descending'] button {
+  color: var(--text);
+}
+.page-chart .ms-table th button:focus-visible,
+.page-chart .ms-pick:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+.page-chart .ms-table td {
+  padding: 5px 10px;
+  text-align: right;
+  white-space: nowrap;
+  border-top: 1px solid var(--border-subtle);
+}
+.page-chart .ms-table tbody tr:hover {
+  background: var(--surface-2);
+}
+.page-chart .ms-current {
+  background: var(--accent-soft);
+}
+.page-chart .ms-pick {
+  all: unset;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-3);
+}
+.page-chart .ms-pick:hover {
+  text-decoration: underline;
+}
+.page-chart .ms-up {
+  color: var(--gain);
+}
+.page-chart .ms-down {
+  color: var(--loss);
+}
+.page-chart .ms-vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.page-chart .ms-balance {
+  display: inline-block;
+  width: 44px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--loss-soft);
+  overflow: hidden;
+}
+.page-chart .ms-balance:empty {
+  background: var(--surface-3);
+}
+.page-chart .ms-balance b {
+  display: block;
+  height: 100%;
+  background: var(--gain);
+}
