@@ -11,6 +11,7 @@ import { activeChartKeys, retainChartRecord } from '../chart/activeRecords'
 import { CryptoComparison } from '../chart/CryptoComparison'
 import { decisionMarks } from '../chart/decisionMarks'
 import { OrderFlowPanel } from '../chart/OrderFlowPanel'
+import { LiveMarketPanel } from '../chart/LiveMarketPanel'
 import { positionOverlay } from '../chart/positionOverlay'
 import { TradeComparisonPanel } from '../chart/TradeComparisonPanel'
 import {
@@ -347,6 +348,13 @@ export function ChartPage() {
           <nav className="chart-jumps" aria-label="Chart sections">
             <a className="btn btn-sm" href="#chart-price">
               Price &amp; frames
+            </a>
+            <a
+              className="btn btn-sm"
+              href="#chart-live"
+              title="Tape windows and order book: Binance and Delta India"
+            >
+              Live tape &amp; book
             </a>
             <a
               className="btn btn-sm"
@@ -746,6 +754,7 @@ export function ChartPage() {
           )
           .map(([, r]) => r)}
       />
+      <LiveMarketPanel symbol={symbol} />
       <OrderFlowPanel symbol={symbol} />
       <CryptoComparison
         symbol={symbol}

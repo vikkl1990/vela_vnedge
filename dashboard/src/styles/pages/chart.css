@@ -68,3 +68,167 @@
     display: none;
   }
 }
+
+/* ---- live tape & order book (decision 356): Binance reference beside Delta India ---- */
+.page-chart .live-market {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
+.page-chart .lm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+.page-chart .lm-venue {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.page-chart .lm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.page-chart .lm-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.page-chart .lm-status {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.page-chart .lm-status.lm-live {
+  color: var(--gain);
+  border-color: var(--gain);
+  background: var(--gain-soft);
+}
+.page-chart .lm-status.lm-stale {
+  color: var(--warn);
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+.page-chart .lm-status.lm-unavailable {
+  color: var(--loss);
+  border-color: var(--loss);
+  background: var(--loss-soft);
+}
+.page-chart .lm-quote {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.page-chart .lm-quote b {
+  font-size: 20px;
+}
+.page-chart .lm-note {
+  margin: 0;
+}
+.page-chart .lm-tape,
+.page-chart .lm-ladder {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.page-chart .lm-tape th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--muted-2);
+  padding: 2px 6px 4px 0;
+}
+.page-chart .lm-tape td {
+  padding: 3px 6px 3px 0;
+  border-top: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+.page-chart .lm-buy,
+.page-chart .lm-bid td:first-child {
+  color: var(--gain);
+}
+.page-chart .lm-sell,
+.page-chart .lm-ask td:first-child {
+  color: var(--loss);
+}
+.page-chart .lm-balance {
+  width: 100%;
+  min-width: 64px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--loss-soft);
+  overflow: hidden;
+}
+.page-chart .lm-tape tr .lm-balance:empty {
+  background: var(--surface-3);
+}
+.page-chart .lm-balance i {
+  display: block;
+  height: 100%;
+  background: var(--gain);
+}
+.page-chart .lm-ladder td {
+  padding: 1px 6px 1px 0;
+  white-space: nowrap;
+}
+.page-chart .lm-ladder {
+  table-layout: fixed;
+}
+.page-chart .lm-ladder td:first-child {
+  width: 34%;
+}
+.page-chart .lm-size {
+  position: relative;
+  text-align: right;
+}
+.page-chart .lm-size i {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 2px;
+  opacity: 0.22;
+}
+.page-chart .lm-bid .lm-size i {
+  background: var(--gain);
+}
+.page-chart .lm-ask .lm-size i {
+  background: var(--loss);
+}
+.page-chart .lm-size span {
+  position: relative;
+  padding-right: 4px;
+}
+.page-chart .lm-large td {
+  font-weight: 700;
+}
+.page-chart .lm-large .lm-size i {
+  opacity: 0.5;
+}
+.page-chart .lm-ladder .lm-flag {
+  font-size: 10.5px;
+  color: var(--warn);
+  width: 42px;
+  padding: 1px 0 1px 6px;
+}
+.page-chart .lm-mid td {
+  padding: 5px 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  white-space: normal;
+}

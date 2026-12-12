@@ -9098,3 +9098,30 @@ correction of decision 354 to the cent, in five seconds.
 
 **Known limit.** A target that filled and was followed by the stop inside the same gap is not credited: the whole
 remainder closes at the stop. The record errs low after an outage, never high.
+
+## 356. Chart: live tape and order book, Binance beside Delta India (12 December 2026)
+
+**Why.** The operator asked for the depth of view a scalper's workstation gives (ScalpStation's chart: rolling buy/sell
+volume, both order books, large resting orders), with Binance and Delta shown together and execution on Delta India.
+The chart already had candles, scanner plots, the measured footprint (BTC, ETH, SOL) and a venue comparison; it had no
+live tape windows and no order book.
+
+**What.** A "Live tape & order book" section on the chart page (`dashboard/src/chart/LiveMarketPanel.tsx`), two cards:
+- *Binance, USDT perpetual (reference).* Read by the browser from Binance's public streams; the server is not
+  involved. Trades come from `/market/stream` (`@aggTrade`) and the book from `/public/stream` (`@depth20@100ms`):
+  the old combined address still serves the book but no longer the trades.
+- *Delta India, USD perpetual (execution venue).* From the bot's own feed through `GET /api/live/market`:
+  `market/liveTape.ts` sums the `all_trades` prints it already receives into one-second buckets kept for five minutes;
+  the book is the depth stream the account keeps for its own markets, and REST (at most once every three seconds) for
+  any other.
+- Each card: last price, bid/ask and spread; aggressor volume bought and sold over 5 s, 15 s, 30 s, 1 m, 2 m and 5 m
+  with the buy share and trade counts; the twelve nearest levels of each side in USD, a level marked *large* when it
+  holds four times its side's median and a tenth of the depth shown. The header gives Delta's distance from Binance
+  in basis points. Both feeds stop while the tab is hidden or the section is closed.
+
+**What it is not.** Display only: nothing here places, sizes or blocks an order, and no scanner reads it. Whether
+order flow or book imbalance carries an edge is the open study (decision 353's rule: choose on some windows, confirm
+on others); Binance's history can test the tape, the book has no history and must be recorded forward first.
+
+**Checked.** Three server tests (`market/liveTape.test.ts`), three dashboard tests (`test/liveMarket.test.ts`), lint and
+type check clean. Viewed on BTCUSD with both venues live; EVAAUSD served from the REST book.

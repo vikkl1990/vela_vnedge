@@ -1,3 +1,4 @@
+import { topOfBook } from '../market/liveTape.ts';
 import {fillComparison} from './fillComparison.ts';
 import {costRuleRatio,feeInR} from '../paper/logic.ts';
 import {scannerEntryConfig} from '../paper/entryProtection.ts';
@@ -593,6 +594,33 @@ export class ApiServer {
     });
     this.add('GET', '/api/execution-quality', () => ({ at: Date.now(), mode: a.config.get().execution.mode, fillSource: a.config.get().paper.fillSource, quotes: a.marks.quoteSummary(a.config.get().paper.quoteMaxAgeMs), funding: a.fundingJournal.summary(), depth: a.depthRecorder.summary(), replay: a.replayArchive.status(), timing:a.executionTiming?.view(), account: a.accountAudit.summary(), observer: a.accountObserver.summary() }));
     this.add('GET', '/api/tape-audit', (_r, _s, _p, url) => a.tapeAudit.summary(Date.now() - Math.min(90, Math.max(1, Number(url.searchParams.get('days') ?? 14))) * 86_400_000));
+    // decision 356: Delta's live tape windows and order book for the chart's market panel. The book is the stream the
+    // account already keeps for its own markets; any other market is read from REST, at most once every three seconds.
+    const liveBooks = new Map<string, { at: number; v: { source: string; at: number; bids: Array<{ price: number; size: number }>; asks: Array<{ price: number; size: number }> } | null }>();
+    this.add('GET', '/api/live/market', async (_r, _s, _p, url) => {
+      const symbol = String(url.searchParams.get('symbol') ?? '');
+      if (!/^[A-Z0-9]{3,24}$/.test(symbol)) throw new HttpError(400, 'symbol is required');
+      const now = Date.now();
+      const stream = a.depthRecorder?.bookAt(symbol, now, 5000);
+      let book = stream ? { source: 'stream', at: stream.receivedAt, ...topOfBook(stream) } : null;
+      if (!book) {
+        const cached = liveBooks.get(symbol);
+        if (cached && now - cached.at < 3000) book = cached.v;
+        else {
+          try {
+            const raw = await a.rest.orderbook(symbol, 40, { retries: 0, timeoutMs: 2000 });
+            book = { source: 'rest', at: Date.now(), ...topOfBook({ bids: raw.buy.map((x: any) => ({ price: Number(x.price), size: Number(x.size) })), asks: raw.sell.map((x: any) => ({ price: Number(x.price), size: Number(x.size) })) }) };
+          } catch { book = null; }
+          liveBooks.set(symbol, { at: Date.now(), v: book });
+        }
+      }
+      const q = a.marks.markState(symbol);
+      let contractValue: number | null = null;
+      try { contractValue = (await a.scanners.marketInfo(symbol)).contractValue; } catch { /* an unknown market has no contract value */ }
+      return { symbol, at: now, venue: 'delta-india', contractValue, tracked: a.resolvedSymbols.includes(symbol),
+        quote: q && q.bestBid && q.bestAsk ? { bid: q.bestBid, ask: q.bestAsk, at: q.quoteAt ?? null } : null,
+        tape: a.liveTape.view(symbol, now), book };
+    });
     for (const route of ['/api/order-flow', '/api/footprints']) this.add('GET', route, (_r, _s, _p, url) => {
       let q; try { q = flowQuery(url.searchParams); } catch (e: any) { throw new HttpError(400, e.message); }
       const view = a.orderFlow.view(q.symbol, q.duration, q.from, q.to);

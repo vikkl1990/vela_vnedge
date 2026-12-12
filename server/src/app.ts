@@ -38,7 +38,8 @@ import { ContextCollector } from './context/collector.ts';
 import { CandleStore } from './data/candleStore.ts';
 import { Db } from './db.ts';
 import { DeltaRest } from './delta/rest.ts';
-import { DeltaFeed, type WsTicker } from './delta/ws.ts';
+import { DeltaFeed, type WsTicker, type WsTrade } from './delta/ws.ts';
+import { LiveTape } from './market/liveTape.ts';
 import { logger } from './log.ts';
 import { MarketStructureTrail, type StructureLevel } from './paper/luxExits.ts';
 import { configFingerprint, sourceHash } from './paper/fingerprint.ts';
@@ -130,6 +131,8 @@ export class App {
   private lastAdmissionAt = 0;
   private huntTimer: ReturnType<typeof setInterval> | null = null;
   readonly marks = new MarkStore();
+  /** Decision 356: rolling buy/sell volume of the tape, for the chart's live market panel (display only). */
+  readonly liveTape = new LiveTape();
   /** Short price history per market for the movers strip (display only). */
   readonly movers = new MoverStore();
   private moverTimer: ReturnType<typeof setInterval> | null = null;
@@ -293,6 +296,7 @@ export class App {
         this.paper.onClosedMinute(e.symbol,e.bar,at,historical);
       }
     });
+    this.feed.on('trade', (t: WsTrade) => this.liveTape.onTrade(t));
     this.feed.on('ticker', (t: WsTicker) => { this.paper.setMark(t.symbol, t.price); this.shadow.setMark(t.symbol, t.price); this.marks.onWsTicker(t); });
     this.feed.on('status', async (s: { connected: boolean }) => {
       if (s.connected) await this.candles.resyncAll();
