@@ -372,3 +372,47 @@
   margin: 0 0 6px;
   font-size: 13px;
 }
+
+/* densities (decision 359): base-size bands, a round-price marker and the base settings */
+.page-chart .dn-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+.page-chart .dn-num {
+  width: 64px;
+}
+.page-chart .dn-overrides input {
+  min-width: 280px;
+}
+.page-chart .dn-round {
+  color: var(--accent-3);
+}
+.page-chart .dn-band {
+  display: inline-block;
+  min-width: 52px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.page-chart .dn-small {
+  background: var(--surface-3);
+  color: var(--muted);
+}
+.page-chart .dn-medium {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.page-chart .dn-large {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.page-chart .dn-settings > .btn {
+  align-self: flex-start;
+}
