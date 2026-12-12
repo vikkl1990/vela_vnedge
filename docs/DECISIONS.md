@@ -9149,3 +9149,56 @@ no scanner reads any of it.
 **Checked.** Two server tests (`market/screener.test.ts`), three dashboard tests (`test/screener.test.ts`); lint and
 type check clean. In the page: 21 rows for the bot's markets, 252 for all; sorting by Binance volume puts BTC and ETH
 first; clicking ETHUSD moved the chart and the live panel to it; the Scalp button showed 1m, 5m and 15m.
+
+## 358. Chart: trade log, densities list and BTC reference (12 December 2026)
+
+**What.** The live tape keeps the last 50 prints per market; the live market panel lists them, Binance beside Delta
+India. `GET /api/live/books` serves the Delta India books of the bot's markets (the account's depth stream where fresh,
+REST otherwise, four at a time, cached ten seconds). A densities list (`dashboard/src/chart/DensitiesPanel.tsx`) shows
+large resting orders near the price on Binance futures and Delta India, each venue against its own volume; one click
+opens the market. A BTC reference chart sits beside any other market. Display only.
+
+## 359. Densities: base-size bands, order age and round prices (12 December 2026)
+
+**Why.** The operator asked what ScalpBoard's documentation offers the bot. Its density search grades a resting order
+against a per-coin base size and shows how long it has rested.
+
+**What.** `dashboard/src/chart/densities.ts`. Each coin's base is minutes of its own 24-hour volume on the venue
+(default 1), or a fixed dollar value, with per-coin overrides; orders of 2×, 3.5× and 5× the base are small, medium and
+large (multiples adjustable). The browser dates each order from the read that first saw it and keeps the dates across
+reloads; one already resting when watching began reads "at least". An order missing over 45 s, or a market unread that
+long, starts afresh; a failed read forgets nothing. Round prices (two significant digits, or the half step) are
+marked. Ages accrue only while the panel is open: server-side tracking would add polling load and was not built.
+Display only. Seven unit tests, one browser test.
+
+## 360. Screener: candle columns from Binance futures (12 December 2026)
+
+**What.** After ScalpBoard's screener indicators, from Binance futures candles read by the browser (timeframe 1m–1h,
+default 5m; period 14, 20 or 50, default 14): NATR (Wilder), range, correlation of candle returns with BTC, trades and
+traded value over the period, and the last closed candle's trades and value against the period's average (2× or more
+highlighted). Closed candles only. Columns switch on and off and sort; coins not on Binance show blanks. Display only.
+Seven unit tests, one browser test.
+
+**Note for the account.** The seven BOS 4h markets are large coins that usually move with BTC, so several open trades
+at once may be one bet. A correlation limit on open trades would be a rule change and needs its own test.
+
+## 361. BOS 4h on the Delta history before it was chosen (12 December 2026)
+
+**Why.** Decisions 350–353: every cell chosen on one stretch failed on periods it was not chosen on, and the 5m search
+ended. BOS Adaptive 4h, the account's only live cell, was chosen on Delta 4h candles from 16 July 2025 20:00 UTC on
+(2,999 bars, decisions 340 and 344). Delta India serves 4h candles further back: BTC from 29 December 2023, the other
+six from 6–19 April 2024. About fifteen months of the execution venue's own history were never looked at. (Binance's
+longer history was the first idea; Binance refuses the research machine's location, so it waits for the operator's
+PC.)
+
+**Rule, set before the run.** BOS Adaptive Structure 4h, the account's reading and rules as live (`POLICY_SET=live`,
+policy `current`: trend gate on, cost rule, spread, stop charge, exits), on BTC, ETH, SOL, XRP, DOGE, ADA and BNB, on
+Delta 4h candles that opened before 16 July 2025 20:00 UTC (`CANDLES_TO`, new in `cli/paperScreen.ts`), from each
+market's first candle. The cell holds when all three are true:
+1. pooled mean R above zero on 100 or more trades;
+2. a probabilistic Sharpe ratio (against zero) of 95% or more on the pooled trades;
+3. a positive mean R on at least four of the seven markets.
+
+Anything else, including a positive result on fewer trades, is not a hold. The policy without the trend gate is
+reported, not judged. If BOS 4h holds, it stays as the account's cell with this as its first out-of-sample record. If
+it does not, pausing it too is put to the operator; nothing is switched off by this decision.

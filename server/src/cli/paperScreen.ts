@@ -5,6 +5,7 @@
  *
  *   node src/cli/paperScreen.ts SYMBOLS TF BARS OUT.jsonl [WORKERS]
  *   (env ARCHIVE=1 reads data/archive.db instead of the exchange, ARCHIVE_TO=ISO only its bars before that time;
+ *    CANDLES_TO=ISO the exchange's own candles that opened before that time, newest BARS of them (decision 361);
  *    LIMIT=n screens the first n scanners; IDS=a,b only the listed ones; POLICY_SET=live the configured
  *    rules with and without the trend gate; INVERT=1 adds each policy on the inverted reading as `<policy>_inv`)
  *
@@ -110,6 +111,15 @@ const FROM_ARCHIVE = process.env.ARCHIVE === '1';
 /** ARCHIVE_TO=ISO: only archive bars that opened before this time, so a screen can run on an older, unseen period (decision 350). */
 const ARCHIVE_TO = process.env.ARCHIVE_TO ? Date.parse(process.env.ARCHIVE_TO) : Number.MAX_SAFE_INTEGER;
 if (!Number.isFinite(ARCHIVE_TO)) { console.error(`ARCHIVE_TO is not a date: ${process.env.ARCHIVE_TO}`); process.exit(2); }
+/** CANDLES_TO=ISO: exchange candles that opened before this time only, for a period a cell was not chosen on (decision 361). */
+const CANDLES_TO = process.env.CANDLES_TO ? Date.parse(process.env.CANDLES_TO) : null;
+if (CANDLES_TO !== null && !Number.isFinite(CANDLES_TO)) { console.error(`CANDLES_TO is not a date: ${process.env.CANDLES_TO}`); process.exit(2); }
+/** The newest `limit` exchange candles that opened before `toMs`, oldest first. */
+async function candlesBefore(symbol: string, tf: string, limit: number, toMs: number) {
+  const sec = TF_SECONDS[tf], endSec = Math.floor(toMs / 1000) - 1;
+  const list = await rest.candles(symbol, tf, endSec - sec * (limit + 5), endSec, limit + 10);
+  return list.filter((c: any) => c.time * 1000 < toMs).slice(-limit);
+}
 /** 5m archive bars aggregated to `tf` (5m, 15m, 1h, 4h…): a bucket is kept only when all its 5m bars are there. */
 function archiveBars(symbol: string, tf: string, limit: number) {
   const db = new DatabaseSync(path.join(DATA_DIR, 'archive.db'), { readOnly: true });
@@ -133,7 +143,8 @@ for (const symbol of symbols) {
   const info = marketSpec(await rest.product(symbol));
   // ARCHIVE=1: the closed 5m bars of data/archive.db (decision 336), aggregated to `tf` (a multiple of 5m), newest BARS of them
   const bars = FROM_ARCHIVE ? archiveBars(symbol, tf, Number(barsArg))
-    : (await rest.recentCandles(symbol, tf, Number(barsArg), TF_SECONDS[tf])).slice(0, -1).map((c: any) => ({ time: c.time * 1000, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }));
+    : (CANDLES_TO !== null ? await candlesBefore(symbol, tf, Number(barsArg), CANDLES_TO)
+      : (await rest.recentCandles(symbol, tf, Number(barsArg), TF_SECONDS[tf])).slice(0, -1)).map((c: any) => ({ time: c.time * 1000, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume }));
   // a market not yet listed in the screened period (ARCHIVE_TO) has no bars to screen, or too few to warm an indicator up
   if (bars.length < MIN_BARS) { console.log(`${symbol}: ${bars.length} bars, under ${MIN_BARS}: skipped`); continue; }
   markets[symbol] = { info, bars };
