@@ -1,6 +1,7 @@
 import { candleReplayBlock } from '../paper/basket.ts';
 import { admissionCostPct, stressedSlippage } from '../paper/costs.ts';
 import { resolveTradePolicy } from '../paper/tradePolicy.ts';
+import { scopeFeeAwareMaker } from '../paper/makerPricing.ts';
 /**
  * The incubator's daily job: screen one slice of the script library on every liquid market, then
  * judge the shadow book and the live fleet.
@@ -89,7 +90,12 @@ const db = new Db();
 const store = new IncubatorStore(db);
 store.evidenceConfig = () => cfg;
 const registry = new ScannerRegistry();
-store.policyFor = (cell) => resolveTradePolicy(cfg, cell, sourceHash(registry.get(cell.scannerId)?.patched));
+store.policyFor = (cell) =>
+  resolveTradePolicy(
+    { ...cfg, paper: scopeFeeAwareMaker(cfg.paper, cfg, cell, 0) },
+    cell,
+    sourceHash(registry.get(cell.scannerId)?.patched),
+  );
 const health = new ScriptHealth(db);
 const profiles = new ProfileStore(db);
 const rest = new DeltaRest();

@@ -40,6 +40,8 @@ import {
   passiveMakerPrice,
   tradedVolume,
   makerTapeCell,
+  feeAwareMakerCell,
+  scopeFeeAwareMaker,
   freshMakerPrint,
 } from './makerPricing.ts';
 import { SOL_MAKER_FILTER_OFF, solMakerRiskSource } from '../scanners/solMakerExperiment.ts';
@@ -228,6 +230,26 @@ export interface RiskGate {
 
 /** A pending entry is abandoned this long after its latency window closes. */
 export const PENDING_EXPIRY_MS = 60_000;
+
+function intactNativeLevels(
+  side: Side,
+  price: number,
+  stop: number | undefined,
+  targets: number[],
+  tick: number,
+  resolved: LevelResult,
+): boolean {
+  const dir = side === 'long' ? 1 : -1;
+  return (
+    stop !== undefined &&
+    dir * (price - stop) > 0 &&
+    resolved.sl === roundTick(stop, tick) &&
+    targets.length > 0 &&
+    targets.length === resolved.tp.length &&
+    targets.every((target, i) => dir * (target - price) > 0 && roundTick(target, tick) === resolved.tp[i])
+  );
+}
+
 /** Decision 190: a candle or print received this long after its event can no longer fill a resting limit (a candle's event is its minute's start). */
 export const LIMIT_LATE_MS = 3 * 60_000;
 /** Candles mode: a due entry with no price update since the window closed fills at the mark after this long (the order is on the book; a quiet tape is not a reason not to fill). */
@@ -271,6 +293,7 @@ export interface PendingEntry {
     tp?: number[];
     bars: number;
     quoteAnchor?: number;
+    feeAware?: true;
   };
   /** Decision 186: a reversal's held position, closed only when this entry fills (a cancelled reversal keeps it). */
   replacingId?: number;
@@ -720,7 +743,7 @@ export class PaperEngine extends EventEmitter {
       }
       // A setup has no exchange order yet. Recover only committed pre-order progress;
       // short resting trial orders still cannot infer what filled while we were down.
-      if (kept && !kept.features?.reclaim_trial) {
+      if (kept && !kept.limit?.feeAware && !kept.features?.reclaim_trial) {
         kept.makerObservedFrom = Math.max(kept.makerObservedFrom ?? 0, this.now());
         this.pending.set(kept.id, kept);
         continue;
@@ -783,6 +806,7 @@ export class PaperEngine extends EventEmitter {
         )
           throw Error('inconsistent partial maker recovery');
         if (
+          pe.limit.feeAware ||
           p.qtyOpen !== p.qty ||
           this.exitExecution.active(p.id) ||
           pe.limit.expiresAt <= this.now() ||
@@ -813,9 +837,10 @@ export class PaperEngine extends EventEmitter {
   }
 
   private entryPaper(cell: { scannerId: string; symbol: string; tf: string }): PaperConfig {
-    return this.book === 0 && this.cfgRef().execution.mode === 'paper'
-      ? trialRiskConfig(this.paper, selectiveReclaimRule(this.paper, cell))
-      : this.paper;
+    const cfg = this.cfgRef();
+    const accountPaper = this.book === 0 && cfg.execution.mode === 'paper';
+    const paper = scopeFeeAwareMaker(this.paper, cfg, cell, this.book);
+    return accountPaper ? trialRiskConfig(paper, selectiveReclaimRule(paper, cell)) : paper;
   }
 
   private configFor(cell: {
@@ -1556,6 +1581,24 @@ export class PaperEngine extends EventEmitter {
     });
   }
 
+  private feeAwareEligible(
+    cell: { scannerId: string; symbol: string; tf: string; executionPlan?: ExecutionPlanSnapshot },
+    cfg: PaperConfig,
+  ) {
+    const runtime = this.cfgRef();
+    return (
+      this.book === 0 &&
+      this.causalExits &&
+      this.fillMode === 'simulated' &&
+      !this.executionIntent &&
+      !cell.executionPlan &&
+      runtime.execution.mode === 'paper' &&
+      paperOnlyCell(runtime, cell) &&
+      feeAwareMakerCell(cfg, cell) &&
+      feeAwareMakerCell(runtime, cell)
+    );
+  }
+
   private paperOnlyRefusal(cell: { symbol: string; tf: string }): string | null {
     const cfg = this.cfgRef();
     return paperOnlyCell(cfg, cell) &&
@@ -1666,6 +1709,7 @@ export class PaperEngine extends EventEmitter {
     const auditConfig = configFingerprint(this.cfgRef(), ctx.scannerId, ctx.tf, {
       source: this.sourceHashFor?.(ctx.scannerId) ?? null,
       book: this.book,
+      symbol: ctx.symbol,
       plan: ctx.executionPlan,
     });
     this.db.run(
@@ -2035,7 +2079,7 @@ export class PaperEngine extends EventEmitter {
       this.limitEntryAllowed?.() === false
     )
       return refused('execution adapter cannot honor resting maker entry; market substitution disabled');
-    const willRestLimit = !!(
+    let willRestLimit = !!(
       le?.enabled &&
       !replacing &&
       le.tfs.includes(ctx.tf) &&
@@ -2094,8 +2138,12 @@ export class PaperEngine extends EventEmitter {
       levels.tp,
     );
     if (roundedNativeError) return refused(roundedNativeError);
-    // decision 146: a stop the scanner placed itself (source script or mixed) loses in both books and both halves of
-    // decision 145's sample; the account takes only entries on the engine's own ATR stop. The shadow book keeps them.
+    const feeAware = this.feeAwareEligible(ctx, cfg);
+    const tick = ctx.market.tickSize;
+    if (feeAware && !intactNativeLevels(ev.side!, price, ev.sl, ev.tp, tick, levels))
+      return refused('executable price crossed or changed the scanner stop or targets');
+
+    // Decision 146: keep the default account ATR-stop policy except where native stops are explicitly enabled.
     const nativeAllowed = !ctx.executionPlan && ctx.policy?.reading.entryProtection === 'native';
     if (
       (this.book === 0 || ctx.executionPlan?.requireAtrStop) &&
@@ -2104,13 +2152,48 @@ export class PaperEngine extends EventEmitter {
       levels.source !== 'atr-fallback'
     )
       return refused("the scanner's own stop: the account takes only the ATR stop (decision 146)");
-    const feeErr = this.feeCheck(
-      [price, levels.sl, cfg, ctx.symbol, this.spreadPct(ctx.symbol, cfg, ctx.at), { maker: willRestLimit }],
+    const spread = this.spreadPct(ctx.symbol, cfg, ctx.at);
+    const marketFeeErr = this.feeCheck(
+      [price, levels.sl, cfg, ctx.symbol, spread, { maker: willRestLimit }],
       ctx,
       'initial-admission',
       true,
     );
-    if (feeErr) return refused(feeErr);
+    let feeAwareExpiry: number | undefined;
+    if (marketFeeErr) {
+      // Wait for a genuine reduction in entry commission. The authored stop and
+      // targets remain fixed and the order can never pay more than the market quote.
+      if (
+        !feeAware ||
+        willRestLimit ||
+        replacing ||
+        planned ||
+        !quoted.quoted ||
+        !(tick > 0) ||
+        !(spread > 0) ||
+        !this.makerFillBook ||
+        this.limitEntryAllowed?.() === false
+      )
+        return refused(marketFeeErr);
+      const closedAt = ev.barTime + tfMs;
+      const deadline = Math.min(ctx.at + 60_000, closedAt + (cfg.maxSignalAgeSec || 60) * 1000);
+      if (!(closedAt > 0 && tfMs > 0 && closedAt <= ctx.at && deadline > ctx.at + cfg.latencyMs))
+        return refused(marketFeeErr);
+      const passive = passiveMakerPrice(ev.side!, reference, 0, 0, tick, quoted.price);
+      if (!intactNativeLevels(ev.side!, passive, ev.sl, ev.tp, tick, levels)) return refused(marketFeeErr);
+      if (
+        this.feeCheck(
+          [passive, levels.sl, cfg, ctx.symbol, spread, { maker: true }],
+          ctx,
+          'maker-fallback-admission',
+          true,
+        )
+      )
+        return refused(marketFeeErr);
+      price = limitPrice = passive;
+      feeAwareExpiry = deadline;
+      willRestLimit = true;
+    }
     // portfolio risk layer: kill switches, position caps, cooldowns, regime filter, drawdown scaling
     let leverageMult = 1;
     if (this.risk) {
@@ -2206,6 +2289,8 @@ export class PaperEngine extends EventEmitter {
         ctx.market.tickSize,
       );
       if ('error' in valid) return refused(`depth price moved past levels (${valid.error})`);
+      if (feeAware && !intactNativeLevels(ev.side!, price, ev.sl, ev.tp, tick, valid))
+        return refused('depth price crossed or changed the scanner stop or targets');
       const g = this.risk?.gate({
         scannerId: ctx.scannerId,
         symbol: ctx.symbol,
@@ -2287,8 +2372,9 @@ export class PaperEngine extends EventEmitter {
       closed = replacing;
     }
     // decision 185: on the timeframes named, the entry rests as a maker limit back from the signal price
-    if (willRestLimit && le) {
+    if (willRestLimit && (le || feeAwareExpiry !== undefined)) {
       const off = limitOffset;
+      const bars = feeAwareExpiry !== undefined ? (feeAwareExpiry - ctx.at) / tfMs : le!.bars;
       const id = this.nextId();
       const pe: PendingEntry = {
         id,
@@ -2315,11 +2401,12 @@ export class PaperEngine extends EventEmitter {
         reclaimRuleKey: planned?.ruleKey,
         limit: {
           price: limitPrice!,
-          expiresAt: planned?.expiresAt ?? ctx.at + le.bars * tfMs,
-          atr: ctx.atr!,
+          expiresAt: feeAwareExpiry ?? planned?.expiresAt ?? ctx.at + bars * tfMs,
+          atr: ctx.atr ?? 0,
           sl: ev.sl,
           tp: ev.tp,
-          bars: le.bars,
+          bars,
+          ...(feeAwareExpiry !== undefined ? { feeAware: true } : {}),
           ...(quoteAnchor ? { quoteAnchor: quoted.price } : {}),
         },
       };
@@ -2338,14 +2425,21 @@ export class PaperEngine extends EventEmitter {
         JSON.stringify({ limitEntry: pe }),
         id,
       );
+      const limitDescription =
+        feeAwareExpiry !== undefined
+          ? `post-only fee fallback, rests ${Math.round((feeAwareExpiry - ctx.at) / 1000)}s`
+          : `${off} ATR back from ${quoteAnchor ? 'quote ' : 'signal '}${limitReference}, rests ${bars} bars`;
       this.logInfo(
-        `${this.book ? 'INCUBATOR ' : ''}LIMIT ${pe.side.toUpperCase()} ${pe.symbol} ${pe.tf} @ ${limitPrice} (${off} ATR back from ${quoteAnchor ? 'quote ' : 'signal '}${limitReference}), rests ${le.bars} bars [${ctx.scannerId}]`,
+        `${this.book ? 'INCUBATOR ' : ''}LIMIT ${pe.side.toUpperCase()} ${pe.symbol} ${pe.tf} @ ${limitPrice} (${limitDescription}) [${ctx.scannerId}]`,
       );
       return {
         action: 'pending',
-        reason: planned
-          ? `reclaim trial: maker limit at ${limitPrice}, expires in ${Math.round((planned.expiresAt - ctx.at) / 60_000)} minutes`
-          : `resting limit at ${limitPrice}, ${off} ATR back${quoteAnchor ? ' from executable quote' : ''}, for ${le.bars} ${ctx.tf} bars`,
+        reason:
+          feeAwareExpiry !== undefined
+            ? `fee-aware post-only limit at ${limitPrice}`
+            : planned
+              ? `reclaim trial: maker limit at ${limitPrice}, expires in ${Math.round((planned.expiresAt - ctx.at) / 60_000)} minutes`
+              : `resting limit at ${limitPrice}, ${off} ATR back${quoteAnchor ? ' from executable quote' : ''}, for ${bars} ${ctx.tf} bars`,
         pendingId: id,
         closed,
       };
@@ -2716,6 +2810,7 @@ export class PaperEngine extends EventEmitter {
       const f = configFingerprint(this.cfgRef(), pos.scannerId, pos.tf, {
         source: this.sourceHashFor?.(pos.scannerId) ?? null,
         book: this.book,
+        symbol: pos.symbol,
         plan: p.executionPlan,
       });
       pos.configFp = f.fp;
@@ -2890,19 +2985,22 @@ export class PaperEngine extends EventEmitter {
 
   private partialMakerModel(pe: PendingEntry) {
     return (
-      tickDepthMaker(pe.executionPlan?.makerFill) ||
+      tickDepthMaker(this.makerModel(pe)) ||
       (this.causalExits &&
         this.cfgRef().execution.mode === 'paper' &&
         !this.executionIntent &&
         (this.makerTape(pe) || this.configFor(pe).fillSource === 'tape'))
     );
   }
+  private makerModel(pe: PendingEntry): ExecutionPlanSnapshot['makerFill'] {
+    return pe.limit?.feeAware ? 'tick-depth-v1' : pe.executionPlan?.makerFill;
+  }
   makerFillBook?: (symbol: string, at: number, model?: ExecutionPlanSnapshot['makerFill']) => ExitBook | null;
   needsMakerBook(symbol: string, at: number, model: ExecutionPlanSnapshot['makerFill']): boolean {
-    for (const pe of this.pending.values())
+    for (const pe of this.pending.forSymbol(symbol))
       if (
         pe.symbol === symbol &&
-        pe.executionPlan?.makerFill === model &&
+        this.makerModel(pe) === model &&
         pe.limit &&
         !pe.makerArrival &&
         at >= pe.dueAt &&
@@ -2913,6 +3011,7 @@ export class PaperEngine extends EventEmitter {
   }
   private makerTape(pe: PendingEntry, cfg = this.configFor(pe)) {
     if (this.cfgRef().execution.mode !== 'paper' || this.executionIntent) return false;
+    if (pe.limit?.feeAware) return this.feeAwareEligible(pe, cfg);
     if (pe.executionPlan?.makerFill) return this.book === 2 && tickDepthMaker(pe.executionPlan.makerFill);
     return !!cfg.makerTapeCells?.length && makerTapeCell(cfg, pe);
   }
@@ -2924,11 +3023,11 @@ export class PaperEngine extends EventEmitter {
     model?: ExecutionPlanSnapshot['makerFill'],
   ) {
     // Rollback restores the map; iterate a snapshot so a failed write cannot loop forever.
-    for (const pe of [...this.pending.values()]) {
-      if (model !== undefined && pe.executionPlan?.makerFill !== model) continue;
+    for (const pe of this.pending.forSymbol(symbol)) {
+      if (model !== undefined && this.makerModel(pe) !== model) continue;
       if (
         pe.symbol !== symbol ||
-        !tickDepthMaker(pe.executionPlan?.makerFill) ||
+        !tickDepthMaker(this.makerModel(pe)) ||
         !this.makerTape(pe) ||
         pe.makerArrival ||
         !pe.limit ||
@@ -2987,12 +3086,12 @@ export class PaperEngine extends EventEmitter {
       this.cancelPending(pe.id, hold);
       return null;
     }
-    if (tickDepthMaker(pe.executionPlan?.makerFill) && (!this.makerTape(pe) || !this.causalExits)) {
+    if (tickDepthMaker(this.makerModel(pe)) && (!this.makerTape(pe) || !this.causalExits)) {
       this.cancelPending(pe.id, 'partial maker model unavailable outside paper tape execution');
       return null;
     }
     const partial = this.partialMakerModel(pe) && observation.kind === 'trade',
-      strict = tickDepthMaker(pe.executionPlan?.makerFill),
+      strict = tickDepthMaker(this.makerModel(pe)),
       held = this.open.get(pe.id);
     const key =
       observation.kind === 'trade' ? makerPrintKey(eventAt, observation.price, observation.qty, printId) : '';
@@ -3078,6 +3177,8 @@ export class PaperEngine extends EventEmitter {
       pe.market.tickSize,
     );
     if ('error' in levels) return cancel(`limit filled past its levels (${levels.error})`);
+    if (L.feeAware && !intactNativeLevels(pe.side, L.price, L.sl, L.tp ?? [], pe.market.tickSize, levels))
+      return cancel('scanner stop or targets changed before maker fill');
     // a maker entry crosses no spread; the exit still pays it, as checkRiskVsFees counts
     const feeErr = this.feeCheck(
       [
@@ -3141,7 +3242,7 @@ export class PaperEngine extends EventEmitter {
     let makerDepth: ReturnType<typeof makerDepthEvidence> = null;
     if (strict) {
       const depth = makerDepthEvidence(
-        this.makerFillBook?.(pe.symbol, at, pe.executionPlan?.makerFill) ?? null,
+        this.makerFillBook?.(pe.symbol, at, this.makerModel(pe)) ?? null,
         at,
         size.qty,
         pe.market.contractValue,
@@ -3200,7 +3301,7 @@ export class PaperEngine extends EventEmitter {
         trigger: observation,
         ...(strict
           ? {
-              model: pe.executionPlan!.makerFill!,
+              model: this.makerModel(pe)!,
               arrivalAt: pe.makerArrival!.at,
               arrivalDepth: pe.makerArrival!.depth,
               fillDepth: makerDepth!,
@@ -3472,6 +3573,11 @@ export class PaperEngine extends EventEmitter {
       levels.tp,
     );
     if (roundedNativeError) return cancel(roundedNativeError);
+    if (
+      feeAwareMakerCell(cfg, pe) &&
+      !intactNativeLevels(pe.side, price, geometry.sl, geometry.tp, pe.market.tickSize, levels)
+    )
+      return cancel('executable price crossed or changed the scanner stop or targets');
     const feeErr = this.feeCheck(
       [price, levels.sl, cfg, pe.symbol, this.spreadPct(pe.symbol, cfg, receivedAt)],
       pe,
@@ -3745,7 +3851,7 @@ export class PaperEngine extends EventEmitter {
         this.cancelPending(pe.id, hold);
         continue;
       }
-      if (tickDepthMaker(pe.executionPlan?.makerFill) && (!this.makerTape(pe) || !this.causalExits)) {
+      if (tickDepthMaker(this.makerModel(pe)) && (!this.makerTape(pe) || !this.causalExits)) {
         this.cancelPending(pe.id, 'partial maker model unavailable outside paper tape execution');
         continue;
       }
@@ -3814,8 +3920,8 @@ export class PaperEngine extends EventEmitter {
       // print can fill a resting order but cannot rewind marks, trails or tape age.
       // V1 and every account policy retain their original monotonic semantics.
       if (reordered && pe.executionPlan?.makerFill !== 'tick-depth-v2') continue;
-      if ((cfg.fillSource !== 'tape' && !makerTape) || pe.reclaim || pe.symbol !== symbol || time < pe.dueAt)
-        continue;
+      if ((cfg.fillSource !== 'tape' && !makerTape) || pe.reclaim) continue;
+      if (time < pe.dueAt && !pe.limit?.feeAware) continue;
       if (pe.depthObservedFrom !== undefined && time <= pe.depthObservedFrom) continue;
       if (pe.limit && pe.makerObservedFrom !== undefined && time <= pe.makerObservedFrom) continue;
       if (
@@ -3830,7 +3936,14 @@ export class PaperEngine extends EventEmitter {
         )
       )
         continue;
-      if (pe.limit?.quoteAnchor !== undefined && !tradedVolume(qty)) continue;
+      if (pe.limit?.feeAware && !pe.makerPartial) {
+        const dir = pe.side === 'long' ? 1 : -1;
+        if ((price - pe.levels.sl) * dir <= 0 || pe.levels.tp.some((target) => (price - target) * dir >= 0)) {
+          this.cancelPending(pe.id, 'scanner stop or target reached before maker fill');
+          continue;
+        }
+      }
+      if (time < pe.dueAt || (pe.limit?.quoteAnchor !== undefined && !tradedVolume(qty))) continue;
       if (pe.limit && !(time >= pe.at && this.limitTouched(pe, price, price))) continue;
       const held = pe.makerPartial ? this.open.get(pe.id) : undefined;
       if (held) {
@@ -4094,6 +4207,24 @@ export class PaperEngine extends EventEmitter {
       for (const pe of matching) this.cancelPending(pe.id, `confirmed script ${exitType}: setup invalidated`);
       // A stale old-position notification must not fall through and close the bound trade.
       if (!held) return undefined;
+    }
+    if (
+      event &&
+      Number.isFinite(event.barTime) &&
+      event.barTime > 0 &&
+      event.barTime + (TF_SECONDS[tf] ?? Infinity) * 1000 <= at
+    ) {
+      for (const pe of pending)
+        if (
+          pe.limit?.feeAware &&
+          !pe.makerPartial &&
+          pe.observation &&
+          (!targets || targets.pendingIds.includes(pe.id)) &&
+          (!side || pe.side === side) &&
+          at >= pe.at &&
+          event.barTime > pe.observation.event.barTime
+        )
+          this.cancelPending(pe.id, 'scanner setup changed before maker fill');
     }
     if (exitType === 'stop_update') {
       if (

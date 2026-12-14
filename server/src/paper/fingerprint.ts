@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { AppConfig } from '../config.ts';
+import { scopeFeeAwareMaker } from './makerPricing.ts';
 
 let sha: string | null = null;
 /** The commit the process runs, from the repository's .git (never from the network); 'unknown' outside a checkout. */
@@ -71,7 +72,7 @@ export function configFingerprint(
   cfg: AppConfig,
   scannerId: string,
   tf: string,
-  opts: { source?: string | null; book?: number; plan?: unknown } = {},
+  opts: { source?: string | null; book?: number; symbol?: string; plan?: unknown } = {},
 ): { fp: string; parts: Record<string, unknown> } {
   const parts = {
     sim: SIM_VERSION,
@@ -81,7 +82,9 @@ export function configFingerprint(
     book: opts.book ?? null,
     source: opts.source ?? null,
     read: cfg.scanners[scannerId] ?? {},
-    paper: cfg.paper,
+    paper: opts.symbol
+      ? scopeFeeAwareMaker(cfg.paper, cfg, { scannerId, symbol: opts.symbol, tf }, opts.book ?? 0)
+      : cfg.paper,
     plan: opts.plan ?? null,
     risk: cfg.risk,
   };

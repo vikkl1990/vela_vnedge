@@ -1538,8 +1538,9 @@ export class ScannerEngine extends EventEmitter {
     }
   }
 
-  private deliveryFingerprint(s: LoadedScanner, tf: string): string {
+  private deliveryFingerprint(s: LoadedScanner, symbol: string, tf: string): string {
     const { sha, ...parts } = configFingerprint(this.cfgRef(), s.id, tf, {
+      symbol,
       source: sourceHash(s.patched),
       book: 0,
     }).parts;
@@ -1577,7 +1578,7 @@ export class ScannerEngine extends EventEmitter {
         copied &&
         !(this.isActive(s) && this.runsOn(s.id, symbol, tf)) &&
         Boolean(this.cfgRef().incubator.mirror?.pilot),
-      fingerprint: this.deliveryFingerprint(s, tf),
+      fingerprint: this.deliveryFingerprint(s, symbol, tf),
       sourceHash: sourceHash(s.patched),
       readerAt: readerAt ?? targets?.readerAt,
       accountResetAt: this.db.kvGet<number>('paper.resetAt') ?? null,
@@ -1669,7 +1670,10 @@ export class ScannerEngine extends EventEmitter {
           return 'rejected:account reset before signal decision';
         const maxMs = Math.min(60_000, (this.cfgRef().paper.maxSignalAgeSec || 60) * 1000);
         if (Date.now() - row.received_at > maxMs) return 'rejected:interrupted entry expired before recovery';
-        if (!loaded || this.deliveryFingerprint(loaded, delivery.tf) !== delivery.fingerprint)
+        if (
+          !loaded ||
+          this.deliveryFingerprint(loaded, delivery.symbol, delivery.tf) !== delivery.fingerprint
+        )
           return 'rejected:source or policy changed before signal decision';
         if (
           !delivery.copied &&
@@ -2011,6 +2015,7 @@ export class ScannerEngine extends EventEmitter {
         exitMode,
         ev.side,
         { positionId: delivery.targetPositionId, pendingIds: delivery.targetPendingIds },
+        ev,
       );
       // Receipt completion acknowledges the decision, not a fill. Causal exits
       // retain exposure until a later executable report commits its quantity.

@@ -1,7 +1,13 @@
 import type { ResearchProvenance } from '../validation/provenance.ts';
 import { candleReplayBlock } from './basket.ts';
 import { nativeGeometryError } from '../scanners/plotLifecycle.ts';
-import { quoteMakerCell, passiveMakerPrice, tradedVolume, makerTapeCell } from './makerPricing.ts';
+import {
+  quoteMakerCell,
+  passiveMakerPrice,
+  tradedVolume,
+  makerTapeCell,
+  feeAwareMakerCell,
+} from './makerPricing.ts';
 import { offerStatus } from './costs.ts';
 import { withProductFees, type ProductFees } from './productFees.ts';
 import type { ExecutionPlanSnapshot } from './executionPlans.ts';
@@ -167,7 +173,7 @@ export function runBacktest(inp: BacktestInput): BacktestResult {
   if (blocked || inp.executionPlan?.basket)
     throw Error(blocked ?? 'Basket execution requires stateful shadow replay');
   const { bars } = inp;
-  if (makerTapeCell(inp.cfg, inp))
+  if (makerTapeCell(inp.cfg, inp) || feeAwareMakerCell(inp.cfg, inp))
     throw Error(
       'tape-timed maker policy requires recorded trades and depth; candle backtests cannot qualify it',
     );

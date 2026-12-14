@@ -80,6 +80,10 @@ export function backtestPolicy(
   const blocked = candleReplayBlock(scannerId);
   if (blocked) throw Error(blocked);
   const sc: Partial<ScannerConfig> = cfg.scanners[scannerId] ?? {};
+  const makerCells =
+    book === 'account' && !opts.executor && cfg.execution.mode === 'paper'
+      ? cfg.feeAwareMakerCells?.filter((cell) => cell.scannerId === scannerId && cell.tf === tf)
+      : undefined;
   return {
     // Scoped replay version: changes only native author research, preserving other
     // scanners' screening signatures and evidence identities.
@@ -90,6 +94,7 @@ export function backtestPolicy(
       scannerEntryConfig(
         {
           ...bookPaperConfig(cfg, book),
+          ...(makerCells?.length ? { feeAwareMakerCells: makerCells } : {}),
           ...(opts.executor || cfg.execution.mode !== 'paper' ? { reclaimTrials: undefined } : {}),
         },
         sc,

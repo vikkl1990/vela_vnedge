@@ -1,4 +1,4 @@
-import type { PaperConfig } from '../config.ts';
+import type { AppConfig, PaperConfig } from '../config.ts';
 import type { Side } from '../scanners/extractor.ts';
 
 /** Explicit cell opt-in: a quote-relative maker offset is a different evidence policy. */
@@ -72,3 +72,26 @@ export function passiveMakerPrice(
 
 /** Empty carried-forward OHLC bars are not evidence that an order could trade. */
 export const tradedVolume = (volume: number | undefined): boolean => Number.isFinite(volume) && volume! > 0;
+
+export function feeAwareMakerCell(
+  cfg: Pick<AppConfig, 'feeAwareMakerCells'>,
+  cell: { scannerId: string; symbol: string; tf: string },
+): boolean {
+  return (
+    cfg.feeAwareMakerCells?.some(
+      (r) => r.scannerId === cell.scannerId && r.symbol === cell.symbol && r.tf === cell.tf,
+    ) ?? false
+  );
+}
+
+/** Freeze only the selected account cell so other strategies retain their evidence identity. */
+export function scopeFeeAwareMaker(
+  paper: PaperConfig,
+  cfg: AppConfig,
+  cell: { scannerId: string; symbol: string; tf: string },
+  book: number,
+): PaperConfig {
+  return book === 0 && cfg.execution.mode === 'paper' && feeAwareMakerCell(cfg, cell)
+    ? { ...paper, feeAwareMakerCells: [{ scannerId: cell.scannerId, symbol: cell.symbol, tf: cell.tf }] }
+    : paper;
+}

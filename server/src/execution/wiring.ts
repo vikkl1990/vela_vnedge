@@ -242,7 +242,9 @@ export function wireRealtime(app: App): void {
     depth.onDepth(m, at);
     const packet = m as { sy?: string; symbol?: string } | null;
     const symbol = String(packet?.sy ?? packet?.symbol ?? '');
-    // Only opted-in shadow makers consume these observations; account rules are untouched.
+    if (app.paper.needsMakerBook(symbol, at, 'tick-depth-v1'))
+      app.paper.observeMakerBook(symbol, depth.bookAt(symbol, at, 1000), at, 'tick-depth-v1');
+    // The SOL research arm retains its own post-only arrival path.
     if (symbol === 'SOLUSD')
       app.shadow.observeMakerBook(symbol, depth.bookAt(symbol, at, 1000), at, 'tick-depth-v1');
   });

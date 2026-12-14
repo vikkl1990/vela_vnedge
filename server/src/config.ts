@@ -81,6 +81,8 @@ export interface PaperConfig {
   makerQuoteCells?: Array<{ scannerId: string; symbol: string; tf: string }>;
   /** Explicit prospective policy: maker fills require fresh post-placement tape, never candle inference. */
   makerTapeCells?: Array<{ scannerId: string; symbol: string; tf: string }>;
+  /** Cell-local snapshot of the fee-aware maker rule. */
+  feeAwareMakerCells?: Array<{ scannerId: string; symbol: string; tf: string }>;
   /** Small account-only paper trials of the completed-minute reclaim entry. */
   reclaimTrials?: Array<{
     enabled: boolean;
@@ -681,6 +683,8 @@ export interface AlertsConfig {
 
 export interface AppConfig {
   executionPlans?: ExecutionPlan[];
+  /** Paper-only native setups may offer a passive order after a market fee refusal. */
+  feeAwareMakerCells?: PaperConfig['feeAwareMakerCells'];
   ops: OpsConfig;
   alerts: AlertsConfig;
   symbols: string[];
@@ -1210,6 +1214,29 @@ export function validateConfig(c: AppConfig): string[] {
       }
       if (p.makerTapeCells.length && (!p.requireQuote || !p.useSpread || !(p.quoteMaxAgeMs > 0)))
         errs.push('paper.makerTapeCells requires fresh executable quotes');
+    }
+  }
+  if (c.feeAwareMakerCells !== undefined) {
+    if (!Array.isArray(c.feeAwareMakerCells)) errs.push('feeAwareMakerCells must be an array');
+    else {
+      const seen = new Set<string>();
+      for (const r of c.feeAwareMakerCells) {
+        if (
+          !r ||
+          typeof r.scannerId !== 'string' ||
+          !r.scannerId.trim() ||
+          !/^[A-Z0-9]+USD$/.test(r.symbol) ||
+          !Object.hasOwn(TF_SECONDS, r.tf) ||
+          !paperOnlyCell(c, r) ||
+          c.scanners?.[r.scannerId]?.entryProtection !== 'native'
+        )
+          errs.push('invalid feeAwareMakerCells rule');
+        const key = `${r?.scannerId}|${r?.symbol}|${r?.tf}`;
+        if (seen.has(key)) errs.push('duplicate feeAwareMakerCells rule');
+        seen.add(key);
+      }
+      if (c.feeAwareMakerCells.length && (!p.requireQuote || !p.useSpread || !(p.quoteMaxAgeMs > 0)))
+        errs.push('feeAwareMakerCells requires fresh executable quotes');
     }
   }
   if (p.entryAlignments !== undefined) {
