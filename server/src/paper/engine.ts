@@ -2620,7 +2620,9 @@ export class PaperEngine extends EventEmitter {
       cfg.sizingMode === 'margin' && cell ? this.cellLeverage(cell, cfg).leverage : undefined;
     const bounds = cfg.ethScannerPaper;
     const paper =
-      bounds && wantedLeverage === bounds.maxLeverage ? { ...cfg, marginPerTrade: bounds.maxMarginUsd } : cfg;
+      bounds && wantedLeverage === bounds.maxLeverage && wantedLeverage > bounds.minLeverage
+        ? { ...cfg, marginPerTrade: bounds.maxMarginUsd }
+        : cfg;
     return { wantedLeverage, paper };
   }
 
@@ -2793,14 +2795,17 @@ export class PaperEngine extends EventEmitter {
   ): string | null {
     const bounds = cfg.ethScannerPaper;
     if (!bounds) return null;
-    // Keep the lower bound at the nearest fundable contract without exceeding a risk cap.
-    const minQty = Math.max(
-      1,
-      Math.floor((bounds.minMarginUsd * size.marginLeverage) / (price * contractValue)),
-    );
-    return size.qty < minQty
-      ? `risk or available margin cannot fund the $${bounds.minMarginUsd} scanner minimum`
-      : null;
+    const used = (size.qty * price * contractValue) / size.marginLeverage;
+    if (bounds.wholeContractBounds) {
+      if (used > bounds.maxMarginUsd + 1e-8)
+        return `contract size exceeds the $${bounds.maxMarginUsd} scanner maximum`;
+      if (used >= bounds.minMarginUsd - 1e-8) return null;
+    } else if (
+      size.qty >= Math.floor((bounds.minMarginUsd * size.marginLeverage) / (price * contractValue))
+    ) {
+      return null;
+    }
+    return `risk or available margin cannot fund the $${bounds.minMarginUsd} scanner minimum`;
   }
 
   private capReserved(pe: PendingEntry, size: ReturnType<typeof sizeContracts>) {

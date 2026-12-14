@@ -213,6 +213,19 @@ test('higher allocation stays within the margin, contract and liquidation limits
   );
 });
 
+test('ETH contract lots round into the margin band without exceeding risk limits', async (t) => {
+  const f = fixture(t);
+  await f.prepare();
+  const d = f.enter(f.paper, cell.symbol, { tickSize: 0.01, contractValue: 0.14675 });
+  assert.equal(d.action, 'opened', d.reason);
+  const pos = d.position!;
+  assert.equal(pos.qty, 18);
+  assert.equal(pos.marginLeverage, 5);
+  const used = (pos.qty * pos.entryPrice * pos.contractValue) / pos.marginLeverage!;
+  assert.ok(used >= 50 && used <= 100, String(used));
+  assert.equal(pos.policy!.paper.ethScannerPaper!.wholeContractBounds, true);
+});
+
 test('an entry waiting for latency cannot use old depth or revert to fee gating at the fill', async (t) => {
   const f = fixture(t);
   f.cfg.paper.latencyMs = 100;

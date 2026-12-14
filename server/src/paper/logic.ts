@@ -433,8 +433,16 @@ export function sizeContracts(
     Math.floor(maxNotional / notional),
     Math.floor(availableMargin / (notional / marginLeverage + entryFee)),
   );
+  const marginTarget = s.cfg.marginPerTrade ?? 0;
+  const bounds = s.cfg.ethScannerPaper;
+  let marginQty = Math.floor((marginTarget * marginLeverage) / notional);
+  if (margin && bounds?.wholeContractBounds && marginTarget >= bounds.minMarginUsd) {
+    const minQty = Math.ceil((bounds.minMarginUsd * marginLeverage) / notional - 1e-9);
+    const maxQty = Math.floor((bounds.maxMarginUsd * marginLeverage) / notional + 1e-9);
+    marginQty = Math.min(maxQty, Math.max(minQty, marginQty));
+  }
   const desired = margin
-    ? Math.floor(((s.cfg.marginPerTrade ?? 0) * marginLeverage) / notional)
+    ? marginQty
     : s.cfg.sizingMode === 'quality'
       ? Math.floor((s.equity * marginLeverage) / notional)
       : Math.floor((s.equity * (s.cfg.riskPerTradePct / 100)) / perContractRisk);

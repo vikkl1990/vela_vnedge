@@ -33,7 +33,7 @@ export interface EthScannerPaperConfig {
 
 export interface PaperConfig {
   /** Resolved only for the ETH scanner account policy. */
-  ethScannerPaper?: EthScannerPaperConfig;
+  ethScannerPaper?: EthScannerPaperConfig & { wholeContractBounds?: true };
   /** Ready entry candidates share a bounded allocation window; exits bypass it. 0 disables. */
   entryBatchMs?: number;
   initialEquity: number;
@@ -1137,7 +1137,7 @@ export function scopeEthScannerPaper(
   const history = paper.marginLeverage;
   return {
     ...paper,
-    ethScannerPaper: bounds,
+    ethScannerPaper: { ...bounds, wholeContractBounds: true },
     feeAwareMakerCells: undefined,
     reclaimTrials: undefined,
     skipScriptStops: false,
