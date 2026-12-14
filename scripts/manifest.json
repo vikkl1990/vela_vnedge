@@ -55691,5 +55691,21 @@
   "status": "ok",
   "reason": null,
   "overlay": true
- }
+ },
+{
+ "id": "ict-structure-engine",
+ "name": "ICT Structure Engine (WillyAlgoTrader)",
+ "author": "WillyAlgoTrader",
+ "file": "4Y1T9TrB-ICT-Structure-Engine-WillyAlgoTrader.pine",
+ "url": "https://www.tradingview.com/script/4Y1T9TrB-ICT-Structure-Engine-WillyAlgoTrader/",
+ "pub": "PUB;1ac9ea0ead0c4a58bc60605ff2c7a62c",
+ "access": "Open-source script",
+ "pineVersion": "6",
+ "lines": 2219,
+ "updated": "2026-10-21T19:14:11.564885Z",
+ "status": "ok",
+ "overlay": true,
+ "scriptType": "indicator",
+ "license": null
+}
 ]

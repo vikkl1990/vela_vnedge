@@ -8,6 +8,7 @@ import { api } from '../api/client'
 import { qk, useConfig, useMarkets, usePositions, useScannerIndex, useSignals } from '../api/queries'
 import { ChartFrames, FramePicker } from '../chart/ChartFrames'
 import { activeChartKeys, retainChartRecord } from '../chart/activeRecords'
+import { accountFramesFor, accountScannersOn } from '../chart/accountCells'
 import { CryptoComparison } from '../chart/CryptoComparison'
 import { decisionMarks } from '../chart/decisionMarks'
 import { inChartContext, scannerLabels } from '../chart/selectedContext'
@@ -88,7 +89,9 @@ export function ChartPage() {
       return FRAME_PRESET
     }
   })
-  const [selected, setSelected] = useState<string[]>([])
+  // null follows the account: the scripts the scanner engine runs on this market and frame are
+  // overlaid, so the chart's signals are the bot's own. A pick in the chips makes it explicit.
+  const [selected, setSelected] = useState<string[] | null>(null)
   // decision 153: the Library's "Add to chart" hands scripts over as ?add=<id>[,<id>], any runnable script, enabled or not
   const addedIds = useMemo(
     () =>
@@ -149,6 +152,28 @@ export function ChartPage() {
     () => availableScanners.map((s) => scannerLabelById.get(s.id)!),
     [availableScanners, scannerLabelById],
   )
+  const enabledScanners = useMemo(
+    () =>
+      availableScanners
+        .filter((s) => s.enabled)
+        .map((s) => ({ id: s.id, name: scannerLabelById.get(s.id) ?? s.name })),
+    [availableScanners, scannerLabelById],
+  )
+  const accountScanners = useMemo(
+    () => accountScannersOn(enabledScanners, config.data, symbol, view === 'frames' ? frames : [tf]),
+    [enabledScanners, config.data, symbol, view, frames, tf],
+  )
+  const accountFrames = useMemo(
+    () => accountFramesFor(enabledScanners, config.data, symbol, DELTA_TIMEFRAMES),
+    [enabledScanners, config.data, symbol],
+  )
+  // each overlay is a Pine run in this tab: past a handful the chart is unreadable and slow, so a crowded
+  // cell asks for a pick instead of drawing every scanner on it
+  const followCap = 6
+  const picked = useMemo(
+    () => selected ?? (accountScanners.length <= followCap ? accountScanners.map((s) => s.name) : []),
+    [selected, accountScanners],
+  )
 
   // the open position on this market: its levels are drawn as an overlay, and the scanner that
   // opened it is selected automatically, so the chart shows the indicator that made the decision
@@ -179,8 +204,8 @@ export function ChartPage() {
   )
   const autoName = heldScanner ? (scannerLabelById.get(heldScanner.id) ?? heldScanner.name) : null
   const shownSelection = useMemo(
-    () => (autoName && !selected.includes(autoName) ? [...selected, autoName] : selected),
-    [selected, autoName],
+    () => (autoName && !picked.includes(autoName) ? [...picked, autoName] : picked),
+    [picked, autoName],
   )
   const addedScanners = useMemo(
     () =>
@@ -323,6 +348,12 @@ export function ChartPage() {
     error: signalQueries.find((query) => query.error)?.error,
     refetch: () => Promise.all(signalQueries.map((query) => query.refetch())),
   }
+  // when the chart has no decision, the latest account signals anywhere: "no signals" on one view
+  // must not read as "the scanners are silent"
+  const recentAnywhere = useSignals(
+    { since: now - 86_400_000, limit: 20 },
+    { enabled: signals.data?.length === 0 },
+  )
   const positionSignals = useSignals({ positionId: position?.id ?? -1, kind: 'entry', limit: 1 })
   // the model's score for the entry that opened this position, when the model had an opinion at all
   const entrySignal = useMemo(
@@ -666,6 +697,32 @@ export function ChartPage() {
           </div>
         )}
 
+        {config.data && enabledScanners.length > 0 && accountScanners.length === 0 && (
+          <Callout
+            tone="info"
+            title={`No account scanner runs on ${symbol} ${view === 'frames' ? frames.join(' · ') : tf}`}
+            actions={accountFrames.map((f) => (
+              <button
+                key={f.tf}
+                className="btn btn-xs"
+                onClick={() => {
+                  setView('single')
+                  setTf(f.tf)
+                }}
+              >
+                Show {f.tf}
+              </button>
+            ))}
+          >
+            <span data-testid="account-frames">
+              {accountFrames.length
+                ? `The bot only signals on the cells its scanners run on. On ${symbol}: ${accountFrames
+                    .map((f) => `${f.tf} (${f.names.join(', ')})`)
+                    .join('; ')}.`
+                : `No enabled scanner is allocated to ${symbol}, so the bot raises no signals on it.`}
+            </span>
+          </Callout>
+        )}
         <div className="chips-row">
           <SearchMultiSelect
             label="Overlay scripts"
@@ -677,6 +734,23 @@ export function ChartPage() {
             }}
             emptyLabel={availableScanners.length ? 'none selected' : 'no runnable scanners'}
           />
+          {selected === null ? (
+            <span className="muted small" data-testid="overlay-follows-account">
+              {accountScanners.length > followCap
+                ? `${accountScanners.length} account scanners run here; pick the ones to draw`
+                : accountScanners.length
+                  ? 'the account’s scanners on this chart'
+                  : ''}
+            </span>
+          ) : (
+            <button
+              className="btn btn-xs"
+              onClick={() => setSelected(null)}
+              title="Overlay the scanners the account runs on this market and timeframe"
+            >
+              Account scripts
+            </button>
+          )}
           {addedScanners.map((s) => (
             <span key={s.id} className="chip chip-on" title="Added from the Library">
               {s.name}
@@ -886,6 +960,16 @@ export function ChartPage() {
             >
               {(d) => <AlertsFeed signals={d} limit={100} title="Recorded bot decisions" showActions />}
             </QueryState>
+          )}
+          {!comparisonActive && signals.data?.length === 0 && (recentAnywhere.data?.length ?? 0) > 0 && (
+            <div data-testid="signals-elsewhere">
+              <AlertsFeed
+                signals={recentAnywhere.data ?? []}
+                limit={20}
+                title={`Latest account signals on all markets · last 24 h (${recentAnywhere.data?.length})`}
+                showActions
+              />
+            </div>
           )}
         </Section>
       </div>

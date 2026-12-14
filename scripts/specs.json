@@ -2799,5 +2799,10 @@
     "exitMode": "both",
     "entryProtection": "atr",
     "sources": ["alertcondition"]
+  },
+  "ict-structure-engine": {
+    "sources": [
+      "alert"
+    ]
   }
 }
