@@ -293,3 +293,18 @@ for (const kind of ['account', 'shadow-open', 'shadow-pending', 'plan-pending', 
     assert.equal(f.db.get<any>('SELECT count(*) n FROM evidence_restorations')!.n, 0);
   });
 }
+
+test('paper-only cells block fresh shadow scans and keep held exits without entries', async (t) => {
+  for (const held of [false, true]) {
+    await t.test(held ? 'held' : 'unheld', async (tt) => {
+      const f = runtime(tt, held);
+      f.cfg.incubator.paperOnlyCells = [{ symbol: 'ETHUSD', tf: '15m' }];
+      await f.runner.run(f.row, NOW, false, NOW + 1000);
+      assert.equal(f.runs(), Number(held));
+      assert.deepEqual(f.exits, held ? ['exit'] : []);
+      assert.deepEqual(f.comparisons, held ? ['exit'] : []);
+      assert.deepEqual(f.mirrored, held ? ['exit'] : []);
+      assert.match(f.store.shadowScanActivity(f.row)?.reason ?? '', /reserved for paper execution/);
+    });
+  }
+});

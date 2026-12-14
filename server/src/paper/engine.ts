@@ -81,7 +81,14 @@ import { withProductFees, type ProductFees } from './productFees.ts';
 import { offerStatus, commissionRatePct, type EntryExecution } from './costs.ts';
 import { EventEmitter } from 'node:events';
 import type { Db } from '../db.ts';
-import { TF_SECONDS, type AppConfig, type ExitMode, type ExitOverride, type PaperConfig } from '../config.ts';
+import {
+  paperOnlyCell,
+  TF_SECONDS,
+  type AppConfig,
+  type ExitMode,
+  type ExitOverride,
+  type PaperConfig,
+} from '../config.ts';
 import type { Side, ExitType, ScanEvent } from '../scanners/extractor.ts';
 import { logger } from '../log.ts';
 import { configFingerprint, sourceHash } from './fingerprint.ts';
@@ -1549,7 +1556,17 @@ export class PaperEngine extends EventEmitter {
     });
   }
 
+  private paperOnlyRefusal(cell: { symbol: string; tf: string }): string | null {
+    const cfg = this.cfgRef();
+    return paperOnlyCell(cfg, cell) &&
+      (this.book !== 0 || cfg.execution.mode !== 'paper' || this.executionIntent)
+      ? 'cell reserved for paper execution'
+      : null;
+  }
+
   onEntry(ev: ScanEvent, ctx: EntryContext): EntryDecision {
+    const hold = this.paperOnlyRefusal(ctx);
+    if (hold) return { action: 'rejected', reason: hold };
     if (
       sourceReader(ctx.executionPlan?.sourceScannerId ?? ctx.scannerId) &&
       (!ctx.executionPlan ||
@@ -2965,6 +2982,11 @@ export class PaperEngine extends EventEmitter {
     observation: LimitFillObservation['trigger'],
     printId?: string | number,
   ): Position | null {
+    const hold = this.paperOnlyRefusal(pe);
+    if (hold) {
+      this.cancelPending(pe.id, hold);
+      return null;
+    }
     if (tickDepthMaker(pe.executionPlan?.makerFill) && (!this.makerTape(pe) || !this.causalExits)) {
       this.cancelPending(pe.id, 'partial maker model unavailable outside paper tape execution');
       return null;
@@ -3359,6 +3381,11 @@ export class PaperEngine extends EventEmitter {
         return null;
       }
     }
+    const hold = this.paperOnlyRefusal(pe);
+    if (hold) {
+      this.cancelPending(pe.id, hold);
+      return null;
+    }
     let price = priceIn;
     this.pending.delete(pe.id);
     const cfg = this.configFor(pe);
@@ -3713,6 +3740,11 @@ export class PaperEngine extends EventEmitter {
     // requests a present-time exit; it cannot synthesize an offline execution.
     if (!this.decisionActive) this.emit('housekeeping', now);
     for (const pe of [...this.pending.values()]) {
+      const hold = this.paperOnlyRefusal(pe);
+      if (hold) {
+        this.cancelPending(pe.id, hold);
+        continue;
+      }
       if (tickDepthMaker(pe.executionPlan?.makerFill) && (!this.makerTape(pe) || !this.causalExits)) {
         this.cancelPending(pe.id, 'partial maker model unavailable outside paper tape execution');
         continue;

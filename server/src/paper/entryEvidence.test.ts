@@ -374,3 +374,18 @@ test('shadow pending rollback preserves unrelated entries, order and identity wi
   assert.equal(f.db.all('SELECT * FROM entry_fill_evidence').length, 1);
   assert.equal(reads, 0);
 });
+
+test('paper-only cells permit account entries and cancel previously resting shadow orders', (t) => {
+  const live = setup(t);
+  const shadow = setup(t, false, 2);
+  assert.equal(shadow.enter().action, 'pending');
+  const reserved = [{ symbol: cell.symbol, tf: cell.tf }];
+  live.cfg.incubator.paperOnlyCells = reserved;
+  shadow.cfg.incubator.paperOnlyCells = reserved;
+  assert.equal(live.enter().action, 'pending');
+  shadow.engine.housekeeping(T + 1000);
+  assert.equal(shadow.engine.pendingEntries().length, 0);
+  assert.equal(shadow.engine.openPositions().length, 0);
+  assert.deepEqual(shadow.enter(), { action: 'rejected', reason: 'cell reserved for paper execution' });
+  assert.equal(shadow.engine.onEntry(shadow.event, { ...shadow.ctx, symbol: 'ETHUSD' }).action, 'pending');
+});

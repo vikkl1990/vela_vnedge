@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract, willyNativeReady } from '../../../shared/willyContracts'
 import { api } from '../api/client'
-import { useScannerIndex, useWillyBoard } from '../api/queries'
+import { useConfig, useScannerIndex, useWillyBoard } from '../api/queries'
 import {
   BookChip,
   Callout,
@@ -93,6 +93,23 @@ export default function EthWilly({ tf }: { tf: string }) {
   const filters = filtersOf(params.get('show'))
   const sort = sortOf(params.get('sort'))
   const library = useScannerIndex()
+  const config = useConfig()
+  const paperOnly = config.data?.incubator?.paperOnlyCells?.some(
+    (cell) => cell.symbol === symbol && cell.tf === tf,
+  )
+  const paperReaders = new Map<string, string>()
+  if (paperOnly && config.data?.execution.mode === 'paper') {
+    const cfg = config.data
+    for (const [id, allocation] of Object.entries(cfg.scanners)) {
+      if (!allocation.enabled || allocation.hidden) continue
+      const publication = willyContract(id)?.publication
+      if (!publication) continue
+      const assigned = allocation.pairs
+        ? allocation.pairs.some((cell) => cell.symbol === symbol && cell.tf === tf)
+        : allocation.symbols?.includes(symbol) && (allocation.timeframes ?? cfg.timeframes).includes(tf)
+      if (assigned) paperReaders.set(publication, id)
+    }
+  }
   const board = useWillyBoard(symbol, tf)
   const cohorts = useQuery({
     queryKey: ['chart-cohorts', symbol, tf],
@@ -142,7 +159,8 @@ export default function EthWilly({ tf }: { tf: string }) {
         <div className="stack eth-board-body">
           <div>
             <p className="muted small eth-note">
-              The latest signal each script reported on {tf}. Script-reported, not bot fills.
+              The latest signal each script reported on {tf}. Recorded fills appear in the trade journal.
+              {paperOnly && ' New entries on this timeframe use Paper only.'}
             </p>
             <p className="muted small eth-note" role="status">
               {freshness ||
@@ -232,6 +250,7 @@ export default function EthWilly({ tf }: { tf: string }) {
                 </thead>
                 <tbody>
                   {matches.map((row) => {
+                    const paperReader = paperReaders.get(row.publication)
                     const script = row.script
                     const latest = script?.latest ?? null
                     const active = !!selected && selected.publication === row.publication
@@ -257,6 +276,11 @@ export default function EthWilly({ tf }: { tf: string }) {
                             {row.name}
                           </button>
                           <span className="eth-board-tags">
+                            {paperReader && (
+                              <Pill tone="accent" title={paperReader}>
+                                Paper scheduled
+                              </Pill>
+                            )}
                             <Pill tone="muted">{row.role}</Pill>
                             {script && (
                               <Pill

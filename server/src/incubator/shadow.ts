@@ -25,7 +25,7 @@ import { ShadowDispatch } from './dispatch.ts';
  *
  * Account scans go first; shadow work waits in a bounded queue and expires at the unchanged entry deadline.
  */
-import { TF_SECONDS, type AppConfig, type RiskConfig } from '../config.ts';
+import { paperOnlyCell, TF_SECONDS, type AppConfig, type RiskConfig } from '../config.ts';
 import { BarWatermark } from '../scanners/watermark.ts';
 import { regimeRefusal } from '../risk/manager.ts';
 import type { CandleStore, Bar } from '../data/candleStore.ts';
@@ -624,10 +624,16 @@ export class ShadowRunner {
     }
     this.pairs = this.deps.store
       .list([...ACTIVE_STAGES, 'tracked'])
-      .filter((r) => r.tf in TF_SECONDS && this.deps.registry.get(r.scannerId)?.status === 'ok');
+      .filter(
+        (r) =>
+          r.tf in TF_SECONDS &&
+          this.deps.registry.get(r.scannerId)?.status === 'ok' &&
+          (!paperOnlyCell(cfg, r) || !this.shadowScanRefusal(r)),
+      );
     for (const p of this.planSources())
       if (
         this.deps.registry.get(p.scannerId)?.status === 'ok' &&
+        (!paperOnlyCell(cfg, p) || !this.shadowScanRefusal(p)) &&
         !this.pairs.some((x) => x.scannerId === p.scannerId && x.symbol === p.symbol && x.tf === p.tf)
       )
         this.pairs.push(p);
@@ -738,7 +744,7 @@ export class ShadowRunner {
         for (const cell of due) this.releaseScheduled(cell, barAt);
         return;
       }
-      const refusal = this.quarantineRefusal(r);
+      const refusal = this.shadowScanRefusal(r);
       if (refusal) {
         this.deps.store.noteShadowScan?.(r, barAt - TF_SECONDS[r.tf] * 1000, 'unavailable', refusal);
         this.releaseScheduled(r, barAt);
@@ -885,10 +891,15 @@ export class ShadowRunner {
       ];
   }
 
-  /** Unheld quarantined cells cannot collect evidence. Keep them out of the queue,
-   * while retaining account/shadow positions, resting orders and rotation holds. */
-  private quarantineRefusal(r: PairRow): string | null {
-    const reason = this.deps.store.quarantineReason?.(r.scannerId) ?? null;
+  private shadowEntryRefusal(r: Pick<PairRow, 'scannerId' | 'symbol' | 'tf'>): string | null {
+    if (paperOnlyCell(this.deps.cfgRef(), r)) return 'cell reserved for paper execution';
+    const quarantine = this.deps.store.quarantineReason?.(r.scannerId);
+    return quarantine ? `scanner quarantined: ${quarantine}` : null;
+  }
+
+  /** A blocked cell may still need Pine to manage existing positions and orders. */
+  private shadowScanRefusal(r: PairRow): string | null {
+    const reason = this.shadowEntryRefusal(r);
     if (!reason) return null;
     const held =
       this.deps.store.rotationHolds?.(r) ||
@@ -899,7 +910,7 @@ export class ShadowRunner {
           p.symbol === r.symbol &&
           p.tf === r.tf,
       );
-    return held ? null : `scanner quarantined: ${reason}`;
+    return held ? null : reason;
   }
 
   private async run(
@@ -921,8 +932,8 @@ export class ShadowRunner {
       );
       return;
     }
-    const quarantine = () => this.deps.store.quarantineReason?.(r.scannerId) ?? null;
-    const refusal = this.quarantineRefusal(r);
+    const entryRefusal = () => this.shadowEntryRefusal(r);
+    const refusal = this.shadowScanRefusal(r);
     if (refusal) {
       this.deps.store.noteShadowScan?.(r, barAt - TF_SECONDS[r.tf] * 1000, 'unavailable', refusal);
       return;
@@ -1204,7 +1215,7 @@ export class ShadowRunner {
           this.compareRawScan(delivery);
           continue;
         }
-        if (delivery.event.kind === 'entry' && quarantine()) continue;
+        if (delivery.event.kind === 'entry' && entryRefusal()) continue;
         await this.mirrorReceipt(delivery);
         if (delivery.event.kind === 'entry') await this.deps.paper.prepareEntryDepth?.(r.symbol);
         this.compareReceipt(delivery);
@@ -1215,8 +1226,8 @@ export class ShadowRunner {
       r,
       lastBar.time,
       'scanned',
-      quarantine() ? `exit-only: scanner quarantined: ${quarantine()}` : null,
-      quarantine() ? 0 : events.filter((e) => e.kind === 'entry').length,
+      entryRefusal() ? `exit-only: ${entryRefusal()}` : null,
+      entryRefusal() ? 0 : events.filter((e) => e.kind === 'entry').length,
     );
   }
   private plansFingerprint(r: { scannerId: string; symbol: string; tf: string }) {
@@ -1247,7 +1258,7 @@ export class ShadowRunner {
       lastBar = d.lastBar;
     const newLabelKeys = new Set(data.newLabelKeys),
       win = { since: data.since };
-    const quarantine = () => this.deps.store.quarantineReason?.(r.scannerId) ?? null;
+    const entryRefusal = () => this.shadowEntryRefusal(r);
     if (
       this.deps.compareSourceScan &&
       (cfg.executionPlans ?? []).some(
@@ -1321,7 +1332,7 @@ export class ShadowRunner {
               if (d.plansFingerprint !== this.plansFingerprint(r))
                 return 'comparison plans changed before decision';
             }
-            if (ev.kind === 'entry' && quarantine()) return `scanner quarantined: ${quarantine()}`;
+            if (ev.kind === 'entry' && entryRefusal()) return entryRefusal();
             const g = cfg.paper.trendGate;
             if (g?.enabled && ev.side) {
               const tf = g.tf && g.tf !== r.tf ? g.tf : r.tf;
@@ -1367,6 +1378,7 @@ export class ShadowRunner {
       r = d.cell,
       s = this.deps.registry.get(r.scannerId);
     if (!cfg.incubator.enabled) return 'shadow disabled before decision';
+    if (paperOnlyCell(cfg, r)) return 'cell reserved for paper execution';
     if (!s || s.status !== 'ok' || this.receiptFingerprint(s, r.tf) !== d.fingerprint)
       return 'source or policy changed before decision';
     const cur =
@@ -1662,10 +1674,10 @@ export class ShadowRunner {
       lastBar = delivery.lastBar,
       exitMode = delivery.exitMode,
       cfg = this.deps.cfgRef();
-    const quarantine = () => this.deps.store.quarantineReason?.(r.scannerId) ?? null;
+    const entryRefusal = () => this.shadowEntryRefusal(r);
     let now = Date.now();
     if (ev.kind === 'entry' && ev.side) {
-      if (quarantine()) return;
+      if (entryRefusal()) return;
       // the shadow book is evidence for the live fleet, so it is gated exactly as the fleet is
       const g = cfg.paper.trendGate;
       let trendReason: string | null = null;

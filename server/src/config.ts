@@ -482,6 +482,8 @@ export interface IncubatorConfig {
     refreshDays: number;
     budgetMinutes: number;
   };
+  /** Market/timeframe cells reserved for the simulated account. Shadow can still manage held exits. */
+  paperOnlyCells?: Array<{ symbol: string; tf: string }>;
   /** Run shadow pairs in the bot. The daily screen is a separate job (`npm run incubate`). */
   enabled: boolean;
   tf: string;
@@ -1087,6 +1089,12 @@ function deepMerge<T>(base: T, patch: Partial<T> | undefined): T {
   return out;
 }
 
+export function paperOnlyCell(cfg: AppConfig, cell: { symbol: string; tf: string }): boolean {
+  return (
+    cfg.incubator.paperOnlyCells?.some(({ symbol, tf }) => symbol === cell.symbol && tf === cell.tf) ?? false
+  );
+}
+
 export function validateConfig(c: AppConfig): string[] {
   const errs: string[] = [];
   if (!Array.isArray(c.symbols) || (c.symbols.length === 0 && c.universe?.mode === 'list'))
@@ -1505,6 +1513,14 @@ export function validateConfig(c: AppConfig): string[] {
         if (!a || !Number.isInteger(a[key]) || a[key] < 1 || a[key] > max)
           errs.push(`incubator.agents.${key} must be 1..${max}`);
     }
+    if (
+      inc.paperOnlyCells !== undefined &&
+      (!Array.isArray(inc.paperOnlyCells) ||
+        inc.paperOnlyCells.some(
+          (cell) => !cell || !/^[A-Z0-9]{1,24}USD$/.test(cell.symbol) || !Object.hasOwn(TF_SECONDS, cell.tf),
+        ))
+    )
+      errs.push('incubator.paperOnlyCells must list USD symbols and supported timeframes');
     if (!(inc.tf in TF_SECONDS)) errs.push('incubator.tf must be a supported timeframe');
     if (inc.tfs && (!inc.tfs.length || inc.tfs.some((t) => !(t in TF_SECONDS))))
       errs.push('incubator.tfs must list supported timeframes');

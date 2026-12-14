@@ -6,7 +6,7 @@ import { admissionCostPct, type EntryExecution } from '../paper/costs.ts';
 /**
  * One incubator cycle, and the owner's approve/reject actions. Shared by the daily job and the API.
  */
-import type { AppConfig, IncubatorConfig, ScannerConfig } from '../config.ts';
+import { paperOnlyCell, type AppConfig, type IncubatorConfig, type ScannerConfig } from '../config.ts';
 import type { ScanEvent } from '../scanners/extractor.ts';
 import { IncubatorStore, type PairRow, type Stage } from './store.ts';
 import {
@@ -536,7 +536,7 @@ function* evaluateSteps(
     }
   }
   yield* store.startRestorationSteps(now);
-  let active = store.list(['shadow', 'proposed']);
+  let active = store.list(['shadow', 'proposed']).filter((r) => !paperOnlyCell(cfg, r));
   // decision 104: a pair on a market the account's gate refuses today is never proposed; one already proposed goes back to brewing
   const markets = store.marketsToday(now);
   for (const r of active) {
@@ -549,7 +549,7 @@ function* evaluateSteps(
     }
   }
 
-  active = store.list(['shadow', 'proposed']); // stage changes above must reach the judge
+  active = store.list(['shadow', 'proposed']).filter((r) => !paperOnlyCell(cfg, r)); // stage changes above must reach the judge
   if (inc.gate.pool === 'cohort') yield* judgeCohorts(store, cfg, active, rep, now, trials);
   else
     for (const r of active) {
@@ -984,6 +984,7 @@ function admit(
     .list(['candidate'])
     .filter(
       (r) =>
+        !paperOnlyCell(cfg, r) &&
         r.screen?.pass &&
         !r.screen.expiredAt &&
         !unavailable(r.scannerId) &&
@@ -1117,6 +1118,7 @@ function promotionTrials(store: IncubatorStore, inc: IncubatorConfig): number {
 
 /** Recheck a proposal using today's eligible evidence, not the gate snapshot saved days ago. */
 function promotionRefusal(store: IncubatorStore, cfg: AppConfig, r: PairRow, now: number): string | null {
+  if (paperOnlyCell(cfg, r)) return 'cell reserved for explicit paper allocation';
   const quarantine = store.quarantineReason(r.scannerId);
   if (quarantine) return `scanner quarantined: ${quarantine}`;
   const inc = cfg.incubator;

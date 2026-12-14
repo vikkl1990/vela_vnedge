@@ -93,6 +93,7 @@ export interface RiskConfig {
   [k: string]: unknown
 }
 export interface IncubatorConfig {
+  paperOnlyCells?: Array<{ symbol: string; tf: string }>
   enabled: boolean
   tfs?: string[]
   maxShadow: number
@@ -129,6 +130,8 @@ export interface IncubatorConfig {
 }
 
 export interface ScannerConfig {
+  pairs?: Array<{ symbol: string; tf: string }>
+  hidden?: boolean
   enabled: boolean
   symbols: string[] | null
   timeframes: string[] | null
