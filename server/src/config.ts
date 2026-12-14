@@ -24,7 +24,16 @@ const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 
 export type ExitMode = 'levels' | 'script' | 'both';
 
+export interface EthScannerPaperConfig {
+  minMarginUsd: number;
+  maxMarginUsd: number;
+  minLeverage: number;
+  maxLeverage: number;
+}
+
 export interface PaperConfig {
+  /** Resolved only for the ETH scanner account policy. */
+  ethScannerPaper?: EthScannerPaperConfig;
   /** Ready entry candidates share a bounded allocation window; exits bypass it. 0 disables. */
   entryBatchMs?: number;
   initialEquity: number;
@@ -682,6 +691,7 @@ export interface AlertsConfig {
 }
 
 export interface AppConfig {
+  ethScannerPaper?: EthScannerPaperConfig;
   executionPlans?: ExecutionPlan[];
   /** Paper-only native setups may offer a passive order after a market fee refusal. */
   feeAwareMakerCells?: PaperConfig['feeAwareMakerCells'];
@@ -1099,6 +1109,55 @@ export function paperOnlyCell(cfg: AppConfig, cell: { symbol: string; tf: string
   );
 }
 
+const ETH_SCANNER_PAPER_FRAMES = ['1m', '3m', '5m', '15m', '30m'];
+
+export function ethScannerPaperFor(
+  cfg: AppConfig,
+  cell: { symbol: string; tf: string },
+  book: number,
+): EthScannerPaperConfig | undefined {
+  return book === 0 &&
+    cfg.execution.mode === 'paper' &&
+    cell.symbol === 'ETHUSD' &&
+    ETH_SCANNER_PAPER_FRAMES.includes(cell.tf) &&
+    paperOnlyCell(cfg, cell)
+    ? cfg.ethScannerPaper
+    : undefined;
+}
+
+/** Size the account from its own eligible fills under the scoped scanner policy. */
+export function scopeEthScannerPaper(
+  paper: PaperConfig,
+  cfg: AppConfig,
+  cell: { symbol: string; tf: string },
+  book: number,
+): PaperConfig {
+  const bounds = ethScannerPaperFor(cfg, cell, book);
+  if (!bounds) return paper;
+  const history = paper.marginLeverage;
+  return {
+    ...paper,
+    ethScannerPaper: bounds,
+    feeAwareMakerCells: undefined,
+    reclaimTrials: undefined,
+    skipScriptStops: false,
+    widenStopToFee: false,
+    sizingMode: 'margin',
+    marginPerTrade: bounds.minMarginUsd,
+    minLeverage: bounds.minLeverage,
+    maxLeverage: bounds.maxLeverage,
+    marginLeverage: {
+      base: bounds.minLeverage,
+      weak: bounds.minLeverage,
+      strong: bounds.maxLeverage,
+      strongAboveR: history?.strongAboveR ?? 0.05,
+      weakBelowR: history?.weakBelowR ?? -0.05,
+      minTrades: history?.minTrades ?? 20,
+      lookback: history?.lookback ?? 30,
+    },
+  };
+}
+
 export function validateConfig(c: AppConfig): string[] {
   const errs: string[] = [];
   if (!Array.isArray(c.symbols) || (c.symbols.length === 0 && c.universe?.mode === 'list'))
@@ -1215,6 +1274,35 @@ export function validateConfig(c: AppConfig): string[] {
       if (p.makerTapeCells.length && (!p.requireQuote || !p.useSpread || !(p.quoteMaxAgeMs > 0)))
         errs.push('paper.makerTapeCells requires fresh executable quotes');
     }
+  }
+  if (p.ethScannerPaper !== undefined) errs.push('ethScannerPaper must be configured at the account level');
+  if (c.ethScannerPaper !== undefined) {
+    const e = c.ethScannerPaper;
+    if (
+      !e ||
+      ![e.minMarginUsd, e.maxMarginUsd, e.minLeverage, e.maxLeverage].every(Number.isFinite) ||
+      e.minMarginUsd <= 0 ||
+      e.maxMarginUsd < e.minMarginUsd ||
+      e.minLeverage < 1 ||
+      e.maxLeverage < e.minLeverage ||
+      e.maxLeverage > p.maxLeverage
+    )
+      errs.push('invalid ethScannerPaper margin or leverage range');
+    const market = c.risk?.marketGate;
+    if (
+      c.execution?.mode !== 'paper' ||
+      c.execution.allowProduction ||
+      !ETH_SCANNER_PAPER_FRAMES.every((tf) => paperOnlyCell(c, { symbol: 'ETHUSD', tf })) ||
+      !p.liquidation ||
+      !p.requireQuote ||
+      !p.useSpread ||
+      !(p.quoteMaxAgeMs > 0) ||
+      !market?.enabled ||
+      !market.freshDepth ||
+      !(market.maxBookCostPct! > 0) ||
+      market.exempt?.includes('ETHUSD')
+    )
+      errs.push('ethScannerPaper requires paper-only ETH, liquidation, fresh quotes and execution depth');
   }
   if (c.feeAwareMakerCells !== undefined) {
     if (!Array.isArray(c.feeAwareMakerCells)) errs.push('feeAwareMakerCells must be an array');

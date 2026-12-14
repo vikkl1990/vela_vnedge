@@ -11,6 +11,7 @@ export function freshDepthGate(inp: {
   qty: number;
   contractValue: number;
   maker?: boolean;
+  excludeCommission?: boolean;
   book: { bids: Array<[number, number]>; asks: Array<[number, number]> } | null;
   maxCostPct: number;
   fees: { feeRatePct: number; makerFeeRatePct?: number; feeTaxPct: number };
@@ -54,7 +55,9 @@ export function freshDepthGate(inp: {
   const notional = (inp.qty * inp.contractValue * (bid + ask)) / 2;
   const w = walkBook(b, notional);
   if (!w || !w.deep) return { ...fail('insufficient depth'), notional };
-  const costPct = admissionCostPct(inp.fees, w.crossPct, { maker: inp.maker });
+  const costPct = inp.excludeCommission
+    ? w.crossPct * (inp.maker ? 0.5 : 1)
+    : admissionCostPct(inp.fees, w.crossPct, { maker: inp.maker });
   return {
     allowed: costPct <= inp.maxCostPct,
     reason: costPct <= inp.maxCostPct ? 'passes cost gate' : 'cost exceeds ceiling',
@@ -64,7 +67,7 @@ export function freshDepthGate(inp: {
   };
 }
 
-import type { AppConfig } from '../config.ts';
+import type { AppConfig, PaperConfig } from '../config.ts';
 import { toMs } from '../delta/ws.ts';
 export interface EntryDepthRequest {
   symbol: string;
@@ -74,7 +77,7 @@ export interface EntryDepthRequest {
   at: number;
   book?: number;
   virtualQty?: number;
-  fees?: { feeRatePct: number; makerFeeRatePct?: number; feeTaxPct?: number };
+  fees?: Pick<PaperConfig, 'feeRatePct' | 'makerFeeRatePct' | 'feeTaxPct' | 'ethScannerPaper'>;
 }
 type RawBook = {
   buy: Array<{ price: string | number; size: string | number }>;
@@ -312,6 +315,7 @@ export class EntryDepthGate {
       qty: req.qty,
       contractValue: req.contractValue,
       maker: req.maker,
+      excludeCommission: req.book === 0 && !!req.fees?.ethScannerPaper,
       book: snapshot ? { bids: side(snapshot.book.buy ?? []), asks: side(snapshot.book.sell ?? []) } : null,
       maxCostPct: c.risk.marketGate!.maxBookCostPct!,
       fees: { ...(req.fees ?? c.paper), feeTaxPct: (req.fees ?? c.paper).feeTaxPct ?? 0 },

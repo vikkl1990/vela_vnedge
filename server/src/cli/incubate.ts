@@ -31,7 +31,7 @@ import { ScriptHealth, permanentReason } from '../scanners/health.ts';
 import { contractRiskShare } from '../paper/logic.ts';
 import { lastAtr } from '../data/indicators.ts';
 import { PaperEngine } from '../paper/engine.ts';
-import { ConfigStore, TF_SECONDS } from '../config.ts';
+import { ConfigStore, scopeEthScannerPaper, TF_SECONDS } from '../config.ts';
 import type { Bar } from '../data/candleStore.ts';
 import { IncubatorStore } from '../incubator/store.ts';
 import {
@@ -92,7 +92,7 @@ store.evidenceConfig = () => cfg;
 const registry = new ScannerRegistry();
 store.policyFor = (cell) =>
   resolveTradePolicy(
-    { ...cfg, paper: scopeFeeAwareMaker(cfg.paper, cfg, cell, 0) },
+    { ...cfg, paper: scopeEthScannerPaper(scopeFeeAwareMaker(cfg.paper, cfg, cell, 0), cfg, cell, 0) },
     cell,
     sourceHash(registry.get(cell.scannerId)?.patched),
   );

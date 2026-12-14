@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import type { AppConfig } from '../config.ts';
+import type { AppConfig, EthScannerPaperConfig } from '../config.ts';
 import { scopeFeeAwareMaker } from './makerPricing.ts';
 
 let sha: string | null = null;
@@ -72,7 +72,13 @@ export function configFingerprint(
   cfg: AppConfig,
   scannerId: string,
   tf: string,
-  opts: { source?: string | null; book?: number; symbol?: string; plan?: unknown } = {},
+  opts: {
+    source?: string | null;
+    book?: number;
+    symbol?: string;
+    plan?: unknown;
+    ethScannerPaper?: EthScannerPaperConfig;
+  } = {},
 ): { fp: string; parts: Record<string, unknown> } {
   const parts = {
     sim: SIM_VERSION,
@@ -85,6 +91,7 @@ export function configFingerprint(
     paper: opts.symbol
       ? scopeFeeAwareMaker(cfg.paper, cfg, { scannerId, symbol: opts.symbol, tf }, opts.book ?? 0)
       : cfg.paper,
+    ...(opts.ethScannerPaper ? { ethScannerPaper: opts.ethScannerPaper } : {}),
     plan: opts.plan ?? null,
     risk: cfg.risk,
   };

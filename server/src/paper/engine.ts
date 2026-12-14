@@ -85,6 +85,8 @@ import { EventEmitter } from 'node:events';
 import type { Db } from '../db.ts';
 import {
   paperOnlyCell,
+  ethScannerPaperFor,
+  scopeEthScannerPaper,
   TF_SECONDS,
   type AppConfig,
   type ExitMode,
@@ -238,13 +240,14 @@ function intactNativeLevels(
   targets: number[],
   tick: number,
   resolved: LevelResult,
+  requireTargets = true,
 ): boolean {
   const dir = side === 'long' ? 1 : -1;
   return (
     stop !== undefined &&
     dir * (price - stop) > 0 &&
     resolved.sl === roundTick(stop, tick) &&
-    targets.length > 0 &&
+    (!requireTargets || targets.length > 0) &&
     targets.length === resolved.tp.length &&
     targets.every((target, i) => dir * (target - price) > 0 && roundTick(target, tick) === resolved.tp[i])
   );
@@ -633,6 +636,7 @@ export class PaperEngine extends EventEmitter {
     phase: string,
     passed = false,
   ) {
+    if (args[2].ethScannerPaper) return null;
     const refusal = checkRiskVsFees(...args);
     if (passed || refusal) {
       const [price, stop, cfg, symbol, crossing = 0, execution = {}] = args;
@@ -836,11 +840,13 @@ export class PaperEngine extends EventEmitter {
     this.logInfo(`loaded ${this.open.size} open ${this.book === 0 ? 'paper' : 'shadow'} positions`);
   }
 
-  private entryPaper(cell: { scannerId: string; symbol: string; tf: string }): PaperConfig {
+  private entryPaper(cell: { scannerId: string; symbol: string; tf: string }, legacy = false): PaperConfig {
     const cfg = this.cfgRef();
     const accountPaper = this.book === 0 && cfg.execution.mode === 'paper';
     const paper = scopeFeeAwareMaker(this.paper, cfg, cell, this.book);
-    return accountPaper ? trialRiskConfig(paper, selectiveReclaimRule(paper, cell)) : paper;
+    const scoped = legacy ? paper : scopeEthScannerPaper(paper, cfg, cell, this.book);
+    if (scoped.ethScannerPaper) return scoped;
+    return accountPaper ? trialRiskConfig(scoped, selectiveReclaimRule(scoped, cell)) : scoped;
   }
 
   private configFor(cell: {
@@ -873,7 +879,7 @@ export class PaperEngine extends EventEmitter {
   ): TradePolicy {
     const cfg = this.cfgRef(),
       exitMode = cell.exitMode ?? cfg.scanners[cell.scannerId]?.exitMode ?? 'both';
-    const entryCfg = this.entryPaper(cell);
+    const entryCfg = this.entryPaper(cell, legacy);
     const sizing = legacy
       ? entryCfg
       : withProductFees(
@@ -1593,10 +1599,31 @@ export class PaperEngine extends EventEmitter {
       !this.executionIntent &&
       !cell.executionPlan &&
       runtime.execution.mode === 'paper' &&
+      !ethScannerPaperFor(runtime, cell, this.book) &&
       paperOnlyCell(runtime, cell) &&
       feeAwareMakerCell(cfg, cell) &&
       feeAwareMakerCell(runtime, cell)
     );
+  }
+
+  private scannerPaperEntryRefusal(
+    cell: { symbol: string; tf: string; executionPlan?: ExecutionPlanSnapshot },
+    paper: PaperConfig,
+  ): string | null {
+    const live = ethScannerPaperFor(this.cfgRef(), cell, this.book);
+    if (!live && !paper.ethScannerPaper) return null;
+    if (
+      !live ||
+      !paper.ethScannerPaper ||
+      !this.causalExits ||
+      this.fillMode !== 'simulated' ||
+      this.executionIntent ||
+      cell.executionPlan ||
+      !this.entryDepthGate ||
+      !this.marketDepthPrice
+    )
+      return 'scanner entry requires the active ETH Paper depth policy';
+    return null;
   }
 
   private paperOnlyRefusal(cell: { symbol: string; tf: string }): string | null {
@@ -1705,11 +1732,16 @@ export class PaperEngine extends EventEmitter {
         );
     }
     const feeConfig = this.configFor(ctx);
-    const protection = ctx.executionPlan ? undefined : ctx.policy?.reading.entryProtection;
+    const protection = feeConfig.ethScannerPaper
+      ? 'native'
+      : ctx.executionPlan
+        ? undefined
+        : ctx.policy?.reading.entryProtection;
     const auditConfig = configFingerprint(this.cfgRef(), ctx.scannerId, ctx.tf, {
       source: this.sourceHashFor?.(ctx.scannerId) ?? null,
       book: this.book,
       symbol: ctx.symbol,
+      ethScannerPaper: feeConfig.ethScannerPaper,
       plan: ctx.executionPlan,
     });
     this.db.run(
@@ -1758,7 +1790,8 @@ export class PaperEngine extends EventEmitter {
           feeRatePct: feeConfig.feeRatePct,
           makerFeeRatePct: feeConfig.makerFeeRatePct,
           feeTaxPct: feeConfig.feeTaxPct,
-          minRiskFeeRatio: this.paper.minRiskFeeRatio,
+          minRiskFeeRatio: feeConfig.ethScannerPaper ? 0 : this.paper.minRiskFeeRatio,
+          ...(feeConfig.ethScannerPaper ? { ethScannerPaper: feeConfig.ethScannerPaper } : {}),
           maxStopLossPct: this.entryPaper(ctx).maxStopLossPct,
           signalBar: ctx.signalBar ?? null,
           offerConfigured: !!this.paper.scalperOffer?.enabled,
@@ -1768,7 +1801,10 @@ export class PaperEngine extends EventEmitter {
       );
     write('received', null);
     try {
-      const decision = this.decideEntry(protectEntry(ev, protection), ctx);
+      const blocked = this.scannerPaperEntryRefusal(ctx, feeConfig);
+      const decision: EntryDecision = blocked
+        ? { action: 'rejected', reason: blocked }
+        : this.decideEntry(protectEntry(ev, protection), ctx);
       write(decision.action, decision.reason ?? null, decision.position?.id ?? decision.pendingId ?? null);
       if (decision.action === 'rejected' || decision.action === 'ignored')
         this.recordGatedEntry(ev, ctx, decision.reason ?? decision.action);
@@ -2116,6 +2152,7 @@ export class PaperEngine extends EventEmitter {
     const geometry = ctx.executionPlan?.basket
       ? basketLevels(price, ctx.market.tickSize, existing)
       : { sl: ev.sl, tp: ev.tp };
+    if (cfg.ethScannerPaper && ev.sl === undefined) return refused('scanner entry did not publish a stop');
     const nativeError = nativeGeometryError(
       ctx.executionPlan?.sourceScannerId ?? ctx.scannerId,
       ev.side!,
@@ -2139,8 +2176,10 @@ export class PaperEngine extends EventEmitter {
     );
     if (roundedNativeError) return refused(roundedNativeError);
     const feeAware = this.feeAwareEligible(ctx, cfg);
+    const scannerLevels = feeAware || !!cfg.ethScannerPaper;
+    const requiresTargets = feeAware || ctx.policy?.exitMode === 'levels';
     const tick = ctx.market.tickSize;
-    if (feeAware && !intactNativeLevels(ev.side!, price, ev.sl, ev.tp, tick, levels))
+    if (scannerLevels && !intactNativeLevels(ev.side!, price, ev.sl, ev.tp, tick, levels, requiresTargets))
       return refused('executable price crossed or changed the scanner stop or targets');
 
     // Decision 146: keep the default account ATR-stop policy except where native stops are explicitly enabled.
@@ -2289,7 +2328,7 @@ export class PaperEngine extends EventEmitter {
         ctx.market.tickSize,
       );
       if ('error' in valid) return refused(`depth price moved past levels (${valid.error})`);
-      if (feeAware && !intactNativeLevels(ev.side!, price, ev.sl, ev.tp, tick, valid))
+      if (scannerLevels && !intactNativeLevels(ev.side!, price, ev.sl, ev.tp, tick, valid, requiresTargets))
         return refused('depth price crossed or changed the scanner stop or targets');
       const g = this.risk?.gate({
         scannerId: ctx.scannerId,
@@ -2304,6 +2343,10 @@ export class PaperEngine extends EventEmitter {
       });
       if (g?.reject) return refused(`risk ${g.reject}`);
     }
+    if (cfg.ethScannerPaper && entryContext.source !== 'depth')
+      return refused('fresh execution depth unavailable');
+    const marginBlock = this.scannerMarginRefusal(cfg, size, price, ctx.market.contractValue);
+    if (marginBlock) return refused(marginBlock);
     const depthBlock = this.depthRefusal(
       ctx.symbol,
       size.qty,
@@ -2561,11 +2604,24 @@ export class PaperEngine extends EventEmitter {
       lookback: 30,
     };
     const policy = cell.policy ?? this.policyForCell(cell);
-    const rows = qualifiedEvidence(this.db, cell, policy, { at: cell.at, limit: m.lookback });
+    const rows = qualifiedEvidence(this.db, cell, policy, {
+      ...(cfg.ethScannerPaper ? { book: 0 } : {}),
+      at: cell.at,
+      limit: m.lookback,
+    });
     return recordLeverage(
       rows.map((x) => x.r),
       m,
     );
+  }
+
+  private marginAllocation(cfg: PaperConfig, cell?: Parameters<PaperEngine['cellLeverage']>[0]) {
+    const wantedLeverage =
+      cfg.sizingMode === 'margin' && cell ? this.cellLeverage(cell, cfg).leverage : undefined;
+    const bounds = cfg.ethScannerPaper;
+    const paper =
+      bounds && wantedLeverage === bounds.maxLeverage ? { ...cfg, marginPerTrade: bounds.maxMarginUsd } : cfg;
+    return { wantedLeverage, paper };
   }
 
   /** Deployable single-entry size for shadow liquidity checks, independent of occupied account slots. */
@@ -2580,9 +2636,10 @@ export class PaperEngine extends EventEmitter {
     at: number;
     maker?: boolean;
   }): number {
-    const cfg = this.scaledCfg(this.risk?.leverageMult?.() ?? 1, this.policyForCell(req).sizing);
+    const allocation = this.marginAllocation(this.policyForCell(req).sizing, req);
+    const cfg = this.scaledCfg(this.risk?.leverageMult?.() ?? 1, allocation.paper);
     const equity = this.equity();
-    const wantedLeverage = cfg.sizingMode === 'margin' ? this.cellLeverage(req, cfg).leverage : undefined;
+    const { wantedLeverage } = allocation;
     return sizeContracts(
       req.price,
       req.sl,
@@ -2620,10 +2677,10 @@ export class PaperEngine extends EventEmitter {
     entryExecution?: EntryExecution,
     sizeScale = 1,
   ) {
-    const cfg = this.scaledCfg(
-      leverageMult,
-      cell?.policy?.sizing ?? cell?.executionPlan?.paper ?? (cell ? this.entryPaper(cell) : this.paper),
-    );
+    const sizing =
+      cell?.policy?.sizing ?? cell?.executionPlan?.paper ?? (cell ? this.entryPaper(cell) : this.paper);
+    const allocation = cell?.executionPlan ? undefined : this.marginAllocation(sizing, cell);
+    const cfg = this.scaledCfg(leverageMult, allocation?.paper ?? sizing);
     if (cell?.executionPlan?.basket) {
       const held = this.findOpen(cell.scannerId, cell.symbol, cell.tf);
       const error = basketRefusal(held, price, Infinity);
@@ -2690,8 +2747,7 @@ export class PaperEngine extends EventEmitter {
         0,
         score,
       );
-    const wantedLeverage =
-      cfg.sizingMode === 'margin' && cell ? this.cellLeverage(cell, cfg).leverage : undefined;
+    const wantedLeverage = allocation?.wantedLeverage;
     // Shadow cells are independent experiments with a fixed reference purse. Summing their
     // synthetic positions lets one market consume another's margin/leverage ceiling and
     // starves both new entries and deferred fills. Only the account shares portfolio capital.
@@ -2727,6 +2783,24 @@ export class PaperEngine extends EventEmitter {
       openNotional,
       score,
     );
+  }
+
+  private scannerMarginRefusal(
+    cfg: PaperConfig,
+    size: ReturnType<typeof sizeContracts>,
+    price: number,
+    contractValue: number,
+  ): string | null {
+    const bounds = cfg.ethScannerPaper;
+    if (!bounds) return null;
+    // Keep the lower bound at the nearest fundable contract without exceeding a risk cap.
+    const minQty = Math.max(
+      1,
+      Math.floor((bounds.minMarginUsd * size.marginLeverage) / (price * contractValue)),
+    );
+    return size.qty < minQty
+      ? `risk or available margin cannot fund the $${bounds.minMarginUsd} scanner minimum`
+      : null;
   }
 
   private capReserved(pe: PendingEntry, size: ReturnType<typeof sizeContracts>) {
@@ -2811,6 +2885,7 @@ export class PaperEngine extends EventEmitter {
         source: this.sourceHashFor?.(pos.scannerId) ?? null,
         book: this.book,
         symbol: pos.symbol,
+        ethScannerPaper: pos.policy?.paper.ethScannerPaper,
         plan: p.executionPlan,
       });
       pos.configFp = f.fp;
@@ -3084,6 +3159,10 @@ export class PaperEngine extends EventEmitter {
     const hold = this.paperOnlyRefusal(pe);
     if (hold) {
       this.cancelPending(pe.id, hold);
+      return null;
+    }
+    if (ethScannerPaperFor(this.cfgRef(), pe, this.book)) {
+      this.cancelPending(pe.id, 'ETH scanner Paper policy replaced the resting entry');
       return null;
     }
     if (tickDepthMaker(this.makerModel(pe)) && (!this.makerTape(pe) || !this.causalExits)) {
@@ -3497,6 +3576,8 @@ export class PaperEngine extends EventEmitter {
       this.emit('pending', { type: 'cancelled', id: pe.id, reason });
       return null;
     };
+    const scannerPaperRefusal = this.scannerPaperEntryRefusal(pe, cfg);
+    if (scannerPaperRefusal) return cancel(scannerPaperRefusal);
     if (!this.planEnabled(pe.executionPlan)) return cancel('research plan disabled');
     if (pe.executionPlan?.basket) {
       const held = this.findOpen(pe.scannerId, pe.symbol, pe.tf);
@@ -3573,9 +3654,20 @@ export class PaperEngine extends EventEmitter {
       levels.tp,
     );
     if (roundedNativeError) return cancel(roundedNativeError);
+    const feeAware = feeAwareMakerCell(cfg, pe);
+    const scannerLevels = feeAware || !!cfg.ethScannerPaper;
+    const requiresTargets = feeAware || pe.policy?.exitMode === 'levels';
     if (
-      feeAwareMakerCell(cfg, pe) &&
-      !intactNativeLevels(pe.side, price, geometry.sl, geometry.tp, pe.market.tickSize, levels)
+      scannerLevels &&
+      !intactNativeLevels(
+        pe.side,
+        price,
+        geometry.sl,
+        geometry.tp,
+        pe.market.tickSize,
+        levels,
+        requiresTargets,
+      )
     )
       return cancel('executable price crossed or changed the scanner stop or targets');
     const feeErr = this.feeCheck(
@@ -3683,6 +3775,19 @@ export class PaperEngine extends EventEmitter {
         pe.market.tickSize,
       );
       if ('error' in valid) return cancel(`depth price moved past levels (${valid.error})`);
+      if (
+        scannerLevels &&
+        !intactNativeLevels(
+          pe.side,
+          price,
+          geometry.sl,
+          geometry.tp,
+          pe.market.tickSize,
+          valid,
+          requiresTargets,
+        )
+      )
+        return cancel('depth price crossed or changed the scanner stop or targets');
       const g = this.risk?.gate({
         scannerId: pe.scannerId,
         symbol: pe.symbol,
@@ -3695,7 +3800,13 @@ export class PaperEngine extends EventEmitter {
       });
       if (g?.reject) return cancel(`risk ${g.reject}`);
     }
+    if (cfg.ethScannerPaper && context.source !== 'depth')
+      return this.waitForEntryDepth(pe, 'fresh execution depth unavailable', receivedAt)
+        ? null
+        : cancel('fresh execution depth unavailable');
     size = this.capReserved(pe, size);
+    const limitMargin = this.scannerMarginRefusal(cfg, size, price, pe.market.contractValue);
+    if (limitMargin) return cancel(limitMargin);
     const depthBlock = this.depthRefusal(
       pe.symbol,
       size.qty,

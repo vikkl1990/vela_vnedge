@@ -293,6 +293,25 @@ export function scriptModeExit(cfg: PaperConfig): ExitOverride {
 }
 
 /**
+ * Decision 286 (own exits): a script's own exits, as its author wrote them. Everything the bot adds on top of a script is
+ * off: no R ladder, trail, profit floor, early cut, early stall, break-even move, trend exit, structure trail or stale
+ * close. The only thing the bot keeps is a wide disaster stop so sizing has a basis and a runaway cannot go unbounded
+ * (`scriptDisasterStopAtr`, 3 ATR by default). Script targets and script stops are honoured as written.
+ */
+export function ownExitsOverride(paper: PaperConfig): ExitOverride {
+  return {
+    ...scriptModeExit(paper),
+    earlyCut: undefined,
+    earlyStall: undefined,
+    breakEvenAfterTp1: false,
+    trendExit: undefined,
+    structureTrail: undefined,
+    staleBars: 0,
+    scriptTargets: 'use',
+  };
+}
+
+/**
  * Decision 159: the bot's protection for an exit-mode `script` trade in the account — its trail and profit floor,
  * layered over `scriptModeExit`. Targets, stop width, stall and time stops stay the strategy's.
  */
@@ -321,7 +340,8 @@ export function exitConfigFor(
   const layers = [byTf, bySymbol, scannerOverride].filter(
     (x): x is ExitOverride => !!x && Object.keys(x).length > 0,
   );
-  return layers.length ? Object.assign({ ...cfg }, ...layers) : cfg;
+  const resolved = layers.length ? Object.assign({ ...cfg }, ...layers) : cfg;
+  return resolved.ethScannerPaper ? { ...resolved, ...ownExitsOverride(resolved) } : resolved;
 }
 
 /** Leverage for a signal quality score (0..100) in `quality` sizing mode: linear from minLeverage to maxLeverage. */
@@ -388,6 +408,8 @@ export function sizeContracts(
     entry === sl
   )
     return rejected('invalid sizing inputs');
+  if (s.cfg.ethScannerPaper && marginLeverage < s.cfg.ethScannerPaper.minLeverage)
+    return rejected('scanner entry needs leverage below its minimum to clear the stop');
   if (s.cfg.liquidation && 1 / marginLeverage <= maint / 100)
     return rejected('initial margin must exceed maintenance margin');
   const long = sl < entry;

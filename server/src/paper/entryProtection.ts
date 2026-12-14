@@ -12,7 +12,8 @@ export function scannerEntryConfig(
   scanner: Partial<ScannerConfig> | undefined,
   tf: string,
 ): PaperConfig {
-  if (scanner?.entryExecution === 'market') return { ...paper, limitEntry: undefined };
+  if (paper.ethScannerPaper || scanner?.entryExecution === 'market')
+    return { ...paper, limitEntry: undefined };
   const le = scanner?.entryLimit;
   if (!le?.tfs.includes(tf)) return paper;
   return {

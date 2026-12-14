@@ -13,6 +13,7 @@ import { withProductFees, type ProductFees } from './productFees.ts';
 import type { AppConfig, PaperConfig, ScannerConfig } from '../config.ts';
 import type { ExitOverride } from '../config.ts';
 import { scriptModeExit, scriptModeProtection } from './logic.ts';
+export { ownExitsOverride } from './logic.ts';
 import { scannerEntryConfig } from './entryProtection.ts';
 
 export type Book = 'account' | 'shadow';
@@ -80,6 +81,12 @@ export function backtestPolicy(
   const blocked = candleReplayBlock(scannerId);
   if (blocked) throw Error(blocked);
   const sc: Partial<ScannerConfig> = cfg.scanners[scannerId] ?? {};
+  const ethPaper =
+    book === 'account' &&
+    !opts.executor &&
+    cfg.execution.mode === 'paper' &&
+    cfg.ethScannerPaper &&
+    cfg.incubator.paperOnlyCells?.some((cell) => cell.symbol === 'ETHUSD' && cell.tf === tf);
   const makerCells =
     book === 'account' && !opts.executor && cfg.execution.mode === 'paper'
       ? cfg.feeAwareMakerCells?.filter((cell) => cell.scannerId === scannerId && cell.tf === tf)
@@ -103,6 +110,7 @@ export function backtestPolicy(
       opts.productFees,
       opts.productFees?.symbol ?? '',
     ),
+    ...(ethPaper ? { ethScannerPaper: true as const } : {}),
     ...(opts.productFees ? { productFees: opts.productFees } : {}),
     entryProtection: sc.entryProtection,
     requireAtrStop:
@@ -116,24 +124,5 @@ export function backtestPolicy(
       cfg.risk.regime?.enabled && (cfg.risk.regime.minEr ?? 0) > 0
         ? { minEr: cfg.risk.regime.minEr! }
         : undefined,
-  };
-}
-
-/**
- * Decision 286 (own exits): a script's own exits, as its author wrote them. Everything the bot adds on top of a script is
- * off: no R ladder, trail, profit floor, early cut, early stall, break-even move, trend exit, structure trail or stale
- * close. The only thing the bot keeps is a wide disaster stop so sizing has a basis and a runaway cannot go unbounded
- * (`scriptDisasterStopAtr`, 3 ATR by default). Script targets and script stops are honoured as written.
- */
-export function ownExitsOverride(paper: PaperConfig): ExitOverride {
-  return {
-    ...scriptModeExit(paper),
-    earlyCut: undefined,
-    earlyStall: undefined,
-    breakEvenAfterTp1: false,
-    trendExit: undefined,
-    structureTrail: undefined,
-    staleBars: 0,
-    scriptTargets: 'use',
   };
 }

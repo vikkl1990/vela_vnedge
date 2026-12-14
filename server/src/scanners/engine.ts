@@ -26,7 +26,7 @@ import { ScanRecovery } from './recovery.ts';
  */
 import { EventEmitter } from 'node:events';
 import type { AppConfig, ScannerConfig, ExitMode, OosTuneConfig } from '../config.ts';
-import { TF_SECONDS } from '../config.ts';
+import { ethScannerPaperFor, TF_SECONDS } from '../config.ts';
 import type { OosSummary } from '../validation/walkForward.ts';
 import type { CandleStore, Bar } from '../data/candleStore.ts';
 import { lastAtr } from '../data/indicators.ts';
@@ -1539,8 +1539,10 @@ export class ScannerEngine extends EventEmitter {
   }
 
   private deliveryFingerprint(s: LoadedScanner, symbol: string, tf: string): string {
-    const { sha, ...parts } = configFingerprint(this.cfgRef(), s.id, tf, {
+    const cfg = this.cfgRef();
+    const { sha, ...parts } = configFingerprint(cfg, s.id, tf, {
       symbol,
+      ethScannerPaper: ethScannerPaperFor(cfg, { symbol, tf }, 0),
       source: sourceHash(s.patched),
       book: 0,
     }).parts;

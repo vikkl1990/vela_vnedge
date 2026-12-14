@@ -61,6 +61,7 @@ import { protectEntry, type EntryProtection } from './entryProtection.ts';
 import { computeFeatures } from '../ml/features.ts';
 
 export interface BacktestInput {
+  ethScannerPaper?: true;
   /** Current-product cost scenario, not a historical fee backfill. Frozen plans keep their own rates. */
   productFees?: ProductFees;
   /** Recorded historical quotes only; quote-relative maker cells fail closed without a fresh as-of quote. */
@@ -172,6 +173,8 @@ export function runBacktest(inp: BacktestInput): BacktestResult {
   const blocked = candleReplayBlock(inp.executionPlan?.sourceScannerId ?? inp.scannerId);
   if (blocked || inp.executionPlan?.basket)
     throw Error(blocked ?? 'Basket execution requires stateful shadow replay');
+  if (inp.cfg.ethScannerPaper || (inp.ethScannerPaper && inp.symbol === 'ETHUSD'))
+    throw Error('ETH scanner Paper entries require executable depth; candle backtests cannot qualify them');
   const { bars } = inp;
   if (makerTapeCell(inp.cfg, inp) || feeAwareMakerCell(inp.cfg, inp))
     throw Error(
