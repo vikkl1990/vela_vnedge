@@ -29,6 +29,8 @@ export interface EthScannerPaperConfig {
   maxMarginUsd: number;
   minLeverage: number;
   maxLeverage: number;
+  /** Skip the ATR floor and efficiency check for Willy ETH Paper entries. */
+  skipAtrAndChop?: boolean;
 }
 
 export interface PaperConfig {
@@ -1320,6 +1322,8 @@ export function validateConfig(c: AppConfig): string[] {
       e.maxLeverage > p.maxLeverage
     )
       errs.push('invalid ethScannerPaper margin or leverage range');
+    if (e?.skipAtrAndChop !== undefined && typeof e.skipAtrAndChop !== 'boolean')
+      errs.push('ethScannerPaper.skipAtrAndChop must be boolean');
     const market = c.risk?.marketGate;
     if (
       c.execution?.mode !== 'paper' ||

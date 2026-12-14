@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Db } from '../db.ts';
 import { DEFAULT_CONFIG, validateConfig } from '../config.ts';
 import { EntryDepthGate, wireEntryDepth } from '../risk/entryDepth.ts';
+import { RiskManager } from '../risk/manager.ts';
 import { PaperEngine, type MarketInfo } from './engine.ts';
 import { backtestPolicy } from './policy.ts';
 import { runBacktest } from './backtest.ts';
@@ -11,13 +12,13 @@ import type { ScanEvent } from '../scanners/extractor.ts';
 const T = 1800000000000;
 const cell = { scannerId: 'scanner', symbol: 'ETHUSD', tf: '15m' };
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, scannerId = cell.scannerId) {
   const db = new Db(':memory:');
   t.after(() => db.db.close());
   const cfg = structuredClone(DEFAULT_CONFIG);
   cfg.ethScannerPaper = { minMarginUsd: 50, maxMarginUsd: 100, minLeverage: 5, maxLeverage: 50 };
   cfg.incubator.paperOnlyCells = ['1m', '3m', '5m', '15m', '30m'].map((tf) => ({ symbol: 'ETHUSD', tf }));
-  cfg.scanners[cell.scannerId] = {
+  cfg.scanners[scannerId] = {
     enabled: true,
     symbols: [cell.symbol],
     timeframes: [cell.tf],
@@ -83,6 +84,7 @@ function fixture(t: TestContext) {
   ) =>
     engine.onEntry(event, {
       ...cell,
+      scannerId,
       symbol,
       scannerName: 'Scanner',
       exitMode: 'both',
@@ -240,6 +242,55 @@ test('an entry waiting for latency cannot use old depth or revert to fee gating 
   f.paper.onBar(cell.symbol, { time: T, high: 100, low: 100, close: 100 }, T + 200);
   assert.equal(f.paper.openPositions().length, 1);
   assert.ok(f.paper.openPositions()[0].fees > 0);
+});
+
+test('Willy ETH skips ATR and chop at admission and when a pending fill gets fresh depth', async (t) => {
+  const scannerId = 'liquidity-trail-matrix';
+  const f = fixture(t, scannerId);
+  f.cfg.paper.latencyMs = 100;
+  f.cfg.risk.regime = { enabled: true, minAtrPct: 0.3, minEr: 0.25, noWeekend: true, exempt: [] };
+  const bars = Array.from({ length: 40 }, (_, i) => ({
+    time: T - (40 - i) * 900_000,
+    open: 100,
+    high: 101,
+    low: 99,
+    close: i % 2 ? 100.8 : 99.2,
+    volume: 1,
+  }));
+  const risk = new RiskManager({
+    db: f.db,
+    paper: f.paper,
+    candles: { get: () => bars },
+    cfgRef: () => f.cfg,
+    now: () => T,
+  });
+  f.paper.risk = risk;
+  await f.prepare();
+  assert.match(f.enter().reason!, /regime: ATR/);
+  const req = { ...cell, scannerId, side: 'long', price: 100, sl: 99.8, atr: 1, at: T } as const;
+  assert.match(risk.gate(req).reject!, /regime: choppy/);
+  f.cfg.ethScannerPaper!.skipAtrAndChop = true;
+  assert.match(risk.gate(req).reject!, /regime: choppy/, 'existing policies retain their gates');
+  for (const outside of [{ scannerId: 'unknown' }, { symbol: 'BTCUSD' }, { tf: '1h' }]) {
+    assert.match(risk.gate({ ...req, ...outside, skipAtrAndChop: true }).reject!, /regime: choppy/);
+  }
+  const saturday = Date.UTC(2027, 0, 16);
+  assert.match(risk.gate({ ...req, at: saturday, skipAtrAndChop: true }).reject!, /regime: weekend/);
+  const result = f.enter();
+  assert.equal(result.action, 'pending', result.reason);
+  f.advance(200);
+  await f.prepare();
+  f.paper.onBar(cell.symbol, { time: T, high: 100, low: 100, close: 100 }, T + 200);
+  const pos = f.paper.openPositions()[0];
+  assert.ok(pos, 'the fresh, executable depth should fill the pending entry');
+  assert.equal(pos.policy!.paper.ethScannerPaper!.skipAtrAndChop, true);
+  assert.equal(pos.slOriginal, 99.8);
+  assert.ok(pos.fees > 0);
+  assert.equal(
+    f.db.get<{ source: string }>('SELECT source FROM entry_fill_evidence WHERE position_id=?', pos.id)
+      ?.source,
+    'depth',
+  );
 });
 
 test('the ETH-only profile rejects all new legacy account and shadow exposure', async (t) => {

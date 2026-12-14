@@ -11,7 +11,7 @@
  * State is persisted in the kv table so restarts keep the trip / cooldown / peak bookkeeping.
  */
 import { EventEmitter } from 'node:events';
-import type { AppConfig, RiskConfig } from '../config.ts';
+import { ethScannerPaperFor, type AppConfig, type RiskConfig } from '../config.ts';
 import type { Bar } from '../data/candleStore.ts';
 import type { Db } from '../db.ts';
 import { logger } from '../log.ts';
@@ -19,6 +19,7 @@ import { efficiencyRatio } from '../paper/backtest.ts';
 import type { PaperEngine, RiskEntryRequest, RiskGate } from '../paper/engine.ts';
 import { notionalOf } from '../paper/logic.ts';
 import type { Side } from '../scanners/extractor.ts';
+import { willyContract } from '../scanners/willyContracts.ts';
 import { returnCorrelation } from './correlation.ts';
 import { recentPairStop } from './reentry.ts';
 
@@ -406,11 +407,19 @@ export class RiskManager extends EventEmitter implements RiskGate {
     }
     const mv = this.deps.marketGate?.verdict(req.symbol);
     if (mv && !mv.allowed) return reject(`market: ${mv.reasons.join('; ')}`);
+    const skipAtrAndChop =
+      req.skipAtrAndChop &&
+      ethScannerPaperFor(this.cfgRef(), req, this.paper.book)?.skipAtrAndChop === true &&
+      !!willyContract(req.scannerId);
+    const rules =
+      skipAtrAndChop && c.regime
+        ? { ...c.regime, minAtrPct: 0, minAtrPctByScanner: undefined, minEr: 0 }
+        : c.regime;
     const bars =
-      (c.regime?.minEr ?? 0) > 0 && this.candles
+      (rules?.minEr ?? 0) > 0 && this.candles
         ? this.candles.get(req.symbol, req.tf, { limit: 40, closedOnly: true })
         : [];
-    const regime = regimeRefusal(c.regime, req.scannerId, req, bars);
+    const regime = regimeRefusal(rules, req.scannerId, req, bars);
     if (regime) return reject(regime);
     return { leverageMult: this.leverageMult() };
   }

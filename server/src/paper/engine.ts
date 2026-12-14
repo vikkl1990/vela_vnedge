@@ -211,6 +211,8 @@ export interface RiskEntryRequest {
   sl: number;
   atr?: number;
   at: number;
+  /** Frozen ETH scanner policy requests skipping these two entry filters. */
+  skipAtrAndChop?: true;
   /** A reversal: the open position this entry replaces; it does not count against caps or exposure (decision 77). */
   replacing?: number;
 }
@@ -2248,6 +2250,7 @@ export class PaperEngine extends EventEmitter {
         sl: levels.sl,
         atr: ctx.atr,
         at: ctx.at,
+        ...(cfg.ethScannerPaper?.skipAtrAndChop ? { skipAtrAndChop: true } : {}),
         replacing: replacing?.id,
       });
       if (g.reject) return refused(`risk ${g.reject}`);
@@ -2342,6 +2345,7 @@ export class PaperEngine extends EventEmitter {
         sl: levels.sl,
         atr: ctx.atr,
         at: ctx.at,
+        ...(cfg.ethScannerPaper?.skipAtrAndChop ? { skipAtrAndChop: true } : {}),
         replacing: replacing?.id,
       });
       if (g?.reject) return refused(`risk ${g.reject}`);
@@ -3701,6 +3705,7 @@ export class PaperEngine extends EventEmitter {
         price,
         sl: levels.sl,
         at: receivedAt,
+        ...(cfg.ethScannerPaper?.skipAtrAndChop ? { skipAtrAndChop: true } : {}),
         replacing: held?.id,
       });
       if (g.reject) return cancel(`risk ${g.reject}`);
@@ -3804,6 +3809,7 @@ export class PaperEngine extends EventEmitter {
         price,
         sl: levels.sl,
         at: receivedAt,
+        ...(cfg.ethScannerPaper?.skipAtrAndChop ? { skipAtrAndChop: true } : {}),
         replacing: held?.id,
       });
       if (g?.reject) return cancel(`risk ${g.reject}`);
