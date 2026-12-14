@@ -191,16 +191,29 @@ test('the scanner board shows each script state, fills in pending rows, filters,
       ),
     })
   })
+  await page.route('**/api/config', (route) =>
+    route.fulfill({
+      json: {
+        execution: { mode: 'paper' },
+        incubator: { paperOnlyCells: [{ symbol: 'ETHUSD', tf: '15m' }] },
+        scanners: { [maker]: { enabled: true, pairs: [{ symbol: 'ETHUSD', tf: '15m' }] } },
+      },
+    }),
+  )
   const of = (tf: string) => asked.filter((request) => request.tf === tf)
   await page.goto('/eth-scalping/willy?tf=15m')
   const panel = page.locator('.eth-board')
   const board = page.getByRole('table', { name: /Willy Algo scripts with their latest/ })
   const rows = board.locator('tbody tr')
   const row = (name: string) => rows.filter({ has: page.getByRole('button', { name, exact: true }) })
+  await expect(row('Liquidity Trail Matrix').getByText('Paper scheduled')).toBeVisible()
   await expect(rows).toHaveCount(48)
   await expect(panel.getByRole('heading', { name: 'Willy Algo scanner board' })).toBeVisible()
   await expect(
-    panel.getByText('The latest signal each script reported on 15m. Script-reported, not bot fills.'),
+    panel.getByText(
+      'The latest signal each script reported on 15m. Recorded fills appear in the trade journal.',
+      { exact: false },
+    ),
   ).toBeVisible()
   await expect(
     panel.getByText(
