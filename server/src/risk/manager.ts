@@ -11,7 +11,7 @@
  * State is persisted in the kv table so restarts keep the trip / cooldown / peak bookkeeping.
  */
 import { EventEmitter } from 'node:events';
-import { ethScannerPaperFor, type AppConfig, type RiskConfig } from '../config.ts';
+import { ethScannerPaperFor, isEthScalpCell, type AppConfig, type RiskConfig } from '../config.ts';
 import type { Bar } from '../data/candleStore.ts';
 import type { Db } from '../db.ts';
 import { logger } from '../log.ts';
@@ -25,6 +25,7 @@ import { recentPairStop } from './reentry.ts';
 
 const log = logger.scoped('risk');
 const KV_KEY = 'risk.state';
+const ETH_ENTRY_PAUSES_KEY = 'risk.eth-entry-pauses';
 const DAY_MS = 86_400_000;
 
 interface Period {
@@ -132,6 +133,7 @@ export class RiskManager extends EventEmitter implements RiskGate {
   private now: () => number;
   private st: RiskState;
   private rejections: Rejection[] = [];
+  private ethEntryPauses: Set<string>;
 
   constructor(deps: RiskDeps) {
     super();
@@ -143,6 +145,7 @@ export class RiskManager extends EventEmitter implements RiskGate {
     this.now = deps.now ?? (() => Date.now());
     const stored = this.db.kvGet<RiskState>(KV_KEY);
     this.st = stored ?? this.freshState(this.now());
+    this.ethEntryPauses = new Set(this.db.kvGet<string[]>(ETH_ENTRY_PAUSES_KEY) ?? []);
     // Adopt old bookkeeping once. Subsequent closes must be receipted with risk state.
     if (!this.db.kvGet('risk.receipts.initialized'))
       this.db.transaction(() => {
@@ -348,6 +351,13 @@ export class RiskManager extends EventEmitter implements RiskGate {
       return { reject: reason, leverageMult: 1 };
     };
     if (this.st.manualHalt) return reject(`manual halt (${this.st.manualHalt.reason})`);
+    if (
+      this.paper.book === 0 &&
+      this.cfgRef().runtimeProfile === 'eth-scalping' &&
+      isEthScalpCell(req) &&
+      this.ethEntryPauses.has(`${req.scannerId}:${req.tf}`)
+    )
+      return reject('scanner entries paused by operator');
     if (!c?.enabled) return { leverageMult: 1 };
     if (this.st.day.tripped)
       return reject(`daily loss limit ${c.maxDailyLossPct}% hit (${this.st.day.trippedPnlPct?.toFixed(2)}%)`);
@@ -552,6 +562,19 @@ export class RiskManager extends EventEmitter implements RiskGate {
 
   // ---- controls ----
 
+  ethScannerEntriesPaused(scannerId: string, tf: string): boolean {
+    return this.ethEntryPauses.has(`${scannerId}:${tf}`);
+  }
+
+  setEthScannerEntriesPaused(scannerId: string, tf: string, paused: boolean): void {
+    const next = new Set(this.ethEntryPauses);
+    const key = `${scannerId}:${tf}`;
+    if (paused) next.add(key);
+    else next.delete(key);
+    this.db.kvSet(ETH_ENTRY_PAUSES_KEY, [...next]);
+    this.ethEntryPauses = next;
+  }
+
   /** Manual halt: no new entries until `reset()`. Optionally flattens the paper account. */
   kill(reason = 'manual', closeAll = false): void {
     this.st.manualHalt = { at: this.now(), reason };
@@ -616,7 +639,13 @@ export class RiskManager extends EventEmitter implements RiskGate {
       for (const p of pending) o[p[key]] = (o[p[key]] ?? 0) + 1;
       return o;
     };
-    const tf = this.cfgRef().timeframes?.[0] ?? '15m';
+    const cfg = this.cfgRef();
+    const tf = cfg.timeframes?.[0] ?? '15m';
+    const cooldownMinutes = c?.reentryCooldownMinutes ?? 0;
+    const ethStop =
+      cfg.runtimeProfile === 'eth-scalping' && c?.enabled && cooldownMinutes > 0
+        ? recentPairStop(this.paper.closedPositions(), 'ETHUSD', now, cooldownMinutes)
+        : undefined;
     const halted = Boolean(this.st.manualHalt) || this.st.day.tripped || this.st.week.tripped;
     return {
       at: now,
@@ -630,6 +659,15 @@ export class RiskManager extends EventEmitter implements RiskGate {
             ? 'weekly loss limit'
             : null,
       manualHalt: this.st.manualHalt,
+      ...(ethStop?.exitAt != null
+        ? {
+            ethCooldown: {
+              until: ethStop.exitAt + cooldownMinutes * 60_000,
+              positionId: ethStop.id,
+              scannerName: ethStop.scannerName,
+            },
+          }
+        : {}),
       equity: eq,
       peakEquity: this.peakEquity(),
       drawdownPct: this.drawdownPct(),

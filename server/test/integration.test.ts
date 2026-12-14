@@ -1103,6 +1103,47 @@ test('fatal runtime state blocks both books immediately and reports unhealthy wi
   assert.equal(app.db.get<{ n: number }>('SELECT count(*) n FROM risk_halts')!.n, haltCount);
 });
 
+test('ETH Paper controls require scoped allocation and keep whole-book close blocked', async () => {
+  const scannerId = 'reaction-level-matrix';
+  const tf = '15m';
+  const path = '/api/paper/eth/scanner-entry';
+  const post = (body: unknown) =>
+    getJson(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  assert.equal((await post({ scannerId, tf, paused: true })).status, 409);
+  const profile = Object.getOwnPropertyDescriptor(app, 'ethScalpingOnly')!;
+  const scanners = app.config.get().scanners;
+  const original = scanners[scannerId];
+  Object.defineProperty(app, 'ethScalpingOnly', { ...profile, value: true });
+  scanners[scannerId] = {
+    enabled: true,
+    symbols: null,
+    timeframes: null,
+    exitMode: 'both',
+    pairs: [{ symbol: 'ETHUSD', tf }],
+  };
+  try {
+    assert.equal((await fetch(base + path + '?scannerId=' + scannerId + '&tf=' + tf)).status, 401);
+    assert.equal((await post({ scannerId, tf: '5m', paused: true })).status, 404);
+    assert.equal((await post({ scannerId: 'missing', tf, paused: true })).status, 404);
+    assert.equal((await post({ scannerId, tf, paused: 'true' })).status, 400);
+    assert.deepEqual((await post({ scannerId, tf, paused: true })).body, { paused: true });
+    assert.deepEqual((await getJson(path + '?scannerId=' + scannerId + '&tf=' + tf)).body, { paused: true });
+    assert.deepEqual((await post({ scannerId, tf, paused: false })).body, { paused: false });
+    assert.equal((await getJson('/api/paper/close-all', { method: 'POST' })).status, 409);
+    const nonEth = app.paper.closedPositions().find((row) => row.symbol === 'BTCUSD');
+    assert.ok(nonEth);
+    assert.equal((await getJson('/api/positions/' + nonEth.id + '/close', { method: 'POST' })).status, 404);
+  } finally {
+    Object.defineProperty(app, 'ethScalpingOnly', profile);
+    if (original) scanners[scannerId] = original;
+    else delete scanners[scannerId];
+  }
+});
+
 test('every fill records the book it was priced against, and the report audits the assumption', async () => {
   const before = await getJson('/api/fills/quality');
   assert.equal(before.status, 200);

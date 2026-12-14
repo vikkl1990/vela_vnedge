@@ -308,6 +308,10 @@ export const api = {
   signals: (q: SignalQuery = {}) => get<Signal[]>(`/signals${qs(q)}`),
   positions: () => get<Position[]>('/positions'),
   positionsHealth: () => get<import('../../../shared/positionHealth').PositionsHealth>('/positions/health'),
+  ethScannerEntry: (scannerId: string, tf: string) =>
+    get<{ paused: boolean }>(`/paper/eth/scanner-entry${qs({ scannerId, tf })}`),
+  setEthScannerEntry: (scannerId: string, tf: string, paused: boolean) =>
+    post<{ paused: boolean }>('/paper/eth/scanner-entry', { scannerId, tf, paused }),
   closePosition: (id: number) => post<Position>(`/positions/${id}/close`),
   closeAll: () => post<{ requested: number; closed: number; pending: number }>('/paper/close-all'),
   trades: (q: TradeQuery = {}) => get<Trade[]>(`/trades${qs(q)}`),

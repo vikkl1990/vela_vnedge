@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, type ComponentType, type ReactNode } from 're
 import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthGate, useAuth } from './auth/AuthGate'
 import { useConfig, useHealth, useKill, useResume, useRisk } from './api/queries'
-import { ConfirmDialog, Loading, Pill, QueryState } from './components/kit'
+import { ConfirmDialog, Loading, Pill, QueryState, Time } from './components/kit'
 import { Layout } from './components/Layout'
 import { RouteScroll } from './components/RouteScroll'
 import './styles/pages/ethOnly.css'
@@ -150,6 +150,7 @@ function EthShell() {
   const [error, setError] = useState<string | null>(null)
   const action = confirm === 'pause' ? kill : resume
   const paused = risk.data?.halted === true
+  const cooldown = risk.data?.ethCooldown
   return (
     <>
       <header className="eth-only-toolbar" aria-label="ETH Paper controls">
@@ -185,6 +186,12 @@ function EthShell() {
         {paused && (
           <div className="banner banner-warn" role="status">
             Entries paused. {risk.data?.haltReason}
+          </div>
+        )}
+        {cooldown && (
+          <div className="banner banner-warn" role="status">
+            ETH entry cooldown until <Time t={cooldown.until} mode="datetime" /> after the stop on #
+            {cooldown.positionId}.
           </div>
         )}
         {error && (

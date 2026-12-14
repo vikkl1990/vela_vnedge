@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract, willyNativeReady } from '../../../shared/willyContracts'
 import { api } from '../api/client'
+import { useCanTrade } from '../auth/AuthGate'
 import { useConfig, useScannerIndex, useWillyBoard } from '../api/queries'
 import {
   BookChip,
@@ -117,6 +118,7 @@ export default function EthWilly({ tf }: { tf: string }) {
     staleTime: 30_000,
   })
   const selected = willyContract(scanner)
+  const allocation = selected && paperReaders.get(selected.publication)
   const entries = library.data ?? []
   const selectedEntry = entries.find((entry) => entry.id === scanner)
   // Context and manual scripts are catalogued for reading; the server replays no signals for them.
@@ -129,9 +131,15 @@ export default function EthWilly({ tf }: { tf: string }) {
   const runnable = (id: string) => entries.some((entry) => entry.id === id && entry.status === 'ok')
   const rows = boardRows(board.data)
   const matches = sortBoardRows(filterBoardRows(rows, search, filters), sort)
+  const ethOnly = config.data?.runtimeProfile === 'eth-scalping'
+  const pageSize = 8
+  const pages = Math.max(1, Math.ceil(matches.length / pageSize))
+  const page = Math.min(pages, Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1))
+  const visible = ethOnly ? matches.slice((page - 1) * pageSize, page * pageSize) : matches
   /** Filters, sort, search and the selected script live in the link, without adding history entries. */
   const setParam = (name: string, value: string) => {
     const next = new URLSearchParams(params)
+    if (name === 'q' || name === 'show' || name === 'sort') next.delete('page')
     if (value) next.set(name, value)
     else next.delete(name)
     setParams(next, { replace: true })
@@ -152,7 +160,7 @@ export default function EthWilly({ tf }: { tf: string }) {
     <div className="eth-willy">
       <Section
         variant="panel"
-        className="eth-board"
+        className={ethOnly ? 'eth-board eth-board-paged' : 'eth-board'}
         title="Willy Algo scanner board"
         hint={`${matches.length} of ${rows.length} scripts · ${tf}`}
       >
@@ -249,7 +257,7 @@ export default function EthWilly({ tf }: { tf: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {matches.map((row) => {
+                  {visible.map((row) => {
                     const paperReader = paperReaders.get(row.publication)
                     const script = row.script
                     const latest = script?.latest ?? null
@@ -384,6 +392,29 @@ export default function EthWilly({ tf }: { tf: string }) {
               hint={filters.length ? 'Clear a quick filter or the search.' : 'Try another search.'}
             />
           )}
+          {ethOnly && pages > 1 && (
+            <nav className="cluster" aria-label="Willy scanner pages">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={page === 1}
+                onClick={() => setParam('page', String(page - 1))}
+              >
+                Previous
+              </button>
+              <span className="small muted">
+                Page {page} of {pages}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={page === pages}
+                onClick={() => setParam('page', String(page + 1))}
+              >
+                Next
+              </button>
+            </nav>
+          )}
         </div>
       </Section>
       {selected ? (
@@ -406,6 +437,9 @@ export default function EthWilly({ tf }: { tf: string }) {
             }
           >
             <div className="stack">
+              {ethOnly && allocation && (
+                <ScannerEntryControl key={allocation + ':' + tf} scannerId={allocation} tf={tf} />
+              )}
               <dl className="eth-facts">
                 <dt>Entry</dt>
                 <dd>{selected.entry}</dd>
@@ -497,6 +531,62 @@ export default function EthWilly({ tf }: { tf: string }) {
           title="Choose a Willy Algo scanner to inspect."
           hint="The script in this link is not a Willy Algo contract."
         />
+      )}
+    </div>
+  )
+}
+
+function ScannerEntryControl({ scannerId, tf }: { scannerId: string; tf: string }) {
+  const canTrade = useCanTrade()
+  const queryClient = useQueryClient()
+  const queryKey = ['eth-scanner-entry', scannerId, tf]
+  const state = useQuery({
+    queryKey,
+    queryFn: () => api.ethScannerEntry(scannerId, tf),
+    refetchInterval: 30_000,
+    retry: false,
+  })
+  const toggle = useMutation({
+    mutationFn: (paused: boolean) => api.setEthScannerEntry(scannerId, tf, paused),
+    onSuccess: (data) => queryClient.setQueryData(queryKey, data),
+  })
+  return (
+    <div className="eth-scanner-control">
+      <div className="cluster">
+        <b>Paper entries · {tf}</b>
+        <Pill tone={state.data?.paused ? 'warn' : 'neutral'}>
+          {state.isError
+            ? 'Unavailable'
+            : state.data
+              ? state.data.paused
+                ? 'Paused'
+                : 'Enabled'
+              : 'Checking'}
+        </Pill>
+        {canTrade && state.data && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={state.isError || toggle.isPending}
+            onClick={() => toggle.mutate(!state.data?.paused)}
+          >
+            {state.data.paused ? 'Resume scanner entries' : 'Pause scanner entries'}
+          </button>
+        )}
+      </div>
+      <span className="muted small">Open positions keep following the scanner’s exits.</span>
+      <div>
+        <Link
+          className="small"
+          to={'/eth-scalping?' + new URLSearchParams({ tf, decisionScanner: scannerId }) + '#paper-decisions'}
+        >
+          Review Paper decisions
+        </Link>
+      </div>
+      {(state.isError || toggle.isError) && (
+        <span role="alert" className="small loss">
+          {(toggle.error ?? state.error)?.message}
+        </span>
       )}
     </div>
   )

@@ -432,6 +432,9 @@ export function EthOperations({ tf }: { tf: string }) {
                 </Fact>
                 <Fact label="Commission">Recorded on fills</Fact>
                 <Fact label="Entry and exits">Scanner signals and levels</Fact>
+                <Fact label="ATR and choppy-market entry filters">
+                  {sizing.skipAtrAndChop ? 'Off for Willy ETH Paper' : 'Use account settings'}
+                </Fact>
               </dl>
             </Section>
           )}

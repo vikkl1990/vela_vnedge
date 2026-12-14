@@ -918,3 +918,140 @@ test('ETH-only runtime hides the fleet and keeps the journal fixed to Paper on m
   expect(books.every((book) => book === 'paper')).toBe(true)
   expect(writes).toEqual([])
 })
+
+test('Paper desk shows real fill fields and holds an exit request pending', async ({
+  page,
+  faults,
+  isMobile,
+}) => {
+  void faults
+  const now = Date.now()
+  const scoped = {
+    runtimeProfile: 'eth-scalping',
+    symbols: ['ETHUSD'],
+    timeframes: ['1m', '3m', '5m', '15m', '30m'],
+    ethScannerPaper: {
+      minMarginUsd: 50,
+      maxMarginUsd: 100,
+      minLeverage: 5,
+      maxLeverage: 50,
+      skipAtrAndChop: true,
+    },
+    execution: { mode: 'paper' },
+    paper: {},
+    scanners: {},
+  }
+  const position = {
+    id: 81,
+    scannerName: 'ETH liquidity test position',
+    symbol: 'ETHUSD',
+    side: 'long',
+    tf: '5m',
+    qty: 18,
+    qtyOpen: 18,
+    marginLeverage: 5,
+    margin: 52.07,
+    fees: 0.15,
+    entryAt: now,
+    entryPrice: 1446.55,
+    sl: 1443.9,
+    unrealizedPnl: 0.12,
+  }
+  let requested = false
+  await page.route('**/api/config', (route) => route.fulfill({ json: scoped }))
+  await page.route('**/api/positions', (route) =>
+    route.fulfill({
+      json: [
+        { ...position, execution: { pending: requested ? { reason: 'manual', status: 'waiting' } : null } },
+        { ...position, id: 82, symbol: 'BTCUSD', scannerName: 'Legacy BTC position' },
+        { ...position, id: 83, tf: '15m', scannerName: 'Other ETH timeframe' },
+      ],
+    }),
+  )
+  await page.route('**/api/positions/81/close', (route) => {
+    expect(route.request().method()).toBe('POST')
+    requested = true
+    return route.fulfill({ json: { ...position, execution: { pending: { reason: 'manual' } } } })
+  })
+  await page.route('**/api/journal?**', (route) => {
+    const q = new URL(route.request().url()).searchParams
+    expect(q.get('symbol')).toBe('ETHUSD')
+    expect(q.get('book')).toBe('paper')
+    return route.fulfill({ json: { total: 0, rows: [], summary: { closed: 0, net: 0, commission: 0 } } })
+  })
+  if (!isMobile) await page.setViewportSize({ width: 820, height: 1100 })
+  await page.goto('/eth-scalping?tf=5m')
+  await expect(page.getByRole('link', { name: 'Paper desk' })).toHaveAttribute('aria-current', 'page')
+  const open = page.locator('.eth-position-panel')
+  await expect(open.getByText('1,446.55')).toBeVisible()
+  await expect(open.getByText('$52.07')).toBeVisible()
+  await expect(open.getByText('5×')).toBeVisible()
+  await expect(open.getByText('$0.15')).toBeVisible()
+  await expect(open.getByText('Legacy BTC position')).toHaveCount(0)
+  await expect(open.getByText('Other ETH timeframe')).toHaveCount(0)
+  await expect(page.getByText('No pending entries on 5m.')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await open.getByRole('button', { name: 'Request exit' }).click()
+  const confirmation = page.getByRole('dialog', { name: 'Request a Paper exit?' })
+  await confirmation.getByRole('button', { name: 'Cancel' }).click()
+  expect(requested).toBe(false)
+  await open.getByRole('button', { name: 'Request exit' }).click()
+  await confirmation.getByRole('button', { name: 'Request exit' }).click()
+  await expect(open.getByText('Exit pending · manual')).toBeVisible()
+  await expect(open.getByRole('button', { name: 'Request exit' })).toBeDisabled()
+  await expect(open.getByRole('link', { name: 'Fill details' })).toHaveAttribute('href', /trade=81/)
+})
+
+test('Willy Paper scanner pause is frame-scoped and the scanner board is paged', async ({ page, faults }) => {
+  void faults
+  const scannerId = 'liquidity-trail-matrix-atr-maker'
+  let paused = false
+  await page.route('**/api/config', (route) =>
+    route.fulfill({
+      json: {
+        runtimeProfile: 'eth-scalping',
+        symbols: ['ETHUSD'],
+        timeframes: ['1m', '3m', '5m', '15m', '30m'],
+        execution: { mode: 'paper' },
+        paper: {},
+        incubator: { paperOnlyCells: [{ symbol: 'ETHUSD', tf: '5m' }] },
+        scanners: { [scannerId]: { enabled: true, pairs: [{ symbol: 'ETHUSD', tf: '5m' }] } },
+      },
+    }),
+  )
+  await page.route('**/api/chart/willy-board?**', (route) =>
+    route.fulfill({
+      json: willyBoard('5m', {
+        'Liquidity Trail Matrix': { state: 'ready', latest: boardSignal('short', 2) },
+      }),
+    }),
+  )
+  await page.route('**/api/paper/eth/scanner-entry**', (route) => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      const data = req.postDataJSON()
+      expect(data).toEqual({ scannerId, tf: '5m', paused: !paused })
+      paused = data.paused
+    } else {
+      const params = new URL(req.url()).searchParams
+      expect(params.get('tf')).toBe('5m')
+      expect(params.get('scannerId')).toBe(scannerId)
+    }
+    return route.fulfill({ json: { paused } })
+  })
+  await page.goto('/eth-scalping/willy?tf=5m')
+  const pages = page.getByRole('navigation', { name: 'Willy scanner pages' })
+  await expect(pages.getByText('Page 1 of 6')).toBeVisible()
+  await expect(page.locator('.eth-board tbody tr')).toHaveCount(8)
+  await pages.getByRole('button', { name: 'Next' }).click()
+  await expect(pages.getByText('Page 2 of 6')).toBeVisible()
+  const control = page.locator('.eth-scanner-control')
+  await control.getByRole('button', { name: 'Pause scanner entries' }).click()
+  await expect(control.getByRole('button', { name: 'Resume scanner entries' })).toBeEnabled()
+  await control.getByRole('button', { name: 'Resume scanner entries' }).click()
+  await expect(control.getByRole('button', { name: 'Pause scanner entries' })).toBeEnabled()
+  await control.getByRole('link', { name: 'Review Paper decisions' }).click()
+  await expect(page).toHaveURL(new RegExp('tf=5m&decisionScanner=' + scannerId))
+  await expect(page.getByRole('button', { name: 'Clear scanner filter' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

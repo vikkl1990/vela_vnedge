@@ -301,3 +301,39 @@ test('the ETH-only profile rejects all new legacy account and shadow exposure', 
   assert.match(f.enter(f.shadow).reason!, /only ETH Paper entries/);
   assert.equal(f.enter().action, 'opened');
 });
+
+test('a Paper scanner pause survives restart, covers pending fills and leaves other cells available', async (t) => {
+  const scannerId = 'liquidity-trail-matrix';
+  const f = fixture(t, scannerId);
+  f.cfg.runtimeProfile = 'eth-scalping';
+  f.cfg.ethScannerPaper!.skipAtrAndChop = true;
+  f.cfg.paper.latencyMs = 100;
+  const newRisk = () =>
+    new RiskManager({
+      db: f.db,
+      paper: f.paper,
+      candles: null,
+      cfgRef: () => f.cfg,
+      now: () => T,
+    });
+  const risk = newRisk();
+  f.paper.risk = risk;
+  await f.prepare();
+  assert.equal(f.enter().action, 'pending');
+  risk.setEthScannerEntriesPaused(scannerId, cell.tf, true);
+  const restored = newRisk();
+  f.paper.risk = restored;
+  assert.equal(restored.ethScannerEntriesPaused(scannerId, cell.tf), true);
+  const req = { ...cell, scannerId, side: 'long', price: 100, sl: 99.8, at: T } as const;
+  assert.match(restored.gate(req).reject!, /scanner entries paused by operator/);
+  assert.doesNotMatch(restored.gate({ ...req, tf: '5m' }).reject ?? '', /paused by operator/);
+  assert.doesNotMatch(restored.gate({ ...req, scannerId: 'another' }).reject ?? '', /paused by operator/);
+  f.advance(200);
+  await f.prepare();
+  f.paper.onBar(cell.symbol, { time: T, high: 100, low: 100, close: 100 }, T + 200);
+  assert.deepEqual(f.paper.openPositions(), []);
+  assert.deepEqual(f.paper.pendingEntries(), []);
+  restored.setEthScannerEntriesPaused(scannerId, cell.tf, false);
+  assert.equal(newRisk().ethScannerEntriesPaused(scannerId, cell.tf), false);
+  assert.equal(f.enter().action, 'pending');
+});

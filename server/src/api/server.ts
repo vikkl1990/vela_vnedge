@@ -36,6 +36,7 @@ import {
   DASHBOARD_DIST,
   DATA_DIR,
   ETH_SCANNER_PAPER_FRAMES,
+  isEthScalpCell,
   SUPPORTED_TIMEFRAMES,
   TF_SECONDS,
 } from '../config.ts';
@@ -125,6 +126,7 @@ export const engineReadRoutes = new Set([
   '/api/connections/delta',
   '/api/connections/telegram',
   '/api/ops/alerts',
+  '/api/paper/eth/scanner-entry',
 ]);
 const localAuthPath = (p: string) => /^\/api\/(auth|users|share)(?:\/|$)/.test(p);
 
@@ -364,7 +366,11 @@ export class ApiServer {
         marketView &&
         ((symbol !== null && symbol !== 'ETHUSD') || (tf !== null && !ETH_SCANNER_PAPER_FRAMES.includes(tf)));
       const controls = ['/api/risk/kill', '/api/risk/resume', '/api/ops/backup'];
-      if ((read && (archived || outside)) || (!read && !controls.includes(url.pathname))) {
+      const paperControl =
+        req.method === 'POST' &&
+        (url.pathname === '/api/paper/eth/scanner-entry' ||
+          /^\/api\/positions\/\d+\/close$/.test(url.pathname));
+      if ((read && (archived || outside)) || (!read && !controls.includes(url.pathname) && !paperControl)) {
         json(res, 409, { error: 'This operation is unavailable in the ETH scalping profile' }, req);
         return;
       }
@@ -1059,7 +1065,14 @@ export class ApiServer {
     this.add('GET', '/api/positions', () => this.positionViews.all());
     this.add('GET', '/api/positions/health', positionsHealthReader(a));
     this.add('POST', '/api/positions/:id/close', (_r, _s, p) => {
-      const pos = a.paper.closeManual(Number(p.id));
+      const id = Number(p.id);
+      if (a.ethScalpingOnly) {
+        const position = a.paper.openPositions().find((row) => row.id === id);
+        if (!position || !isEthScalpCell(position)) throw new HttpError(404, 'no open ETH scalping position');
+        if (!a.paper.supportsVerifiedExit(position))
+          throw new HttpError(409, 'verified exit execution is unavailable');
+      }
+      const pos = a.paper.closeManual(id);
       if (!pos) throw new HttpError(404, 'no open position');
       return this.positionViews.one(pos);
     });
@@ -1164,6 +1177,29 @@ export class ApiServer {
         ...tradeFilter(url),
       }),
     );
+    const ethEntryCell = (scannerId: unknown, tf: unknown) => {
+      if (!a.ethScalpingOnly) throw new HttpError(409, 'ETH scalping profile is required');
+      if (typeof scannerId !== 'string' || typeof tf !== 'string')
+        throw new HttpError(400, 'scannerId and timeframe are required');
+      const allocation = a.config.get().scanners[scannerId];
+      if (
+        !allocation?.enabled ||
+        !ETH_SCANNER_PAPER_FRAMES.includes(tf) ||
+        !allocation.pairs?.some((cell) => cell.symbol === 'ETHUSD' && cell.tf === tf)
+      )
+        throw new HttpError(404, 'scanner has no Paper allocation for this ETH timeframe');
+      return { scannerId, tf };
+    };
+    this.add('GET', '/api/paper/eth/scanner-entry', (_r, _s, _p, url) => {
+      const { scannerId, tf } = ethEntryCell(url.searchParams.get('scannerId'), url.searchParams.get('tf'));
+      return { paused: a.risk.ethScannerEntriesPaused(scannerId, tf) };
+    });
+    this.add('POST', '/api/paper/eth/scanner-entry', (_r, _s, _p, _url, body) => {
+      const { scannerId, tf } = ethEntryCell(body?.scannerId, body?.tf);
+      if (typeof body.paused !== 'boolean') throw new HttpError(400, 'paused must be boolean');
+      a.risk.setEthScannerEntriesPaused(scannerId, tf, body.paused);
+      return { paused: body.paused };
+    });
     const journal = new Journal(a.db);
     this.add('GET', '/api/paper/fleet', () => {
       const now = Date.now(),

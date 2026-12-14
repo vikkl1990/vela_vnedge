@@ -4888,6 +4888,10 @@ export class PaperEngine extends EventEmitter {
     });
   }
 
+  supportsVerifiedExit(position: Position): boolean {
+    return this.causal(position);
+  }
+
   closeManual(id: number, reason = 'manual', at = this.now()): Position | undefined {
     const pos = this.open.get(id);
     if (!pos) return undefined;
