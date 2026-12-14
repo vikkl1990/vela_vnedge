@@ -47,10 +47,11 @@ test('normal checkout commit metadata is pinned only inside the replay process a
     fs.mkdirSync(path.join(root, dir), { recursive: true });
   fs.writeFileSync(path.join(root, '.git/HEAD'), '0123456789abcdef0123456789abcdef01234567\n');
   fs.writeFileSync(path.join(root, 'package.json'), '{"type":"module"}');
-  fs.copyFileSync(
-    new URL('../src/paper/fingerprint.ts', import.meta.url),
-    path.join(root, 'server/src/paper/fingerprint.ts'),
-  );
+  for (const file of ['fingerprint.ts', 'makerPricing.ts'])
+    fs.copyFileSync(
+      new URL(`../src/paper/${file}`, import.meta.url),
+      path.join(root, 'server/src/paper', file),
+    );
   fs.copyFileSync(
     new URL('./support/parity.ts', import.meta.url),
     path.join(root, 'server/test/support/parity.ts'),
