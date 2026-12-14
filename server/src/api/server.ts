@@ -350,7 +350,7 @@ export class ApiServer {
         return;
       }
     }
-    if (this.app.config.get().runtimeProfile === 'eth-scalping' && !localAuthPath(url.pathname)) {
+    if (this.app?.ethScalpingOnly && !localAuthPath(url.pathname)) {
       const read = req.method === 'GET' || req.method === 'HEAD';
       const archived = /^\/api\/(incubator|validation|learn|ml|trackers|trade-monitor|backtest)(?:\/|$)/.test(
         url.pathname,
