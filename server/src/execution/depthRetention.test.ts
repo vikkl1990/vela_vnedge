@@ -148,3 +148,29 @@ test('the actual expiry-selection path uses covering indexes on both union branc
   await f.recorder.flushCooperative(T);
   assert.equal(checked, true);
 });
+
+test('displayed depth is bounded, detached and cannot span an invalid book', async (t) => {
+  const { crc32 } = await import('./depthRecorder.ts');
+  const { recorder } = fixture(t);
+  const at = 1_800_000_000_000;
+  const bids = Array.from({ length: 25 }, (_, i) => [String(90 - i), String(1 + i)]);
+  const asks = Array.from({ length: 25 }, (_, i) => [String(91 + i), String(2 + i)]);
+  const encode = (levels: string[][]) =>
+    levels
+      .slice(0, 10)
+      .map((row) => row.join(':'))
+      .join(',');
+  const cs = crc32(encode(asks) + '|' + encode(bids));
+  recorder.onDepth({ sy: 'ETHUSD', action: 'snapshot', seq: 1, ts: at * 1000, a: asks, b: bids, cs }, at);
+  const display = recorder.displayedLevels('ETHUSD', at)!;
+  assert.equal(display.bids.length, 20);
+  assert.equal(display.asks.length, 20);
+  assert.deepEqual(display.bids[0], { price: 90, size: 1 });
+  display.bids[0].size = 99;
+  assert.equal(recorder.bookAt('ETHUSD', at)?.bids.length, 25);
+  assert.equal(recorder.bookAt('ETHUSD', at)?.bids[0].size, 1);
+  assert.equal(recorder.bookAt('ETHUSD', at + 1001), null);
+  assert.equal(recorder.displayedLevels('ETHUSD', at + 5001), null);
+  recorder.invalidateSymbols(['ETHUSD'], at + 100);
+  assert.equal(recorder.displayedLevels('ETHUSD', at + 100), null);
+});

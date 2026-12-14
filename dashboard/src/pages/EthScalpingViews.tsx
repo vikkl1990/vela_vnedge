@@ -7,6 +7,7 @@ import type { Health } from '../api/types'
 import {
   BookChip,
   Callout,
+  DataTable,
   EmptyState,
   Loading,
   Pill,
@@ -22,6 +23,7 @@ import { TradeDiagnosticsTable } from '../components/TradeDiagnostics'
 import { useBook } from '../lib/bookScope'
 import { positionCap } from '../lib/ethPlans'
 import { fmtInt, fmtPct, fmtRecordedPrice } from '../lib/format'
+import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { shownJournalBook } from '../lib/journalFilters'
 
 const symbol = 'ETHUSD'
@@ -328,6 +330,12 @@ export function EthOperations({ tf }: { tf: string }) {
   const quote = quality.data?.quotes?.rows.find((row) => row.symbol === symbol)
   const ethOnly = config.data?.runtimeProfile === 'eth-scalping'
   const sizing = config.data?.ethScannerPaper
+  const allocations = useQuery({
+    queryKey: ['eth-paper', 'allocations'],
+    queryFn: api.ethPaperAllocations,
+    enabled: ethOnly,
+    refetchInterval: 30_000,
+  })
   const models = scanners.data?.filter((row) => row.id.startsWith('machine-learning-rsi')) ?? []
   const timing = ethOnly ? undefined : quality.data?.timing
   return (
@@ -387,7 +395,7 @@ export function EthOperations({ tf }: { tf: string }) {
           </dl>
         </Section>
         <div className="stack">
-          <Section variant="panel" title="Account risk" hint="Whole account, not ETH only">
+          <Section variant="panel" title="Paper account risk" hint="Portfolio-wide limits">
             <QueryState
               isLoading={risk.isLoading}
               isError={risk.isError}
@@ -419,6 +427,18 @@ export function EthOperations({ tf }: { tf: string }) {
                   <Fact label="Position cap total" mono={!!config.data?.risk?.maxPositionsTotal}>
                     {positionCap(config.data?.risk?.maxPositionsTotal)}
                   </Fact>
+                  {ethOnly && (
+                    <>
+                      <Fact label="Per-scanner position cap" mono>
+                        {positionCap(config.data?.risk?.perScannerMaxPositions)}
+                      </Fact>
+                      <Fact label="Re-entry cooldown">
+                        {config.data?.risk?.reentryCooldownMinutes !== undefined
+                          ? `${config.data.risk.reentryCooldownMinutes} min after a stop`
+                          : '—'}
+                      </Fact>
+                    </>
+                  )}
                 </dl>
               )}
             </QueryState>
@@ -432,6 +452,14 @@ export function EthOperations({ tf }: { tf: string }) {
                 </Fact>
                 <Fact label="Commission">Recorded on fills</Fact>
                 <Fact label="Entry and exits">Scanner signals and levels</Fact>
+                <Fact label="Fill evidence">Observed executable depth</Fact>
+                <Fact label="ML RSI">
+                  {Object.entries(config.data?.scanners ?? {}).some(
+                    ([id, s]) => id.startsWith('machine-learning-rsi') && s.enabled,
+                  )
+                    ? 'Allocated'
+                    : 'Held'}
+                </Fact>
                 <Fact label="ATR and choppy-market entry filters">
                   {sizing.skipAtrAndChop ? 'Off for Willy ETH Paper' : 'Use account settings'}
                 </Fact>
@@ -474,6 +502,85 @@ export function EthOperations({ tf }: { tf: string }) {
           )}
         </div>
       </div>
+      {ethOnly && (
+        <Section
+          variant="panel"
+          title="Paper scanner schedule"
+          hint="Configured ETH reader and entry status by timeframe"
+        >
+          <QueryState {...allocations} data={allocations.data} onRetry={() => allocations.refetch()}>
+            {({ rows }) => {
+              const current = rows.filter((row) => row.tf === tf)
+              const counts = ETH_SCALPING_FRAMES.map(
+                (frame) => `${frame} · ${rows.filter((row) => row.tf === frame).length}`,
+              )
+              return (
+                <div className="stack">
+                  <div className="cluster">
+                    {counts.map((label) => (
+                      <Pill key={label} tone="neutral">
+                        {label}
+                      </Pill>
+                    ))}
+                  </div>
+                  <DataTable
+                    rows={current}
+                    rowKey={(row) => row.scannerId}
+                    filterKey={tf}
+                    pageSize={12}
+                    cardBreakpoint={900}
+                    emptyLabel={`No configured Paper allocations on ${tf}.`}
+                    columns={[
+                      {
+                        key: 'scanner',
+                        header: 'Scanner',
+                        render: (row) => (
+                          <Link
+                            to={'/eth-scalping/willy?' + new URLSearchParams({ tf, scanner: row.scannerId })}
+                          >
+                            {row.name}
+                          </Link>
+                        ),
+                      },
+                      {
+                        key: 'status',
+                        header: 'Scanner status',
+                        render: (row) => (
+                          <Pill tone={row.scheduled ? 'ok' : 'warn'}>
+                            {row.scheduled ? 'Scheduled' : (row.held ?? 'Unavailable')}
+                          </Pill>
+                        ),
+                      },
+                      {
+                        key: 'entry',
+                        header: 'Entry control',
+                        render: (row) => (
+                          <Pill tone={row.paused ? 'warn' : 'neutral'}>
+                            {row.paused ? 'Paused' : 'Enabled'}
+                          </Pill>
+                        ),
+                      },
+                      {
+                        key: 'decisions',
+                        header: 'History',
+                        render: (row) => (
+                          <Link
+                            to={
+                              '/eth-scalping/decisions?' + new URLSearchParams({ tf, scanner: row.scannerId })
+                            }
+                          >
+                            Decisions
+                          </Link>
+                        ),
+                      },
+                    ]}
+                  />
+                </div>
+              )
+            }}
+          </QueryState>
+        </Section>
+      )}
       <Section variant="panel" pad={false} title="ETH scanner runs" hint={`${tf} · last 24h`}>
         <QueryState
           {...runs}

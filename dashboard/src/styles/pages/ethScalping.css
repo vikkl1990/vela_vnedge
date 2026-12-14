@@ -391,3 +391,68 @@
   margin-bottom: var(--s-2);
   overflow-wrap: anywhere;
 }
+
+.eth-report-scanner {
+  max-width: min(100%, 27rem);
+}
+
+.eth-market-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px), 1fr));
+  gap: var(--s-3);
+  align-items: start;
+}
+
+.eth-market-grid > *,
+.eth-depth-levels > * {
+  min-width: 0;
+}
+
+.eth-market-grid .market-canvas {
+  min-height: 0;
+}
+
+.eth-market-grid .market-canvas svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.eth-market-grid .candle-readout {
+  flex-wrap: wrap;
+}
+
+.eth-volume-bars {
+  height: 40px;
+  display: flex;
+  align-items: end;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.eth-volume-bars span {
+  flex: 1 1 0;
+  opacity: 0.55;
+  background: currentColor;
+}
+
+.eth-depth-levels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--s-3);
+}
+
+.eth-depth-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.eth-price-alert-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}

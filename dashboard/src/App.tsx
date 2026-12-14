@@ -1,9 +1,19 @@
 import { lazy, Suspense, useState, type ComponentType, type ReactNode } from 'react'
-import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useParams,
+} from 'react-router-dom'
 import { AuthGate, useAuth } from './auth/AuthGate'
 import { useConfig, useHealth, useKill, useResume, useRisk } from './api/queries'
 import { ConfirmDialog, Loading, Pill, QueryState, Time } from './components/kit'
 import { Layout } from './components/Layout'
+import { EthPriceAlertProvider } from './components/EthPriceAlerts'
 import { RouteScroll } from './components/RouteScroll'
 import './styles/pages/ethOnly.css'
 import { BookProvider } from './lib/bookScope'
@@ -78,21 +88,34 @@ function RuntimeRoutes() {
     )
   if (config.data?.runtimeProfile === 'eth-scalping')
     return (
-      <Routes>
-        <Route element={<EthShell />}>
-          <Route path="eth-scalping/:view?" element={<EthScalping />} />
-          <Route path="profile" element={<Profile />} />
-          <Route
-            path="users"
-            element={
-              <AdminOnly>
-                <Users />
-              </AdminOnly>
-            }
-          />
-          <Route path="*" element={<Navigate to="/eth-scalping" replace />} />
-        </Route>
-      </Routes>
+      <EthPriceAlertProvider>
+        <Routes>
+          <Route element={<EthShell />}>
+            <Route path="eth-scalping/:view?" element={<EthScalping />} />
+            <Route path="signals" element={<PaperShortcut view="decisions" />} />
+            <Route path="signals/gates" element={<PaperShortcut view="decisions" />} />
+            <Route path="trades" element={<PaperShortcut view="journal" />} />
+            <Route path="trades/:id/replay" element={<PaperShortcut view="journal" />} />
+            <Route path="chart" element={<PaperShortcut view="chart" />} />
+            <Route path="scanners" element={<PaperShortcut view="willy" />} />
+            <Route path="strategies/scanners" element={<PaperShortcut view="willy" />} />
+            <Route path="analytics" element={<PaperShortcut view="performance" />} />
+            <Route path="daily" element={<PaperShortcut view="performance" />} />
+            <Route path="analytics/daily" element={<PaperShortcut view="performance" />} />
+            <Route path="monitor" element={<PaperShortcut view="operations" />} />
+            <Route path="profile" element={<Profile />} />
+            <Route
+              path="users"
+              element={
+                <AdminOnly>
+                  <Users />
+                </AdminOnly>
+              }
+            />
+            <Route path="*" element={<Navigate to="/eth-scalping" replace />} />
+          </Route>
+        </Routes>
+      </EthPriceAlertProvider>
     )
   return (
     <Routes>
@@ -138,6 +161,19 @@ function RuntimeRoutes() {
       </Route>
     </Routes>
   )
+}
+
+function PaperShortcut({ view }: { view: string }) {
+  const location = useLocation()
+  const trade = useParams().id
+  const params = new URLSearchParams(location.search)
+  for (const key of ['symbol', 'book', 'bookScope']) params.delete(key)
+  if (location.pathname === '/signals/gates') params.set('mode', 'gates')
+  if (trade) {
+    params.set('trade', trade)
+    params.set('status', 'all')
+  }
+  return <Navigate to={'/eth-scalping/' + view + (params.size ? '?' + params.toString() : '')} replace />
 }
 
 function EthShell() {

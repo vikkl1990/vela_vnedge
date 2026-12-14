@@ -4,6 +4,16 @@ export interface TradeDiagnostics {
   book: 0 | 2;
   truncated: boolean;
   promotionEligible: false;
+  summary: {
+    gross: number | null;
+    commission: number | null;
+    funding: number | null;
+    net: number | null;
+    wins: number;
+    losses: number;
+    closes: number;
+    stops: number;
+  };
   groups: Array<{
     key: string;
     scanner: string;

@@ -308,6 +308,18 @@ export const api = {
   signals: (q: SignalQuery = {}) => get<Signal[]>(`/signals${qs(q)}`),
   positions: () => get<Position[]>('/positions'),
   positionsHealth: () => get<import('../../../shared/positionHealth').PositionsHealth>('/positions/health'),
+  ethMarketFrames: () => get<import('./ethPaper').EthMarketFrames>('/paper/eth/market'),
+  ethDisplayDepth: () => get<import('./ethPaper').EthDisplayDepth>('/paper/eth/depth'),
+  ethPaperAllocations: () =>
+    get<{ rows: import('./ethPaper').EthPaperAllocation[] }>('/paper/eth/allocations'),
+  ethPaperDecisions: (q: import('./ethPaper').EthPaperQuery & { outcome?: 'rejected' }) =>
+    get<import('./ethPaper').EthReportPage<Signal>>(`/paper/eth/decisions${qs(q)}`),
+  ethPaperGates: (q: import('./ethPaper').EthPaperQuery) =>
+    get<import('./ethPaper').EthReportPage<import('./ethPaper').EthGateReceipt>>(`/paper/eth/gates${qs(q)}`),
+  ethPaperFills: (q: import('./ethPaper').EthPaperQuery) =>
+    get<import('./ethPaper').EthReportPage<import('./ethPaper').EthPaperFill>>(`/paper/eth/fills${qs(q)}`),
+  ethPaperPerformance: (q: import('./ethPaper').EthPaperQuery) =>
+    get<TradeDiagnostics>(`/paper/eth/performance${qs(q)}`),
   ethScannerEntry: (scannerId: string, tf: string) =>
     get<{ paused: boolean }>(`/paper/eth/scanner-entry${qs({ scannerId, tf })}`),
   setEthScannerEntry: (scannerId: string, tf: string, paused: boolean) =>

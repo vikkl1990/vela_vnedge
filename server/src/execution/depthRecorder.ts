@@ -216,17 +216,30 @@ export class DepthRecorder {
       }
     }
   }
-  /** Causal, detached research view. No book is backdated across a gap or an observation. */
-  bookAt(symbol: string, now: number, maxAgeMs = 1000) {
-    const b = this.books.get(symbol);
+  private freshBook(symbol: string, now: number, maxAgeMs: number) {
+    const book = this.books.get(symbol);
     if (
-      !b ||
+      !book ||
       !Number.isFinite(now) ||
       !(maxAgeMs > 0) ||
       !Number.isFinite(maxAgeMs) ||
-      [b.at, b.exchangeAt].some((t) => !Number.isFinite(t) || t <= 0 || t > now || now - t > maxAgeMs)
+      [book.at, book.exchangeAt].some((t) => !Number.isFinite(t) || t <= 0 || t > now || now - t > maxAgeMs)
     )
       return null;
+    return book;
+  }
+  /** Small public display snapshot. Read the already validated ordering without cloning the full book. */
+  displayedLevels(symbol: string, now: number) {
+    const b = this.freshBook(symbol, now, 5000);
+    if (!b?.order || !b.order.bids.length || !b.order.asks.length) return null;
+    const top = (side: NonNullable<Book['order']>['bids']) =>
+      side.slice(0, 20).map(([price, size]) => ({ price, size: Number(size[1]) }));
+    return { receivedAt: b.at, exchangeAt: b.exchangeAt, bids: top(b.order.bids), asks: top(b.order.asks) };
+  }
+  /** Causal, detached research view. No book is backdated across a gap or an observation. */
+  bookAt(symbol: string, now: number, maxAgeMs = 1000) {
+    const b = this.freshBook(symbol, now, maxAgeMs);
+    if (!b) return null;
     b.sorted ??= {
       asks: b.order!.asks.map(([price, v]) => ({ price, size: Number(v[1]) })),
       bids: b.order!.bids.map(([price, v]) => ({ price, size: Number(v[1]) })),

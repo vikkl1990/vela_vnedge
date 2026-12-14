@@ -909,7 +909,7 @@ test('ETH-only runtime hides the fleet and keeps the journal fixed to Paper on m
   await page.goto('/strategies/incubator')
   await expect(page).toHaveURL(/\/eth-scalping$/)
   const tabs = page.getByRole('navigation', { name: 'ETH workspace' })
-  await expect(tabs.getByRole('link')).toHaveCount(5)
+  await expect(tabs.getByRole('link')).toHaveCount(9)
   await expect(tabs.getByRole('link', { name: 'Research' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Pause entries' })).toBeVisible()
   await expect(page.getByRole('group', { name: 'Book' })).toHaveCount(0)
@@ -1057,7 +1057,219 @@ test('Willy Paper scanner pause is frame-scoped and the scanner board is paged',
   await control.getByRole('button', { name: 'Resume scanner entries' }).click()
   await expect(control.getByRole('button', { name: 'Pause scanner entries' })).toBeEnabled()
   await control.getByRole('link', { name: 'Review Paper decisions' }).click()
-  await expect(page).toHaveURL(new RegExp('tf=5m&decisionScanner=' + scannerId))
-  await expect(page.getByRole('button', { name: 'Clear scanner filter' })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp('/decisions\\?tf=5m&scanner=' + scannerId))
+  await expect(page.getByLabel('Scanner', { exact: true })).toHaveValue(scannerId)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('ETH Paper navigation exposes scoped decisions, gate receipts, fills and daily performance', async ({
+  page,
+  faults,
+}) => {
+  void faults
+  const at = Date.now()
+  const reader = 'reactive-trail-system-author-native'
+  const reports = new Set<string>()
+  await page.route('**/api/config', (route) =>
+    route.fulfill({
+      json: {
+        runtimeProfile: 'eth-scalping',
+        symbols: ['ETHUSD'],
+        timeframes: ['1m', '3m', '5m', '15m', '30m'],
+        paper: {},
+        execution: { mode: 'paper' },
+        scanners: { [reader]: { enabled: true, pairs: [{ symbol: 'ETHUSD', tf: '5m' }] } },
+      },
+    }),
+  )
+  await page.route('**/api/paper/eth/*?**', (route) => {
+    const u = new URL(route.request().url())
+    const name = u.pathname.split('/').at(-1)
+    reports.add(String(name))
+    expect(u.searchParams.has('date')).toBe(true)
+    if (name === 'decisions') {
+      expect(u.searchParams.get('tf')).toBe('5m')
+      return route.fulfill({
+        json: {
+          rows: [
+            {
+              id: 80,
+              scannerId: reader,
+              scannerName: 'Reactive Trail System',
+              symbol: 'ETHUSD',
+              tf: '5m',
+              at,
+              action: 'rejected:risk re-entry cooldown',
+              kind: 'entry',
+              side: 'long',
+              price: 1450,
+            },
+          ],
+        },
+      })
+    }
+    if (name === 'gates')
+      return route.fulfill({
+        json: {
+          rows: [
+            {
+              id: 81,
+              scannerId: reader,
+              tf: '5m',
+              at,
+              side: 'long',
+              stage: 'execution',
+              reason: 'Fresh depth unavailable',
+            },
+          ],
+        },
+      })
+    if (name === 'fills')
+      return route.fulfill({
+        json: {
+          rows: [
+            {
+              id: 82,
+              at,
+              positionId: 48155,
+              scannerId: reader,
+              tf: '1m',
+              positionStatus: 'closed',
+              side: 'sell',
+              reason: 'sl',
+              price: 1443.75,
+              qty: 18,
+              fee: 0.1536,
+              priceSource: 'depth',
+            },
+          ],
+        },
+      })
+    if (name === 'performance')
+      return route.fulfill({
+        json: {
+          summary: {
+            net: -1.0722,
+            commission: 0.3072,
+            gross: -0.765,
+            funding: 0,
+            stops: 2,
+            wins: 0,
+            losses: 2,
+            closes: 2,
+          },
+          groups: [],
+          truncated: false,
+        },
+      })
+    throw new Error('unexpected report ' + name)
+  })
+  // The older Decisions bookmark lands on the equivalent Paper view for this frame.
+  await page.goto('/signals?tf=5m&symbol=BTCUSD')
+  await expect(page).toHaveURL(/\/eth-scalping\/decisions\?tf=5m$/)
+  await expect(page.getByText('risk re-entry cooldown', { exact: false })).toBeVisible()
+  await page.getByLabel('Show', { exact: true }).selectOption('gates')
+  await expect(page.getByText('Fresh depth unavailable')).toBeVisible()
+  const tabs = page.getByRole('navigation', { name: 'ETH workspace' })
+  await tabs.getByRole('link', { name: 'Orders & fills' }).click()
+  await expect(page.getByText('1,443.75 / 18')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Trade #48155' })).toHaveAttribute(
+    'href',
+    /tf=1m&trade=48155&status=closed/,
+  )
+  await tabs.getByRole('link', { name: 'Daily P&L' }).click()
+  await expect(page.getByRole('heading', { name: 'Why trades lost' })).toBeVisible()
+  await expect(page.getByText('−$1.07', { exact: true })).toBeVisible()
+  await expect(page.getByText('$0.3072', { exact: true })).toBeVisible()
+  expect([...reports].sort()).toEqual(['decisions', 'fills', 'gates', 'performance'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('ETH market scanner shows closed-bar context, public depth, watched frames and in-app price alerts', async ({
+  page,
+  faults,
+  isMobile,
+}) => {
+  void faults
+  if (!isMobile) await page.setViewportSize({ width: 820, height: 1050 })
+  const at = Date.now()
+  const tfs = ['1m', '3m', '5m', '15m', '30m']
+  await page.route('**/api/config', (route) =>
+    route.fulfill({
+      json: {
+        runtimeProfile: 'eth-scalping',
+        symbols: ['ETHUSD'],
+        timeframes: tfs,
+        paper: {},
+        scanners: {},
+        execution: { mode: 'paper' },
+      },
+    }),
+  )
+  await page.route('**/api/paper/eth/market', (route) =>
+    route.fulfill({
+      json: {
+        at,
+        frames: tfs.map((tf) => {
+          const step = Number.parseInt(tf, 10) * 60_000
+          const count = tf === '15m' ? 96 : 24
+          return {
+            tf,
+            bars: Array.from({ length: count }, (_, i) => ({
+              time: Math.floor(at / step) * step - (count - i) * step,
+              open: 1448,
+              high: 1452,
+              low: 1444,
+              close: 1450,
+              volume: 200 + i,
+            })),
+          }
+        }),
+      },
+    }),
+  )
+  await page.route('**/api/paper/eth/depth', (route) =>
+    route.fulfill({
+      json: {
+        at,
+        book: {
+          receivedAt: at,
+          exchangeAt: at,
+          bids: [{ price: 1450, size: 1733 }],
+          asks: [{ price: 1450.1, size: 512 }],
+        },
+      },
+    }),
+  )
+  await page.goto('/eth-scalping/market?tf=5m')
+  await expect(page.getByRole('heading', { name: 'ETH across timeframes' })).toBeVisible()
+  await expect(page.getByText('1,733')).toBeVisible()
+  await expect(page.getByText('0.69 bps spread')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open 5m in Vela' })).toHaveAttribute(
+    'href',
+    '/eth-scalping/chart?tf=5m',
+  )
+  await page.getByRole('button', { name: 'Watch 5m', exact: true }).click()
+  await page.getByRole('button', { name: 'Watchlist only' }).click()
+  await expect(page.getByRole('heading', { name: 'ETHUSD · 1m' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'ETHUSD · 5m' })).toBeVisible()
+  await page.getByLabel('Price (USD)').fill('1451')
+  await page.getByRole('button', { name: 'Add alert' }).click()
+  await expect(page.getByText('Above 1,451', { exact: true })).toBeVisible()
+  await page.evaluate(() => {
+    const tick = (price: number) =>
+      window.dispatchEvent(
+        new CustomEvent('fixture-sse', {
+          detail: { name: 'tick', data: { symbol: 'ETHUSD', price, time: Date.now() } },
+        }),
+      )
+    tick(1450)
+    tick(1452)
+  })
+  await expect(page.getByText('ETHUSD crossed above 1,451.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Rearm' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Unwatch 5m' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Rearm' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

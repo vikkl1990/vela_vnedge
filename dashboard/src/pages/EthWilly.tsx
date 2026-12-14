@@ -602,7 +602,7 @@ function ScannerEntryControl({
       <div className="cluster">
         <Link
           className="small"
-          to={'/eth-scalping?' + new URLSearchParams({ tf, decisionScanner: scannerId }) + '#paper-decisions'}
+          to={'/eth-scalping/decisions?' + new URLSearchParams({ tf, scanner: scannerId })}
         >
           Review Paper decisions
         </Link>

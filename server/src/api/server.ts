@@ -127,6 +127,8 @@ export const engineReadRoutes = new Set([
   '/api/connections/telegram',
   '/api/ops/alerts',
   '/api/paper/eth/scanner-entry',
+  '/api/paper/eth/depth',
+  '/api/paper/eth/allocations',
 ]);
 const localAuthPath = (p: string) => /^\/api\/(auth|users|share)(?:\/|$)/.test(p);
 

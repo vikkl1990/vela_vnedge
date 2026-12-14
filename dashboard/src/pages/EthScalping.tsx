@@ -31,19 +31,41 @@ import { EthPaperPositions } from './EthPaperPositions'
 import { EthJournal, EthOperations, EthResearch } from './EthScalpingViews'
 import '../styles/pages/ethScalping.css'
 
+const EthMarketScanner = lazy(() => import('./EthMarketScanner'))
 const EthWilly = lazy(() => import('./EthWilly'))
+const EthDecisions = lazy(() =>
+  import('./EthPaperReports').then(({ EthPaperDecisions }) => ({ default: EthPaperDecisions })),
+)
+const EthFills = lazy(() =>
+  import('./EthPaperReports').then(({ EthPaperFills }) => ({ default: EthPaperFills })),
+)
+const EthPerformance = lazy(() =>
+  import('./EthPaperReports').then(({ EthPaperPerformance }) => ({ default: EthPaperPerformance })),
+)
 const EthChart = lazy(() => import('./ChartPage').then(({ ChartPage }) => ({ default: ChartPage })))
 const views = [
   ['overview', 'Overview'],
+  ['market', 'Market scanner'],
   ['willy', 'Willy Algo'],
   ['chart', 'Vela chart'],
+  ['decisions', 'Decisions'],
+  ['fills', 'Orders & fills'],
   ['journal', 'Trade journal'],
+  ['performance', 'Daily P&L'],
   ['research', 'Research'],
   ['operations', 'Operations'],
 ] as const
 type View = (typeof views)[number][0]
 /** The chart has its own Timeframe select and the journal its own filters, so the page control is not repeated there. */
-const framed: readonly View[] = ['overview', 'willy', 'research', 'operations']
+const framed: readonly View[] = [
+  'overview',
+  'willy',
+  'decisions',
+  'fills',
+  'performance',
+  'research',
+  'operations',
+]
 
 const symbol = 'ETHUSD'
 /** Journal rows carry the side as recorded text; anything else renders as unknown. */
@@ -79,7 +101,9 @@ export default function EthScalping() {
   const [params, setParams] = useSearchParams()
   const requested = useParams().view
   const ethOnly = useConfig().data?.runtimeProfile === 'eth-scalping'
-  const availableViews = ethOnly ? views.filter(([id]) => id !== 'research') : views
+  const availableViews = ethOnly
+    ? views.filter(([id]) => id !== 'research')
+    : views.filter(([id]) => id !== 'market' && id !== 'decisions' && id !== 'fills' && id !== 'performance')
   const view: View = availableViews.find(([id]) => id === requested)?.[0] ?? 'overview'
   const selected = params.get('tf') ?? ''
   const tf = ETH_SCALPING_FRAMES.includes(selected) ? selected : '15m'
@@ -128,6 +152,11 @@ export default function EthScalping() {
         }
       />
       {view === 'overview' && <EthOverview tf={tf} />}
+      {view === 'market' && (
+        <Suspense fallback={<Loading kind="cards" rows={2} label="Loading the ETH market scanner" />}>
+          <EthMarketScanner />
+        </Suspense>
+      )}
       {view === 'chart' && (
         <Suspense fallback={<Loading kind="chart" height={420} label="Loading the Vela chart" />}>
           <EthChart fixedSymbol={symbol} />
@@ -139,6 +168,13 @@ export default function EthScalping() {
         </Suspense>
       )}
       {view === 'journal' && <EthJournal />}
+      {(view === 'decisions' || view === 'fills' || view === 'performance') && (
+        <Suspense fallback={<Loading kind="table" label="Loading the Paper report" />}>
+          {view === 'decisions' && <EthDecisions tf={tf} />}
+          {view === 'fills' && <EthFills tf={tf} />}
+          {view === 'performance' && <EthPerformance tf={tf} />}
+        </Suspense>
+      )}
       {view === 'research' && <EthResearch key={tf} tf={tf} />}
       {view === 'operations' && <EthOperations tf={tf} />}
     </div>

@@ -612,6 +612,8 @@ export class Db {
       kind?: string;
       side?: string;
       since?: number;
+      until?: number;
+      rejectedOnly?: boolean;
     } = {},
   ): SignalRow[] {
     const where: string[] = [];
@@ -644,6 +646,11 @@ export class Db {
       where.push('at >= ?');
       params.push(opts.since);
     }
+    if (opts.until !== undefined) {
+      where.push('at < ?');
+      params.push(opts.until);
+    }
+    if (opts.rejectedOnly) where.push("(action='rejected' OR action LIKE 'rejected:%')");
     const sql = `SELECT * FROM signals ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY at DESC, id DESC LIMIT ?`;
     params.push(Math.min(opts.limit ?? 200, 2000));
     return this.all<any>(sql, ...params).map(rowToSignal);

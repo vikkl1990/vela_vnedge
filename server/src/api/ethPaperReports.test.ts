@@ -1,0 +1,133 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { App } from '../app.ts';
+import { DEFAULT_CONFIG } from '../config.ts';
+import { Db } from '../db.ts';
+import { PaperEngine } from '../paper/engine.ts';
+import { ethPaperReportRoutes } from './ethPaperReports.ts';
+import type { RouteAdder } from './extensions.ts';
+
+test('Paper reports bound trades, fees, signals and gate receipts to ETH, timeframe and IST date', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  new PaperEngine(db, () => DEFAULT_CONFIG);
+  const from = Date.parse('2025-06-02T00:00:00+05:30');
+  const to = from + 86_400_000;
+  const scanner = 'reaction-level-matrix-author-native';
+  const put = (id: number, symbol: string, tf: string, bt: number, at: number) => {
+    db.run(
+      `INSERT INTO positions(id,status,scanner_id,scanner_name,symbol,tf,side,qty,qty_open,
+      contract_value,entry_price,entry_at,exit_at,exit_price,exit_reason,realized_pnl,fees,fills,bt)
+      VALUES(?,'closed',?,'Reader',?,?,'long',2,0,1,100,?,?,104,'sl',9,1.25,?,?)`,
+      id,
+      scanner,
+      symbol,
+      tf,
+      at - 500,
+      at,
+      JSON.stringify({ fills: [{ reason: 'funding', pnl: 0.5 }] }),
+      bt,
+    );
+    db.run(
+      `INSERT INTO orders(at,position_id,scanner_id,symbol,side,qty,price,fee,reason,bt,price_source)
+      VALUES(?,?,?,?,'sell',2,104,1.25,'sl',?,'depth')`,
+      at,
+      id,
+      scanner,
+      symbol,
+      bt,
+    );
+  };
+  put(1, 'ETHUSD', '5m', 0, from);
+  put(2, 'BTCUSD', '5m', 0, from);
+  put(3, 'ETHUSD', '1h', 0, from);
+  put(4, 'ETHUSD', '5m', 2, from);
+  put(5, 'ETHUSD', '5m', 0, to);
+  put(6, 'ETHUSD', '1m', 0, from + 1000);
+  for (const [at, symbol, kind] of [
+    [from, 'ETHUSD', 'entry'],
+    [from + 500, 'ETHUSD', 'exit'],
+    [from + 1000, 'BTCUSD', 'entry'],
+    [to, 'ETHUSD', 'entry'],
+  ] as const) {
+    db.run(
+      `INSERT INTO signals(at,bar_time,scanner_id,scanner_name,symbol,tf,kind,side,label,message,source,action)
+      VALUES(?,?,?,'Reader',?,'5m',?,'long','event','','script','rejected:stop invalid')`,
+      at,
+      at - 300_000,
+      scanner,
+      symbol,
+      kind,
+    );
+  }
+  for (const [book, at] of [
+    [0, from],
+    [2, from],
+    [0, to],
+  ] as const) {
+    db.run(
+      `INSERT INTO gated_signals(event_key,at,book,scanner_id,symbol,tf,bar_time,side,stage,reason,snapshot)
+      VALUES(?,?,?,?,'ETHUSD','5m',?,'long','execution','stop invalid','{"privateTest":true}')`,
+      book + ':' + at,
+      at,
+      book,
+      scanner,
+      at - 300_000,
+    );
+  }
+
+  const handlers = new Map<string, Parameters<RouteAdder>[2]>();
+  const app = { db, ethScalpingOnly: true } as App;
+  ethPaperReportRoutes((method, route, handler) => {
+    assert.equal(method, 'GET');
+    handlers.set(route, handler);
+  }, app);
+  const query = '?date=2025-06-02&tf=5m';
+  const call = (name: string, params: string = query) =>
+    handlers.get('/api/paper/eth/' + name)!({}, new URL('http://localhost/' + params), undefined) as any;
+  const report = call('performance');
+  assert.deepEqual(report.summary, {
+    gross: 8.5,
+    commission: 1.25,
+    funding: 0.5,
+    net: 7.75,
+    wins: 1,
+    losses: 0,
+    stops: 1,
+    closes: 1,
+  });
+  assert.equal(report.promotionEligible, false);
+  assert.deepEqual(
+    call('fills').rows.map((r: any) => r.positionId),
+    [1],
+  );
+  assert.deepEqual(
+    call('fills', '?date=2025-06-02').rows.map((r: any) => r.positionId),
+    [6, 1],
+  );
+  assert.equal(call('decisions', query + '&outcome=rejected').rows.length, 1);
+  assert.equal(call('decisions').rows.length, 2);
+  assert.deepEqual(call('gates').rows, [
+    {
+      id: 1,
+      at: from,
+      scannerId: scanner,
+      tf: '5m',
+      side: 'long',
+      stage: 'execution',
+      reason: 'stop invalid',
+      signalId: null,
+    },
+  ]);
+  assert.throws(() => call('fills', '?date=2025-02-30'), /valid trading date/);
+  assert.throws(() => call('decisions', '?date=2025-06-02&tf=1h'), /scalping timeframe/);
+  assert.equal(db.get<{ n: number }>('SELECT count(*) n FROM orders')!.n, 6);
+  db.run(
+    `INSERT INTO execution_accounting(source_order_id,scope,position_id,expected_qty,confirmed_qty,state,updated_at)
+    VALUES(1,'paper',1,2,0,'pending',?)`,
+    from,
+  );
+  assert.equal(call('performance').summary.net, null);
+  assert.equal(call('performance').summary.closes, 1);
+  assert.equal(call('fills').rows[0].accountingPending, 1);
+});

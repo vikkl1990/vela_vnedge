@@ -81,6 +81,10 @@ export function gatedSignalPage(db: Db, params: URLSearchParams) {
   const since = Math.max(0, numeric('since', Date.now() - 7 * 86400_000));
   const where = ['at>=?', 'id<?'],
     args: any[] = [since, before];
+  if (params.has('until')) {
+    where.push('at<?');
+    args.push(numeric('until', Number.MAX_SAFE_INTEGER));
+  }
   if (book !== null) {
     where.push('book=?');
     args.push(book);

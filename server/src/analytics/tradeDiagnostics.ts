@@ -1,9 +1,16 @@
 import type { Db } from '../db.ts';
 import type { TradeDiagnostics } from '../../../shared/tradeDiagnostics.ts';
+import { fundingOf } from './performance.ts';
 import { ENTRY_REVIEW_STAGE, ENTRY_WAIT_SECONDS } from '../paper/entryRevalidation.ts';
 
 /** Bounded read-only journal diagnosis. Filter counterfactuals are discovery, never qualification evidence. */
-export function tradeDiagnostics(db: Db, from: number, to: number, book: 0 | 2 = 0): TradeDiagnostics {
+export function tradeDiagnostics(
+  db: Db,
+  from: number,
+  to: number,
+  book: 0 | 2 = 0,
+  scope?: { symbol: string; frames: readonly string[]; scanner?: string },
+): TradeDiagnostics {
   if (
     ![from, to].every(Number.isSafeInteger) ||
     to <= from ||
@@ -11,17 +18,23 @@ export function tradeDiagnostics(db: Db, from: number, to: number, book: 0 | 2 =
     ![0, 2].includes(book)
   )
     throw new Error('Diagnostics requires a valid interval of at most seven days and book 0 or 2');
+  const where = scope
+    ? `AND p.symbol=? AND p.tf IN (${scope.frames.map(() => '?').join(',')}) ${scope.scanner ? 'AND p.scanner_id=?' : ''}`
+    : '';
+  const scopeArgs = scope ? [scope.symbol, ...scope.frames, ...(scope.scanner ? [scope.scanner] : [])] : [];
   const rows = db.all<any>(
     `SELECT p.*, e.source entry_source,e.signal_delay_ms,
+    ${scope ? "EXISTS(SELECT 1 FROM execution_accounting a WHERE a.position_id=p.id AND a.state!='complete')" : '0'} accounting_pending,
     (SELECT snapshot FROM decision_trace d WHERE d.position_id=p.id AND d.book=p.bt AND d.stage=? ORDER BY d.id LIMIT 1) review,
     (SELECT reference FROM paper_exit_intents i WHERE i.position_id=p.id AND i.book=p.bt AND i.reason='sl' AND i.status='filled' ORDER BY i.id DESC LIMIT 1) stop_reference,
     (SELECT count(*) FROM paper_exit_intents i WHERE i.position_id=p.id AND i.book=p.bt AND i.reason='sl' AND i.status='filled') stop_intents
     FROM positions p LEFT JOIN entry_execution e ON e.position_id=p.id
-    WHERE p.bt=? AND p.status='closed' AND p.exit_at>=? AND p.exit_at<? ORDER BY p.exit_at,p.id LIMIT 5001`,
+    WHERE p.bt=? AND p.status='closed' AND p.exit_at>=? AND p.exit_at<? ${where} ORDER BY p.exit_at,p.id LIMIT 5001`,
     ENTRY_REVIEW_STAGE,
     book,
     from,
     to,
+    ...scopeArgs,
   );
   const groups = new Map<string, TradeDiagnostics['groups'][number]>();
   const counter = () => ({ controls: 0, skipped: 0, losersAvoided: 0, winnersBlocked: 0, discoveryDelta: 0 });
@@ -32,7 +45,21 @@ export function tradeDiagnostics(db: Db, from: number, to: number, book: 0 | 2 =
       return null;
     }
   };
+  let netTotal = 0,
+    commission = 0,
+    gross = 0,
+    funding = 0,
+    wins = 0,
+    losses = 0,
+    stops = 0;
+  let unknownNet = false,
+    unknownFunding = false,
+    unknownFees = false;
   for (const p of rows.slice(0, 5000)) {
+    if (p.accounting_pending) {
+      unknownNet = unknownFunding = unknownFees = true;
+      continue;
+    }
     const key = JSON.stringify([p.scanner_id, p.symbol, p.tf, p.policy_id]);
     let g = groups.get(key);
     if (!g) {
@@ -60,7 +87,21 @@ export function tradeDiagnostics(db: Db, from: number, to: number, book: 0 | 2 =
       groups.set(key, g);
     }
     const net = p.realized_pnl - p.fees;
-    if (!Number.isFinite(net)) continue;
+    const funded = fundingOf(p.fills);
+    if (funded === null) unknownFunding = true;
+    else {
+      funding += funded;
+      gross += p.realized_pnl - funded;
+    }
+    if (!Number.isFinite(p.fees)) unknownFees = true;
+    else commission += p.fees;
+    if (!Number.isFinite(p.realized_pnl) || !Number.isFinite(p.fees)) {
+      unknownNet = true;
+      continue;
+    }
+    netTotal += net;
+    wins += net > 0 ? 1 : 0;
+    losses += net < 0 ? 1 : 0;
     g.closed++;
     g.net += net;
     const parsed = parse(p.fills);
@@ -69,6 +110,7 @@ export function tradeDiagnostics(db: Db, from: number, to: number, book: 0 | 2 =
     if (String(p.entry_source).startsWith('limit-')) g.modeledMakerEntries++;
     if (p.exit_reason === 'sl') {
       g.stops++;
+      stops++;
       if (p.peak_at !== null && typeof p.peak_r === 'number' && p.peak_r < 0.5) g.stopBelowHalfR++;
       if (p.peak_at !== null && typeof p.peak_r === 'number' && p.peak_r <= 0) g.stopsNeverGreen++;
       // Mixed partial exits cannot be attributed to one stop threshold.
@@ -135,6 +177,16 @@ export function tradeDiagnostics(db: Db, from: number, to: number, book: 0 | 2 =
     book,
     truncated: rows.length > 5000,
     promotionEligible: false,
+    summary: {
+      gross: unknownNet || unknownFunding ? null : gross,
+      commission: unknownFees ? null : commission,
+      funding: unknownFunding ? null : funding,
+      net: unknownNet ? null : netTotal,
+      wins,
+      losses,
+      stops,
+      closes: Math.min(rows.length, 5000),
+    },
     groups: [...groups.values()].sort((a, b) => a.net - b.net || a.key.localeCompare(b.key)),
   };
 }

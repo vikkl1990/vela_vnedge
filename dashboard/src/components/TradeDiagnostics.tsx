@@ -48,6 +48,7 @@ export function TradeDiagnosticsTable({ report }: { report: TradeDiagnostics }) 
         rows={report.groups}
         rowKey={(g) => g.key}
         pageSize={10}
+        cardBreakpoint={1050}
         caption="Loss causes by scanner and timeframe"
         emptyLabel="No closed paper trades in this interval."
         columns={[
