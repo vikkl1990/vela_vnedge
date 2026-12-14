@@ -8800,3 +8800,198 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **What it does not do.** The scan that announced a bar at +1.5 s is not re-run, so that bar's own signal is still decided on the websocket version; every later scan, indicator state and chart reads the exchange's bar. No entry, exit, sizing, risk, gate or evidence rule changes, and no signal is created or retracted. Scanning only after REST confirms (about +2 s) would fix the live decision too but delays every close; that is a separate, measured choice. Extra load is about two small requests per 15m-or-longer series per close.
 
 **Validation.** Eight new tests (replacement and its revision event, identical and forming bars untouched, feed down / recovery / backfill skipped, feed dropping mid-request, a late websocket update ignored, rate-limit pause, scheduling and cancellation, delay parsing); the existing candle-store tests pass; server type check, lint and format pass. No profit effect is claimed: a correction after deploy can be read from the `revision` counters and from rerunning the evidence scripts.
+
+## 361 — Port Local-PC decisions 363–367: WillyAlgo on paper and a chart that follows the account (2026-12-14)
+
+The Windows bot runs this line, while decisions 363–367 were made on the separate Local-PC line (an independent history
+since 26 November; see 351 for the earlier backports). This entry ports them; their texts follow under their Local-PC
+numbers, which the code comments cite. What differs on this line:
+
+- **Reading.** Local-PC's reader 4 (reader-2 fixes plus market-structure labels read by price) is the reading decision
+  363 measured. Here reader 4 is reserved for reviewed entry-integrity adapters, and six Willy scripts have native
+  reader-3 adapters. The enable scripts therefore leave each scanner's reading as configured. **Decision 363's select
+  and confirm results were not measured under this line's readings and are not claimed here**; they need re-running on
+  this line before any of them is treated as evidence.
+- **Tools.** The paper screen and the PSR helpers that produced the reports (`paperScreen`, `validation/overfit`) are
+  not on this line; the reports are committed as data, produced on Local-PC.
+- **Chart.** Here the decision panel already lists only the overlaid scanners, so with nothing selected it was always
+  empty. Following the account's cells by default fixes that; the rest of Local-PC 366 is ported as written, onto this
+  line's searchable script picker.
+- **Fleet cap.** Ported as written: a save that shrinks a fleet already above `incubator.promote.maxFleet` is allowed;
+  only growth past the cap is refused.
+- **Movers test.** Not ported: Local-PC's change followed a market-refresh rewrite that this line does not have.
+- **Deploy.** `ops/deploy-local.ps1` fast-forwards to `origin/main` (or `-Branch`), whatever the local branch is called.
+- Not ported: Local-PC 362 (the density UI), which depends on views this line does not have.
+
+### Local-PC 363. WillyAlgoTrader trade setups on Delta India: select, then confirm (12 December 2026)
+
+**Why.** Asked to integrate the WillyAlgo scanners. All 48 publications are already in the registry, with their roles
+reviewed (decision 247 onwards) and three native lifecycle adapters; earlier tests found no edge (decisions 49 and 131;
+the majors tracker lost 347.8R). Nothing has been tested on Delta India's own candles under the account's current
+rules, so this decision measures that before anything is enabled.
+
+**Rule, set before the run.** The 36 Willy scanners whose role is Trade setup or Signal only (Gold Breakout 15m left
+out: built for OANDA gold, quarantined), the account's reading and rules as live (`POLICY_SET=live`, policy `current`),
+on BTC, ETH, SOL, XRP, DOGE, ADA and BNB at 15m, 1h and 4h.
+- *Select* on each market's newest 3,000 Delta candles. A scanner × timeframe is selected when, pooled over the seven
+  markets, it has at least 60 trades, mean R above zero after fees, PSR at least 90%, and at least four of seven markets
+  positive.
+- *Confirm* each selected scanner × timeframe on the 3,000 Delta candles before its selection window (`CANDLES_TO`).
+  It passes when, pooled, mean R is above zero, PSR at least 90%, and at least four of seven markets are positive.
+- Only a pass is proposed for the paper account, and only with the operator's yes. Nothing is enabled by this decision.
+
+**Result.** 34 of the 36 ran: Wyckoff Range Engine stays quarantined for memory, and ICT Structure Engine has no source
+in the repo yet (fetching it from TradingView needs the operator's approval in this session). Reports:
+`data/reports/willy-select-{4h,1h,15m}.jsonl` and `willy-confirm-{4h,1h}.jsonl`.
+
+*Select* (newest 3,000 candles: 4h from 30 July 2025, 1h from 9 August 2026, 15m from 11 November 2026, all to
+12 December 2026). Pooled over the 34 scripts: 4h +50.7R on 6,809 trades, 1h −13.2R on 3,756, 15m −100.1R on 1,290.
+Eight cells selected, six at 4h and two at 1h; none at 15m.
+
+*Confirm* (the 3,000 candles before each window: 4h from March–April 2024 to 30 July 2025, 1h from 6 April to
+9 August 2026):
+
+| scanner × tf | select: trades, R a trade, PSR, up | confirm: trades, R a trade, PSR, up | verdict |
+|---|---|---|---|
+| Pulse Trend Radar 4h | 176, +0.129, 90.5%, 6/7 | 183, +0.175 (+32.0R), 97.0%, 6/7 | **pass** |
+| StealthTrail Supertrend ML Pro 4h | 129, +0.189, 99.3%, 6/7 | 118, +0.137 (+16.1R), 95.5%, 5/7 | **pass** |
+| Liquidity Trail Matrix 4h | 220, +0.141, 95.4%, 5/7 | 267, +0.082 (+21.8R), 88.0%, 6/7 | fail (PSR) |
+| Self-Aware Trend System 4h | 778, +0.042, 90.9%, 6/7 | 733, +0.036 (+26.2R), 84.7%, 5/7 | fail (PSR) |
+| Precision Sniper 4h | 170, +0.143, 94.2%, 5/7 | 151, −0.012, 45%, 4/7 | fail |
+| StealthTrail Supertrend 4h | 236, +0.137, 95.6%, 6/7 | 235, −0.071, 18%, 2/7 | fail |
+| StealthTrail ML Pro 1h | 166, +0.132, 98.2%, 7/7 | 199, −0.056, 16%, 2/7 | fail |
+| Fibonacci Structure Engine 1h | 67, +0.291, 98.8%, 6/7 | 50, −0.048, 36%, 4/7 | fail |
+
+**Reading.** Two cells pass both windows, both trend followers at 4h. Two more 4h trend scripts stay positive in both
+windows but miss the PSR bar. Every 1h and 15m cell fails. This is the first Willy result to hold out of sample, on
+the execution venue's own candles under the account's live rules, but it is two passes from 102 cells tried, the two
+windows together are under three years of 4h data, and the trade counts are small (about 120–180 a window). Some
+selection luck is expected at this scale.
+
+**What.** Nothing is enabled. Pulse Trend Radar 4h and StealthTrail Supertrend ML Pro 4h on the seven markets are
+proposed for the paper account, to start only on the operator's yes.
+
+### Local-PC 364. ICT Structure Engine imported and runnable (12 December 2026)
+
+**Why.** Asked to make ICT Structure Engine run. Its role had been reviewed (13 November, `scanners/willyContracts.ts`)
+but its Pine source was never imported, so the registry had no such scanner.
+
+**What.**
+- Source fetched from TradingView's open source service (version 1.0, updated 21 October 2026) into
+  `scripts/pine/4Y1T9TrB-ICT-Structure-Engine-WillyAlgoTrader.pine`, with a manifest entry, a spec (`sources: alert`)
+  and an author-review record: a source contract read from the code (entries are the `🟢 LONG` / `🔴 SHORT` alerts,
+  once per bar close; stop, three R targets, break-even after TP1 and reversal are its exits; the higher timeframe is
+  read from its last closed bar, so it does not repaint). The author page was not fetched, so the publication carries a
+  dated blocker, as the 37 other blocked publications do.
+- New patch `ict-htf-guard`, for this file only: removes the check that the higher timeframe is not below the chart's.
+  PineTS re-runs the script on that timeframe for `request.security`, where the check stopped every run (the same
+  reason as `htf-guard`, decision 158, whose pattern does not match this wording or CRLF line ends). Widening
+  `htf-guard` instead would have changed two other scripts, so it stays as it was.
+- A regression test (`pine/compat.test.ts`) checks the patch removes only that guard and only in this file.
+
+**Result under decision 363's rule.** It runs on all 21 cells (seven markets × 15m, 1h, 4h) with no error, about 13 s
+a cell. It is very selective, 1–10 entries a cell, and its stops are tight (about 0.3% on ETH 15m), so the account's
+cost rule and trend gate refuse nearly all of them: 7 trades in all (−2.2R, at 4h). It is not selected.
+Reports: `data/reports/willy-ict-select-{4h,1h,15m}.jsonl`. Nothing is enabled.
+
+### Local-PC 365. Pulse Trend Radar and StealthTrail ML Pro on paper at 4h; every other timeframe watched (12 December 2026)
+
+**Why.** The operator's yes to the two cells that passed decision 363, after asking for their entry and exit logic to be
+checked first, and for every timeframe to be watched.
+
+**Logic check, before anything was switched on** (ETH 4h, 3,000 candles, the account's rules as configured):
+- *Pulse Trend Radar.* Entry: the trend flips when the previous bar's close crosses the previous bar's adaptive band
+  (KAMA ± 1.8 × the 50-bar median range); the alert fires at the next bar's close. Flips are held back while the
+  efficiency ratio says the market is ranging, with a resume signal when the range ends. The script sends only entry
+  alerts. Its stop (3 × median range) and its TP1 (1R) and TP3 (3R) ride in the alert, and the bot trades exactly those:
+  stop as given, targets 1R and 3R, break-even after the first. Exits seen: 13 stops, 7 break-even, 4 at 3R. The
+  account's trend gate refused 25 of the 50 signals.
+- *StealthTrail SuperTrend ML Pro.* Entry: a SuperTrend flip with a feature score, filtered by a daily EMA 20/50 trend at
+  4h. Its entry alert carries the stop only, so the bot's targets are 1R, 2R and 3R of that stop, not the script's ATR
+  targets; the script's own stop and target alerts can also close the trade (`exitMode: both`). Exits seen: 6 stops,
+  3 break-even, 8 at 3R. An opposite signal does not reverse an open trade.
+- *No lookahead.* The daily filter is requested with `lookahead_off` and no offset, which can leak a forming daily bar
+  into a replay. A prefix check (each script run on candles cut at 24 bars, every recent entry bar among them, against
+  the full run) agreed 24 of 24 for both scripts: the replay reads no later candles.
+- One Pulse trade entered and reached 3R in the same 4h bar (19 August 2026, 20:00). The bar is real: low 2,101 against
+  a stop of 2,056, high 2,336 against a target of 2,238.
+
+**What.** `ops/enable-willy-trend-4h.ts`, run on the bot's machine with the bot stopped (dry run by default, `--apply`
+to write; it backs up `config.json`, refuses anything but paper execution and is idempotent):
+- Account: both scanners enabled with reader 4 on BTC, ETH, SOL, XRP, DOGE, ADA and BNB at 4h only (`pairs`). Every
+  other field of their entries is kept, and nothing else in the config changes.
+- Tracker "Willy trend pair, every timeframe": the same scanners and markets at 5m, 15m and 1h, 42 cells. Tracked cells
+  are shadow traded for the operator to watch; the incubator never judges them and the account never copies them. 4h is
+  watched by the account itself.
+- Test: `server/test/willyTrendConfig.test.ts`.
+
+The logic check used the copy of the config in the research container. The bot's own paper rules apply as they stand on
+its machine; the dry run there shows the exact entries that change.
+
+**All-timeframe check, the same day.** Both scanners on the seven markets at 5m, 15m, 1h and 4h, on Delta's newest
+3,000 candles each (`data/reports/willy-trend-alltf-sweep.jsonl`): no script error (longest run 4.4 s, StealthTrail),
+no gap or duplicate in the candles, 672 of 672 prefix cuts agree (no lookahead on any timeframe), no trade lost more
+than its stop, and the four same-bar entry-and-exit trades sit on bars that really reached the target.
+- On 5m almost every signal is refused by the cost rule (Pulse 366 of 415, StealthTrail 597 of 712: the stops are
+  too close for the fees), and what is left loses (−15.5R and −6.3R). 5m stays watch-only.
+- Pulse sent 13 entries on BNB and ADA 5m with stop = targets = entry: those books print runs of zero-range candles, so
+  its median range is zero. The engine treats such a stop as invalid, substitutes its own ATR stop, and the cost rule
+  then refuses the trade; none was taken. No code change.
+
+### Local-PC 366. The chart draws the account's own scanners and says where they signal (13 December 2026)
+
+Reported: "no signals are fired". On the research container's copy of the bot (paper, the same scanners, Delta's live
+feed) the scanners were firing: the first two 5m closes after start recorded six entry signals. Five were refused by
+the cost rule ("stop too tight for fees"); one opened a paper trade (EVAAUSD long, Breakout Retest Signals, 03:35 UTC).
+All six were in the signals table and on the Signals page. The chart was the gap.
+It opened on BTCUSD 15m with no script overlaid ("none selected"), and no account scanner runs on 15m: the account
+scans 5m (four scanners), 1h (two) and 4h (Pulse Trend Radar, StealthTrail ML Pro, BOS). The bot-decisions panel then
+said "No signals for this symbol" while the scanners were signalling on other cells.
+
+Changes, dashboard only; the scanner engine still decides every signal:
+- The cell rule (explicit pairs, else the scanner's symbols × timeframes; an explicit empty list is no allocation)
+  moved to `shared/scannerAllocation.ts`; the server's `scanners/allocation.ts` re-exports it, so the chart and the
+  engine read the same cells.
+- Overlay scripts follow the account by default: the enabled scanners that run on the shown market and timeframe (or
+  frames) are drawn without a pick. A pick in the chips is kept; "Account scripts" goes back to following the account.
+- When no account scanner runs on the shown cell, a note says so and lists the timeframes the account does scan on that
+  market, with its scanners, and a button to switch to each.
+- When the shown cell has no recorded decision, the panel also lists the latest account signals on every market in the
+  last 24 hours.
+- Test: `dashboard/e2e/chartAccountScripts.spec.ts`.
+- Amended with decision 367: with 36 account scanners on the majors at 4h, drawing them all made the chart unreadable
+  and ran 36 Pine scripts in the tab. Past six scanners on the shown cell the chart draws none until a pick, and says
+  how many run there.
+
+### Local-PC 367. Every Willy trade-signal scanner on the paper account at 4h; the 5m fleet stays on 5m (13 December 2026)
+
+**The 5m fleet on other timeframes.** The four scanners the account runs on 5m (ATR Trailing Stop with EMA Trend
+Filter, Breakout Retest Signals, RSI Volume Ladder, Trend Pulse), on their 21 markets, the account's live rules
+(`POLICY_SET=live`), Delta's newest 3,000 candles at each timeframe (`data/reports/fleet5m-compare-{5m,15m,1h,4h}.jsonl`):
+
+| tf | trades | total R | cells positive | decision 363 pass |
+|---|---|---|---|---|
+| 5m (about 10 days) | 558 | +10.6 | 2 of 4 | none |
+| 15m | 1,322 | −104.7 | 0 of 4 | none |
+| 1h | 680 | −94.7 | 0 of 4 | none |
+| 4h | 794 | −62.6 | 0 of 4 | none |
+
+None of the four earns at any timeframe, and every higher timeframe is worse than 5m. Moving them up is not an
+improvement; they stay on 5m as they are. (The windows differ in length, so the totals are compared per timeframe, not
+added.)
+
+**All Willy scanners on paper.** The operator asked for every Willy scanner in action on the paper account, not in the
+shadow book ("no paper shadow all goes to paper"). `ops/enable-willy-all-paper.ts` puts decision 363's 36 trade-setup
+and signal-only scripts, less Wyckoff Range Engine (quarantined for memory), on the seven markets at 4h with reader 4:
+35 scanners, 245 cells, 33 of them newly enabled. The other Willy publications draw dashboards, profiles or calculators
+and raise no trade signal. Paper only, backed up, idempotent; nothing else in the config changes. Test:
+`server/test/willyAllPaper.test.ts`.
+
+This runs against decision 363's evidence: only Pulse Trend Radar and StealthTrail ML Pro passed, and the 4h pool of
+the others was negative out of sample. It is a forward test on paper. The account's position caps (8 open, 2 a market)
+still apply, so the 35 compete for the same slots as the proven pair; first signal in wins.
+
+**Fix: the fleet cap blocked switching scanners off.** `ConfigStore.setScanner` refused any save while the enabled
+fleet was above `incubator.promote.maxFleet`, even one that removed cells. A config written by an ops script (133 cells
+against a cap of 20 here) could then not turn a scanner off from the dashboard. Only a save that adds cells beyond the
+cap is refused now. Test: decision 79's test in `server/src/incubator/incubator.test.ts`.
