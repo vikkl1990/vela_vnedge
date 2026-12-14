@@ -1,11 +1,13 @@
-import { lazy, type ComponentType, type ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { lazy, Suspense, useState, type ComponentType, type ReactNode } from 'react'
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthGate, useAuth } from './auth/AuthGate'
+import { useConfig, useHealth, useKill, useResume, useRisk } from './api/queries'
+import { ConfirmDialog, Loading, Pill, QueryState } from './components/kit'
 import { Layout } from './components/Layout'
 import { RouteScroll } from './components/RouteScroll'
+import './styles/pages/ethOnly.css'
 import { BookProvider } from './lib/bookScope'
 import { canonicalPath, HUB_ROUTES } from './lib/routeHubs'
-import { Terminal } from './pages/Terminal'
 
 /**
  * Every page except the landing one (the trading workspace) loads on first visit, so the first paint ships the shell and the workspace instead of
@@ -17,6 +19,7 @@ function page<M extends Record<string, unknown>>(load: () => Promise<M>, name: k
 function pageDefault(load: () => Promise<{ default: ComponentType }>) {
   return lazy(load)
 }
+const Terminal = page(() => import('./pages/Terminal'), 'Terminal')
 const EthScalping = pageDefault(() => import('./pages/EthScalping'))
 const Profile = pageDefault(() => import('./pages/Profile'))
 const Users = pageDefault(() => import('./pages/Users'))
@@ -50,51 +53,170 @@ export default function App() {
       <RouteScroll />
       <BookProvider>
         <AuthGate>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route index element={<Terminal />} />
-              <Route path="overview" element={<Overview />} />
-              <Route path="strategies" element={<Strategies />} />
-              <Route path="lab" element={<Lab />} />
-              <Route path="live" element={<Live />} />
-              <Route path="strategies/scanners" element={<Scanners />} />
-              <Route path="strategies/scanners/:id" element={<ScannerDetail />} />
-              <Route path="signals" element={<Signals />} />
-              <Route path="signals/radar" element={<Radar />} />
-              <Route path="monitor" element={<TradeMonitor />} />
-              <Route path="trades" element={<Trades />} />
-              <Route path="trades/:id/replay" element={<TradeReplay />} />
-              <Route path="chart" element={<ChartPage />} />
-              <Route path="eth-scalping/:view?" element={<EthScalping />} />
-              <Route path="analytics" element={<Analytics />} />
-              <Route path="analytics/daily" element={<Daily />} />
-              <Route path="strategies/trackers" element={<Trackers />} />
-              <Route path="strategies/library" element={<Library />} />
-              <Route path="strategies/incubator" element={<Incubator />} />
-              <Route path="strategies/decisions" element={<Decisions />} />
-              <Route path="signals/gates" element={<Gates />} />
-              <Route path="lab/learn" element={<Learn />} />
-              <Route path="settings" element={<Settings />} />
-              <Route path="exchange" element={<Exchange />} />
-              <Route path="settings/logs" element={<Logs />} />
-              <Route path="profile" element={<Profile />} />
-              <Route
-                path="users"
-                element={
-                  <AdminOnly>
-                    <Users />
-                  </AdminOnly>
-                }
-              />
-              {Object.keys(HUB_ROUTES).map((path) => (
-                <Route key={path} path={`${path.slice(1)}/*`} element={<LegacyRedirect />} />
-              ))}
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Route>
-          </Routes>
+          <RuntimeRoutes />
         </AuthGate>
       </BookProvider>
     </BrowserRouter>
+  )
+}
+
+function RuntimeRoutes() {
+  const config = useConfig()
+  if (config.isLoading || config.isError)
+    return (
+      <main className="page">
+        <QueryState
+          isLoading={config.isLoading}
+          isError={config.isError}
+          error={config.error}
+          data={config.data}
+          onRetry={() => config.refetch()}
+        >
+          {() => null}
+        </QueryState>
+      </main>
+    )
+  if (config.data?.runtimeProfile === 'eth-scalping')
+    return (
+      <Routes>
+        <Route element={<EthShell />}>
+          <Route path="eth-scalping/:view?" element={<EthScalping />} />
+          <Route path="profile" element={<Profile />} />
+          <Route
+            path="users"
+            element={
+              <AdminOnly>
+                <Users />
+              </AdminOnly>
+            }
+          />
+          <Route path="*" element={<Navigate to="/eth-scalping" replace />} />
+        </Route>
+      </Routes>
+    )
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<Terminal />} />
+        <Route path="overview" element={<Overview />} />
+        <Route path="strategies" element={<Strategies />} />
+        <Route path="lab" element={<Lab />} />
+        <Route path="live" element={<Live />} />
+        <Route path="strategies/scanners" element={<Scanners />} />
+        <Route path="strategies/scanners/:id" element={<ScannerDetail />} />
+        <Route path="signals" element={<Signals />} />
+        <Route path="signals/radar" element={<Radar />} />
+        <Route path="monitor" element={<TradeMonitor />} />
+        <Route path="trades" element={<Trades />} />
+        <Route path="trades/:id/replay" element={<TradeReplay />} />
+        <Route path="chart" element={<ChartPage />} />
+        <Route path="eth-scalping/:view?" element={<EthScalping />} />
+        <Route path="analytics" element={<Analytics />} />
+        <Route path="analytics/daily" element={<Daily />} />
+        <Route path="strategies/trackers" element={<Trackers />} />
+        <Route path="strategies/library" element={<Library />} />
+        <Route path="strategies/incubator" element={<Incubator />} />
+        <Route path="strategies/decisions" element={<Decisions />} />
+        <Route path="signals/gates" element={<Gates />} />
+        <Route path="lab/learn" element={<Learn />} />
+        <Route path="settings" element={<Settings />} />
+        <Route path="exchange" element={<Exchange />} />
+        <Route path="settings/logs" element={<Logs />} />
+        <Route path="profile" element={<Profile />} />
+        <Route
+          path="users"
+          element={
+            <AdminOnly>
+              <Users />
+            </AdminOnly>
+          }
+        />
+        {Object.keys(HUB_ROUTES).map((path) => (
+          <Route key={path} path={`${path.slice(1)}/*`} element={<LegacyRedirect />} />
+        ))}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  )
+}
+
+function EthShell() {
+  const auth = useAuth()
+  const health = useHealth()
+  const risk = useRisk()
+  const kill = useKill()
+  const resume = useResume()
+  const [confirm, setConfirm] = useState<'pause' | 'resume' | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const action = confirm === 'pause' ? kill : resume
+  const paused = risk.data?.halted === true
+  return (
+    <>
+      <header className="eth-only-toolbar" aria-label="ETH Paper controls">
+        <div className="eth-only-title">
+          <Link to="/eth-scalping">VN EDGE</Link>
+          <Pill tone="accent">Paper</Pill>
+          <Pill tone={health.data?.feed.connected ? 'ok' : 'warn'}>
+            {health.data?.feed.connected ? 'Feed connected' : 'Feed unavailable'}
+          </Pill>
+        </div>
+        <div className="eth-only-actions">
+          {auth.canTrade && (
+            <button
+              className="btn btn-sm"
+              type="button"
+              disabled={!risk.isSuccess || action.isPending}
+              onClick={() => {
+                setError(null)
+                setConfirm(paused ? 'resume' : 'pause')
+              }}
+            >
+              {paused ? 'Resume entries' : 'Pause entries'}
+            </button>
+          )}
+          <Link to="/profile">Profile</Link>
+          {auth.isAdmin && <Link to="/users">Users</Link>}
+          <button className="btn btn-sm" type="button" onClick={auth.signOut}>
+            Sign out
+          </button>
+        </div>
+      </header>
+      <main className="main eth-only-main">
+        {paused && (
+          <div className="banner banner-warn" role="status">
+            Entries paused. {risk.data?.haltReason}
+          </div>
+        )}
+        {error && (
+          <div className="banner banner-warn" role="alert">
+            {error}
+          </div>
+        )}
+        <Suspense fallback={<Loading kind="cards" rows={2} label="Loading ETH Paper" />}>
+          <Outlet />
+        </Suspense>
+      </main>
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm === 'pause' ? 'Pause Paper entries?' : 'Resume Paper entries?'}
+        confirmLabel={confirm === 'pause' ? 'Pause' : 'Resume'}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => {
+          if (confirm === 'pause')
+            kill.mutate(
+              { reason: `paused by ${auth.user.username}`, closeAll: false },
+              { onError: (e) => setError(e.message) },
+            )
+          else if (confirm === 'resume') resume.mutate(undefined, { onError: (e) => setError(e.message) })
+          setConfirm(null)
+        }}
+        body={
+          confirm === 'pause'
+            ? 'Open positions continue through their scanner exits.'
+            : 'Eligible ETH scanner signals can enter Paper again.'
+        }
+      />
+    </>
   )
 }
 

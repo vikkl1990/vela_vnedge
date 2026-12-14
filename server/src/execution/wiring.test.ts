@@ -197,3 +197,44 @@ test('execution depth preserves retained books, warms account exposure and bound
   assert.deepEqual(removed, [['OLDUSD']]);
   assert.deepEqual(subscriptions, [recorder.symbols]);
 });
+
+test('ETH-only execution keeps the live scalp and drains legacy feeds when a position closes', () => {
+  const { seen, app, required } = allocationFixture();
+  const removed: string[] = [],
+    untracked: string[] = [];
+  let held = [{ symbol: 'SOLUSD' }];
+  const scoped = {
+    ...app,
+    ethScalpingOnly: true,
+    resolvedSymbols: ['ETHUSD'],
+    shadow: { ...app.shadow, openPositions: () => held },
+    orderFlow: { symbols: ['ETHUSD'] },
+    feed: {
+      ...app.feed,
+      get subscriptions() {
+        return [
+          ...channels.flatMap((channel) => ['ETHUSD', 'SOLUSD', 'BTCUSD'].map((s) => `${s}:${channel}`)),
+        ];
+      },
+      unsubscribe: (channel: string, symbols: string[]) =>
+        removed.push(...symbols.map((s) => `${s}:${channel}`)),
+    },
+    candles: {
+      tracked: () => [
+        { symbol: 'ETHUSD', tf: '1m' },
+        { symbol: 'SOLUSD', tf: '1h' },
+      ],
+      untrack: (symbol: string, tf: string) => untracked.push(`${symbol}:${tf}`),
+    },
+  };
+  required.push({ symbol: 'ETHUSD', tf: '5m' });
+  subscribeRealtime(scoped as any);
+  for (const channel of [...channels, 'ob_updates'])
+    assert.deepEqual(seen.get(channel), ['ETHUSD', 'SOLUSD']);
+  assert.deepEqual(untracked, []);
+  assert.ok(removed.includes('BTCUSD:mark_price'));
+  held = [];
+  subscribeRealtime(scoped as any);
+  for (const channel of [...channels, 'ob_updates']) assert.deepEqual(seen.get(channel), ['ETHUSD']);
+  assert.deepEqual(untracked, ['SOLUSD:1h']);
+});

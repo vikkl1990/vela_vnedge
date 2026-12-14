@@ -879,3 +879,42 @@ test('shadow plan figures are not shown as seven-day totals when the plan list f
   expect(lookups).toBeGreaterThan(0)
   expect(writes).toEqual([])
 })
+
+test('ETH-only runtime hides the fleet and keeps the journal fixed to Paper on mobile', async ({
+  page,
+  writes,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/api/config', (route) =>
+    route.fulfill({
+      json: {
+        runtimeProfile: 'eth-scalping',
+        symbols: ['ETHUSD'],
+        timeframes: ['1m', '3m', '5m', '15m', '30m'],
+        ethScannerPaper: { minMarginUsd: 50, maxMarginUsd: 100, minLeverage: 5, maxLeverage: 50 },
+        execution: { mode: 'paper' },
+        paper: {},
+        scanners: {},
+      },
+    }),
+  )
+  const books: (string | null)[] = []
+  await page.route('**/api/journal?**', (route) => {
+    const query = new URL(route.request().url()).searchParams
+    books.push(query.get('book'))
+    expect(query.get('symbol')).toBe('ETHUSD')
+    return route.fulfill({ json: { rows: [], total: 0, summary: { closed: 0, net: 0 } } })
+  })
+  await page.goto('/strategies/incubator')
+  await expect(page).toHaveURL(/\/eth-scalping$/)
+  const tabs = page.getByRole('navigation', { name: 'ETH workspace' })
+  await expect(tabs.getByRole('link')).toHaveCount(5)
+  await expect(tabs.getByRole('link', { name: 'Research' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Pause entries' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Book' })).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(books.length).toBeGreaterThan(0)
+  expect(books.every((book) => book === 'paper')).toBe(true)
+  expect(writes).toEqual([])
+})

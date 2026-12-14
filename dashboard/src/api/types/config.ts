@@ -139,6 +139,8 @@ export interface ScannerConfig {
 }
 
 export interface Config {
+  runtimeProfile?: 'eth-scalping'
+  ethScannerPaper?: { minMarginUsd: number; maxMarginUsd: number; minLeverage: number; maxLeverage: number }
   symbols: string[]
   universe?: { mode: 'list' | 'top' | 'all'; top: number; exclude: string[] }
   resolvedSymbols?: string[]

@@ -87,6 +87,7 @@ import {
   paperOnlyCell,
   ethScannerPaperFor,
   scopeEthScannerPaper,
+  isEthScalpCell,
   TF_SECONDS,
   type AppConfig,
   type ExitMode,
@@ -1628,6 +1629,8 @@ export class PaperEngine extends EventEmitter {
 
   private paperOnlyRefusal(cell: { symbol: string; tf: string }): string | null {
     const cfg = this.cfgRef();
+    if (cfg.runtimeProfile === 'eth-scalping' && (this.book !== 0 || !isEthScalpCell(cell)))
+      return 'ETH scalping profile permits only ETH Paper entries';
     return paperOnlyCell(cfg, cell) &&
       (this.book !== 0 || cfg.execution.mode !== 'paper' || this.executionIntent)
       ? 'cell reserved for paper execution'

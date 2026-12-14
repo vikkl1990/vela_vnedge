@@ -547,12 +547,10 @@ export class ShadowRunner {
       if (p.enabled) cells.set(`${p.scannerId}|${p.symbol}|${p.tf}`, p);
     for (const held of [...this.deps.paper.openPositions(), ...this.deps.paper.pendingEntries()]) {
       const p = held.executionPlan;
-      if (p)
-        cells.set(`${p.sourceScannerId}|${p.symbol}|${p.tf}`, {
-          scannerId: p.sourceScannerId,
-          symbol: p.symbol,
-          tf: p.tf,
-        });
+      if (p || cfg.runtimeProfile === 'eth-scalping') {
+        const scannerId = p?.sourceScannerId ?? held.scannerId;
+        cells.set(`${scannerId}|${held.symbol}|${held.tf}`, { scannerId, symbol: held.symbol, tf: held.tf });
+      }
     }
     return [...cells.values()].map((p, i) => ({
       id: -i - 1,
@@ -591,8 +589,9 @@ export class ShadowRunner {
   }
   private async syncInside(): Promise<void> {
     const cfg = this.deps.cfgRef();
-    this.timelyCells = this.deps.timelyResearch?.() ?? new Set();
-    this.forwardCells = this.deps.store.forwardCollectionKeys?.() ?? new Set();
+    const exitOnly = cfg.runtimeProfile === 'eth-scalping';
+    this.timelyCells = exitOnly ? new Set() : (this.deps.timelyResearch?.() ?? new Set());
+    this.forwardCells = exitOnly ? new Set() : (this.deps.store.forwardCollectionKeys?.() ?? new Set());
     this.replayCells = cfg.incubator.mirror?.enabled
       ? ((await this.deps.store.replayCollectionKeys?.()) ?? new Set())
       : new Set();
@@ -617,19 +616,21 @@ export class ShadowRunner {
         .filter((p) => p.executionPlan?.readingOverride)
         .map((p) => `${p.executionPlan!.sourceScannerId}:${p.symbol}:${p.tf}`),
     ]);
-    if (!cfg.incubator?.enabled) {
+    if (!cfg.incubator?.enabled && !exitOnly) {
       this.pairs = [];
       this.dispatch.prune(new Set());
       return;
     }
-    this.pairs = this.deps.store
-      .list([...ACTIVE_STAGES, 'tracked'])
-      .filter(
-        (r) =>
-          r.tf in TF_SECONDS &&
-          this.deps.registry.get(r.scannerId)?.status === 'ok' &&
-          (!paperOnlyCell(cfg, r) || !this.shadowScanRefusal(r)),
-      );
+    this.pairs = exitOnly
+      ? []
+      : this.deps.store
+          .list([...ACTIVE_STAGES, 'tracked'])
+          .filter(
+            (r) =>
+              r.tf in TF_SECONDS &&
+              this.deps.registry.get(r.scannerId)?.status === 'ok' &&
+              (!paperOnlyCell(cfg, r) || !this.shadowScanRefusal(r)),
+          );
     for (const p of this.planSources())
       if (
         this.deps.registry.get(p.scannerId)?.status === 'ok' &&
@@ -892,7 +893,9 @@ export class ShadowRunner {
   }
 
   private shadowEntryRefusal(r: Pick<PairRow, 'scannerId' | 'symbol' | 'tf'>): string | null {
-    if (paperOnlyCell(this.deps.cfgRef(), r)) return 'cell reserved for paper execution';
+    const cfg = this.deps.cfgRef();
+    if (cfg.runtimeProfile === 'eth-scalping') return 'ETH scalping profile retired shadow entries';
+    if (paperOnlyCell(cfg, r)) return 'cell reserved for paper execution';
     const quarantine = this.deps.store.quarantineReason?.(r.scannerId);
     return quarantine ? `scanner quarantined: ${quarantine}` : null;
   }
@@ -1800,8 +1803,8 @@ export class ShadowRunner {
       if (kind === 'pending' && d.pendingId !== undefined)
         this.pendingFunnel.set(d.pendingId, { key: fkey, at: now });
     } else if (ev.kind === 'exit') {
-      if (r.id < 0) return;
       const held = this.deps.paper.findOpen(s.id, r.symbol, r.tf);
+      if (r.id < 0 && !(cfg.runtimeProfile === 'eth-scalping' && held && !held.executionPlan)) return;
       if (
         held &&
         !sameExitSource(

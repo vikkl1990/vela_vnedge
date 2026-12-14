@@ -7,7 +7,7 @@ import {
   labelStyleContractError,
   type LabelStyleSides,
 } from './scanners/readerFixes.ts';
-import { willyNativeReady } from './scanners/willyContracts.ts';
+import { willyContract, willyNativeReady } from './scanners/willyContracts.ts';
 import { scannerPairs } from './scanners/allocation.ts';
 import { validateExecutionPlans, type ExecutionPlan } from './paper/executionPlans.ts';
 import fs from 'node:fs';
@@ -691,6 +691,7 @@ export interface AlertsConfig {
 }
 
 export interface AppConfig {
+  runtimeProfile?: 'eth-scalping';
   ethScannerPaper?: EthScannerPaperConfig;
   executionPlans?: ExecutionPlan[];
   /** Paper-only native setups may offer a passive order after a market fee refusal. */
@@ -1109,18 +1110,18 @@ export function paperOnlyCell(cfg: AppConfig, cell: { symbol: string; tf: string
   );
 }
 
-const ETH_SCANNER_PAPER_FRAMES = ['1m', '3m', '5m', '15m', '30m'];
+export const ETH_SCANNER_PAPER_FRAMES = ['1m', '3m', '5m', '15m', '30m'];
+
+export function isEthScalpCell(cell: { symbol: string; tf: string }): boolean {
+  return cell.symbol === 'ETHUSD' && ETH_SCANNER_PAPER_FRAMES.includes(cell.tf);
+}
 
 export function ethScannerPaperFor(
   cfg: AppConfig,
   cell: { symbol: string; tf: string },
   book: number,
 ): EthScannerPaperConfig | undefined {
-  return book === 0 &&
-    cfg.execution.mode === 'paper' &&
-    cell.symbol === 'ETHUSD' &&
-    ETH_SCANNER_PAPER_FRAMES.includes(cell.tf) &&
-    paperOnlyCell(cfg, cell)
+  return book === 0 && cfg.execution.mode === 'paper' && isEthScalpCell(cell) && paperOnlyCell(cfg, cell)
     ? cfg.ethScannerPaper
     : undefined;
 }
@@ -1274,6 +1275,37 @@ export function validateConfig(c: AppConfig): string[] {
       if (p.makerTapeCells.length && (!p.requireQuote || !p.useSpread || !(p.quoteMaxAgeMs > 0)))
         errs.push('paper.makerTapeCells requires fresh executable quotes');
     }
+  }
+  if (c.runtimeProfile !== undefined && c.runtimeProfile !== 'eth-scalping')
+    errs.push('unknown runtime profile');
+  if (c.runtimeProfile === 'eth-scalping') {
+    if (
+      !c.ethScannerPaper ||
+      c.universe?.mode !== 'list' ||
+      c.symbols?.length !== 1 ||
+      c.symbols[0] !== 'ETHUSD' ||
+      c.timeframes?.length !== ETH_SCANNER_PAPER_FRAMES.length ||
+      !ETH_SCANNER_PAPER_FRAMES.every((tf) => c.timeframes.includes(tf))
+    )
+      errs.push('ETH scalping profile requires ETHUSD and the five Paper scalping timeframes');
+    if (
+      c.incubator?.enabled ||
+      c.incubator?.mirror?.enabled ||
+      c.incubator?.agents?.enabled ||
+      c.incubator?.promote?.auto ||
+      c.executionPlans?.some((p) => p.enabled) ||
+      c.autoTune?.enabled ||
+      c.autoTune?.oos?.enabled ||
+      c.validation?.walkForward?.autoRun ||
+      c.validation?.shadow?.enabled
+    )
+      errs.push('ETH scalping profile requires inactive research, shadow admission and tuning');
+    for (const [id, sc] of Object.entries(c.scanners ?? {}))
+      if (
+        sc.enabled &&
+        (!willyContract(id) || !sc.pairs?.length || sc.pairs.some((cell) => !isEthScalpCell(cell)))
+      )
+        errs.push(`scanner ${id}: ETH scalping profile requires explicit Willy ETHUSD scalp allocations`);
   }
   if (p.ethScannerPaper !== undefined) errs.push('ethScannerPaper must be configured at the account level');
   if (c.ethScannerPaper !== undefined) {
@@ -1984,6 +2016,8 @@ export class ConfigStore {
     try {
       if (this.diskRevision() === this.seenRevision) return;
       const next = this.read();
+      if (next.runtimeProfile !== this.cfg.runtimeProfile)
+        throw Error('runtime profile changes require a restart');
       this.cfg = next;
     } catch {
       this.fileError =
@@ -1999,6 +2033,8 @@ export class ConfigStore {
   update(patch: Partial<AppConfig>): AppConfig {
     this.refreshIfChangedOnDisk();
     const next = deepMerge(this.cfg, patch);
+    if (next.runtimeProfile !== this.cfg.runtimeProfile)
+      throw Error('runtime profile changes require a restart');
     const errs = validateConfig(next);
     if (errs.length) throw new Error('Invalid config: ' + errs.join('; '));
     const prev = this.cfg;

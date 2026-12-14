@@ -55,7 +55,14 @@ import {
   livePairs,
 } from './incubator/cycle.ts';
 import { pairStats } from './incubator/gate.ts';
-import { ConfigStore, type ScannerConfig, DATA_DIR, ROOT_DIR, type AppConfig } from './config.ts';
+import {
+  ConfigStore,
+  isEthScalpCell,
+  type ScannerConfig,
+  DATA_DIR,
+  ROOT_DIR,
+  type AppConfig,
+} from './config.ts';
 import { band, learnBook } from './analytics/learning.ts';
 import { goLive } from './analytics/golive.ts';
 import { ContextCollector } from './context/collector.ts';
@@ -208,6 +215,7 @@ export class App {
   }
   readonly startedAt = Date.now();
   readonly config = new ConfigStore();
+  readonly ethScalpingOnly = this.config.get().runtimeProfile === 'eth-scalping';
   readonly db: Db;
   /** Optional isolated control-plane identities; financial rows remain in db. */
   controlAuthDb?: Db;
@@ -404,7 +412,7 @@ export class App {
       db: this.db,
       rest: this.rest,
       symbolsRef: () => this.resolvedSymbols,
-      ml: this.ml,
+      ml: this.ethScalpingOnly ? undefined : this.ml,
       cfgStore: this.config,
     });
     this.scanners.executorAttached = () => Boolean(this.executor);
@@ -424,7 +432,7 @@ export class App {
       registry: this.registry,
       paper: this.shadow,
       marketInfo: (s) => this.scanners.marketInfo(s),
-      ml: this.ml,
+      ml: this.ethScalpingOnly ? undefined : this.ml,
       marketVerdict: (s) => {
         const v = this.marketGate?.verdict(s);
         return v ? { allowed: v.allowed, reasons: v.reasons } : null;
@@ -620,7 +628,7 @@ export class App {
       candles: this.candles,
       context: () => this.context.latest().global,
     });
-    attachEntryState([this.paper, this.shadow], this.entryState);
+    if (!this.ethScalpingOnly) attachEntryState([this.paper, this.shadow], this.entryState);
     this.ops = new OpsService({
       quiesce: () => this.quiesce(),
       cfg,
@@ -778,7 +786,7 @@ export class App {
     this.shadow.closedPositions();
     this.executionLoopsStarted = true;
     for (const start of this.executionLoops) start();
-    this.tradeMonitor?.start();
+    if (!this.ethScalpingOnly) this.tradeMonitor?.start();
   }
 
   async start(): Promise<void> {
@@ -788,10 +796,17 @@ export class App {
       this.productionReadinessTimer = setInterval(() => void this.refreshProductionReadiness(), 30_000);
       this.productionReadinessTimer.unref();
     }
+    if (this.ethScalpingOnly)
+      for (const book of [this.paper, this.shadow])
+        for (const order of book.pendingEntries())
+          if (book.book !== 0 || !isEthScalpCell(order))
+            book.cancelPending(order.id, 'ETH scalping cutover retired this entry');
     this.startExecutionLoops();
     this.tapeAudit.start();
-    this.context.start();
-    this.accountObserver.start();
+    if (!this.ethScalpingOnly) {
+      this.context.start();
+      this.accountObserver.start();
+    }
     this.feed.start();
     // positions of removed scanners keep running to their levels (the engine manages exits regardless of scanner state)
     await this.resolveUniverse();
@@ -819,10 +834,12 @@ export class App {
     // decision 157: a market the gate allows again lets its waiting candidates in at once, not at the next night's hunt
     const refreshMarkets = () => {
       const own = [...new Set([...this.resolvedSymbols, ...this.incubator.symbols()])];
-      return this.marketGate
-        .universe(own)
+      const listed = this.ethScalpingOnly
+        ? Promise.resolve(this.resolvedSymbols)
+        : this.marketGate.universe(own);
+      return listed
         .then((list) => this.marketGate.refresh(list, undefined, own))
-        .then(() => this.incubatorAdmit('market gate'))
+        .then(() => (this.ethScalpingOnly ? undefined : this.incubatorAdmit('market gate')))
         .catch((e) => log.warn(`markets today failed: ${e?.message ?? e}`));
     };
     // once the candle store has warmed up (the ATR test needs bars), then hourly
@@ -833,39 +850,48 @@ export class App {
       Math.max(1, this.config.get().risk.marketGate?.refreshMinutes ?? 60) * 60_000,
     );
     this.marketTimer.unref?.();
-    // positions already open at a restart have no record yet: take it from the bars closed at their entry, once the series are loaded
-    this.entryStateTimer = setTimeout(() => {
-      for (const engine of [this.paper, this.shadow])
-        for (const p of engine.openPositions()) this.entryState.record(engine.book, p);
-    }, 5 * 60_000).unref?.();
-    // the movers strip needs a reading each minute whether or not a dashboard is open, so a pump is on the strip from its first minutes
-    this.moverTimer = setInterval(() => {
-      this.markets().catch((e) => log.warn(`movers sample failed: ${e?.message ?? e}`));
-    }, 60_000);
-    this.moverTimer.unref?.();
-    // Closed trades and the clock drive evidence reviews independently of screening.
-    // Reviews share one operation with manual and pair-agent calls; failed screens stay retryable.
-    this.lastAdmissionAt = Date.now();
-    this.huntTimer = setInterval(() => {
-      void this.evidenceReview
-        .tick()
-        .then(async (reviewed) => {
-          if (reviewed) this.lastAdmissionAt = Date.now();
-          else if (!this.evidenceReview.view().running && Date.now() - this.lastAdmissionAt >= 10 * 60_000) {
-            this.lastAdmissionAt = Date.now();
-            await this.incubatorAdmit('timer');
-          }
-        })
-        .catch((e) => log.warn(`evidence review failed: ${e?.message ?? e}`));
-    }, 60_000);
-    this.huntTimer.unref?.();
     this.ops.start();
-    this.telegram.start();
-    this.screenQueue.start();
-    this.pairAgents.start();
+    if (!this.ethScalpingOnly) {
+      // positions already open at a restart have no record yet: take it from the bars closed at their entry, once the series are loaded
+      this.entryStateTimer = setTimeout(() => {
+        for (const engine of [this.paper, this.shadow])
+          for (const p of engine.openPositions()) this.entryState.record(engine.book, p);
+      }, 5 * 60_000).unref?.();
+      // the movers strip needs a reading each minute whether or not a dashboard is open, so a pump is on the strip from its first minutes
+      this.moverTimer = setInterval(() => {
+        this.markets().catch((e) => log.warn(`movers sample failed: ${e?.message ?? e}`));
+      }, 60_000);
+      this.moverTimer.unref?.();
+      // Closed trades and the clock drive evidence reviews independently of screening.
+      // Reviews share one operation with manual and pair-agent calls; failed screens stay retryable.
+      this.lastAdmissionAt = Date.now();
+      this.huntTimer = setInterval(() => {
+        void this.evidenceReview
+          .tick()
+          .then(async (reviewed) => {
+            if (reviewed) this.lastAdmissionAt = Date.now();
+            else if (
+              !this.evidenceReview.view().running &&
+              Date.now() - this.lastAdmissionAt >= 10 * 60_000
+            ) {
+              this.lastAdmissionAt = Date.now();
+              await this.incubatorAdmit('timer');
+            }
+          })
+          .catch((e) => log.warn(`evidence review failed: ${e?.message ?? e}`));
+      }, 60_000);
+      this.huntTimer.unref?.();
+      this.telegram.start();
+      this.screenQueue.start();
+      this.pairAgents.start();
+    }
     // don't block the API on warm-up
     // A failed scanner startup is fatal; the entry point's supervisor owns process failures.
     void this.scanners.start();
+    if (this.ethScalpingOnly) {
+      this.incubator.start(); // Held legacy positions retain their scanner exits.
+      return;
+    }
     // the incubator's live rows follow the config from the first second (decision 83): a fleet edited on disk and restarted used to
     // keep its new cells in the shadow stage until the next hunt
     {
@@ -937,7 +963,8 @@ export class App {
     subscribeRealtime(this);
     if (cfg.risk.marketGate?.enabled && this.marketGate.needsRefresh()) {
       const own = [...new Set([...this.resolvedSymbols, ...this.incubator.symbols()])];
-      await this.marketGate.refresh(await this.marketGate.universe(own), undefined, own);
+      const symbols = this.ethScalpingOnly ? this.resolvedSymbols : await this.marketGate.universe(own);
+      await this.marketGate.refresh(symbols, undefined, own);
     }
   }
 

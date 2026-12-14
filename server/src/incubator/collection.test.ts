@@ -526,3 +526,40 @@ test('simultaneous scan preparation yields to execution and shutdown releases de
   await Promise.all(pending);
   assert.equal(prepared, before);
 });
+
+test('ETH-only runtime schedules shadow scanners solely to settle held positions', async (t) => {
+  const f = fixture(t);
+  f.cfg.runtimeProfile = 'eth-scalping';
+  f.cfg.incubator.enabled = false;
+  let held = [{ scannerId: 'old-reader', symbol: 'SOLUSD', tf: '1h' }];
+  f.runner.deps.paper.openPositions = () => held;
+  await f.runner.sync();
+  assert.deepEqual(
+    f.runner.active.map(({ scannerId, symbol, tf }: any) => [scannerId, symbol, tf]),
+    [['old-reader', 'SOLUSD', '1h']],
+  );
+  const legacy = f.runner.active[0];
+  assert.match(f.runner.shadowEntryRefusal(legacy), /retired shadow entries/);
+  assert.equal(f.runner.shadowScanRefusal(legacy), null);
+  held = [];
+  await f.runner.sync();
+  assert.equal(f.runner.active.length, 0);
+});
+
+test('a synthetic exit-only cell can still close its original ordinary shadow position', () => {
+  const cfg = structuredClone(DEFAULT_CONFIG);
+  cfg.runtimeProfile = 'eth-scalping';
+  const cell = { id: -1, scannerId: 'legacy', symbol: 'SOLUSD', tf: '1h' };
+  const exit = { kind: 'exit', side: 'long', exitType: 'close', barTime: 1, label: 'close', source: 'alert' };
+  const received: unknown[][] = [];
+  const runner = Object.create(ShadowRunner.prototype);
+  runner.deps = {
+    cfgRef: () => cfg,
+    paper: { findOpen: () => ({ id: 9 }), onScriptExit: (...args: unknown[]) => received.push(args) },
+  };
+  runner.applyReceipt({ cell, event: exit, exitMode: 'both', target: { positionId: 9, pendingIds: [] } });
+  assert.deepEqual(received[0]?.slice(0, 4), ['legacy', 'SOLUSD', '1h', 'close']);
+  runner.deps.paper.findOpen = () => null;
+  runner.applyReceipt({ cell, event: exit, exitMode: 'both', target: { positionId: 9, pendingIds: [] } });
+  assert.equal(received.length, 1);
+});

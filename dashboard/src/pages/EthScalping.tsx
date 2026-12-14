@@ -76,14 +76,20 @@ function useEthJournal(tf: string, status: 'closed' | 'open') {
 export default function EthScalping() {
   const [params, setParams] = useSearchParams()
   const requested = useParams().view
-  const view: View = views.find(([id]) => id === requested)?.[0] ?? 'overview'
+  const ethOnly = useConfig().data?.runtimeProfile === 'eth-scalping'
+  const availableViews = ethOnly ? views.filter(([id]) => id !== 'research') : views
+  const view: View = availableViews.find(([id]) => id === requested)?.[0] ?? 'overview'
   const selected = params.get('tf') ?? ''
   const tf = ETH_SCALPING_FRAMES.includes(selected) ? selected : '15m'
   return (
     <div className="page eth-workspace">
       <PageHeader
         title="ETH scalping"
-        subtitle="ETHUSD on the 1m to 30m scalping frames. Numbers come from the Paper book unless a view names another."
+        subtitle={
+          ethOnly
+            ? 'ETHUSD Paper execution on 1m, 3m, 5m, 15m and 30m.'
+            : 'ETHUSD on the 1m to 30m scalping frames. Numbers come from the Paper book unless a view names another.'
+        }
         meta={<Pill tone="muted">{symbol}</Pill>}
         actions={
           framed.includes(view) && (
@@ -106,7 +112,7 @@ export default function EthScalping() {
         }
         tabs={
           <nav className="hub-nav" aria-label="ETH workspace">
-            {views.map(([id, label]) => (
+            {availableViews.map(([id, label]) => (
               <Link
                 key={id}
                 className="hub-link"
@@ -152,6 +158,7 @@ function useWidth() {
 
 function EthOverview({ tf }: { tf: string }) {
   const config = useConfig()
+  const ethOnly = config.data?.runtimeProfile === 'eth-scalping'
   const [canvasBox, canvasWidth] = useWidth()
   const candles = useQuery({
     queryKey: ['eth-scalping', 'candles', tf],
@@ -217,7 +224,8 @@ function EthOverview({ tf }: { tf: string }) {
       {notScanned && (
         <Callout tone="info" title={`The paper account scans ETHUSD on ${frameList(frames)} only.`}>
           No open paper positions and no paper trades closed in the last 24 hours on {tf}
-          {noSignals ? ', and no recent signals' : ''}. Script-following shadow plans below cover this frame.
+          {noSignals ? ', and no recent signals' : ''}.
+          {!ethOnly && ' Script-following shadow plans below cover this frame.'}
         </Callout>
       )}
       <section aria-label="Paper performance over the last 24 hours">
@@ -402,9 +410,9 @@ function EthOverview({ tf }: { tf: string }) {
           </Section>
         </div>
       )}
-      <EthShadowPlans tf={tf} />
+      {!ethOnly && <EthShadowPlans tf={tf} />}
       <EthWillySignals tf={tf} />
-      <EthScriptTrades tf={tf} />
+      {!ethOnly && <EthScriptTrades tf={tf} />}
     </>
   )
 }

@@ -200,7 +200,7 @@ export function wireRealtime(app: App): void {
     },
   });
   const stopExit = deferLoop(app, () => exitPump.tick(), 100);
-  const flow = (app.orderFlow = new OrderFlowStore(app.db));
+  const flow = (app.orderFlow = new OrderFlowStore(app.db, app.ethScalpingOnly ? ['ETHUSD'] : undefined));
   app.feed.subscribe('all_trades', flow.symbols);
   app.pool.footprintLoader = async (job) => {
     const end = (job.bars.at(-1)?.time ?? 0) + (TF_SECONDS[job.tf] ?? 900) * 1000;
@@ -365,7 +365,7 @@ export function wireRealtime(app: App): void {
   app.feed.on('status', ({ connected }: { connected: boolean }) => {
     try {
       flow.connection(connected);
-      app.tradeMonitor.intrabarFlow.connection(connected);
+      if (!app.ethScalpingOnly) app.tradeMonitor.intrabarFlow.connection(connected);
     } catch (e: any) {
       log.warn(`order flow connection: ${e.message}`);
     }
@@ -435,10 +435,13 @@ export function wireRealtime(app: App): void {
   };
   for (const engine of books)
     engine.on('position', (e: any) => {
-      if (e.type === 'closed') app.tradeMonitor.captureClosed(e.position, engine.book);
+      if (e.type === 'closed') {
+        if (app.ethScalpingOnly) subscribeRealtime(app);
+        else app.tradeMonitor.captureClosed(e.position, engine.book);
+      }
       if (e.type !== 'opened') return;
       if (engine.book === 0) syncExecutionDepth(app);
-      app.tradeMonitor.captureEntry(e.position, engine.book);
+      if (!app.ethScalpingOnly) app.tradeMonitor.captureEntry(e.position, engine.book);
       if (queue.length >= 100) {
         app.db.run(
           'UPDATE entry_execution SET depth_state=? WHERE position_id=?',
@@ -470,7 +473,7 @@ export function wireRealtime(app: App): void {
       );
     try {
       flow.onTrade(t);
-      app.tradeMonitor.intrabarFlow.onTrade(t, receivedAt);
+      if (!app.ethScalpingOnly) app.tradeMonitor.intrabarFlow.onTrade(t, receivedAt);
     } catch (e: any) {
       log.warn(`order flow print: ${e.message}`);
     }
@@ -562,31 +565,50 @@ export function subscribeRealtime(app: App): void {
       ...app.shadow.openPositions().map((p) => p.symbol),
       ...app.paper.pendingEntries().map((p) => p.symbol),
       ...app.shadow.pendingEntries().map((p) => p.symbol),
-      ...app.incubator.symbols(),
-      ...EXIT_STUDY_SYMBOLS,
+      ...(app.ethScalpingOnly ? [] : [...app.incubator.symbols(), ...EXIT_STUDY_SYMBOLS]),
     ]),
   ];
   syncExecutionDepth(app);
   if (!symbols.length) return;
-  app.feed.subscribe('v2/ticker', symbols);
-  app.feed.subscribe('ob_l1', symbols);
-  app.feed.subscribe('all_trades', [...new Set([...symbols, ...app.orderFlow.symbols])]);
-  app.feed.subscribe('mark_price', symbols);
-  app.feed.subscribe('funding_rate', symbols);
-  app.tradeMonitor?.setSymbols(symbols);
+  const kept = new Set(symbols);
+  const subscriptions = {
+    'v2/ticker': symbols,
+    ob_l1: symbols,
+    all_trades: [...new Set([...symbols, ...app.orderFlow.symbols])],
+    mark_price: symbols,
+    funding_rate: symbols,
+  };
+  for (const [channel, requested] of Object.entries(subscriptions)) {
+    if (app.ethScalpingOnly) {
+      const removed = app.feed.subscriptions
+        .filter((entry) => entry.endsWith(`:${channel}`))
+        .map((entry) => entry.slice(0, -(channel.length + 1)))
+        .filter((symbol) => !kept.has(symbol));
+      if (removed.length) app.feed.unsubscribe(channel, removed);
+    }
+    app.feed.subscribe(channel, requested);
+  }
+  if (app.ethScalpingOnly) {
+    // A legacy position keeps its candles until its own exits no longer need them.
+    for (const series of app.candles.tracked())
+      if (!kept.has(series.symbol)) app.candles.untrack(series.symbol, series.tf);
+  } else app.tradeMonitor?.setSymbols(symbols);
 }
 
 /** Warm the existing verified execution stream for account allocations and
  * exposure, rather than depending on a successful REST call after a stop hits.
  * Delta's 100-symbol/socket limit is a feed bound, never a trading/risk rule. */
-export function syncExecutionDepth(app: Pick<App, 'paper' | 'scanners' | 'depthRecorder' | 'feed'>) {
+export function syncExecutionDepth(
+  app: Pick<App, 'paper' | 'scanners' | 'depthRecorder' | 'feed'> &
+    Partial<Pick<App, 'shadow' | 'ethScalpingOnly'>>,
+) {
   const requested = [
     ...new Set([
       ...app.paper.openPositions().map((p) => p.symbol),
       ...app.paper.pendingEntries().map((p) => p.symbol),
-      'BTCUSD',
-      'ETHUSD',
-      'SOLUSD',
+      ...(app.ethScalpingOnly
+        ? ['ETHUSD', ...(app.shadow?.openPositions().map((p) => p.symbol) ?? [])]
+        : ['BTCUSD', 'ETHUSD', 'SOLUSD']),
       ...app.scanners.requiredSeries().map((p) => p.symbol),
     ]),
   ];

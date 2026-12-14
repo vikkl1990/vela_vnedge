@@ -31,7 +31,14 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { URL } from 'node:url';
 import type { App } from '../app.ts';
-import { DEFAULT_CONFIG, DASHBOARD_DIST, DATA_DIR, SUPPORTED_TIMEFRAMES, TF_SECONDS } from '../config.ts';
+import {
+  DEFAULT_CONFIG,
+  DASHBOARD_DIST,
+  DATA_DIR,
+  ETH_SCANNER_PAPER_FRAMES,
+  SUPPORTED_TIMEFRAMES,
+  TF_SECONDS,
+} from '../config.ts';
 import { logger } from '../log.ts';
 import type { Db } from '../db.ts';
 import { AuthStore, can, type User } from '../auth/store.ts';
@@ -340,6 +347,25 @@ export class ApiServer {
           { error: `your account may not do this (needs ${needed} access)`, needed, role: user.role },
           req,
         );
+        return;
+      }
+    }
+    if (this.app.config.get().runtimeProfile === 'eth-scalping' && !localAuthPath(url.pathname)) {
+      const read = req.method === 'GET' || req.method === 'HEAD';
+      const archived = /^\/api\/(incubator|validation|learn|ml|trackers|trade-monitor|backtest)(?:\/|$)/.test(
+        url.pathname,
+      );
+      const marketView =
+        /^\/api\/(candles|ticker|signals|journal|chart)(?:\/|$)/.test(url.pathname) ||
+        /^\/api\/scanners\/[^/]+\/(overlay|chart-window|chart-receipt)$/.test(url.pathname);
+      const symbol = url.searchParams.get('symbol');
+      const tf = url.searchParams.get('tf');
+      const outside =
+        marketView &&
+        ((symbol !== null && symbol !== 'ETHUSD') || (tf !== null && !ETH_SCANNER_PAPER_FRAMES.includes(tf)));
+      const controls = ['/api/risk/kill', '/api/risk/resume', '/api/ops/backup'];
+      if ((read && (archived || outside)) || (!read && !controls.includes(url.pathname))) {
+        json(res, 409, { error: 'This operation is unavailable in the ETH scalping profile' }, req);
         return;
       }
     }

@@ -241,3 +241,12 @@ test('an entry waiting for latency cannot use old depth or revert to fee gating 
   assert.equal(f.paper.openPositions().length, 1);
   assert.ok(f.paper.openPositions()[0].fees > 0);
 });
+
+test('the ETH-only profile rejects all new legacy account and shadow exposure', async (t) => {
+  const f = fixture(t);
+  f.cfg.runtimeProfile = 'eth-scalping';
+  await f.prepare();
+  assert.match(f.enter(f.paper, 'BTCUSD').reason!, /only ETH Paper entries/);
+  assert.match(f.enter(f.shadow).reason!, /only ETH Paper entries/);
+  assert.equal(f.enter().action, 'opened');
+});

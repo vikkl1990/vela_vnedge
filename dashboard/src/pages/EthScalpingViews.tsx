@@ -326,8 +326,10 @@ export function EthOperations({ tf }: { tf: string }) {
   const isolation = h?.apiIsolation
   const depth = quality.data?.depth?.books.find((row) => row.symbol === symbol)
   const quote = quality.data?.quotes?.rows.find((row) => row.symbol === symbol)
+  const ethOnly = config.data?.runtimeProfile === 'eth-scalping'
+  const sizing = config.data?.ethScannerPaper
   const models = scanners.data?.filter((row) => row.id.startsWith('machine-learning-rsi')) ?? []
-  const timing = quality.data?.timing
+  const timing = ethOnly ? undefined : quality.data?.timing
   return (
     <>
       {health.isError && (
@@ -421,38 +423,52 @@ export function EthOperations({ tf }: { tf: string }) {
               )}
             </QueryState>
           </Section>
-          <Section variant="panel" title="ML RSI" hint="Scanner registry status">
-            {scanners.data === undefined ? (
-              scanners.isError ? (
-                <Callout tone="warn" title="Scanner index unavailable">
-                  The scanner registry did not load, so ML RSI status is unknown.
-                </Callout>
+          {ethOnly && sizing && (
+            <Section variant="panel" title="ETH scanner execution">
+              <dl className="kv-list">
+                <Fact label="Margin" mono>{`$${sizing.minMarginUsd}–$${sizing.maxMarginUsd}`}</Fact>
+                <Fact label="Leverage" mono>
+                  {sizing.minLeverage}×–{sizing.maxLeverage}×
+                </Fact>
+                <Fact label="Commission">Recorded on fills</Fact>
+                <Fact label="Entry and exits">Scanner signals and levels</Fact>
+              </dl>
+            </Section>
+          )}
+          {!ethOnly && (
+            <Section variant="panel" title="ML RSI" hint="Scanner registry status">
+              {scanners.data === undefined ? (
+                scanners.isError ? (
+                  <Callout tone="warn" title="Scanner index unavailable">
+                    The scanner registry did not load, so ML RSI status is unknown.
+                  </Callout>
+                ) : (
+                  <div role="status" aria-label="Loading the scanner index">
+                    <Loading rows={2} />
+                  </div>
+                )
+              ) : models.length ? (
+                <ul className="eth-list">
+                  {models.map((model) => (
+                    <li key={model.id}>
+                      <span>{model.name}</span>
+                      <span className="cluster">
+                        <Pill tone={model.enabled ? 'ok' : 'muted'}>
+                          {model.enabled ? 'Enabled' : 'Disabled'}
+                        </Pill>
+                        {model.status !== 'ok' && <Pill tone="warn">{model.status}</Pill>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               ) : (
-                <div role="status" aria-label="Loading the scanner index">
-                  <Loading rows={2} />
-                </div>
-              )
-            ) : models.length ? (
-              <ul className="eth-list">
-                {models.map((model) => (
-                  <li key={model.id}>
-                    <span>{model.name}</span>
-                    <span className="cluster">
-                      <Pill tone={model.enabled ? 'ok' : 'muted'}>
-                        {model.enabled ? 'Enabled' : 'Disabled'}
-                      </Pill>
-                      {model.status !== 'ok' && <Pill tone="warn">{model.status}</Pill>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState
-                title="No ML RSI scanner in the registry."
-                hint="The scanner index loaded and holds no scanner whose id starts with machine-learning-rsi."
-              />
-            )}
-          </Section>
+                <EmptyState
+                  title="No ML RSI scanner in the registry."
+                  hint="The scanner index loaded and holds no scanner whose id starts with machine-learning-rsi."
+                />
+              )}
+            </Section>
+          )}
         </div>
       </div>
       <Section variant="panel" pad={false} title="ETH scanner runs" hint={`${tf} · last 24h`}>
