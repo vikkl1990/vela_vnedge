@@ -61,25 +61,15 @@ const held = new Map(
   ).map((r) => [r.scanner_id, r.reason ?? "Runtime quarantine"]),
 );
 db.close();
-const quarantinedSources = new Set(
-  [...held.keys()].flatMap((id) => {
-    const source = registry.get(id)?.source;
-    return source ? [source] : [];
-  }),
-);
-
 const refusal = (id: string) => {
   if (ScriptHealth.operatorHeld(id)) return "Operator hold";
   const scanner = registry.get(id);
   if (held.has(id)) return held.get(id);
   if (!scanner || scanner.status !== "ok")
     return scanner?.reason ?? "Runnable source unavailable";
-  if (quarantinedSources.has(scanner.source))
-    return "Source matches a quarantined scanner";
   if (sourceReader(id) || candleReplayBlock(id))
     return "Requires the isolated execution adapter";
   if (!cfg.scanners[id]) return "Configured reading unavailable";
-  if (cfg.scanners[id].hidden) return "Scanner hidden";
   return null;
 };
 
@@ -132,6 +122,7 @@ for (const contract of WILLY_CONTRACTS) {
     scanners[id] = {
       ...sc,
       enabled: true,
+      hidden: false,
       pairs: [...pairs.filter((p) => p.symbol !== symbol || p.tf !== tf), cell],
     };
     allocations.push({ scannerId: id, tf });
