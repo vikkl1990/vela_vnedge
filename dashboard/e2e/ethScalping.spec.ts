@@ -1004,7 +1004,7 @@ test('Paper desk shows real fill fields and holds an exit request pending', asyn
 
 test('Willy Paper scanner pause is frame-scoped and the scanner board is paged', async ({ page, faults }) => {
   void faults
-  const scannerId = 'liquidity-trail-matrix-atr-maker'
+  const scannerId = 'liquidity-trail-matrix-author-native'
   let paused = false
   await page.route('**/api/config', (route) =>
     route.fulfill({
@@ -1046,6 +1046,12 @@ test('Willy Paper scanner pause is frame-scoped and the scanner board is paged',
   await pages.getByRole('button', { name: 'Next' }).click()
   await expect(pages.getByText('Page 2 of 6')).toBeVisible()
   const control = page.locator('.eth-scanner-control')
+  await expect(page.getByLabel('Source version')).toHaveValue(scannerId)
+  await page.getByLabel('Source version').selectOption('liquidity-trail-matrix-atr-maker')
+  await expect(control.getByRole('link', { name: 'Open Paper reader on Vela' })).toHaveAttribute(
+    'href',
+    '/eth-scalping/chart?tf=5m&family=willy&add=' + scannerId,
+  )
   await control.getByRole('button', { name: 'Pause scanner entries' }).click()
   await expect(control.getByRole('button', { name: 'Resume scanner entries' })).toBeEnabled()
   await control.getByRole('button', { name: 'Resume scanner entries' }).click()

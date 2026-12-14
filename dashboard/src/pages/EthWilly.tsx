@@ -88,13 +88,13 @@ function BoardState({ row, loading }: { row: BoardRow; loading: boolean }) {
 
 export default function EthWilly({ tf }: { tf: string }) {
   const [params, setParams] = useSearchParams()
-  const scanner = params.get('scanner') || initialScanner
   // Typed text is held here so the field never waits for the link to update.
   const [search, setSearch] = useState(() => params.get('q') ?? '')
   const filters = filtersOf(params.get('show'))
   const sort = sortOf(params.get('sort'))
   const library = useScannerIndex()
   const config = useConfig()
+  const ethOnly = config.data?.runtimeProfile === 'eth-scalping'
   const paperOnly = config.data?.incubator?.paperOnlyCells?.some(
     (cell) => cell.symbol === symbol && cell.tf === tf,
   )
@@ -111,6 +111,9 @@ export default function EthWilly({ tf }: { tf: string }) {
       if (assigned) paperReaders.set(publication, id)
     }
   }
+  const defaultContract = willyContract(initialScanner)
+  const defaultReader = ethOnly && defaultContract ? paperReaders.get(defaultContract.publication) : undefined
+  const scanner = params.get('scanner') || defaultReader || initialScanner
   const board = useWillyBoard(symbol, tf)
   const cohorts = useQuery({
     queryKey: ['chart-cohorts', symbol, tf],
@@ -121,6 +124,7 @@ export default function EthWilly({ tf }: { tf: string }) {
   const allocation = selected && paperReaders.get(selected.publication)
   const entries = library.data ?? []
   const selectedEntry = entries.find((entry) => entry.id === scanner)
+  const allocationName = entries.find((entry) => entry.id === allocation)?.name
   // Context and manual scripts are catalogued for reading; the server replays no signals for them.
   const passive = selected?.role === 'Context' || selected?.role === 'Manual / restricted'
   const authorReader = !!selected && !passive && willyNativeReady(scanner)
@@ -131,7 +135,6 @@ export default function EthWilly({ tf }: { tf: string }) {
   const runnable = (id: string) => entries.some((entry) => entry.id === id && entry.status === 'ok')
   const rows = boardRows(board.data)
   const matches = sortBoardRows(filterBoardRows(rows, search, filters), sort)
-  const ethOnly = config.data?.runtimeProfile === 'eth-scalping'
   const pageSize = 8
   const pages = Math.max(1, Math.ceil(matches.length / pageSize))
   const page = Math.min(pages, Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1))
@@ -151,6 +154,8 @@ export default function EthWilly({ tf }: { tf: string }) {
     ? [
         ...new Set<string>([
           ...selected.scannerIds,
+          scanner,
+          ...(allocation ? [allocation] : []),
           ...entries.filter((entry) => willyContract(entry.id) === selected).map((entry) => entry.id),
         ]),
       ]
@@ -263,7 +268,7 @@ export default function EthWilly({ tf }: { tf: string }) {
                     const latest = script?.latest ?? null
                     const active = !!selected && selected.publication === row.publication
                     // The selected row keeps the source version its link names.
-                    const id = active ? scanner : rowScanner(row, runnable)
+                    const id = active ? scanner : (ethOnly && paperReader) || rowScanner(row, runnable)
                     const replayed = script?.state === 'ready' || script?.state === 'pending'
                     return (
                       <tr
@@ -438,7 +443,13 @@ export default function EthWilly({ tf }: { tf: string }) {
           >
             <div className="stack">
               {ethOnly && allocation && (
-                <ScannerEntryControl key={allocation + ':' + tf} scannerId={allocation} tf={tf} />
+                <ScannerEntryControl
+                  key={allocation + ':' + tf}
+                  scannerId={allocation}
+                  scannerName={allocationName ?? allocation}
+                  tf={tf}
+                  chartLink={allocation !== scanner ? chart({ add: allocation }) : undefined}
+                />
               )}
               <dl className="eth-facts">
                 <dt>Entry</dt>
@@ -536,7 +547,17 @@ export default function EthWilly({ tf }: { tf: string }) {
   )
 }
 
-function ScannerEntryControl({ scannerId, tf }: { scannerId: string; tf: string }) {
+function ScannerEntryControl({
+  scannerId,
+  scannerName,
+  tf,
+  chartLink,
+}: {
+  scannerId: string
+  scannerName: string
+  tf: string
+  chartLink?: string
+}) {
   const canTrade = useCanTrade()
   const queryClient = useQueryClient()
   const queryKey = ['eth-scanner-entry', scannerId, tf]
@@ -574,14 +595,22 @@ function ScannerEntryControl({ scannerId, tf }: { scannerId: string; tf: string 
           </button>
         )}
       </div>
+      <span className="small" title={scannerId}>
+        {scannerName}
+      </span>
       <span className="muted small">Open positions keep following the scanner’s exits.</span>
-      <div>
+      <div className="cluster">
         <Link
           className="small"
           to={'/eth-scalping?' + new URLSearchParams({ tf, decisionScanner: scannerId }) + '#paper-decisions'}
         >
           Review Paper decisions
         </Link>
+        {chartLink && (
+          <Link className="small" to={chartLink}>
+            Open Paper reader on Vela
+          </Link>
+        )}
       </div>
       {(state.isError || toggle.isError) && (
         <span role="alert" className="small loss">
