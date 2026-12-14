@@ -456,3 +456,7 @@
   flex-wrap: wrap;
   gap: var(--s-2);
 }
+
+.eth-fee-schedule {
+  margin-bottom: var(--s-4);
+}

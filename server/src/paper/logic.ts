@@ -749,7 +749,11 @@ export function fillExit(
   }
   // take-profit legs rest as limit orders → maker fee; everything else crosses the spread → taker fee
   const pnl = pnlOf(pos, px, q);
-  const feeGross = feeFor(px, q, pos.contractValue, cfg, /^tp[123]$/.test(reason) && !withSlippage);
+  const maker = /^tp[123]$/.test(reason) && !withSlippage;
+  const liquidationFee =
+    reason === 'liquidation' && pos.symbol === 'ETHUSD' ? cfg.ethScannerPaper?.liquidationFeePct : undefined;
+  const feeConfig = liquidationFee === undefined ? cfg : { ...cfg, feeRatePct: liquidationFee };
+  const feeGross = feeFor(px, q, pos.contractValue, feeConfig, maker);
   const feeWaived = closingFeeWaived(pos, at, reason, cfg);
   const quotedFee = feeWaived ? 0 : feeGross;
   const fee = reason === 'liquidation' ? Math.min(quotedFee, Math.max(0, margin + pnl)) : quotedFee;
@@ -763,7 +767,7 @@ export function fillExit(
     reason,
     fee,
     pnl,
-    liquidity: /^tp[123]$/.test(reason) && !withSlippage ? 'maker' : 'taker',
+    liquidity: maker ? 'maker' : 'taker',
     feeWaived,
     feeGross,
     feeDiscount: feeWaived ? feeGross : 0,

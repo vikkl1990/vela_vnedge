@@ -29,6 +29,10 @@ export interface EthPaperFill extends Order {
   entryEvidence: string | null
   role: string | null
   accountingPending: 0 | 1
+  notional: number
+  feeBeforeOffer: number | null
+  feeDiscount: number | null
+  feeWaived: boolean | null
 }
 
 export interface EthMarketFrames {
@@ -51,4 +55,18 @@ export interface EthPaperAllocation {
   scheduled: boolean
   held: string | null
   paused: boolean
+}
+
+export interface EthFeeSchedule {
+  source: 'delta-product' | 'configured-fallback'
+  makerPct: number
+  takerPct: number
+  taxPct: number
+  makerWithTaxPct: number
+  takerWithTaxPct: number
+  liquidationPct: number | null
+  liquidationWithTaxPct: number | null
+  offer: 'disabled' | 'enrollment-recorded' | 'exchange-verified' | 'unverified-full-fees'
+  offerEffectiveFrom: number | null
+  windowMinutes: number | null
 }

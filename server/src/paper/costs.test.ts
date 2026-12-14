@@ -255,3 +255,59 @@ test('incubator ATR prefilter uses the same maker budget without counting the bo
   near(atrNeededPct(0.138, '15m', c)!, (0.138 * 6) / 1.5);
   near(atrNeededPct(0.138, '15m', c, { maker: true })!, ((0.0826 + 0.01) * 6) / 1.5);
 });
+
+test('ETH isolated liquidation carries the published rate plus GST and stays ineligible for a scalper waiver', () => {
+  const c = {
+    ...cfg(),
+    ethScannerPaper: {
+      minMarginUsd: 50,
+      maxMarginUsd: 100,
+      minLeverage: 5,
+      maxLeverage: 50,
+      liquidationFeePct: 0.1,
+    },
+    scalperOffer: { ...cfg().scalperOffer!, enabled: true, joinedAt: 1_000_000 },
+  };
+  const p = position(c, { symbol: 'ETHUSD', marginLeverage: 5, quoted: true });
+  const f = fillExit(p, 88, p.qty, 'liquidation', 1_000_001, c, 'depth');
+  near(f.fee, (88 * 100 * 0.118) / 100);
+  assert.equal(f.feeWaived, false);
+  near(p.fees, 5.9 + f.fee);
+
+  const exhausted = position(c, { symbol: 'ETHUSD', marginLeverage: 5, quoted: true });
+  const capped = fillExit(exhausted, 80.05, exhausted.qty, 'liquidation', 1_000_001, c, 'depth');
+  near(capped.fee, 5);
+  assert.ok(capped.feeGross! > capped.fee);
+
+  const legacy = position(c, { symbol: 'ETHUSD', marginLeverage: 5, quoted: true });
+  const preceding = fillExit(
+    legacy,
+    88,
+    legacy.qty,
+    'liquidation',
+    1_000_001,
+    { ...c, ethScannerPaper: undefined },
+    'depth',
+  );
+  near(preceding.fee, (88 * 100 * 0.059) / 100);
+});
+
+test('ETH opening fee is paid and the waiver is decided on each partial exit fill time', () => {
+  const c = {
+    ...cfg(),
+    scalperOffer: { ...cfg().scalperOffer!, enabled: true, joinedAt: 1_000_000 },
+  };
+  const p = position(c, { symbol: 'ETHUSD', maker: true });
+  near(p.fees, 2.36);
+  const exact = p.entryAt + 30 * 60_000;
+  const early = fillExit(p, 110, 40, 'tp1', exact, c, false);
+  assert.equal(early.liquidity, 'maker');
+  assert.equal(early.fee, 0);
+  near(early.feeDiscount!, (110 * 40 * 0.0236) / 100);
+
+  const late = fillExit(p, 112, 60, 'script_exit', exact + 1, c, 'depth');
+  assert.equal(late.liquidity, 'taker');
+  assert.equal(late.feeWaived, false);
+  near(late.fee, (112 * 60 * 0.059) / 100);
+  near(p.fees, 2.36 + late.fee);
+});

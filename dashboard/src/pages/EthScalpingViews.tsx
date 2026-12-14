@@ -450,7 +450,9 @@ export function EthOperations({ tf }: { tf: string }) {
                 <Fact label="Leverage" mono>
                   {sizing.minLeverage}×–{sizing.maxLeverage}×
                 </Fact>
-                <Fact label="Commission">Recorded on fills</Fact>
+                <Fact label="Commission">
+                  <Link to={`/eth-scalping/fills?tf=${tf}#fee-schedule`}>Delta India schedule</Link>
+                </Fact>
                 <Fact label="Entry and exits">Scanner signals and levels</Fact>
                 <Fact label="Fill evidence">Observed executable depth</Fact>
                 <Fact label="ML RSI">

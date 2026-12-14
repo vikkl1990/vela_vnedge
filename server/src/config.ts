@@ -31,6 +31,8 @@ export interface EthScannerPaperConfig {
   maxLeverage: number;
   /** Skip the ATR floor and efficiency check for Willy ETH Paper entries. */
   skipAtrAndChop?: boolean;
+  /** ETH isolated-margin liquidation commission, percent of notional before GST. */
+  liquidationFeePct?: number;
 }
 
 export interface PaperConfig {
@@ -1324,6 +1326,11 @@ export function validateConfig(c: AppConfig): string[] {
       errs.push('invalid ethScannerPaper margin or leverage range');
     if (e?.skipAtrAndChop !== undefined && typeof e.skipAtrAndChop !== 'boolean')
       errs.push('ethScannerPaper.skipAtrAndChop must be boolean');
+    if (
+      e?.liquidationFeePct !== undefined &&
+      !(Number.isFinite(e.liquidationFeePct) && e.liquidationFeePct > 0 && e.liquidationFeePct < 1)
+    )
+      errs.push('ethScannerPaper.liquidationFeePct must be a positive rate below 1%');
     const market = c.risk?.marketGate;
     if (
       c.execution?.mode !== 'paper' ||

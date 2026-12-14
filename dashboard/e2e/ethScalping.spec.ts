@@ -1082,6 +1082,23 @@ test('ETH Paper navigation exposes scoped decisions, gate receipts, fills and da
       },
     }),
   )
+  await page.route('**/api/paper/eth/fees', (route) =>
+    route.fulfill({
+      json: {
+        source: 'delta-product',
+        makerPct: 0.02,
+        takerPct: 0.05,
+        taxPct: 18,
+        makerWithTaxPct: 0.0236,
+        takerWithTaxPct: 0.059,
+        liquidationPct: 0.1,
+        liquidationWithTaxPct: 0.118,
+        offer: 'exchange-verified',
+        offerEffectiveFrom: at - 86400000,
+        windowMinutes: 30,
+      },
+    }),
+  )
   await page.route('**/api/paper/eth/*?**', (route) => {
     const u = new URL(route.request().url())
     const name = u.pathname.split('/').at(-1)
@@ -1139,7 +1156,11 @@ test('ETH Paper navigation exposes scoped decisions, gate receipts, fills and da
               reason: 'sl',
               price: 1443.75,
               qty: 18,
-              fee: 0.1536,
+              fee: 0,
+              role: 'taker',
+              feeWaived: true,
+              feeBeforeOffer: 0.1536,
+              feeDiscount: 0.1536,
               priceSource: 'depth',
             },
           ],
@@ -1173,6 +1194,11 @@ test('ETH Paper navigation exposes scoped decisions, gate receipts, fills and da
   const tabs = page.getByRole('navigation', { name: 'ETH workspace' })
   await tabs.getByRole('link', { name: 'Orders & fills' }).click()
   await expect(page.getByText('1,443.75 / 18')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Delta India fee model' })).toBeVisible()
+  await expect(page.getByText('0.0236%')).toBeVisible()
+  await expect(page.getByText('Exchange verified')).toBeVisible()
+  await expect(page.getByText('Scalper waiver', { exact: true })).toBeVisible()
+  await expect(page.getByText('saved $0.1536')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Trade #48155' })).toHaveAttribute(
     'href',
     /tf=1m&trade=48155&status=closed/,

@@ -316,6 +316,7 @@ export const api = {
     get<import('./ethPaper').EthReportPage<Signal>>(`/paper/eth/decisions${qs(q)}`),
   ethPaperGates: (q: import('./ethPaper').EthPaperQuery) =>
     get<import('./ethPaper').EthReportPage<import('./ethPaper').EthGateReceipt>>(`/paper/eth/gates${qs(q)}`),
+  ethFeeSchedule: () => get<import('./ethPaper').EthFeeSchedule>('/paper/eth/fees'),
   ethPaperFills: (q: import('./ethPaper').EthPaperQuery) =>
     get<import('./ethPaper').EthReportPage<import('./ethPaper').EthPaperFill>>(`/paper/eth/fills${qs(q)}`),
   ethPaperPerformance: (q: import('./ethPaper').EthPaperQuery) =>

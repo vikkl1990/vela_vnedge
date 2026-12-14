@@ -10,7 +10,8 @@ import type { RouteAdder } from './extensions.ts';
 test('Paper reports bound trades, fees, signals and gate receipts to ETH, timeframe and IST date', (t) => {
   const db = new Db(':memory:');
   t.after(() => db.db.close());
-  new PaperEngine(db, () => DEFAULT_CONFIG);
+  const cfg = structuredClone(DEFAULT_CONFIG);
+  const paper = new PaperEngine(db, () => cfg);
   const from = Date.parse('2025-06-02T00:00:00+05:30');
   const to = from + 86_400_000;
   const scanner = 'reaction-level-matrix-author-native';
@@ -77,7 +78,21 @@ test('Paper reports bound trades, fees, signals and gate receipts to ETH, timefr
   }
 
   const handlers = new Map<string, Parameters<RouteAdder>[2]>();
-  const app = { db, ethScalpingOnly: true } as App;
+  cfg.ethScannerPaper = {
+    minMarginUsd: 50,
+    maxMarginUsd: 100,
+    minLeverage: 5,
+    maxLeverage: 50,
+    liquidationFeePct: 0.1,
+  };
+  cfg.paper.scalperOffer = { ...cfg.paper.scalperOffer!, enabled: true, joinedAt: from - 1000 };
+  paper.marketFeesFor = () => ({
+    source: 'delta-product',
+    symbol: 'ETHUSD',
+    feeRatePct: 0.05,
+    makerFeeRatePct: 0.02,
+  });
+  const app = { db, paper, config: { get: () => cfg }, ethScalpingOnly: true } as App;
   ethPaperReportRoutes((method, route, handler) => {
     assert.equal(method, 'GET');
     handlers.set(route, handler);
@@ -97,6 +112,13 @@ test('Paper reports bound trades, fees, signals and gate receipts to ETH, timefr
     closes: 1,
   });
   assert.equal(report.promotionEligible, false);
+  const schedule = call('fees');
+  assert.equal(schedule.source, 'delta-product');
+  assert.equal(schedule.offer, 'enrollment-recorded');
+  assert.equal(schedule.windowMinutes, 30);
+  assert.equal(schedule.liquidationPct, 0.1);
+  assert.ok(Math.abs(schedule.takerWithTaxPct - 0.059) < 1e-9);
+
   assert.deepEqual(
     call('fills').rows.map((r: any) => r.positionId),
     [1],
@@ -105,6 +127,19 @@ test('Paper reports bound trades, fees, signals and gate receipts to ETH, timefr
     call('fills', '?date=2025-06-02').rows.map((r: any) => r.positionId),
     [6, 1],
   );
+  const id = db.get<{ id: number }>('SELECT id FROM orders WHERE position_id=6')!.id;
+  db.run('UPDATE orders SET fee=0 WHERE id=?', id);
+  db.run(
+    'UPDATE positions SET fees=0,fills=? WHERE id=6',
+    JSON.stringify({
+      fills: [{ orderId: id, liquidity: 'taker', feeWaived: true, feeGross: 1.25, feeDiscount: 1.25 }],
+    }),
+  );
+  const waived = call('fills', '?date=2025-06-02&tf=1m').rows[0];
+  assert.equal(waived.fee, 0);
+  assert.equal(waived.feeBeforeOffer, 1.25);
+  assert.equal(waived.feeDiscount, 1.25);
+  assert.equal(waived.feeWaived, true);
   assert.equal(call('decisions', query + '&outcome=rejected').rows.length, 1);
   assert.equal(call('decisions').rows.length, 2);
   assert.deepEqual(call('gates').rows, [

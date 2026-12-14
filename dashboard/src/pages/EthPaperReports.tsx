@@ -20,7 +20,7 @@ import {
   Time,
   Toolbar,
 } from '../components/kit'
-import { fmtMoney, fmtPnlUsd, fmtRecordedPrice } from '../lib/format'
+import { fmtMoney, fmtPct, fmtPnlUsd, fmtRecordedPrice } from '../lib/format'
 import { useNow } from '../lib/useNow'
 
 const reportLimitNote = 'Showing the latest 200 matches. Choose a scanner or timeframe to narrow the report.'
@@ -267,6 +267,7 @@ export function EthPaperFills({ tf }: { tf: string }) {
         </Link>
       }
     >
+      <EthPaperFeeSchedule />
       {toolbar}
       <QueryState {...fills} data={fills.data} onRetry={() => fills.refetch()}>
         {(page) => (
@@ -312,15 +313,35 @@ export function EthPaperFills({ tf }: { tf: string }) {
                 },
                 {
                   key: 'fees',
-                  header: 'Fee',
+                  header: 'Fee paid',
                   numeric: true,
-                  render: (r) => (r.accountingPending ? 'Pending' : '$' + fmtMoney(r.fee, 4)),
+                  render: (r) =>
+                    r.accountingPending ? (
+                      'Pending'
+                    ) : (
+                      <div>
+                        ${fmtMoney(r.fee, 4)}
+                        {r.feeWaived === true && (
+                          <div className="small">
+                            <Pill tone="ok">Scalper waiver</Pill>
+                            {r.feeDiscount != null && (
+                              <span className="muted"> saved ${fmtMoney(r.feeDiscount, 4)}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ),
                 },
                 {
                   key: 'source',
                   header: 'Price source',
                   mobile: 'detail',
-                  render: (r) => r.priceSource ?? 'Unrecorded',
+                  render: (r) => (
+                    <>
+                      {r.priceSource ?? 'Unrecorded'}
+                      {r.role && <div className="muted small">{r.role}</div>}
+                    </>
+                  ),
                 },
                 {
                   key: 'ledger',
@@ -335,6 +356,69 @@ export function EthPaperFills({ tf }: { tf: string }) {
         )}
       </QueryState>
     </Section>
+  )
+}
+
+function EthPaperFeeSchedule() {
+  const fees = useQuery({
+    queryKey: ['eth-paper', 'fee-schedule'],
+    queryFn: api.ethFeeSchedule,
+    staleTime: 60_000,
+  })
+  return (
+    <div id="fee-schedule" className="eth-fee-schedule">
+      <Section title="Delta India fee model" hint="ETHUSD perpetual · percentages of filled notional">
+        <QueryState
+          {...fees}
+          data={fees.data}
+          onRetry={() => fees.refetch()}
+          skeleton="cards"
+          skeletonRows={1}
+        >
+          {(s) => (
+            <div className="stack">
+              <StatGrid min={140}>
+                <Stat
+                  label="Maker · incl. GST"
+                  value={fmtPct(s.makerWithTaxPct, 4)}
+                  sub={`${fmtPct(s.makerPct, 2)} before GST`}
+                />
+                <Stat
+                  label="Taker · incl. GST"
+                  value={fmtPct(s.takerWithTaxPct, 4)}
+                  sub={`${fmtPct(s.takerPct, 2)} before GST`}
+                />
+                <Stat
+                  label="Liquidation · incl. GST"
+                  value={fmtPct(s.liquidationWithTaxPct, 4)}
+                  sub="Isolated margin · new Paper positions"
+                />
+                <Stat
+                  label="GST on fees"
+                  value={fmtPct(s.taxPct, 0)}
+                  sub={s.source === 'delta-product' ? 'Delta contract rates' : 'Configured fallback rates'}
+                />
+              </StatGrid>
+              <div className="cluster">
+                <b>Scalper Offer</b>
+                <Pill tone={s.offer === 'exchange-verified' ? 'ok' : 'muted'}>
+                  {s.offer === 'exchange-verified'
+                    ? 'Exchange verified'
+                    : s.offer === 'enrollment-recorded'
+                      ? 'Enrollment recorded'
+                      : 'Full fees'}
+                </Pill>
+                <span className="small muted">
+                  {s.offer === 'exchange-verified' || s.offer === 'enrollment-recorded'
+                    ? `Eligible full and partial exits within ${s.windowMinutes} minutes have zero closing fees. Entry fees still apply.`
+                    : 'Regular maker or taker fees apply on entry and exit.'}
+                </span>
+              </div>
+            </div>
+          )}
+        </QueryState>
+      </Section>
+    </div>
   )
 }
 

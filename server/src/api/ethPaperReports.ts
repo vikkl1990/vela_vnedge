@@ -2,6 +2,9 @@ import type { App } from '../app.ts';
 import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
 import { ETH_SCANNER_PAPER_FRAMES } from '../config.ts';
 import { willyContract } from '../scanners/willyContracts.ts';
+import { commissionRatePct, offerEffectiveFrom, offerStatus } from '../paper/costs.ts';
+import type { Fill } from '../paper/logic.ts';
+import { withProductFees } from '../paper/productFees.ts';
 import { gatedSignalPage } from '../evidence/gatedSignals.ts';
 import type { RouteAdder } from './extensions.ts';
 
@@ -118,11 +121,42 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
     };
   });
 
+  add('GET', '/api/paper/eth/fees', () => {
+    required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
+    const cfg = app.config.get();
+    const paper = app.paper.offerConfigFor?.(cfg.paper) ?? cfg.paper;
+    const product = app.paper.marketFeesFor?.(SYMBOL);
+    const fees = withProductFees(paper, product, SYMBOL);
+    const offer = fees.scalperOffer;
+    const liquidation = cfg.ethScannerPaper?.liquidationFeePct ?? null;
+    return {
+      source: product ? 'delta-product' : 'configured-fallback',
+      makerPct: fees.makerFeeRatePct,
+      takerPct: fees.feeRatePct,
+      taxPct: fees.feeTaxPct ?? 0,
+      makerWithTaxPct: commissionRatePct(fees, true),
+      takerWithTaxPct: commissionRatePct(fees),
+      liquidationPct: liquidation,
+      liquidationWithTaxPct:
+        liquidation === null ? null : commissionRatePct({ ...fees, feeRatePct: liquidation }),
+      offer: offerStatus(fees),
+      offerEffectiveFrom: offerEffectiveFrom(fees) ?? null,
+      windowMinutes: offer
+        ? offer.majors.includes(SYMBOL)
+          ? offer.majorsMinutes
+          : offer.othersMinutes
+        : null,
+    };
+  });
+
   add('GET', '/api/paper/eth/fills', (_params, url) => {
     const range = reportWindow(app, url.searchParams);
-    const rows = app.db.all(
+    const rows = app.db.all<
+      { id: number; positionId: number; positionFills: string } & Record<string, unknown>
+    >(
       `SELECT o.id,o.at,o.position_id positionId,o.scanner_id scannerId,p.scanner_name scannerName,
-        p.tf,p.status positionStatus,o.side,o.qty,o.price,o.fee,o.reason,o.price_source priceSource,
+        p.tf,p.status positionStatus,p.fills positionFills,o.side,o.qty,o.price,o.fee,o.reason,o.price_source priceSource,
+        o.price * o.qty * p.contract_value notional,
         e.source entryEvidence,e.role,
         EXISTS(SELECT 1 FROM execution_accounting a WHERE a.source_order_id=o.id AND a.state!='complete') accountingPending
       FROM orders o JOIN positions p ON p.id=o.position_id AND p.bt=o.bt
@@ -138,7 +172,34 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
       ...(range.scanner ? [range.scanner] : []),
       PAGE_ROWS + 1,
     );
-    return { rows: rows.slice(0, PAGE_ROWS), truncated: rows.length > PAGE_ROWS };
+    const fillMaps = new Map<number, Map<number, Fill>>();
+    return {
+      truncated: rows.length > PAGE_ROWS,
+      rows: rows.slice(0, PAGE_ROWS).map(({ positionId, positionFills, ...row }) => {
+        let fills = fillMaps.get(positionId);
+        if (!fills) {
+          fills = new Map();
+          try {
+            const decoded = JSON.parse(positionFills);
+            const history: unknown = Array.isArray(decoded) ? decoded : decoded?.fills;
+            if (Array.isArray(history))
+              for (const f of history) if (f && Number.isSafeInteger(f.orderId)) fills.set(f.orderId, f);
+          } catch {
+            // Legacy or damaged metadata cannot prove liquidity or a promotion.
+          }
+          fillMaps.set(positionId, fills);
+        }
+        const fill = fills.get(row.id);
+        return {
+          ...row,
+          positionId,
+          role: fill?.liquidity ?? row.role ?? null,
+          feeBeforeOffer: Number.isFinite(fill?.feeGross) ? fill!.feeGross : null,
+          feeDiscount: Number.isFinite(fill?.feeDiscount) ? fill!.feeDiscount : null,
+          feeWaived: typeof fill?.feeWaived === 'boolean' ? fill.feeWaived : null,
+        };
+      }),
+    };
   });
 
   add('GET', '/api/paper/eth/performance', (_params, url) => {
