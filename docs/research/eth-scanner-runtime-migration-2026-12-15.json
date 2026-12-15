@@ -2,17 +2,20 @@
   "date": "2026-12-15",
   "previousCommit": "d9a233858c454ac05a5b844980eaf838bbe403a3",
   "previousRuntime": "648a854bcee6ed02a725106205f97eccc86477feff8ee5d9382eaf19d8efae31",
-  "currentRuntime": "ef344deb0fe9950c169382d3cd2ad29e8976265c3ebe454148203d919feb1db9",
-  "reason": "The ETH worker reuses prepared indicators and overlaps independent requests for the pinned STRAT source. The hash includes the new worker helper. Historical certificates retain their original runtime. No historical evidence was reclassified. A second worker revision prepares up to four recently successful ETH scripts on idle replacement threads. It never runs a scan or receives bars during preparation.",
+  "currentRuntime": "f9bd734a9b016bf1ebdff28ea96fcf1094f4d40065bfc705c183ff2ab504b78e",
+  "reason": "On a reviewed ETH indicator revision a private worker can prepare the historical portion of the next window. It must verify identical inputs and bars before running the last closed candle. Historical certificates retain their original runtime.",
   "runtimeSources": {
-    "pine/worker.ts": "9f26377cf92a649cdd101275af73502e3f2aba5aa8794d164f687208f55ed5e0",
+    "pine/worker.ts": "ecc7c7cda32b625fb6eb1243bcb9c64daa21eb7a9cd0e38f78a32fce110b10fb",
     "pine/ethWorker.ts": "f28065cc4f2b92adc3d403c1b9978adb35d94c74740b9bc198b3e11331ed4a9e",
     "pine/provider.ts": "004da98aa6c046259b48d5ef423c73bcffe0ba5221d68b2574bf95771a7c3d86",
     "pine/strategyLedger.ts": "e3f69e12ac9af774389d5ec6f5a1fb0a315c89498359f4aea31e5f437522d8dc",
     "pine/libraries.ts": "9a77a3d94318669b34993c24a34ba4d77768e18219b9f9d79e651c746a0011d1",
     "scanners/extractor.ts": "35882d9b70d34001950799a186a26972e546ace818c6602709c4c3a3633fd03f",
     "scanners/reading.ts": "c2b993938b0c98cfbac4c0b44d6615aab9ccc10857098f4fde7ef4e7bb39e2cf",
-    "scanners/rules.ts": "66aad6b7f7a96e9e257131198b3b2de4256af9e170de94a97f33dd39366db7c3"
+    "scanners/rules.ts": "66aad6b7f7a96e9e257131198b3b2de4256af9e170de94a97f33dd39366db7c3",
+    "pine/ethPrefix.ts": "156d5b6758bd0ae18c4dd9e11b6925dc9b961b7482703495a2aefd4daaab6ae3",
+    "pine/ethPrefixClient.ts": "b91a643c72524fc5a9881411b6a5a87d09454554400eeadd4f9f8ec7f4b628a6",
+    "pine/ethPrefixService.ts": "c88347cfba779721b5eb8da61e0de5406c2687a1d2db50d0e12b2e9e4f519eff"
   },
   "serverDependency": {
     "version": "0.13.1",
@@ -25,10 +28,17 @@
       "astring": "^1.9.0"
     }
   },
-  "evaluation": "Compared 48 ETH assignments over two frozen 1000-bar windows with identical captured primary and higher-frame inputs. All 96 full worker outputs matched except for elapsed time. Live external inputs remain unfrozen. These trials do not establish promotion eligibility.",
+  "evaluation": "Compared the complete worker output except timing on three captured 1000-bar windows for each of 23 eligible assignments, including a changed final candle. All 69 matched. Other assignments retain the ordinary worker. No promotion or historical certification was performed.",
   "intermediateRuntime": {
     "commit": "4cc4c85b798121a36ed7db391c5c6a3a37ca28cd",
     "runtime": "d5244080d4abf9798e3f00d1e8804e998c9c032c4ac22c42204a4c63aa86d151",
     "workerSource": "e3fa2eaae3b261af0732c9e0091585e5bad75ac63c2a1b7cc13ec2459993e355"
+  },
+  "priorWorker": {
+    "commit": "34e7a3065fa0bf457dce6d4766650e2726b574cf",
+    "runtime": "ef344deb0fe9950c169382d3cd2ad29e8976265c3ebe454148203d919feb1db9",
+    "workerSource": "9f26377cf92a649cdd101275af73502e3f2aba5aa8794d164f687208f55ed5e0",
+    "reason": "The ETH worker reuses prepared indicators and overlaps independent requests for the pinned STRAT source. The hash includes the new worker helper. Historical certificates retain their original runtime. No historical evidence was reclassified. A second worker revision prepares up to four recently successful ETH scripts on idle replacement threads. It never runs a scan or receives bars during preparation.",
+    "evaluation": "Compared 48 ETH assignments over two frozen 1000-bar windows with identical captured primary and higher-frame inputs. All 96 full worker outputs matched except for elapsed time. Live external inputs remain unfrozen. These trials do not establish promotion eligibility."
   }
 }

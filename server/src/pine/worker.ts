@@ -8,6 +8,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { ledgerAlerts } from './strategyLedger.ts';
 import { pineLibraries } from './libraries.ts';
 import { PineTS } from 'pinets';
+import { tryPrefix } from './ethPrefixClient.ts';
 import { marketProvider, WorkerPrograms } from './ethWorker.ts';
 import { type ProviderBar } from './provider.ts';
 import { DeltaRest } from '../delta/rest.ts';
@@ -111,22 +112,40 @@ function shapeKind(opts: any): string | undefined {
   return typeof s === 'string' ? s.replace(/^shape_/, '') : undefined;
 }
 
-async function runJob(job: WorkerJob): Promise<WorkerResult> {
+export async function runJob(job: WorkerJob, prepare?: (pine: PineTS) => Promise<void>): Promise<WorkerResult> {
   const t0 = Date.now();
   const base: WorkerResult = { id: job.id, ok: false, ms: 0, bars: job.bars.length, lastBarTime: job.bars.at(-1)?.time ?? 0, warnings: 0, alerts: [], shapes: [], labels: [], plots: [] };
   try {
     const program = programs.get(job);
-    const provider = marketProvider(job, fetchOther);
+    let extraRead = false;
+    const deny = async (): Promise<never> => {
+      extraRead = true;
+      throw Error('Additional data requires a full run');
+    };
+    const provider = marketProvider(job, prepare ? deny : fetchOther);
+    if (prepare) {
+      const load = provider.getMarketData.bind(provider);
+      let read = false;
+      provider.getMarketData = async (...args) => {
+        if (read) return deny();
+        read = true;
+        return load(...args);
+      };
+    }
     if (/\brequest\.footprint\s*\(/.test(job.source)) {
       const observed = await provider.getFootprintData(job.symbol, TF_TO_PINE[job.tf] ?? '15');
       const latest = job.bars.at(-1)?.time;
       if (!observed.some(b => b.openTime === latest)) base.dataWarnings = ['Footprint unavailable for the latest closed bar: collection warm-up, unsupported market or a tape gap'];
     }
-    const pine = new PineTS(provider as any, job.symbol, TF_TO_PINE[job.tf] ?? '15', job.bars.length);
+    const pine = new PineTS(provider as any, job.symbol, TF_TO_PINE[job.tf] ?? '15', prepare ? 1000 : job.bars.length);
     pine.setImportResolver(pineLibraries().resolver(job.source));
     pine.setAlertMode('all');
     pine.setMaxLoops(200_000);
+    if (prepare) await prepare(pine);
     const ctx: any = await pine.run(program as any);
+    if (extraRead) throw Error('Additional data requires a full run');
+    base.bars = job.bars.length;
+    base.lastBarTime = job.bars.at(-1)?.time ?? 0;
     const n = job.bars.length;
     const fromIdx = job.tailBars === 'all' ? 0 : Math.max(0, n - job.tailBars);
     const timeAt = (i: number) => job.bars[i]?.time ?? 0;
@@ -188,7 +207,7 @@ async function runJob(job: WorkerJob): Promise<WorkerResult> {
 
 if (parentPort) {
   parentPort.on('message', async (job: WorkerJob) => {
-    const res = await runJob(job);
+    const res = (await tryPrefix(job)) ?? await runJob(job);
     parentPort!.postMessage(res);
   });
   parentPort.postMessage({ id: -1, ok: true, ready: true, worker: workerData?.index });

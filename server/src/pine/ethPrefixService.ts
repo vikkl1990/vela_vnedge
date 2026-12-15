@@ -1,0 +1,95 @@
+import { rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { serialize } from 'node:v8';
+import { TF_SECONDS } from '../config.ts';
+import { eligible, preparePrefix } from './ethPrefix.ts';
+import { build, readPacket, socketPath } from './ethPrefixClient.ts';
+import { runJob, type WorkerJob } from './worker.ts';
+
+type Resume = NonNullable<Awaited<ReturnType<typeof preparePrefix>>>;
+type Slot = { due: number; job: WorkerJob; resume?: Resume };
+
+/** One rolling window per eligible scanner and timeframe, memory only. Never
+ * accepts an order, reads the book, writes receipts or fetches exchange data. */
+export class PrefixQueue {
+  private slots = new Map<string, Slot>();
+  private busy = false;
+  async receive(job: WorkerJob, now = Date.now()) {
+    if (!eligible(job, now)) return null;
+    const key = job.scannerId + '/' + job.tf;
+    const span = TF_SECONDS[job.tf] * 1000;
+    const close = job.bars.at(-1)!.time + span;
+    const prior = this.slots.get(key);
+    if (prior && prior.due > close) return null;
+    if (prior || this.slots.size < 32) this.slots.set(key, { job, due: close + span });
+    if (prior?.due !== close || !prior.resume) return null;
+    const out = await prior.resume(job);
+    console.log(out ? 'matched' : 'fallback', key, close);
+    return out;
+  }
+
+  async prepare(now = Date.now()) {
+    if (this.busy) return;
+    const phase = now % 60000;
+    if (phase < 17000 || phase > 48000) return;
+    let candidate: Slot | undefined;
+    for (const [key, slot] of this.slots) {
+      if (slot.due <= now) {
+        this.slots.delete(key);
+        continue;
+      }
+      if (!slot.resume && (!candidate || slot.due < candidate.due)) candidate = slot;
+    }
+    if (!candidate) return;
+    this.busy = true;
+    const { job } = candidate;
+    const key = job.scannerId + '/' + job.tf;
+    const start = Date.now();
+    try {
+      const prepared = await preparePrefix(job, runJob);
+      if (prepared) {
+        candidate.resume = prepared;
+        console.log('prepared', key, candidate.due, Date.now() - start);
+      }
+    } finally {
+      if (!candidate.resume && this.slots.get(key) === candidate) {
+        this.slots.delete(key);
+        console.warn('skipped', key, candidate.due);
+      }
+      this.busy = false;
+    }
+  }
+}
+
+export function serve(queue: PrefixQueue) {
+  const server = createServer({ allowHalfOpen: true }, (socket) => {
+    const timer = setTimeout(() => socket.destroy(), 500);
+    socket.once('error', () => socket.destroy());
+    socket.once('close', () => clearTimeout(timer));
+    readPacket(socket, true, (request) => {
+      const packet = request as { build: string; job: WorkerJob };
+      if (!build || packet?.build !== build) {
+        socket.end();
+        return;
+      }
+      void queue
+        .receive(packet.job)
+        .then((out) => {
+          if (socket.destroyed) return;
+          if (out) socket.end(serialize(out));
+          else socket.end();
+        })
+        .catch(() => socket.destroy());
+    });
+  });
+  server.maxConnections = 32;
+  return server;
+}
+
+if (import.meta.main) {
+  if (!build) throw Error('Unsupported prefix worker build');
+  const queue = new PrefixQueue();
+  rmSync(socketPath, { force: true });
+  serve(queue).listen(socketPath, () => console.log('ETH prefix ready', build));
+  setInterval(() => void queue.prepare().catch(() => console.warn('Preparation failed')), 250);
+}

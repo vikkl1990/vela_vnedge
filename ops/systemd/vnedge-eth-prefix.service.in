@@ -1,0 +1,33 @@
+[Unit]
+Description=ETH closed candle preparation for Pine workers
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/vnedge/server
+RuntimeDirectory=vnedge-eth-prefix
+RuntimeDirectoryMode=0700
+UMask=0077
+Environment=NODE_ENV=production
+ExecStart=@RUNTIME@/bin/node --max-old-space-size=1536 --no-warnings=ExperimentalWarning src/pine/ethPrefixService.ts
+Restart=on-failure
+RestartSec=10
+Nice=10
+MemoryMax=2304M
+CPUQuota=95%
+TasksMax=40
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/opt/vnedge/data
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { applyPatches } from './patches.ts';
+import { eligible, preparePrefix } from './ethPrefix.ts';
+import { tryPrefix } from './ethPrefixClient.ts';
+import { PrefixQueue, serve } from './ethPrefixService.ts';
+import { runJob, type WorkerJob } from './worker.ts';
+import { PINE_DIR } from '../config.ts';
+
+const file = 'E31jKiTS-Structure-Anchored-VWAP-WillyAlgoTrader-v2.0.pine';
+const source = applyPatches(readFileSync(join(PINE_DIR, file), 'utf8'), file).source;
+const close = 1797354000000;
+function make(end = close): WorkerJob {
+  const bars = Array.from({ length: 1000 }, (_, i) => {
+    const time = end - (1000 - i) * 60000;
+    const open = 1500 + 20 * Math.sin(time / 6e5);
+    return {
+      time,
+      open,
+      high: open + 5,
+      low: open - 4,
+      close: open + Math.cos(time / 3e5),
+      volume: 1 + Math.abs((time / 6e4) % 17),
+    };
+  });
+  return {
+    id: end,
+    scannerId: 'structure-anchored-vwap-upstream-2-0',
+    source,
+    symbol: 'ETHUSD',
+    tf: '1m',
+    tickSize: 0.05,
+    tailBars: 4,
+    plotTail: 400,
+    bars,
+  };
+}
+
+test('only current continuous closed ETH jobs with reviewed source can be prepared', () => {
+  const job = make();
+  assert.ok(eligible(job, close));
+  for (const change of [
+    { ledger: true },
+    { footprints: [] },
+    { tailBars: 'all' as const },
+    { source: source + ' ' },
+    { symbol: 'BTCUSD' },
+    { tf: '3m' },
+    { scannerId: 'other' },
+  ])
+    assert.ok(!eligible({ ...job, ...change }, close));
+  assert.ok(!eligible(job, close - 1));
+  assert.ok(!eligible(job, close + 25000));
+  job.bars[20].time += 60000;
+  assert.ok(!eligible(job, close));
+});
+
+test('changes to earlier bars, parameters and frame discard the prepared run', async () => {
+  const live = make();
+  const revised = structuredClone(live.bars);
+  revised[9].volume++;
+  for (const change of [
+    { bars: revised },
+    { inputs: { period: 7 } },
+    { tf: '3m' },
+    { timezone: 'Asia/Kolkata' },
+    { tickSize: 0.01 },
+  ]) {
+    const resume = await preparePrefix(make(close - 60000), runJob);
+    assert.ok(resume);
+    assert.equal(await resume({ ...live, ...change }), null);
+    assert.equal(await resume(live), null);
+  }
+});
+
+test('private transport computes the actual final candle once and matches the entire worker result', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: close });
+  const dir = mkdtempSync(join(tmpdir(), 'pre-'));
+  const path = join(dir, 'worker.sock');
+  const queue = new PrefixQueue();
+  const server = serve(queue);
+  t.after(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  server.listen(path);
+  await once(server, 'listening');
+  const live = make();
+  Object.assign(live.bars.at(-1)!, { high: 1620, close: 1615, volume: 9000 });
+  const early = make(close - 60000);
+  assert.equal(await queue.receive(early, close - 60000), null);
+  await queue.prepare(close - 60000 + 19000);
+  const fast = await tryPrefix(live, path);
+  assert.ok(fast?.ok);
+  const normal = await runJob(live);
+  assert.deepStrictEqual({ ...fast, ms: 0 }, { ...normal, ms: 0 });
+  assert.equal(await tryPrefix(live, path), null);
+  await queue.prepare(close + 22000);
+  t.mock.timers.tick(60000);
+  const changed = make(close + 60000);
+  assert.equal(await tryPrefix(changed, path), null);
+});
+
+test('an absent or unresponsive helper cannot hold a worker', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: close });
+  const dir = mkdtempSync(join(tmpdir(), 'pre-'));
+  const path = join(dir, 'worker.sock');
+  const server = createServer({ allowHalfOpen: true }, (socket) => {
+    t.after(() => socket.destroy());
+    socket.resume();
+  });
+  t.after(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  assert.equal(await tryPrefix(make(), path), null);
+  server.listen(path);
+  await once(server, 'listening');
+  const start = performance.now();
+  assert.equal(await tryPrefix(make(), path), null);
+  assert.ok(performance.now() - start < 1500);
+});
