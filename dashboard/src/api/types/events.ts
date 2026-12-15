@@ -31,6 +31,8 @@ export interface HelloEvent {
 }
 
 export interface SSEEventMap {
+  'eth-scan': { tf: string }
+  'eth-fill': { at: number }
   accounting: { at: number; reason: string; symbol?: string }
   hello: HelloEvent
   tick: TickEvent

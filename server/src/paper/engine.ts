@@ -57,7 +57,7 @@ import { transientTradingBlock } from '../delta/tradingStatus.ts';
 import type { ExecutionPlanSnapshot } from './executionPlans.ts';
 import { makeTradePolicy, saveTradePolicy, loadTradePolicy, type TradePolicy } from './tradePolicy.ts';
 import { scannerExitPolicy } from './policy.ts';
-import { applyFundingSettlement, restingEntryStop } from './logic.ts';
+import { applyFundingSettlement, closingFeeWaived, restingEntryStop } from './logic.ts';
 import { recordFillBudget, fillBudget } from './decisionTrace.ts';
 import { reviewEntry, recordEntryReview } from './entryRevalidation.ts';
 import { feeBudget, recordFeeBudget, type FeeContext } from './feeBudget.ts';
@@ -5603,7 +5603,15 @@ export function positionView(
   now = Date.now(),
 ) {
   const m = mark ?? p.entryPrice;
+  const offer = cfg?.scalperOffer;
+  const openedAt = p.openedAt ?? p.entryAt;
+  // Eligibility is advisory until each closing fill. Use the same frozen policy as fillExit.
+  const scalperUntil =
+    p.symbol === 'ETHUSD' && cfg?.ethScannerPaper && offer && closingFeeWaived(p, openedAt, 'manual', cfg)
+      ? openedAt + (offer.majors.includes(p.symbol) ? offer.majorsMinutes : offer.othersMinutes) * 60_000
+      : null;
   return {
+    ...(scalperUntil !== null ? { scalperUntil } : {}),
     policyId: p.policy?.id ?? null,
     strategyId: p.policy?.strategyId ?? null,
     policyAdoptedAt: p.policy?.adoptedAt ?? null,

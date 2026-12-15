@@ -58,7 +58,8 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   const config = useConfig()
   const scanners = useScannerIndex()
   const [params, setParams] = useSearchParams()
-  const requestedCohort = params.get('cohort') ?? ''
+  const ethPaper = fixedSymbol === 'ETHUSD' && config.data?.runtimeProfile === 'eth-scalping'
+  const requestedCohort = ethPaper ? '' : (params.get('cohort') ?? '')
   const willyOnly = fixedSymbol === 'ETHUSD' && params.get('family') === 'willy'
 
   const [symbolSel, setSymbol] = useState<string>(() => {
@@ -133,7 +134,8 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   const [runs, setRuns] = useState<Record<string, ScriptSnapshot>>({})
   const [readoutOpen, setReadoutOpen] = useState(false)
   const [showFills, setShowFills] = useState(true)
-  const [showAuthors, setShowAuthors] = useState(true)
+  const [authorsEnabled, setShowAuthors] = useState(true)
+  const showAuthors = !ethPaper && authorsEnabled
   // Null follows the default: on while a Willy script is on the chart, until the user chooses.
   const [lifecycleChoice, setLifecycleChoice] = useState<boolean | null>(null)
   const [journalBook, setJournalBook] = useState<'paper' | 'shadow'>('paper')
@@ -150,6 +152,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
 
   const symbol = fixedSymbol || symbolSel || symbolOptions[0] || 'BTCUSD'
   const comparisons = useQuery({
+    enabled: !ethPaper,
     queryKey: ['chart-cohorts', symbol, tf],
     queryFn: () => api.chartCohorts(symbol, tf),
     staleTime: 30000,
@@ -160,7 +163,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   const comparisonId =
     !willyOnly || comparisonOptions.some((cohort) => cohort.id === requestedCohort) ? requestedCohort : ''
   const comparisonActive = Boolean(comparisonId && view === 'single')
-  const displayedBook = comparisonActive ? 'shadow' : journalBook
+  const displayedBook = ethPaper ? 'paper' : comparisonActive ? 'shadow' : journalBook
   useEffect(() => {
     try {
       if (!fixedSymbol) localStorage.setItem(LS_KEY, JSON.stringify({ symbol, tf, view, frames }))
@@ -199,8 +202,10 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     () =>
       positionId !== null
         ? symbolPositions.find((p) => p.id === positionId && (!fixedSymbol || p.tf === tf))
-        : (symbolPositions.find((p) => p.tf === tf) ?? (fixedSymbol ? undefined : symbolPositions[0])),
-    [symbolPositions, positionId, tf, fixedSymbol],
+        : (symbolPositions.find(
+            (p) => p.tf === tf && (!ethPaper || !addedIds.length || addedIds.includes(p.scannerId)),
+          ) ?? (fixedSymbol ? undefined : symbolPositions[0])),
+    [symbolPositions, positionId, tf, fixedSymbol, ethPaper, addedIds],
   )
   // Establish the derived initial selection before painting, then retain it across a close.
   if (position && (focusedScannerId !== position.scannerId || positionId === null)) {
@@ -387,7 +392,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     // comparisonOptions is rebuilt every render; its content follows comparisons.data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [comparisonActive, comparisonId, comparisons.data, willyOnly, chartScannerIds, scanners.data])
-  const showLifecycle = lifecycleChoice ?? (willyOnly || lifecycleSubjects.length > 0)
+  const showLifecycle = !ethPaper && (lifecycleChoice ?? (willyOnly || lifecycleSubjects.length > 0))
   const tradeFrom =
     tradeDays === 'all' ? undefined : Math.floor(now / 86400000) * 86400000 - Number(tradeDays) * 86400000
   const journalQuery = {
@@ -397,7 +402,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     tf: view === 'frames' ? undefined : tf,
     status: 'closed',
     scope: comparisonActive ? 'plans' : 'all',
-    history: 'all',
+    history: ethPaper ? 'current' : 'all',
     dateBy: 'exit',
     sort: 'newest',
     from: tradeFrom,
@@ -886,34 +891,42 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
             <input type="checkbox" checked={showFills} onChange={(e) => setShowFills(e.target.checked)} />{' '}
             Recorded bot fills
           </label>
-          <label className="field-inline">
-            <input type="checkbox" checked={showAuthors} onChange={(e) => setShowAuthors(e.target.checked)} />{' '}
-            Author comparison
-          </label>
-          <label
-            className="field-inline"
-            title="What the script itself reported, replayed by the server on closed bars: its signals, and its entry, stop, targets and exit where an author adapter exists"
-          >
-            <input
-              type="checkbox"
-              checked={showLifecycle}
-              onChange={(e) => setLifecycleChoice(e.target.checked)}
-            />{' '}
-            Script signals and lifecycle
-          </label>
-          <label className="field-inline">
-            Trade book{' '}
-            <select
-              className="select"
-              aria-label="Chart trade book"
-              value={displayedBook}
-              disabled={comparisonActive}
-              onChange={(e) => setJournalBook(e.target.value as 'paper' | 'shadow')}
-            >
-              <option value="paper">Paper</option>
-              <option value="shadow">Shadow · includes research plans</option>
-            </select>
-          </label>
+          {!ethPaper && (
+            <>
+              <label className="field-inline">
+                <input
+                  type="checkbox"
+                  checked={showAuthors}
+                  onChange={(e) => setShowAuthors(e.target.checked)}
+                />{' '}
+                Author comparison
+              </label>
+              <label
+                className="field-inline"
+                title="What the script itself reported, replayed by the server on closed bars: its signals, and its entry, stop, targets and exit where an author adapter exists"
+              >
+                <input
+                  type="checkbox"
+                  checked={showLifecycle}
+                  onChange={(e) => setLifecycleChoice(e.target.checked)}
+                />{' '}
+                Script signals and lifecycle
+              </label>
+              <label className="field-inline">
+                Trade book{' '}
+                <select
+                  className="select"
+                  aria-label="Chart trade book"
+                  value={displayedBook}
+                  disabled={comparisonActive}
+                  onChange={(e) => setJournalBook(e.target.value as 'paper' | 'shadow')}
+                >
+                  <option value="paper">Paper</option>
+                  <option value="shadow">Shadow · includes research plans</option>
+                </select>
+              </label>
+            </>
+          )}
           <label className="field-inline">
             Closed trades{' '}
             <select
@@ -932,11 +945,18 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           {openTrades.data ? openRows.length : '…'} of {openTrades.data?.pages[0]?.total ?? '…'} current open
           trades and {tradeRows.length} of {closedTrades.data?.pages[0]?.total ?? '…'} closed {displayedBook}{' '}
           trades
-          {comparisonActive ? ' for this exact cohort' : ''} loaded, including reset archives. B = bot entry ·
-          P = partial exit · X = final exit · A/x = author simulation · S/1/2/3/m/s = script-reported
-          lifecycle · ▲/▼/× = script-reported signals, not bot fills. Fill marks use recorded execution times;
-          signal decisions stay on their source candles. Only selected scanners appear on their recorded
-          timeframe. Click timeline marks for prices, fees, net R and exit reasons.
+          {ethPaper ? (
+            ' loaded. B = Paper entry · P = partial exit · X = final exit. Live decisions appear on confirmed candles. Fills use execution times.'
+          ) : (
+            <>
+              {comparisonActive ? ' for this exact cohort' : ''} loaded, including reset archives. B = bot
+              entry · P = partial exit · X = final exit · A/x = author simulation · S/1/2/3/m/s =
+              script-reported lifecycle · ▲/▼/× = script-reported signals, not bot fills. Fill marks use
+              recorded execution times; signal decisions stay on their source candles. Only selected scanners
+              appear on their recorded timeframe. Click timeline marks for prices, fees, net R and exit
+              reasons.
+            </>
+          )}
         </p>
         {closedTrades.isError && (
           <ErrorState
@@ -1100,55 +1120,57 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           ))}
         </Section>
       )}
-      <Section title="Shadow reader comparison">
-        <label className="chart-comparison-picker">
-          <span>Captured reader / cohort</span>
-          <select
-            className="select"
-            aria-label="Shadow comparison cohort"
-            value={comparisonId}
-            onChange={(e) => {
-              const p = new URLSearchParams(params)
-              if (e.target.value) p.set('cohort', e.target.value)
-              else p.delete('cohort')
-              setParams(p, { replace: true })
-              setView('single')
-            }}
-          >
-            <option value="">No comparison selected</option>
-            {comparisonId && !comparisonOptions.some((p) => p.id === comparisonId) && (
-              <option value={comparisonId}>{comparisonId}</option>
-            )}
-            {comparisonOptions.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.role} · {p.label} · v{p.revision} · {p.signature}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="small muted">
-          Select a recorded cohort for this market and timeframe. Its frozen reader, source and inputs are
-          used; the check is dated to its last captured closed bar. Signals shown are that reader’s server
-          decisions. This does not create trades or promotion evidence.
-        </p>
-        {comparisons.isError && <p className="loss">Comparison list unavailable.</p>}
-        {comparisonId && view !== 'single' && (
-          <p className="loss">Select Single view to inspect the comparison’s exact market and timeframe.</p>
-        )}
-        {comparisonId && sources.find((_, i) => selectedIds[i] === comparisonId)?.isError && (
-          <p className="loss">
-            Comparison source unavailable or changed; the base reader is not substituted.
+      {!ethPaper && (
+        <Section title="Shadow reader comparison">
+          <label className="chart-comparison-picker">
+            <span>Captured reader / cohort</span>
+            <select
+              className="select"
+              aria-label="Shadow comparison cohort"
+              value={comparisonId}
+              onChange={(e) => {
+                const p = new URLSearchParams(params)
+                if (e.target.value) p.set('cohort', e.target.value)
+                else p.delete('cohort')
+                setParams(p, { replace: true })
+                setView('single')
+              }}
+            >
+              <option value="">No comparison selected</option>
+              {comparisonId && !comparisonOptions.some((p) => p.id === comparisonId) && (
+                <option value={comparisonId}>{comparisonId}</option>
+              )}
+              {comparisonOptions.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.role} · {p.label} · v{p.revision} · {p.signature}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="small muted">
+            Select a recorded cohort for this market and timeframe. Its frozen reader, source and inputs are
+            used; the check is dated to its last captured closed bar. Signals shown are that reader’s server
+            decisions. This does not create trades or promotion evidence.
           </p>
-        )}
-        {comparisonId &&
-          sources.some(
-            (s) => s.data?.cohort && (s.data.cohort.symbol !== symbol || s.data.cohort.tf !== tf),
-          ) && (
+          {comparisons.isError && <p className="loss">Comparison list unavailable.</p>}
+          {comparisonId && view !== 'single' && (
+            <p className="loss">Select Single view to inspect the comparison’s exact market and timeframe.</p>
+          )}
+          {comparisonId && sources.find((_, i) => selectedIds[i] === comparisonId)?.isError && (
             <p className="loss">
-              Selected cohort belongs to another market or timeframe. Choose a matching cohort.
+              Comparison source unavailable or changed; the base reader is not substituted.
             </p>
           )}
-      </Section>
+          {comparisonId &&
+            sources.some(
+              (s) => s.data?.cohort && (s.data.cohort.symbol !== symbol || s.data.cohort.tf !== tf),
+            ) && (
+              <p className="loss">
+                Selected cohort belongs to another market or timeframe. Choose a matching cohort.
+              </p>
+            )}
+        </Section>
+      )}
       <SignalChecks
         observations={Object.values(signalChecks).filter(
           (o) =>

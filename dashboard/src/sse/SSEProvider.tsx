@@ -46,6 +46,8 @@ export interface SSEState {
 const Ctx = createContext<SSEState | null>(null)
 
 const EVENTS: SSEEventName[] = [
+  'eth-scan',
+  'eth-fill',
   'hello',
   'accounting',
   'tick',
@@ -116,12 +118,22 @@ export function SSEProvider({ children }: { children: ReactNode }) {
     // ---- query-cache integration -----------------------------------------
     const offs: (() => void)[] = []
     offs.push(
+      sseBus.on('eth-scan', ({ tf }) => {
+        invalidate(['eth-paper', 'live', tf])
+        invalidate(['eth-scalping', 'candles', tf])
+        invalidate(['eth-paper', 'market'])
+      }),
+      sseBus.on('eth-fill', () => {
+        for (const key of decisionRefreshKeys('order')) invalidate(key)
+        invalidate(qk.positions)
+      }),
       sseBus.on('hello', (d) => {
         qc.setQueryData(qk.health, d.health)
       }),
       sseBus.on('health', (h: Health) => qc.setQueryData(qk.health, h)),
       sseBus.on('accounting', () => {
         for (const key of [
+          ...decisionRefreshKeys('accounting'),
           ['trades'],
           ['journal'],
           ['journal-detail'],
@@ -182,6 +194,7 @@ export function SSEProvider({ children }: { children: ReactNode }) {
         for (const key of decisionRefreshKeys('pending')) invalidate(key)
       }),
       sseBus.on('scanner', (e: ScannerEvent) => {
+        if (e.lastRun?.symbol === 'ETHUSD') invalidate(['eth-paper', 'live', e.lastRun.tf])
         qc.setQueryData<Scanner[]>(qk.scanners, (prev) =>
           prev ? prev.map((s) => (s.id === e.id ? { ...s, lastRun: e.lastRun, stats: e.stats } : s)) : prev,
         )

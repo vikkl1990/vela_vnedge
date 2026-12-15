@@ -1,5 +1,6 @@
 import { WILLY_CONTRACTS } from '../../../shared/willyContracts.ts'
 import type { WillyBoard, WillyBoardScript } from '../api/types'
+import type { EthLiveCell } from '../api/ethPaper'
 import { fmtRecordedPrice } from './format.ts'
 
 /**
@@ -14,6 +15,8 @@ export interface BoardRow {
   scannerIds: readonly string[]
   /** Null until a board has loaded, or when the server's board does not list this publication. */
   script: WillyBoardScript | null
+  /** Present only on an assigned Paper reader on the live ETH board. */
+  live?: EthLiveCell
 }
 
 export const BOARD_SORTS = ['latest', 'name', 'side'] as const
@@ -79,17 +82,17 @@ export function filterBoardRows(
   const sides = filters.filter((f) => f === 'long' || f === 'short')
   return rows.filter((row) => {
     if (needle && !`${row.name} ${row.role}`.toLowerCase().includes(needle)) return false
-    const latest = row.script?.latest ?? null
-    if (filters.includes('signal') && !latest) return false
-    if (sides.length && !(latest && sides.includes(latest.side))) return false
+    const events = row.live?.decisions ?? (row.script?.latest ? [row.script.latest] : [])
+    if (filters.includes('signal') && !events.length) return false
+    if (sides.length && !events.some((event) => event.side && sides.includes(event.side))) return false
     if (filters.includes('setups') && row.role !== 'Trade setup') return false
     return true
   })
 }
 
 const STATE_RANK: Record<string, number> = { ready: 0, pending: 1, error: 2, unsupported: 3 }
-const stateRank = (row: BoardRow) => (row.script ? (STATE_RANK[row.script.state] ?? 4) : 4)
-const latestTime = (row: BoardRow) => row.script?.latest?.time ?? null
+const stateRank = (row: BoardRow) => (row.live ? 0 : row.script ? (STATE_RANK[row.script.state] ?? 4) : 4)
+const latestTime = (row: BoardRow) => row.live?.decisions[0]?.at ?? row.script?.latest?.time ?? null
 const byName = (a: BoardRow, b: BoardRow) => a.name.localeCompare(b.name)
 /** Rows with a signal first, newest first; then rows without one by state (ready, replaying, failed, not replayed). */
 const byLatest = (a: BoardRow, b: BoardRow) => {
@@ -100,7 +103,10 @@ const byLatest = (a: BoardRow, b: BoardRow) => {
   return stateRank(a) - stateRank(b) || byName(a, b)
 }
 const SIDE_RANK = { long: 0, short: 1 }
-const sideRank = (row: BoardRow) => (row.script?.latest ? SIDE_RANK[row.script.latest.side] : 2)
+const sideRank = (row: BoardRow) => {
+  const side = row.live?.decisions[0]?.side ?? row.script?.latest?.side
+  return side ? SIDE_RANK[side] : 2
+}
 
 export function sortBoardRows(rows: readonly BoardRow[], sort: BoardSort): BoardRow[] {
   const compare =

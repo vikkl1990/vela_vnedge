@@ -18,6 +18,8 @@ import {
   ToggleGroup,
   Toolbar,
 } from '../components/kit'
+import { LiveCells, LiveStatus } from './EthLiveBoard'
+import { useEthLiveBoard } from '../api/useEthLiveBoard'
 import { Skeleton } from '../components/Skeleton'
 import { fmtInt } from '../lib/format'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
@@ -114,8 +116,10 @@ export default function EthWilly({ tf }: { tf: string }) {
   const defaultContract = willyContract(initialScanner)
   const defaultReader = ethOnly && defaultContract ? paperReaders.get(defaultContract.publication) : undefined
   const scanner = params.get('scanner') || defaultReader || initialScanner
-  const board = useWillyBoard(symbol, tf)
+  const board = useWillyBoard(symbol, tf, !ethOnly)
+  const live = useEthLiveBoard(tf, ethOnly)
   const cohorts = useQuery({
+    enabled: !ethOnly,
     queryKey: ['chart-cohorts', symbol, tf],
     queryFn: () => api.chartCohorts(symbol, tf),
     staleTime: 30_000,
@@ -133,7 +137,11 @@ export default function EthWilly({ tf }: { tf: string }) {
       cohort.symbol === symbol && cohort.tf === tf && willyContract(cohort.sourceScannerId) === selected,
   )
   const runnable = (id: string) => entries.some((entry) => entry.id === id && entry.status === 'ok')
-  const rows = boardRows(board.data)
+  const cells = new Map(live.current?.rows.map((r) => [r.scannerId, r]))
+  const rows = boardRows(ethOnly ? undefined : board.data).map((row) => ({
+    ...row,
+    live: cells.get(paperReaders.get(row.publication) ?? ''),
+  }))
   const matches = sortBoardRows(filterBoardRows(rows, search, filters), sort)
   const pageSize = 8
   const pages = Math.max(1, Math.ceil(matches.length / pageSize))
@@ -170,27 +178,44 @@ export default function EthWilly({ tf }: { tf: string }) {
         hint={`${matches.length} of ${rows.length} scripts · ${tf}`}
       >
         <div className="stack eth-board-body">
-          <div>
-            <p className="muted small eth-note">
-              The latest signal each script reported on {tf}. Recorded fills appear in the trade journal.
-              {paperOnly && ' New entries on this timeframe use Paper only.'}
-            </p>
-            <p className="muted small eth-note" role="status">
-              {freshness ||
-                (board.isError ? 'No replay results are loaded.' : 'Asking the server for its replays…')}
-            </p>
-          </div>
-          {board.isError &&
-            (board.data ? (
-              <Callout tone="warn" title="The board is stale">
-                The latest refresh failed ({board.error.message}). Showing the board loaded{' '}
-                <TimeAgo t={board.dataUpdatedAt} />.
-              </Callout>
-            ) : (
-              <Callout tone="warn" title="Scanner board unavailable">
-                {board.error.message}. Scripts are listed from their contracts; no signals are shown.
-              </Callout>
-            ))}
+          {ethOnly ? (
+            <>
+              <LiveStatus board={live.current} />
+              <p className="muted small eth-note">
+                Decisions come from the assigned Paper scanners at candle close. The last fill is shown
+                separately and can belong to an earlier trade.
+              </p>
+              {live.query.isError && (
+                <Callout tone="warn" title="Live board unavailable">
+                  {live.query.error.message}
+                </Callout>
+              )}
+            </>
+          ) : (
+            <>
+              <div>
+                <p className="muted small eth-note">
+                  The latest signal each script reported on {tf}. Recorded fills appear in the trade journal.
+                  {paperOnly && ' New entries on this timeframe use Paper only.'}
+                </p>
+                <p className="muted small eth-note" role="status">
+                  {freshness ||
+                    (board.isError ? 'No replay results are loaded.' : 'Asking the server for its replays…')}
+                </p>
+              </div>
+              {board.isError &&
+                (board.data ? (
+                  <Callout tone="warn" title="The board is stale">
+                    The latest refresh failed ({board.error.message}). Showing the board loaded{' '}
+                    <TimeAgo t={board.dataUpdatedAt} />.
+                  </Callout>
+                ) : (
+                  <Callout tone="warn" title="Scanner board unavailable">
+                    {board.error.message}. Scripts are listed from their contracts; no signals are shown.
+                  </Callout>
+                ))}
+            </>
+          )}
           {library.isError && (
             <Callout tone="warn" title="Scanner registry unavailable">
               Scripts are listed from their contracts; executable sources cannot be checked.
@@ -239,26 +264,40 @@ export default function EthWilly({ tf }: { tf: string }) {
             <div className="table-wrap eth-board-wrap">
               <table className="table eth-board-table">
                 <caption className="sr-only">
-                  Willy Algo scripts with their latest script-reported signal on {tf}
+                  {ethOnly
+                    ? 'Willy Algo live Paper scans on '
+                    : 'Willy Algo scripts with their latest script-reported signal on '}
+                  {tf}
                 </caption>
                 <thead className="sticky">
                   <tr>
                     <th scope="col">Script</th>
-                    <th scope="col">Latest signal</th>
-                    <th scope="col" className="num">
-                      Entry
-                    </th>
-                    <th scope="col" className="num">
-                      Stop
-                    </th>
-                    <th scope="col" className="num">
-                      TP1–TP3
-                    </th>
-                    <th scope="col">Score · outcome</th>
-                    <th scope="col" className="num" title="Entry signals in the replayed bars">
-                      Signals
-                    </th>
-                    <th scope="col">Replay</th>
+                    {ethOnly ? (
+                      <>
+                        <th scope="col">Scan</th>
+                        <th scope="col">This close</th>
+                        <th scope="col">Paper decision</th>
+                        <th scope="col">Last fill · 24h</th>
+                      </>
+                    ) : (
+                      <>
+                        <th scope="col">Latest signal</th>
+                        <th scope="col" className="num">
+                          Entry
+                        </th>
+                        <th scope="col" className="num">
+                          Stop
+                        </th>
+                        <th scope="col" className="num">
+                          TP1–TP3
+                        </th>
+                        <th scope="col">Score · outcome</th>
+                        <th scope="col" className="num" title="Entry signals in the replayed bars">
+                          Signals
+                        </th>
+                        <th scope="col">Replay</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -268,7 +307,7 @@ export default function EthWilly({ tf }: { tf: string }) {
                     const latest = script?.latest ?? null
                     const active = !!selected && selected.publication === row.publication
                     // The selected row keeps the source version its link names.
-                    const id = active ? scanner : (ethOnly && paperReader) || rowScanner(row, runnable)
+                    const id = (ethOnly && paperReader) || (active ? scanner : rowScanner(row, runnable))
                     const replayed = script?.state === 'ready' || script?.state === 'pending'
                     return (
                       <tr
@@ -320,71 +359,88 @@ export default function EthWilly({ tf }: { tf: string }) {
                             )}
                           </span>
                         </td>
-                        <td
-                          className={latest || script?.state === 'ready' ? undefined : 'eth-board-blank'}
-                          data-label="Latest signal"
-                        >
-                          {latest ? (
-                            <span className="eth-board-signal">
-                              <SidePill side={latest.side} />
-                              <span>
-                                <Time t={latest.time} mode="datetime" />{' '}
-                                <span className="muted small">
-                                  · <TimeAgo t={latest.time} />
+                        {ethOnly ? (
+                          <LiveCells
+                            cell={row.live}
+                            tf={tf}
+                            assigned={!!paperReader}
+                            closeAt={live.current?.closeAt}
+                          />
+                        ) : (
+                          <>
+                            <td
+                              className={latest || script?.state === 'ready' ? undefined : 'eth-board-blank'}
+                              data-label="Latest signal"
+                            >
+                              {latest ? (
+                                <span className="eth-board-signal">
+                                  <SidePill side={latest.side} />
+                                  <span>
+                                    <Time t={latest.time} mode="datetime" />{' '}
+                                    <span className="muted small">
+                                      · <TimeAgo t={latest.time} />
+                                    </span>
+                                  </span>
+                                  {latest.label && <span className="muted small">{latest.label}</span>}
                                 </span>
-                              </span>
-                              {latest.label && <span className="muted small">{latest.label}</span>}
-                            </span>
-                          ) : script?.state === 'ready' ? (
-                            <span className="muted small">None in the replayed bars</span>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
-                        <td className={`num mono ${latest ? '' : 'eth-board-blank'}`} data-label="Entry">
-                          {reportedLevel(latest?.price)}
-                        </td>
-                        <td className={`num mono ${latest ? '' : 'eth-board-blank'}`} data-label="Stop">
-                          {reportedLevel(latest?.stop)}
-                        </td>
-                        <td className={`num mono ${latest ? '' : 'eth-board-blank'}`} data-label="TP1–TP3">
-                          {latest?.targets.length ? (
-                            <span className="eth-board-targets">
-                              {latest.targets.slice(0, 3).map((target, i) => (
-                                <span key={i}>{reportedLevel(target)}</span>
-                              ))}
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                        <td className={latest ? undefined : 'eth-board-blank'} data-label="Score · outcome">
-                          {latest && (latest.score != null || script?.reader === 'author') ? (
-                            <span className="eth-board-signal">
-                              {latest.score != null && (
-                                <span>
-                                  Score <span className="mono">{latest.score}</span>
-                                </span>
+                              ) : script?.state === 'ready' ? (
+                                <span className="muted small">None in the replayed bars</span>
+                              ) : (
+                                <span className="muted">—</span>
                               )}
-                              {script?.reader === 'author' && (
-                                <span title="The state of the script's own latest trade">
-                                  {outcomeLabel(latest.outcome)}
+                            </td>
+                            <td className={`num mono ${latest ? '' : 'eth-board-blank'}`} data-label="Entry">
+                              {reportedLevel(latest?.price)}
+                            </td>
+                            <td className={`num mono ${latest ? '' : 'eth-board-blank'}`} data-label="Stop">
+                              {reportedLevel(latest?.stop)}
+                            </td>
+                            <td
+                              className={`num mono ${latest ? '' : 'eth-board-blank'}`}
+                              data-label="TP1–TP3"
+                            >
+                              {latest?.targets.length ? (
+                                <span className="eth-board-targets">
+                                  {latest.targets.slice(0, 3).map((target, i) => (
+                                    <span key={i}>{reportedLevel(target)}</span>
+                                  ))}
                                 </span>
+                              ) : (
+                                '—'
                               )}
-                            </span>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
-                        <td
-                          className={`num mono ${script?.state === 'ready' ? '' : 'eth-board-blank'}`}
-                          data-label="Signals"
-                        >
-                          {script?.state === 'ready' ? fmtInt(script.entries) : '—'}
-                        </td>
-                        <td className="eth-cell-wrap" data-label="Replay">
-                          <BoardState row={row} loading={board.isPending} />
-                        </td>
+                            </td>
+                            <td
+                              className={latest ? undefined : 'eth-board-blank'}
+                              data-label="Score · outcome"
+                            >
+                              {latest && (latest.score != null || script?.reader === 'author') ? (
+                                <span className="eth-board-signal">
+                                  {latest.score != null && (
+                                    <span>
+                                      Score <span className="mono">{latest.score}</span>
+                                    </span>
+                                  )}
+                                  {script?.reader === 'author' && (
+                                    <span title="The state of the script's own latest trade">
+                                      {outcomeLabel(latest.outcome)}
+                                    </span>
+                                  )}
+                                </span>
+                              ) : (
+                                <span className="muted">—</span>
+                              )}
+                            </td>
+                            <td
+                              className={`num mono ${script?.state === 'ready' ? '' : 'eth-board-blank'}`}
+                              data-label="Signals"
+                            >
+                              {script?.state === 'ready' ? fmtInt(script.entries) : '—'}
+                            </td>
+                            <td className="eth-cell-wrap" data-label="Replay">
+                              <BoardState row={row} loading={board.isPending} />
+                            </td>
+                          </>
+                        )}
                       </tr>
                     )
                   })}
@@ -502,40 +558,46 @@ export default function EthWilly({ tf }: { tf: string }) {
               )}
               {selectedEntry?.status === 'ok' && !passive && (
                 <p className="muted small eth-note">
-                  {authorReader
-                    ? 'Each frame draws the script-reported entry, stop, targets and exit. These are not bot fills.'
-                    : 'Each frame marks the signals the script reported through its configured reading. These are not bot fills.'}
+                  {ethOnly
+                    ? allocation === scanner
+                      ? 'Vela shows recorded decisions and Paper fills for this reader. Indicator values can change until the candle closes.'
+                      : 'This version is a chart preview. It is not assigned to Paper on this timeframe.'
+                    : authorReader
+                      ? 'Each frame draws the script-reported entry, stop, targets and exit. These are not bot fills.'
+                      : 'Each frame marks the signals the script reported through its configured reading. These are not bot fills.'}
                 </p>
               )}
             </div>
           </Section>
-          <Section
-            variant="panel"
-            title="ETHUSD shadow cohorts"
-            hint={`Frozen reader cohorts on ${tf}`}
-            actions={<BookChip book="shadow" />}
-          >
-            {cohorts.isError ? (
-              <Callout tone="warn">Cohort lookup failed.</Callout>
-            ) : cohorts.isPending ? (
-              <Loading rows={2} />
-            ) : eligible.length ? (
-              <ul className="eth-list">
-                {eligible.map((cohort) => (
-                  <li key={cohort.id}>
-                    <Link to={chart({ cohort: cohort.id })}>
-                      {cohort.label} · v{cohort.revision}
-                    </Link>
-                    <span className="muted small">
-                      {cohort.role} · <span className="mono">{cohort.signature.slice(0, 12)}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState title={`No frozen reader cohorts for this script on ${tf}.`} />
-            )}
-          </Section>
+          {!ethOnly && (
+            <Section
+              variant="panel"
+              title="ETHUSD shadow cohorts"
+              hint={`Frozen reader cohorts on ${tf}`}
+              actions={<BookChip book="shadow" />}
+            >
+              {cohorts.isError ? (
+                <Callout tone="warn">Cohort lookup failed.</Callout>
+              ) : cohorts.isPending ? (
+                <Loading rows={2} />
+              ) : eligible.length ? (
+                <ul className="eth-list">
+                  {eligible.map((cohort) => (
+                    <li key={cohort.id}>
+                      <Link to={chart({ cohort: cohort.id })}>
+                        {cohort.label} · v{cohort.revision}
+                      </Link>
+                      <span className="muted small">
+                        {cohort.role} · <span className="mono">{cohort.signature.slice(0, 12)}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptyState title={`No frozen reader cohorts for this script on ${tf}.`} />
+              )}
+            </Section>
+          )}
         </div>
       ) : (
         <EmptyState

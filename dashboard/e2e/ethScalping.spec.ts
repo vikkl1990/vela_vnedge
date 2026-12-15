@@ -952,6 +952,8 @@ test('Paper desk shows real fill fields and holds an exit request pending', asyn
     marginLeverage: 5,
     margin: 52.07,
     fees: 0.15,
+    realizedPnl: 0,
+    scalperUntil: now + 30 * 60_000,
     entryAt: now,
     entryPrice: 1446.55,
     sl: 1443.9,
@@ -986,7 +988,9 @@ test('Paper desk shows real fill fields and holds an exit request pending', asyn
   await expect(open.getByText('1,446.55')).toBeVisible()
   await expect(open.getByText('$52.07')).toBeVisible()
   await expect(open.getByText('5×')).toBeVisible()
-  await expect(open.getByText('$0.15')).toBeVisible()
+  await expect(open.getByText('$0.1500')).toBeVisible()
+  await expect(open.getByText(/Scalper window.*left/)).toBeVisible()
+  await expect(open.getByText('−0.0300')).toBeVisible()
   await expect(open.getByText('Legacy BTC position')).toHaveCount(0)
   await expect(open.getByText('Other ETH timeframe')).toHaveCount(0)
   await expect(page.getByText('No pending entries on 5m.')).toBeVisible()
@@ -1019,13 +1023,65 @@ test('Willy Paper scanner pause is frame-scoped and the scanner board is paged',
       },
     }),
   )
-  await page.route('**/api/chart/willy-board?**', (route) =>
-    route.fulfill({
-      json: willyBoard('5m', {
-        'Liquidity Trail Matrix': { state: 'ready', latest: boardSignal('short', 2) },
-      }),
-    }),
-  )
+  const replay: string[] = []
+  page.on('request', (req) => {
+    if (/chart\/(willy-board|script-lifecycle|cohorts)/.test(req.url())) replay.push(req.url())
+  })
+  const closeAt = Math.floor(Date.now() / 300000) * 300000
+  let step = 0
+  await page.route('**/api/paper/eth/live?**', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('tf')).toBe('5m')
+    if (step === 3) return route.fulfill({ status: 503, json: { error: 'Stream unavailable' } })
+    return route.fulfill({
+      json: {
+        at: closeAt + 5000,
+        tf: '5m',
+        closeAt,
+        rows: [
+          {
+            scannerId,
+            source: step ? 'live' : 'recovered',
+            completedAt: closeAt + 3000,
+            decisions: step
+              ? [
+                  {
+                    id: 10,
+                    at: closeAt + 2000,
+                    kind: 'entry',
+                    side: 'short',
+                    price: 1467.25,
+                    sl: 1470,
+                    tp: [1460],
+                    action: 'opened',
+                    positionId: 42,
+                  },
+                ]
+              : [],
+            lastFill:
+              step === 2
+                ? {
+                    id: 15,
+                    at: closeAt + 4000,
+                    reason: 'tp1',
+                    positionId: 42,
+                    fee: 0,
+                    price: 1459.95,
+                    qty: 2,
+                  }
+                : null,
+          },
+        ],
+      },
+    })
+  })
+  const event = (name: string) =>
+    page.evaluate(
+      (name) =>
+        window.dispatchEvent(
+          new CustomEvent('fixture-sse', { detail: { name, data: { tf: '5m', at: Date.now() } } }),
+        ),
+      name,
+    )
   await page.route('**/api/paper/eth/scanner-entry**', (route) => {
     const req = route.request()
     if (req.method() === 'POST') {
@@ -1040,6 +1096,25 @@ test('Willy Paper scanner pause is frame-scoped and the scanner board is paged',
     return route.fulfill({ json: { paused } })
   })
   await page.goto('/eth-scalping/willy?tf=5m')
+  const table = page.getByRole('table', { name: 'Willy Algo live Paper scans on 5m' })
+  await expect(table.getByText('Recovered candle')).toBeVisible()
+  await expect(table.getByText('Exits only')).toBeVisible()
+  await expect(table.getByText('SHORT')).toHaveCount(0)
+  step = 1
+  await event('eth-scan')
+  await expect(table.getByText('SHORT')).toBeVisible()
+  await expect(table.getByText('1,467.25')).toBeVisible()
+  await expect(table.getByText('1,459.95')).toHaveCount(0)
+  step = 2
+  await event('eth-fill')
+  await expect(table.getByText('1,459.95')).toBeVisible()
+  await expect(table.getByText('Fee $0.0000')).toBeVisible()
+  await expect(table.getByText('Replay')).toHaveCount(0)
+  step = 3
+  await event('eth-scan')
+  await expect(page.getByText('Live board unavailable')).toBeVisible()
+  await expect(table.getByText('SHORT')).toHaveCount(0)
+  expect(replay).toEqual([])
   const pages = page.getByRole('navigation', { name: 'Willy scanner pages' })
   await expect(pages.getByText('Page 1 of 6')).toBeVisible()
   await expect(page.locator('.eth-board tbody tr')).toHaveCount(8)

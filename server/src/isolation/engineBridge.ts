@@ -69,6 +69,18 @@ export class EngineBridge {
       if (e.level !== 'debug') this.offer('event', `log:${e.time}:${e.scope}`, { event: 'log', data: e });
     });
     on(app.scanners, 'signal', (s) => this.offer('event', `signal:${s.id}`, { event: 'signal', data: s }));
+    // One refresh hint per frame per flush, including quiet scans and partial fills.
+    // The isolated API reads committed receipts independently. Never send the book or a Pine result here.
+    if (app.ethScalpingOnly) {
+      on(app.scanners, 'scanner', ({ lastRun }) => {
+        if (lastRun?.symbol === 'ETHUSD')
+          this.offer('event', `eth-scan:${lastRun.tf}`, { event: 'eth-scan', data: { tf: lastRun.tf } });
+      });
+      on(app.paper, 'order', (o) => {
+        if (o.symbol === 'ETHUSD' && o.qty > 0)
+          this.offer('event', 'eth-fill', { event: 'eth-fill', data: { at: o.at } });
+      });
+    }
     for (const book of [app.paper, app.shadow]) {
       on(book, 'trade', (t) =>
         this.offer('event', `trade:${book.book}:${t.id}`, { event: 'trade', book: book.book, data: t }),

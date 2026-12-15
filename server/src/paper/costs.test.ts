@@ -13,7 +13,7 @@ import {
 } from './logic.ts';
 import { runBacktest } from './backtest.ts';
 import { Db } from '../db.ts';
-import { PaperEngine } from './engine.ts';
+import { PaperEngine, positionView } from './engine.ts';
 import { atrNeededPct } from '../incubator/cycle.ts';
 const cfg = () => ({
   ...structuredClone(DEFAULT_CONFIG.paper),
@@ -310,4 +310,24 @@ test('ETH opening fee is paid and the waiver is decided on each partial exit fil
   assert.equal(late.feeWaived, false);
   near(late.fee, (112 * 60 * 0.059) / 100);
   near(p.fees, 2.36 + late.fee);
+});
+
+test('ETH Paper scalper timer follows the opening fill and the same eligibility as the closing fee', () => {
+  const c = cfg();
+  c.ethScannerPaper = { minMarginUsd: 50, maxMarginUsd: 100, minLeverage: 5, maxLeverage: 50 };
+  c.scalperOffer = {
+    ...c.scalperOffer!,
+    enabled: true,
+    joinedAt: 2_000_000,
+    majors: ['ETHUSD'],
+    majorsMinutes: 30,
+  };
+  const p = position(c, { symbol: 'ETHUSD', at: 1_900_000, openedAt: 2_100_000 });
+  const until = 2_100_000 + 30 * 60_000;
+  assert.equal(positionView(p, 100, null, c).scalperUntil, until);
+  assert.equal(closingFeeWaived(p, until, 'manual', c), true);
+  assert.equal(closingFeeWaived(p, until + 1, 'manual', c), false);
+  assert.equal(closingFeeWaived(p, until, 'liquidation', c), false);
+  c.scalperOffer.joinedAt = 2_200_000;
+  assert.equal(positionView(p, 100, null, c).scalperUntil, undefined);
 });

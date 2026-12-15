@@ -1,6 +1,8 @@
 import type { App } from '../app.ts';
 import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
-import { ETH_SCANNER_PAPER_FRAMES } from '../config.ts';
+import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
+import type { RunFunnel } from '../scanners/engine.ts';
+import { rowToSignal } from '../db.ts';
 import { willyContract } from '../scanners/willyContracts.ts';
 import { commissionRatePct, offerEffectiveFrom, offerStatus } from '../paper/costs.ts';
 import type { Fill } from '../paper/logic.ts';
@@ -36,7 +38,104 @@ function reportWindow(app: App, params: URLSearchParams) {
   return { from, to: from + DAY, tf, frames, scanner };
 }
 
+/** The server clock selects the current close. No user time cursor, replay job or inferred execution. */
+function liveBoard(app: App, tf: string) {
+  const at = Date.now();
+  const interval = TF_SECONDS[tf] * 1000;
+  const closeAt = Math.floor(at / interval) * interval;
+  const barTime = closeAt - interval;
+  const cfg = app.config.get();
+  const ids = Object.entries(cfg.scanners)
+    .filter(
+      ([id, sc]) =>
+        sc.enabled &&
+        !sc.hidden &&
+        willyContract(id) &&
+        sc.pairs?.some((cell) => cell.symbol === SYMBOL && cell.tf === tf),
+    )
+    .map(([id]) => id);
+  const runs = app.db.all<{ scannerId: string; at: number; error: string | null; funnel: string | null }>(
+    'SELECT scanner_id scannerId,at,error,funnel FROM scanner_runs WHERE symbol=? AND tf=? AND bar_time=? AND at BETWEEN ? AND ?',
+    SYMBOL,
+    tf,
+    barTime,
+    closeAt,
+    at,
+  );
+  const decisions = app.db
+    .all(
+      `SELECT * FROM signals WHERE symbol=? AND tf=? AND bar_time=? AND at BETWEEN ? AND ?
+      AND kind IN ('entry','exit') ORDER BY at DESC,id DESC`,
+      SYMBOL,
+      tf,
+      barTime,
+      closeAt,
+      at,
+    )
+    .map(rowToSignal);
+  // A stop or resting fill can arrive without a new signal. Never attach it to an unrelated decision.
+  const fills = app.db.all<{
+    scannerId: string;
+    id: number;
+    at: number;
+    positionId: number;
+    price: number;
+    qty: number;
+    reason: string;
+    fee: number | null;
+  }>(
+    `SELECT o.scanner_id scannerId,o.id,o.at,o.position_id positionId,o.price,o.qty,o.reason,
+       CASE WHEN NOT EXISTS(SELECT 1 FROM execution_accounting a WHERE a.source_order_id=o.id AND a.state!='complete') THEN o.fee END fee
+     FROM orders o INDEXED BY idx_orders_at CROSS JOIN positions p ON p.id=o.position_id AND p.bt=o.bt AND p.symbol=o.symbol AND p.scanner_id=o.scanner_id
+     WHERE o.bt=0 AND o.symbol=? AND p.tf=? AND o.at BETWEEN ? AND ? AND o.qty>0 AND o.price>0
+     ORDER BY o.at DESC,o.id DESC`,
+    SYMBOL,
+    tf,
+    at - DAY,
+    at,
+  );
+  return {
+    at,
+    tf,
+    closeAt,
+    rows: ids.map((scannerId) => {
+      const run = runs.find((r) => r.scannerId === scannerId);
+      let stamp: RunFunnel['ethClose'];
+      try {
+        const saved = run?.funnel && JSON.parse(run.funnel)?.ethClose;
+        // scanner_runs is updated before its funnel. A previous stamp must never certify a new run.
+        if (
+          saved &&
+          !run?.error &&
+          saved.at === run?.at &&
+          saved.completedAt >= saved.at &&
+          saved.completedAt <= at
+        )
+          stamp = saved;
+      } catch {
+        /* Missing provenance remains unconfirmed. */
+      }
+      return {
+        scannerId,
+        source: run?.error ? 'failed' : (stamp?.source ?? null),
+        completedAt: stamp?.completedAt ?? null,
+        decisions:
+          stamp?.source === 'live'
+            ? decisions.filter((d) => d.scannerId === scannerId && d.at >= stamp!.at)
+            : [],
+        lastFill: fills.find((f) => f.scannerId === scannerId) ?? null,
+      };
+    }),
+  };
+}
+
 export function ethPaperReportRoutes(add: RouteAdder, app: App) {
+  add('GET', '/api/paper/eth/live', (_params, url) => {
+    required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
+    const tf = url.searchParams.get('tf');
+    required(tf && ETH_SCANNER_PAPER_FRAMES.includes(tf), 'Choose an ETH scalping timeframe');
+    return app.db.readOnly ? app.db.transaction(() => liveBoard(app, tf)) : liveBoard(app, tf);
+  });
   add('GET', '/api/paper/eth/market', () => {
     required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
     return {

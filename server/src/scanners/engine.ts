@@ -55,6 +55,29 @@ import { variantSupersedes } from './variantFamily.ts';
 
 const log = logger.scoped('scanner');
 
+interface RunMode {
+  backtest: boolean;
+  live: boolean;
+  exitsOnly?: boolean;
+  /** Only an actual candle announcement can supply this. A warm/manual run has no trigger. */
+  close?: { barTime: number; historical: boolean };
+}
+
+function currentClose(barTime: number, tf: string) {
+  const ms = TF_SECONDS[tf] * 1000;
+  return barTime === Math.floor(Date.now() / ms) * ms - ms;
+}
+
+type EthScanSource = 'live' | 'warm' | 'recovered' | 'superseded' | 'overload' | 'expired';
+
+function ethScanSource(mode: RunMode, barTime: number, tf: string, expired: boolean): EthScanSource {
+  if (!mode.close) return 'warm';
+  if (mode.close.historical) return 'recovered';
+  if (mode.close.barTime !== barTime || !currentClose(barTime, tf)) return 'superseded';
+  if (mode.exitsOnly) return 'overload';
+  return expired ? 'expired' : 'live';
+}
+
 export interface RunInfo {
   at: number;
   ms: number;
@@ -66,6 +89,11 @@ export interface RunInfo {
 }
 /** What one run produced and where it emptied: raw outputs → events → dropped-with-reason → signal outcomes (decision 77). */
 export interface RunFunnel {
+  ethClose?: {
+    at: number;
+    completedAt: number;
+    source: EthScanSource;
+  };
   raw: { alerts: number; conditions: number; shapes: number; labels: number; plots: number };
   events: { entries: number; exits: number; info: number };
   drops: Record<string, number>;
@@ -157,8 +185,8 @@ export class ScannerEngine extends EventEmitter {
   private lastRun = new Map<string, RunInfo>();
   private overlays = new Map<string, Overlay>();
   private markets = new Map<string, MarketInfo>();
-  private candleHandler = (e: { symbol: string; tf: string; bar: Bar }) =>
-    this.onBarClosed(e.symbol, e.tf, e.bar);
+  private candleHandler = (e: { symbol: string; tf: string; bar: Bar; historical?: boolean }) =>
+    this.onBarClosed(e.symbol, e.tf, e.bar, e.historical !== false);
   private inFlight = new Set<string>();
   /**
    * One deferred run per scanner/symbol/timeframe. A bar that closes while the previous run is
@@ -172,7 +200,7 @@ export class ScannerEngine extends EventEmitter {
       s: LoadedScanner;
       symbol: string;
       tf: string;
-      mode: { backtest: boolean; live: boolean; exitsOnly?: boolean };
+      mode: RunMode;
     }
   >();
   private backtests = new Map<string, BacktestResult>();
@@ -804,6 +832,14 @@ export class ScannerEngine extends EventEmitter {
     this.warmed.add(key);
     // resume: a backtest from the last hour that already carries ML features does not need re-running
     await this.marketInfo(symbol);
+    // ETH starts from its last processed close. A missing close can still protect held positions,
+    // but the live scanner queue never waits for a full-history backtest to enable entries.
+    if (this.cfgRef().runtimeProfile === 'eth-scalping') {
+      const last = this.candles.get(symbol, tf, { closedOnly: true, limit: 1 }).at(-1);
+      if (!last || (this.marks.get(key) ?? -Infinity) >= last.time) return;
+      await this.runOnce(s, symbol, tf, { backtest: false, live: true });
+      return;
+    }
     const prev = this.getBacktest(s.id, symbol, tf);
     // a backtest from the last six hours is fresh enough (decision 80): a restart must not re-run the fleet's history
     if (
@@ -846,7 +882,7 @@ export class ScannerEngine extends EventEmitter {
     return this.getBacktest(id, symbol, tf) ?? null;
   }
 
-  private onBarClosed(symbol: string, tf: string, bar: Bar) {
+  private onBarClosed(symbol: string, tf: string, bar: Bar, historical: boolean) {
     if (this.stopping) return;
     const active = this.registry.all().filter((s) => this.isActive(s) && this.runsOn(s.id, symbol, tf));
     if (!active.length) return;
@@ -872,9 +908,12 @@ export class ScannerEngine extends EventEmitter {
         `bar closed ${symbol} ${tf} @ ${new Date(bar.time).toISOString().slice(11, 16)} → running ${active.length} scanners`,
       );
     for (const s of active)
-      this.runOnce(s, symbol, tf, { backtest: false, live: true, exitsOnly }).catch((e) =>
-        log.error(`run ${s.id} ${symbol} ${tf} failed: ${e?.message ?? e}`),
-      );
+      this.runOnce(s, symbol, tf, {
+        backtest: false,
+        live: true,
+        exitsOnly,
+        close: { barTime: bar.time, historical },
+      }).catch((e) => log.error(`run ${s.id} ${symbol} ${tf} failed: ${e?.message ?? e}`));
   }
 
   readonly recovery = new ScanRecovery();
@@ -941,6 +980,7 @@ export class ScannerEngine extends EventEmitter {
     drops: Record<string, number>,
     actions: string[],
     note?: string,
+    source?: EthScanSource,
   ) {
     note = [note, ...(res.dataWarnings ?? [])].filter(Boolean).join(' · ') || undefined;
     const tally: Record<string, number> = {};
@@ -954,6 +994,7 @@ export class ScannerEngine extends EventEmitter {
       tally[k] = (tally[k] ?? 0) + 1;
     }
     info.funnel = {
+      ...(source ? { ethClose: { at: info.at, completedAt: Date.now(), source } } : {}),
       raw: {
         alerts: res.alerts.filter((a) => a.type === 'alert').length,
         conditions: res.alerts.filter((a) => a.type === 'alertcondition').length,
@@ -984,22 +1025,20 @@ export class ScannerEngine extends EventEmitter {
   /** Diagnostics failures must never change scanner decisions. */
   observeTiming?: (timing: ScannerRunTiming) => void;
 
-  private async runOnce(
-    s: LoadedScanner,
-    symbol: string,
-    tf: string,
-    mode: { backtest: boolean; live: boolean; exitsOnly?: boolean },
-  ): Promise<void> {
+  private async runOnce(s: LoadedScanner, symbol: string, tf: string, mode: RunMode): Promise<void> {
     if (this.stopping) return;
     const key = `${s.id}:${symbol}:${tf}`;
+    const focused = this.cfgRef().runtimeProfile === 'eth-scalping';
     if (this.inFlight.has(key)) {
       const prev = this.deferred.get(key);
+      // A coalesced warm-up must neither grant entry rights nor delay a real close behind a backtest.
+      const triggered = focused && (mode.close ? mode : prev?.mode.close ? prev.mode : null);
       // keep the newest request, but never lose a live run behind a backtest-only one
       this.deferred.set(key, {
         s,
         symbol,
         tf,
-        mode: {
+        mode: triggered || {
           backtest: mode.backtest || (prev?.mode.backtest ?? false),
           live: mode.live || (prev?.mode.live ?? false),
           exitsOnly: (mode.exitsOnly ?? false) && (prev?.mode.exitsOnly ?? true),
@@ -1255,13 +1294,12 @@ export class ScannerEngine extends EventEmitter {
           log.warn(`${key} live run error: ${liveRes.error}`);
           return;
         }
-        // A run that was not triggered by this bar's close — a warm-up, a newly enabled scanner, a
-        // config change — looks at whatever bar closed last, which on 15m averages seven minutes old.
-        // Acting on it is impossible (the engine rejects it as stale), so emitting the signal only
-        // fills the feed with rows that can never become trades.
+        // A warm-up or reconnect can read a bar inside the age limit. Its origin still matters.
         const maxAge = cfg.paper.maxSignalAgeSec ?? 0;
         const barAge = PaperEngine.signalAgeSec({ barTime: lastBar.time }, tf, Date.now());
-        if (maxAge > 0 && barAge > maxAge) {
+        const expired = maxAge > 0 && barAge > maxAge;
+        const source = focused ? ethScanSource(mode, lastBar.time, tf, expired) : undefined;
+        if (expired || (source && source !== 'live')) {
           // decision 193: entries on an old bar are stale, but an exit raised since the watermark still reduces risk
           const staleDerived = applyRules({
             scannerId: s.id,
@@ -1290,15 +1328,14 @@ export class ScannerEngine extends EventEmitter {
             tf,
             info,
             liveRes,
-            { entries: 0, exits: 0, info: 0 },
+            { entries: 0, exits: exits.length, info: 0 },
             {},
             [],
-            `bar ${barAge.toFixed(0)}s old (max ${maxAge}s): stats only, no live signals`,
+            expired ? `bar ${barAge.toFixed(0)}s old (max ${maxAge}s): exits only` : `${source}: exits only`,
+            source,
           );
           this.marks.advance(key, lastBar.time);
-          log.debug(
-            `${key}: last closed bar is ${barAge.toFixed(0)}s old (max ${maxAge}s) — stats only, no live signals`,
-          );
+          log.debug(`${key}: ${source ?? 'expired'} — exits only`);
           this.emit('scanner', { id: s.id, lastRun: info, stats: this.paper.scannerStats(s.id) });
           return;
         }
@@ -1355,6 +1392,7 @@ export class ScannerEngine extends EventEmitter {
             false,
             undefined,
             readerAt,
+            source === 'live' ? mode.close?.barTime : undefined,
           );
         }
         this.marks.advance(key, lastBar.time);
@@ -1380,6 +1418,8 @@ export class ScannerEngine extends EventEmitter {
           },
           drops,
           acts,
+          undefined,
+          source,
         );
       }
       this.emit('scanner', { id: s.id, lastRun: info, stats: this.paper.scannerStats(s.id) });
@@ -1563,6 +1603,7 @@ export class ScannerEngine extends EventEmitter {
     copied = false,
     targets?: MirroredReceipt,
     readerAt?: number,
+    liveCloseBar?: number,
   ) {
     if (this.stopping) throw new Error('scanner is stopping before signal receipt');
     const now = targets?.receivedAt ?? Date.now();
@@ -1585,6 +1626,7 @@ export class ScannerEngine extends EventEmitter {
       fingerprint: this.deliveryFingerprint(s, symbol, tf),
       sourceHash: sourceHash(s.patched),
       readerAt: readerAt ?? targets?.readerAt,
+      liveCloseBar,
       accountResetAt: this.db.kvGet<number>('paper.resetAt') ?? null,
       targetPositionId: targets
         ? targets.targetPositionId
@@ -1670,6 +1712,15 @@ export class ScannerEngine extends EventEmitter {
       const scanner = loaded ?? ({ id: delivery.scannerId, name: delivery.scannerName } as LoadedScanner);
       const invalidEntry = () => {
         if (delivery.ev.kind !== 'entry') return null;
+        // Recheck after depth preparation and batching. Existing orders and protective exits remain valid.
+        if (
+          this.cfgRef().runtimeProfile === 'eth-scalping' &&
+          (recovery ||
+            delivery.copied ||
+            delivery.liveCloseBar !== delivery.ev.barTime ||
+            !currentClose(delivery.ev.barTime, delivery.tf))
+        )
+          return 'rejected:ETH entry requires a current live candle close';
         if (delivery.accountResetAt !== (this.db.kvGet<number>('paper.resetAt') ?? null))
           return 'rejected:account reset before signal decision';
         const maxMs = Math.min(60_000, (this.cfgRef().paper.maxSignalAgeSec || 60) * 1000);

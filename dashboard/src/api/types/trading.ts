@@ -140,6 +140,7 @@ export interface PaperExecution {
   } | null
 }
 export interface Position {
+  scalperUntil?: number
   fleetSource?: import('../paperFleet.ts').FleetSource | null
   entrySizeScale?: number | null
   execution?: PaperExecution

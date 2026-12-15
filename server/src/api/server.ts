@@ -573,7 +573,16 @@ export class ApiServer {
     const a = this.app;
     const tickThrottle = new Map<string, number>();
     a.candles.on('bar', (e: any) => {
-      this.broadcast('candle', { symbol: e.symbol, tf: e.tf, bar: e.bar, closed: false });
+      const elapsed = e.bar.time + TF_SECONDS[e.tf] * 1000 <= Date.now();
+      this.broadcast('candle', {
+        symbol: e.symbol,
+        tf: e.tf,
+        bar: e.bar,
+        closed: a.ethScalpingOnly && elapsed,
+      });
+      // The isolated ETH desk receives price frames directly. A correction or REST backfill
+      // must never synthesize a current tick (including for in-browser crossing alerts).
+      if (a.ethScalpingOnly && (a.db.readOnly || e.historical !== false || elapsed)) return;
       if (e.tf === '1m') {
         const last = tickThrottle.get(e.symbol) ?? 0;
         if (Date.now() - last > 500) {

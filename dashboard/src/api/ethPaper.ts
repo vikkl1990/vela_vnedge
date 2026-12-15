@@ -1,4 +1,23 @@
-import type { Candle, Order, Side } from './types'
+import type { Candle, Order, Side, Signal } from './types'
+
+export interface EthLiveCell {
+  scannerId: string
+  source: 'live' | 'warm' | 'recovered' | 'superseded' | 'expired' | 'overload' | 'failed' | null
+  completedAt: number | null
+  decisions: Signal[]
+  lastFill:
+    | (Pick<Order, 'id' | 'at' | 'scannerId' | 'positionId' | 'price' | 'qty' | 'reason'> & {
+        fee: number | null
+      })
+    | null
+}
+
+export interface EthLiveBoard {
+  at: number
+  tf: string
+  closeAt: number
+  rows: EthLiveCell[]
+}
 
 export interface EthPaperQuery {
   date: string

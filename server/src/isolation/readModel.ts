@@ -8,6 +8,7 @@ import { DeltaFeed } from '../delta/ws.ts';
 import { ReadReplay } from './readReplay.ts';
 import { EngineClient, unavailable } from './client.ts';
 import type { EngineFrame } from './protocol.ts';
+import { priceTimeRefusal } from '../execution/observationTime.ts';
 
 /** Replace references to the discarded construction store, never a live writer handle. */
 function bindReadOnly(root: object, from: Db, to: Db) {
@@ -80,6 +81,7 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
   let windowTask: Promise<void> | null = null;
   let closed = false;
   let onEvent: ((data: any) => void) | undefined;
+  let lastEthTick = 0;
   const logs: any[] = bootstrap.logs ?? [];
   let changedAt = -1;
   let refreshedAt = 0;
@@ -146,6 +148,16 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
     if (f.kind === 'price') {
       app.paper.setMark(d.symbol, d.price);
       app.shadow.setMark(d.symbol, d.price);
+      if (
+        app.ethScalpingOnly &&
+        d.symbol === 'ETHUSD' &&
+        d.price > 0 &&
+        d.at - lastEthTick >= 250 &&
+        !priceTimeRefusal(d.at, Date.now())
+      ) {
+        lastEthTick = d.at;
+        onEvent?.({ event: 'tick', data: { symbol: d.symbol, price: d.price, time: d.at } });
+      }
     }
     if (f.kind === 'quote') app.marks.onWsQuote(d);
     if (f.kind === 'funding') app.marks.onWsFunding(d);

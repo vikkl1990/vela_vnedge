@@ -575,8 +575,9 @@ export const WILLY_BOARD_IDLE_MS = 60_000
  * The Willy scanner board for one market and frame. The overview and the Willy view share this cache, so
  * one page never polls twice. A failed refresh keeps the last board; the caller says it is stale.
  */
-export const useWillyBoard = (symbol: string, tf: string) =>
+export const useWillyBoard = (symbol: string, tf: string, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ['willy-board', symbol, tf] as const,
     queryFn: () => api.willyBoard(symbol, tf),
     refetchInterval: (query) => (boardBusy(query.state.data) ? WILLY_BOARD_BUSY_MS : WILLY_BOARD_IDLE_MS),

@@ -92,7 +92,7 @@ model.setEventHandler((d) => {
   } else if (d.event === 'trade' && d.book === 0) {
     model.app.paper.refreshReadModel();
     api.broadcast('trade', d.data);
-  } else if (d.event === 'log' || d.event === 'signal' || d.event === 'accounting')
+  } else if (['log', 'signal', 'accounting', 'tick', 'eth-scan', 'eth-fill'].includes(d.event))
     api.broadcast(d.event, d.data);
 });
 client.start();

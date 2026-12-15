@@ -16,6 +16,26 @@ import {
   Time,
 } from '../components/kit'
 import { fmtMoney, fmtRecordedPrice } from '../lib/format'
+import { useNow } from '../lib/useNow'
+
+function ScalperWindow({ until }: { until: number }) {
+  const now = useNow(1000)
+  const seconds = Math.ceil((until - now) / 1000)
+  return (
+    <div className="cluster small">
+      <Pill tone={seconds > 0 ? 'accent' : 'muted'}>
+        {seconds > 0
+          ? `Scalper window · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} left`
+          : 'Scalper window ended'}
+      </Pill>
+      {seconds > 0 && (
+        <span className="muted">
+          Eligible exit fills through <Time t={until} /> · liquidations excluded
+        </span>
+      )}
+    </div>
+  )
+}
 
 export function EthPaperPositions({ tf }: { tf: string }) {
   const positions = usePositions()
@@ -83,9 +103,16 @@ export function EthPaperPositions({ tf }: { tf: string }) {
                       </div>
                       <div>
                         <dt>Fees paid</dt>
-                        <dd>${fmtMoney(p.fees)}</dd>
+                        <dd>${fmtMoney(p.fees, 4)}</dd>
+                      </div>
+                      <div>
+                        <dt>Net at mark after paid fees</dt>
+                        <dd>
+                          <Pnl value={p.realizedPnl + p.unrealizedPnl - p.fees} decimals={4} />
+                        </dd>
                       </div>
                     </dl>
+                    {p.scalperUntil != null && <ScalperWindow until={p.scalperUntil} />}
                     <div className="cluster">
                       <Link className="btn btn-sm" to={journal}>
                         Fill details

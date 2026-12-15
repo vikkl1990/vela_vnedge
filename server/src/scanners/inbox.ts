@@ -30,6 +30,7 @@ export interface Delivery {
   sourceHash?: string | null;
   readerAt?: number;
   accountResetAt: number | null;
+  liveCloseBar?: number;
   targetPositionId: number | null;
   targetPendingIds: number[];
 }

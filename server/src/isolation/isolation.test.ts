@@ -86,7 +86,7 @@ test('private control listener refuses to unlink an active listener or a regular
   assert.equal(fs.readFileSync(file, 'utf8'), 'do not remove');
 });
 
-function bridgeFixture() {
+function bridgeFixture(ethScalpingOnly = false) {
   const feed = new EventEmitter(),
     candles = new EventEmitter(),
     paper = new EventEmitter(),
@@ -95,6 +95,7 @@ function bridgeFixture() {
   Object.assign(shadow, { book: 2, marks: new Map() });
   let checkpoints = 0;
   const app: any = {
+    ethScalpingOnly,
     feed,
     candles,
     paper,
@@ -268,4 +269,26 @@ test('report freshness waits for actual new input without relabelling buffered s
   }
   assert.equal(client.fresh, false);
   await assert.rejects(client.waitFresh(30), /Execution state unavailable/);
+});
+
+test('ETH close and partial fill hints are coalesced, private and Paper only', (t) => {
+  const { app, bridge } = bridgeFixture(true);
+  t.after(() => bridge.close());
+  const res = new Response();
+  bridge.handle({ method: 'GET' } as any, res as any, new URL('http://local/internal/stream'));
+  for (const tf of ['1m', '1m', '3m'])
+    app.scanners.emit('scanner', { lastRun: { symbol: 'ETHUSD', tf, private: true } });
+  app.scanners.emit('scanner', { lastRun: { symbol: 'BTCUSD', tf: '15m' } });
+  for (const at of [1, 2])
+    app.paper.emit('order', { symbol: 'ETHUSD', at, qty: 1, reason: 'tp1', private: true });
+  app.paper.emit('order', { symbol: 'ETHUSD', at: 3, qty: 0, reason: 'funding' });
+  app.shadow.emit('order', { symbol: 'ETHUSD', at: 4, qty: 1 });
+  app.paper.emit('order', { symbol: 'BTCUSD', at: 5, qty: 1 });
+  (bridge as any).flush();
+  const events = res.lines.map((s) => JSON.parse(s).data).filter((d) => d?.event?.startsWith('eth-'));
+  assert.deepEqual(events, [
+    { event: 'eth-scan', data: { tf: '1m' } },
+    { event: 'eth-scan', data: { tf: '3m' } },
+    { event: 'eth-fill', data: { at: 2 } },
+  ]);
 });
