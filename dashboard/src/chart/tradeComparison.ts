@@ -91,19 +91,28 @@ export function compareTrades(rows: JournalRow[], ledger: AuthorLedger): TradeCo
 const n = (v: number | null | undefined, digits = 2) => (v == null ? 'unknown' : v.toFixed(digits))
 
 /** Fill facts, with no conversion of decisions or pending orders into fills. */
-export function botTradeMarks(rows: JournalRow[]): TimelineMark[] {
+export function botTradeMarks(
+  rows: JournalRow[],
+  mode: 'include-legacy' | 'paper-fills' = 'include-legacy',
+): TimelineMark[] {
+  const receiptsOnly = mode === 'paper-fills'
   return rows.flatMap((row) => {
+    if (receiptsOnly && (row.book !== 'paper' || row.archived)) return []
     if (!['open', 'closed'].includes(row.status) || row.missingPosition) return []
     const fills = (row.fills ?? []).filter(
       (f) =>
         f.qty > 0 &&
+        Number.isFinite(f.qty) &&
         f.price > 0 &&
+        Number.isSafeInteger(f.at) &&
+        f.at > 0 &&
+        !!f.reason &&
         f.reason !== 'funding' &&
-        Number.isFinite(f.price) &&
-        Number.isFinite(f.at),
+        Number.isFinite(f.price),
     )
     // Legacy position endpoints remain useful but are labelled as such.
     if (
+      !receiptsOnly &&
       !fills.some((f) => f.reason === 'entry') &&
       row.entryAt !== null &&
       Number.isFinite(row.entryAt) &&
@@ -121,6 +130,7 @@ export function botTradeMarks(rows: JournalRow[]): TimelineMark[] {
         pnl: 0,
       })
     if (
+      !receiptsOnly &&
       row.status === 'closed' &&
       row.exitAt !== null &&
       row.exitPrice !== null &&
@@ -137,7 +147,7 @@ export function botTradeMarks(rows: JournalRow[]): TimelineMark[] {
     return fills.map((fill, i) => {
       const entry = fill.reason.startsWith('entry')
       const final = row.status === 'closed' && !entry && fill.at === row.exitAt && i === fills.length - 1
-      const detail = `${row.book} #${row.id} · ${row.scannerName} · ${row.tf}\n${row.side} · ${fill.reason}\nRecorded time ${new Date(fill.at).toISOString()}\nPrice ${fill.price} · contracts ${fill.qty}\n${fill.reason.includes('position record') ? 'Legacy position endpoint; fill-level fees unavailable' : `Fill fee $${n(fill.fee)} · ${fill.liquidity ?? 'liquidity unknown'}`}\n${row.status === 'open' ? 'Open position; final result unsettled. Recorded realized net $' + n(row.realizedNet) : 'Trade net $' + n(row.net)} · ${n(row.r)}R · commission $${n(row.commission)} · funding $${n(row.funding)}\nExit: ${row.exitReason ?? 'unknown'}\nPolicy ${row.policyId ?? 'unknown'}`
+      const detail = `${row.book} #${row.id} · ${row.scannerName} · ${row.tf}\n${row.side} · ${fill.reason}\nRecorded time ${new Date(fill.at).toISOString()}\nPrice ${fill.price} · contracts ${fill.qty}\n${fill.reason.includes('position record') ? 'Legacy position endpoint; fill-level fees unavailable' : `Fill fee $${n(fill.fee, receiptsOnly ? 4 : 2)} · ${fill.liquidity ?? 'liquidity unknown'}`}\n${row.status === 'open' ? 'Open position; final result unsettled. Recorded realized net $' + n(row.realizedNet) : 'Trade net $' + n(row.net)} · ${n(row.r)}R · commission $${n(row.commission)} · funding $${n(row.funding)}\nExit: ${row.exitReason ?? 'unknown'}\nPolicy ${row.policyId ?? 'unknown'}`
       return {
         id: `bot-${row.book}-${row.scannerId}-${row.id}-${i}`,
         time: fill.at,

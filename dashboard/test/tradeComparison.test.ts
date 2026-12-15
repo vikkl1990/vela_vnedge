@@ -216,3 +216,22 @@ test('open entries and partial exits use fill timestamps and never acquire a fin
   assert.equal(open.fills!.length, 2)
   assert.equal(botTradeMarks([row({ status: 'pending' }), row({ status: 'cancelled' })]).length, 0)
 })
+
+test('Paper desk only marks actual current Paper fills, never legacy endpoints or archived trades', () => {
+  const actual = row()
+  const marks = botTradeMarks(
+    [
+      actual,
+      row({ id: 5, book: 'shadow' }),
+      row({ id: 6, archived: true }),
+      row({ id: 7, fills: [] }),
+      row({ id: 8, fills: [{ ...actual.fills![0], qty: Infinity }] }),
+    ],
+    'paper-fills',
+  )
+  assert.deepEqual(
+    marks.map((m) => m.time),
+    actual.fills!.filter((f) => f.qty > 0).map((f) => f.at),
+  )
+  assert.ok(marks.every((m) => m.group === 'bot-fills' && m.id.startsWith('bot-paper-s-1-')))
+})

@@ -191,7 +191,13 @@ function EthShell() {
     <>
       <header className="eth-only-toolbar" aria-label="ETH Paper controls">
         <div className="eth-only-title">
-          <Link to="/eth-scalping">VN EDGE</Link>
+          <Link to="/eth-scalping" className="station-brand">
+            <svg width="27" height="24" viewBox="0 0 27 24" aria-hidden="true">
+              <path fill="currentColor" d="M0 2h6l7.5 13L21 2h6L14 24h-1z" />
+              <path fill="currentColor" opacity=".60" d="M9.5 2h8l-4 7z" />
+            </svg>
+            VN EDGE
+          </Link>
           <Pill tone="accent">Paper</Pill>
           <Pill tone={health.data?.feed.connected ? 'ok' : 'warn'}>
             {health.data?.feed.connected ? 'Feed connected' : 'Feed unavailable'}

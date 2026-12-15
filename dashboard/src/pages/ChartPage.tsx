@@ -49,12 +49,13 @@ import type { Market } from '../api/types'
 import { useLiveTick } from '../sse/prices'
 import '../styles/pages/chart.css'
 
+import { focusId } from '../lib/ethWorkspace'
 import { ethOverlays } from '../chart/ethOverlays'
 import { willyContract } from '../../../shared/willyContracts'
 
 const LS_KEY = 'vnedge.chart'
 
-export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
+export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string; desk?: boolean } = {}) {
   const markets = useMarkets()
   const config = useConfig()
   const scanners = useScannerIndex()
@@ -126,11 +127,11 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   // decision 153: the Library's "Add to chart" hands scripts over as ?add=<id>[,<id>], any runnable script, enabled or not
   const addedIds = useMemo(
     () =>
-      (params.get('add') ?? '')
+      ((desk ? focusId(params) : params.get('add')) ?? '')
         .split(',')
         .map((x) => x.trim())
         .filter(Boolean),
-    [params],
+    [params, desk],
   )
   const removeAdded = (id: string) => {
     const left = addedIds.filter((x) => x !== id)
@@ -212,14 +213,14 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
   const quickPositions = fixedSymbol ? symbolPositions : positions.data
   const position = useMemo(
     () =>
-      positionId !== null
+      positionId !== null && !desk
         ? symbolPositions.find((p) => p.id === positionId && (!fixedSymbol || p.tf === tf))
         : (symbolPositions.find((p) => p.tf === tf && (!ethPaper || addedIds.includes(p.scannerId))) ??
           (fixedSymbol ? undefined : symbolPositions[0])),
-    [symbolPositions, positionId, tf, fixedSymbol, ethPaper, addedIds],
+    [symbolPositions, positionId, tf, fixedSymbol, ethPaper, addedIds, desk],
   )
   // Establish the derived initial selection before painting, then retain it across a close.
-  if (position && (focusedScannerId !== position.scannerId || positionId === null)) {
+  if (!desk && position && (focusedScannerId !== position.scannerId || positionId === null)) {
     setFocusedScannerId(position.scannerId)
     if (positionId === null) setPositionId(position.id)
   }
@@ -332,8 +333,14 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     () =>
       comparisonActive
         ? [comparisonId]
-        : [...new Set([...selectedIds, ...(autoScannerId ? [autoScannerId] : [])])].sort(),
-    [comparisonActive, comparisonId, selectedIds, autoScannerId],
+        : [
+            ...new Set([
+              ...selectedIds,
+              ...(ethPaper ? addedIds : []),
+              ...(autoScannerId ? [autoScannerId] : []),
+            ]),
+          ].sort(),
+    [comparisonActive, comparisonId, selectedIds, autoScannerId, addedIds, ethPaper],
   )
   const signalQueries = useQueries({
     queries: (comparisonActive ? [] : chartScannerIds).map((scanner) => {
@@ -379,7 +386,10 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     error: signalQueries.find((query) => query.error)?.error,
     refetch: () => Promise.all(signalQueries.map((query) => query.refetch())),
   }
-  const positionSignals = useSignals({ positionId: position?.id ?? -1, kind: 'entry', limit: 1 })
+  const positionSignals = useSignals(
+    { positionId: position?.id ?? -1, kind: 'entry', limit: 1 },
+    !!position && !desk,
+  )
   // the model's score for the entry that opened this position, when the model had an opinion at all
   const entrySignal = useMemo(
     () => (position ? positionSignals.data?.[0] : undefined),
@@ -546,7 +556,10 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           : (signals.data ?? []).filter((s) => inChartContext(s, chartScannerIds, symbol, frame)),
       ),
       ...(showFills
-        ? botTradeMarks(fillRows.filter((r) => inChartContext(r, chartScannerIds, symbol, frame)))
+        ? botTradeMarks(
+            fillRows.filter((r) => inChartContext(r, chartScannerIds, symbol, frame)),
+            ethPaper ? 'paper-fills' : 'include-legacy',
+          )
         : []),
       ...(showAuthors && !comparisonActive
         ? authorTradeMarks(shownLedgers.filter((l) => l.tf === frame))
@@ -560,11 +573,15 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
             : scriptLifecycleMarks(v.data!.trades, { scannerId: v.id, title: v.title, tf: frame }),
         ),
     ]
-    return Object.fromEntries([...new Set([tf, ...frames])].map((frame) => [frame, build(frame)]))
+    return Object.fromEntries(
+      (view === 'frames' ? [...new Set([tf, ...frames])] : [tf]).map((frame) => [frame, build(frame)]),
+    )
   }, [
     signals.data,
     chartScannerIds,
     symbol,
+    view,
+    ethPaper,
     showFills,
     fillRows,
     showAuthors,
@@ -849,6 +866,100 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     </nav>
   )
 
+  const priceChart = (
+    <div className="chart-main" style={{ position: 'relative' }}>
+      {symbol && view === 'frames' ? (
+        <ChartFrames
+          key={symbol}
+          onScriptRun={recordRun}
+          marksByFrame={marksByFrame}
+          onSignalCheck={recordSignalCheck}
+          captureLedger={showAuthors}
+          onAuthorLedger={recordLedger}
+          symbol={symbol}
+          tfs={frames}
+          scripts={scripts}
+          positionOverlay={positionLevels}
+          scriptLifecycleByFrame={lifecycleByFrame}
+          tickSize={market?.tickSize}
+          onScriptError={(id, err) => setScriptErrors((e) => ({ ...e, [id]: err.message }))}
+          onScriptReady={(id) =>
+            setScriptErrors((e) => {
+              if (!(id in e)) return e
+              const n = { ...e }
+              delete n[id]
+              return n
+            })
+          }
+        />
+      ) : symbol ? (
+        <VelaChart
+          onSignalCheck={recordSignalCheck}
+          captureLedger={showAuthors}
+          onAuthorLedger={recordLedger}
+          onScriptRun={(r) => recordRun(tf, r)}
+          marks={marks}
+          symbol={symbol}
+          tf={tf}
+          height="100%"
+          scripts={scripts}
+          positionOverlay={positionLevels}
+          scriptLifecycle={lifecycleByFrame[tf]}
+          tickSize={market?.tickSize}
+          onScriptError={(id, err) => setScriptErrors((e) => ({ ...e, [id]: err.message }))}
+          onScriptReady={(id) =>
+            setScriptErrors((e) => {
+              if (!(id in e)) return e
+              const n = { ...e }
+              delete n[id]
+              return n
+            })
+          }
+        />
+      ) : (
+        <div className="state muted">Pick a symbol to start.</div>
+      )}
+    </div>
+  )
+  if (desk) {
+    const failed =
+      addedIds.some((id) => !!scriptErrors[id]) ||
+      sources.some((q) => q.isError || (q.isSuccess && !q.data?.patched))
+    const unavailable = addedIds.length > 0 && !scanners.isLoading && !selectedIds.length
+    const missingLedger = closedTrades.isError || openTrades.isError
+    return (
+      <div className="desk-vela">
+        {priceChart}
+        <div className="desk-chart-key">
+          {addedIds.length ? (
+            <>
+              <span className={failed || unavailable ? 'eth-warning' : ''}>
+                {failed || unavailable
+                  ? 'Pine preview unavailable'
+                  : scripts.length
+                    ? 'Pine preview'
+                    : 'Loading script…'}
+              </span>
+              <span className={signals.isError ? 'eth-warning' : ''}>
+                {signals.isError ? 'Decisions unavailable' : 'Decisions on source bars'}
+              </span>
+              <span className={missingLedger ? 'eth-warning' : ''}>
+                {missingLedger
+                  ? 'Fill history unavailable'
+                  : openTrades.isLoading || closedTrades.isLoading
+                    ? 'Checking journal…'
+                    : marks.filter((m) => m.group === 'bot-fills').length +
+                      ' recorded fills · execution time' +
+                      (journalComplete ? '' : ' · partial history')}
+              </span>
+            </>
+          ) : (
+            <span>Select a scanner for its signals, Paper fills and open trade levels.</span>
+          )}
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="page page-chart">
       {/* Embedded in a workspace, that page owns the title: one h1, and only the section jumps remain here. */}
@@ -1057,59 +1168,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
         </p>
       )}
       <div className={`chart-layout ${view === 'frames' ? 'chart-layout-frames' : ''}`}>
-        <div className="chart-main" style={{ position: 'relative' }}>
-          {symbol && view === 'frames' ? (
-            <ChartFrames
-              key={symbol}
-              onScriptRun={recordRun}
-              marksByFrame={marksByFrame}
-              onSignalCheck={recordSignalCheck}
-              captureLedger={showAuthors}
-              onAuthorLedger={recordLedger}
-              symbol={symbol}
-              tfs={frames}
-              scripts={scripts}
-              positionOverlay={positionLevels}
-              scriptLifecycleByFrame={lifecycleByFrame}
-              tickSize={market?.tickSize}
-              onScriptError={(id, err) => setScriptErrors((e) => ({ ...e, [id]: err.message }))}
-              onScriptReady={(id) =>
-                setScriptErrors((e) => {
-                  if (!(id in e)) return e
-                  const n = { ...e }
-                  delete n[id]
-                  return n
-                })
-              }
-            />
-          ) : symbol ? (
-            <VelaChart
-              onSignalCheck={recordSignalCheck}
-              captureLedger={showAuthors}
-              onAuthorLedger={recordLedger}
-              onScriptRun={(r) => recordRun(tf, r)}
-              marks={marks}
-              symbol={symbol}
-              tf={tf}
-              height="100%"
-              scripts={scripts}
-              positionOverlay={positionLevels}
-              scriptLifecycle={lifecycleByFrame[tf]}
-              tickSize={market?.tickSize}
-              onScriptError={(id, err) => setScriptErrors((e) => ({ ...e, [id]: err.message }))}
-              onScriptReady={(id) =>
-                setScriptErrors((e) => {
-                  if (!(id in e)) return e
-                  const n = { ...e }
-                  delete n[id]
-                  return n
-                })
-              }
-            />
-          ) : (
-            <div className="state muted">Pick a symbol to start.</div>
-          )}
-        </div>
+        {priceChart}
         <Section
           variant="panel"
           title={`Bot decisions · ${symbol || '–'} · ${allSignalFrames || view === 'frames' ? 'all frames' : tf}`}

@@ -20,6 +20,7 @@ import {
   Toolbar,
 } from '../components/kit'
 import { TradeDiagnosticsTable } from '../components/TradeDiagnostics'
+import { ethLink, focusId } from '../lib/ethWorkspace'
 import { useBook } from '../lib/bookScope'
 import { positionCap } from '../lib/ethPlans'
 import { fmtInt, fmtPct, fmtRecordedPrice } from '../lib/format'
@@ -303,6 +304,7 @@ function EthRetreat({ tf }: { tf: string }) {
 }
 
 export function EthOperations({ tf }: { tf: string }) {
+  const [params] = useSearchParams()
   const health = useHealth(),
     risk = useRisk(),
     config = useConfig(),
@@ -451,7 +453,9 @@ export function EthOperations({ tf }: { tf: string }) {
                   {sizing.minLeverage}×–{sizing.maxLeverage}×
                 </Fact>
                 <Fact label="Commission">
-                  <Link to={`/eth-scalping/fills?tf=${tf}#fee-schedule`}>Delta India schedule</Link>
+                  <Link to={ethLink('fills', tf, focusId(params)) + '#fee-schedule'}>
+                    Delta India schedule
+                  </Link>
                 </Fact>
                 <Fact label="Entry and exits">Scanner signals and levels</Fact>
                 <Fact label="Fill evidence">Observed executable depth</Fact>

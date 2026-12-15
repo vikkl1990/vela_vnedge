@@ -492,6 +492,12 @@ export function VelaChart({
             collect(run)
           })
           chart.renderer.set('scalePriceOnly', true)
+          // Only the display axis follows the journal clock. Keep the script and exchange clocks intact.
+          if (venue === 'delta' && symbol === 'ETHUSD') {
+            chart.renderer.applyConfig({
+              timeScale: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+            })
+          }
           chart
             .ready()
             .then(() => {

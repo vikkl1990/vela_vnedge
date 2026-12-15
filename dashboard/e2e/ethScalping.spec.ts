@@ -1,3 +1,4 @@
+import type { Vela } from '@luxalgo/vela'
 import { test, expect } from './fixtures'
 import { boardSignal, willyBoard } from './willyBoard'
 
@@ -1468,18 +1469,137 @@ test('one scanner links the ETH close, recorded fill, Vela and reports without c
   await page.route('**/api/journal?**', (route) => {
     const q = new URL(route.request().url()).searchParams
     if (q.get('scanner') === scannerId) seen.add(q.get('tf') + ':' + q.get('status'))
+    if (q.get('scanner') === scannerId && q.get('status') === 'closed' && q.get('limit') === '200') {
+      const record = {
+        id: 101,
+        book: 'paper',
+        status: 'closed',
+        scannerName: 'Liquidity Trail Matrix',
+        scannerId,
+        tf: '5m',
+        symbol: 'ETHUSD',
+        side: 'long',
+        entryPrice: 1454.25,
+        exitPrice: 1456.5,
+        entryAt: closeAt + 1700,
+        exitAt: closeAt + 2000,
+        net: 1,
+        r: 0.5,
+        fills: [
+          { reason: 'entry', at: closeAt + 1700, qty: 3, price: 1454.25, fee: 0.03 },
+          { reason: 'tp1', at: closeAt + 2000, qty: 3, price: 1456.5, fee: 0 },
+        ],
+      }
+      const rows = [
+        record,
+        { ...record, id: 102, tf: '1m' },
+        { ...record, id: 103, scannerId: 'other' },
+        { ...record, id: 104, book: 'shadow' },
+        { ...record, id: 105, fills: [] },
+      ]
+      return route.fulfill({ json: { rows, total: rows.length, offset: 0, summary: {} } })
+    }
     return route.fulfill({ json: { rows: [], total: 0, summary: { closed: 0, net: 0, commission: 0 } } })
+  })
+  await page.route('**/api/paper/eth/fills?**', (route) => {
+    const q = new URL(route.request().url()).searchParams
+    expect(q.get('tf')).toBe('5m')
+    expect(q.get('scanner')).toBe(scannerId)
+    const record = {
+      id: 125,
+      scannerId,
+      scannerName: 'Liquidity Trail Matrix',
+      tf: '5m',
+      at: closeAt + 2000,
+      positionId: 101,
+      side: 'sell',
+      price: 1456.5,
+      qty: 3,
+      reason: 'tp1',
+      fee: 0,
+      feeWaived: true,
+      feeDiscount: 0.09,
+      accountingPending: 0,
+    }
+    return route.fulfill({
+      json: {
+        rows: [
+          record,
+          { ...record, id: 126, tf: '1m', price: 1111 },
+          { ...record, id: 127, scannerId: 'different', price: 2222 },
+        ],
+      },
+    })
   })
   await page.goto('/eth-scalping?tf=5m')
   const context = page.getByRole('region', { name: 'ETH scanner context' })
   const nav = page.getByRole('navigation', { name: 'ETH workspace' })
   await expect(context.getByText('Close $1,453.5')).toBeVisible()
-  await page.getByLabel('Focus scanner').selectOption(scannerId)
+  await expect(page).toHaveTitle(/Paper desk · ETHUSD 5m/)
+  const plot = page.locator('.desk-vela .vela-container canvas').first()
+  await expect(plot).toBeVisible()
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const w = window as unknown as {
+          __vnChart: { renderer: { getConfig(): { timeScale: { timezone: string } } } }
+          firstDeskChart: unknown
+        }
+        w.firstDeskChart = w.__vnChart
+        return (
+          w.__vnChart?.renderer.getConfig().timeScale.timezone ===
+          Intl.DateTimeFormat().resolvedOptions().timeZone
+        )
+      }),
+    )
+    .toBe(true)
+  const rail = page.getByRole('region', { name: 'Scanner feed' })
+  await rail.getByRole('button', { name: 'Signals' }).click()
+  await rail.getByRole('searchbox').fill('liquidity')
+  await expect(rail.getByText('+1.30s')).toBeVisible()
+  await rail.getByRole('link', { name: /Focus Liquidity Trail Matrix/ }).click()
+  await expect(page.getByLabel('Focus scanner')).toHaveValue(scannerId)
   await expect(context.getByText('opened')).toBeVisible()
   await expect(context.getByText('3 @ 1,454.25')).toBeVisible()
   await expect(context.getByRole('link', { name: /Last fill/ })).toHaveAttribute('href', /trade=101/)
   await expect(page.getByRole('region', { name: 'ETH price chart' })).toHaveCount(1)
   await expect.poll(() => seen.has('5m:closed')).toBe(true)
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const w = window as unknown as { __vnChart: unknown; firstDeskChart: unknown }
+        return w.__vnChart === w.firstDeskChart
+      }),
+    )
+    .toBe(true)
+  const markers = () =>
+    page.evaluate(() =>
+      (window as unknown as { __vnChart: Vela }).__vnChart.marks
+        .all()
+        .filter((m) => m.group === 'bot-fills')
+        .map((m) => m.time)
+        .sort(),
+    )
+  await expect.poll(markers).toEqual([closeAt + 1700, closeAt + 2000])
+  await page.getByRole('link', { name: 'Clear scanner focus' }).click()
+  await expect.poll(markers).toEqual([])
+  await page.getByLabel('Focus scanner').selectOption(scannerId)
+  await expect.poll(markers).toEqual([closeAt + 1700, closeAt + 2000])
+  const activity = page.getByRole('region', { name: 'Paper activity' })
+  await activity.getByRole('button', { name: 'Fills', exact: true }).click()
+  await expect(activity.getByText('3 @ 1,456.5')).toBeVisible()
+  await expect(activity.getByText(/Scalper waiver/)).toBeVisible()
+  await expect(activity.locator('li')).toHaveCount(1)
+  if (process.env.ETH_PREVIEW)
+    await page.screenshot({
+      path: process.env.ETH_PREVIEW + '/station-' + (isMobile ? 'phone' : 'desktop') + '.png',
+      fullPage: true,
+    })
+  await activity.getByRole('link', { name: 'Trade #101' }).click()
+  await expect(page).toHaveURL(new RegExp('/journal\\?tf=5m&scanner=' + scannerId + '&status=all&trade=101'))
+  await nav.getByRole('link', { name: 'Paper desk' }).click()
+  await expect(page.getByLabel('Focus scanner')).toHaveValue(scannerId)
+  await expect(plot).toBeVisible()
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
   expect(await fits()).toBe(true)
   if (!isMobile) {

@@ -193,11 +193,17 @@ export function EthPaperDecisions({ tf }: { tf: string }) {
                     key: 'scanner',
                     header: 'Scanner',
                     render: (r) => (
-                      <Link
-                        to={'/eth-scalping/willy?' + new URLSearchParams({ tf: r.tf, scanner: r.scannerId })}
-                      >
-                        {willyContract(r.scannerId)?.name ?? r.scannerName}
-                      </Link>
+                      <div className="stack">
+                        <Link to={ethLink('willy', r.tf, r.scannerId)}>
+                          {willyContract(r.scannerId)?.name ?? r.scannerName}
+                        </Link>
+                        <Link
+                          className="small"
+                          to={ethLink('overview', r.tf, r.scannerId) + '&activity=Decisions'}
+                        >
+                          Desk ↗
+                        </Link>
+                      </div>
                     ),
                   },
                   { key: 'time', header: 'Received', render: (r) => <Time t={r.at} mode="datetime" /> },
@@ -263,7 +269,7 @@ export function EthPaperFills({ tf }: { tf: string }) {
       title="Order fills"
       hint="Paper ledger · confirmed fill prices"
       actions={
-        <Link className="btn btn-sm" to={`/eth-scalping?tf=${tf}`}>
+        <Link className="btn btn-sm" to={ethLink('overview', tf, q.scanner)}>
           Open positions and pending entries
         </Link>
       }
@@ -352,7 +358,8 @@ export function EthPaperFills({ tf }: { tf: string }) {
                       <Link to={journalLink(r.positionId, r.tf, r.scannerId, r.positionStatus)}>
                         Trade #{r.positionId}
                       </Link>{' '}
-                      <Link to={ethLink('chart', r.tf, r.scannerId)}>Chart ↗</Link>
+                      <Link to={ethLink('chart', r.tf, r.scannerId)}>Chart ↗</Link>{' '}
+                      <Link to={ethLink('overview', r.tf, r.scannerId) + '&activity=Fills'}>Desk ↗</Link>
                     </>
                   ),
                 },
@@ -468,7 +475,7 @@ export function EthPaperPerformance({ tf }: { tf: string }) {
               <Section title="Why trades lost" hint="By scanner, timeframe, and effective policy">
                 <TradeDiagnosticsTable report={report} />
               </Section>
-              <Link className="btn btn-sm" to={`/eth-scalping/journal?tf=${tf}&status=closed`}>
+              <Link className="btn btn-sm" to={ethLink('journal', tf, q.scanner) + '&status=closed'}>
                 Review trade journal
               </Link>
             </>

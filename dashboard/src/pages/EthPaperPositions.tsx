@@ -72,6 +72,9 @@ export function EthPaperPositions({ tf, scanner }: { tf: string; scanner?: strin
                         <Link to={journal}>{p.scannerName}</Link>
                         <div className="cluster">
                           <SidePill side={p.side} />
+                          {p.scannerId && scanner !== p.scannerId && (
+                            <Link to={ethLink('overview', tf, p.scannerId)}>Focus on desk</Link>
+                          )}
                           <Link to={ethLink('chart', tf, p.scannerId)}>Chart ↗</Link>
                           <span className="muted small">
                             #{p.id} · <Time t={p.entryAt} mode="datetime" />

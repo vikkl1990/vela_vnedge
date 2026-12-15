@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract, willyNativeReady } from '../../../shared/willyContracts'
 import { api } from '../api/client'
+import { ethLink } from '../lib/ethWorkspace'
 import { useCanTrade } from '../auth/AuthGate'
 import { useConfig, useScannerIndex, useWillyBoard } from '../api/queries'
 import {
@@ -359,6 +360,15 @@ export default function EthWilly({ tf }: { tf: string }) {
                               >
                                 {readerLabel(script.reader)}
                               </Pill>
+                            )}
+                            {ethOnly && paperReader && (
+                              <Link
+                                className="small"
+                                to={ethLink('overview', tf, paperReader)}
+                                aria-label={'Focus ' + row.name + ' on the Paper desk'}
+                              >
+                                Desk ↗
+                              </Link>
                             )}
                             {(runnable(id) || replayed) && (
                               <Link
