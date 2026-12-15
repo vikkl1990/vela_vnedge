@@ -1,10 +1,10 @@
 /**
- * Nightly SQLite snapshots (`VACUUM INTO data/backups/vnedge-YYYYMMDD-HHMMSS.db`) with
- * retention, plus on-demand runs for `POST /api/ops/backup`.
+ * Nightly and on-demand SQLite snapshots. File-backed bundles are retained until verified off-host.
  */
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { Db, BackupResult } from '../db.ts';
+import { JOB_LIMIT, latestDue, retryTime } from './backupJob.ts';
 import { logger } from '../log.ts';
 
 const log = logger.scoped('backup');
@@ -25,6 +25,9 @@ export interface BackupStatus {
 export class BackupService {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<BackupResult> | null = null;
+  private retryAt = 0;
+  private scheduleFailures = 0;
+  private lastDue = 0;
   private state = {
     lastAt: null as number | null,
     lastFile: null as string | null,
@@ -54,6 +57,9 @@ export class BackupService {
   /** Run a snapshot now. Concurrent calls share the in-flight run. */
   run(reason = 'manual'): Promise<BackupResult> {
     if (this.running) return this.running;
+    const scheduled = reason === 'scheduled';
+    const due = latestDue(Date.now(), this.cfg().hourUtc);
+    let retryAt = 0;
     const p = (async () => {
       try {
         const r =
@@ -61,18 +67,27 @@ export class BackupService {
             ? this.db.backup(this.dir, this.cfg().keepDays)
             : await new Promise<BackupResult>((resolve, reject) => {
                 const worker = new Worker(new URL('./backupWorker.ts', import.meta.url), {
-                  workerData: { file: this.db.file, dir: this.dir, keepDays: this.cfg().keepDays },
+                  workerData: {
+                    file: this.db.file,
+                    dir: this.dir,
+                    keepDays: this.cfg().keepDays,
+                    reason,
+                    due,
+                  },
                   env: { PATH: process.env.PATH },
                   resourceLimits: { maxOldGenerationSizeMb: 128 },
                 });
                 const timeout = setTimeout(() => {
                   void worker.terminate();
                   reject(Error('snapshot worker timed out'));
-                }, 300000);
+                }, JOB_LIMIT + 30_000);
                 worker.once('message', (m) => {
                   clearTimeout(timeout);
                   if (m.result) resolve(m.result);
-                  else reject(Error(m.error));
+                  else {
+                    retryAt = Number(m.retryAt) || 0;
+                    reject(Error(m.error));
+                  }
                 });
                 worker.once('error', (e) => {
                   clearTimeout(timeout);
@@ -83,6 +98,8 @@ export class BackupService {
                   reject(Error(`snapshot worker exited before completion (${code})`));
                 });
               });
+        this.retryAt = 0;
+        this.scheduleFailures = 0;
         this.state.lastAt = r.at;
         this.state.lastFile = r.file;
         this.state.lastBytes = r.bytes;
@@ -99,6 +116,12 @@ export class BackupService {
         );
         return r;
       } catch (e: any) {
+        if (scheduled) {
+          if (this.lastDue !== due) this.scheduleFailures = 0;
+          this.lastDue = due;
+          this.scheduleFailures++;
+          this.retryAt = retryAt > Date.now() ? retryAt : retryTime(due, this.scheduleFailures, Date.now());
+        }
         this.state.failures++;
         this.state.lastError = String(e?.message ?? e).slice(0, 300);
         log.error(`snapshot (${reason}) failed: ${this.state.lastError}`);
@@ -129,7 +152,8 @@ export class BackupService {
     this.stop();
     this.timer = setInterval(() => {
       const now = Date.now();
-      const due = this.nextAt(now - 86_400_000); // the most recent scheduled instant at or before now
+      const due = latestDue(now, this.cfg().hourUtc);
+      if (this.lastDue === due && now < this.retryAt) return;
       if (due <= now && (this.state.lastAt === null || this.state.lastAt < due))
         void this.run('scheduled').catch(() => {
           /* logged */
@@ -146,6 +170,11 @@ export class BackupService {
   }
 
   status(): BackupStatus {
-    return { dir: this.dir, ...this.state, nextAt: this.nextAt(), running: this.running !== null };
+    return {
+      dir: this.dir,
+      ...this.state,
+      nextAt: this.retryAt > Date.now() ? this.retryAt : this.nextAt(),
+      running: this.running !== null,
+    };
   }
 }

@@ -180,7 +180,7 @@ Delta Exchange India ──REST (history, products, tickers)──┐
 | `ops/metrics.ts` | Dependency-free Prometheus registry (counters, sampled gauges, event-loop lag, CPU). |
 | `ops/alerts.ts` | Telegram transport, per-key de-duplication, repeat interval, hourly cap, "resolved" notes. Token never logged. |
 | `ops/monitor.ts` | Alert conditions on a 15 s timer (feed, crash loop, queue depth, drawdown, stale bars, disk, db errors), daily summary, per-trade notes. |
-| `ops/backup.ts` | Nightly snapshot scheduler with persisted last-run and on-demand runs. |
+| `ops/backup.ts`, `backupWorker.ts`, `backupJob.ts`, `backupSnapshot.ts` | Scheduler, per-request worker, persistent retry state and online SQLite snapshot publication. |
 | `ops/workers.ts` | Worker factory handed to `PinePool` so respawns can be counted without touching the pool. |
 | `ops/routes.ts` | `/api/metrics`, `/api/ops/*`; `attachRawMetrics` serves the text exposition ahead of the JSON router. |
 
@@ -284,8 +284,19 @@ CandleCache (SQLite, 60–90 d)  ──bars──▶  PinePool (one run per scan
   and metrics); messages go out only when `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` or
   `alerts.telegram` are set. Keyed conditions send once on raise, repeat every
   `alerts.repeatMinutes`, and send one note on clear; `alerts.maxPerHour` caps everything.
-* **Backups**: `VACUUM INTO data/backups/vnedge-<stamp>.db` at `ops.backupHourUtc` (a minute-level
-  scheduler catches up after downtime), pruned after `ops.backupKeepDays`.
+* **Backups** run at `ops.backupHourUtc` with minute-level catch-up. The file-backed worker uses
+  SQLite online backup against a pinned read transaction and reserves 2 GiB of disk headroom.
+  One independent job holds a lock on `data/backups/.snapshot.lock` for up to 20 minutes on Linux.
+  A lost caller can collect the completed receipt from `.snapshot-state.json`. Scheduled failures
+  retry after 15 minutes and then 60 minutes, with three attempts per scheduled day.
+  Private staging keeps unfinished copies out of the list. Both databases must pass SQLite quick
+  checks and match the source counts for protected tables. After migration, the auth database and
+  marker are linked into place before the journal. Existing names cannot be overwritten.
+  The production worker retains every published set regardless of `ops.backupKeepDays`.
+  Periodically move older complete sets to separate private storage. Restore each archive in a fresh
+  directory, match all file SHA-256 hashes, check the migration marker, run SQLite integrity checks
+  on both databases and verify trade and evidence counts. Recheck the unchanged source against those
+  hashes before releasing just that set. Leave incomplete sets for separate investigation.
 * **Metrics**: `GET /api/metrics` (text) is served by a request wrapper installed in `index.ts`
   because the route hook cannot set headers; the same path answers JSON with `?format=json`.
 
