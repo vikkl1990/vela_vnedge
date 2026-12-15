@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { ethLink, focusId } from '../lib/ethWorkspace'
+import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   markets,
@@ -132,11 +134,20 @@ export default function LiveTerminal() {
   const panel = tab && Object.hasOwn(panels, tab) ? tab : 'control'
   const go = (p: string) => {
     setPin(null)
-    update({ panel: p })
+    const next = new URLSearchParams(params)
+    next.set('panel', p)
+    update(next)
   }
   const [show, setShow] = useState(settings)
   const [setup, toggle] = useState(false)
-  const [tf, setTf] = useState<Frame>('5m')
+  const tf = frames.find((f) => f === params.get('tf')) ?? '5m'
+  const setTf = (frame: Frame) => {
+    const next = new URLSearchParams(params)
+    next.set('tf', frame)
+    update(next, { replace: true })
+  }
+  const focus = focusId(params)
+  const deltaTf = ETH_SCALPING_FRAMES.includes(tf) ? tf : '1m'
   const [btcFrame, setBtcFrame] = useState<Frame>('5m')
   const [spotFrame, setSpotFrame] = useState<Frame>('1m')
   const [screenTf, setScreenTf] = useState<Frame>('5m')
@@ -675,8 +686,8 @@ export default function LiveTerminal() {
       )}
       <div className="tm-meta">
         <span>Reference markets only · ETHUSD Paper orders use Delta India</span>
-        <Link to="/eth-scalping/market">Delta scanner &amp; alerts</Link>
-        <Link to="/eth-scalping/chart?tf=1m">Vela · ETHUSD</Link>
+        <Link to={ethLink('market', deltaTf, focus)}>Delta scanner &amp; alerts</Link>
+        <Link to={ethLink('chart', deltaTf, focus)}>Vela · ETHUSD</Link>
       </div>
     </section>
   )

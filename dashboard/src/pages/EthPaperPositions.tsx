@@ -16,6 +16,7 @@ import {
   Time,
 } from '../components/kit'
 import { fmtMoney, fmtRecordedPrice } from '../lib/format'
+import { ethLink } from '../lib/ethWorkspace'
 import { useNow } from '../lib/useNow'
 
 function ScalperWindow({ until }: { until: number }) {
@@ -37,7 +38,7 @@ function ScalperWindow({ until }: { until: number }) {
   )
 }
 
-export function EthPaperPositions({ tf }: { tf: string }) {
+export function EthPaperPositions({ tf, scanner }: { tf: string; scanner?: string }) {
   const positions = usePositions()
   const close = useClosePosition()
   const canTrade = useCanTrade()
@@ -54,12 +55,14 @@ export function EthPaperPositions({ tf }: { tf: string }) {
       )}
       <QueryState {...positions} data={positions.data} onRetry={() => positions.refetch()}>
         {(all) => {
-          const rows = all.filter((p) => p.symbol === 'ETHUSD' && p.tf === tf)
+          const rows = all.filter(
+            (p) => p.symbol === 'ETHUSD' && p.tf === tf && (!scanner || scanner === p.scannerId),
+          )
           if (!rows.length) return <EmptyState title={`No open Paper positions on ${tf}.`} />
           return (
             <ul className="eth-position-list">
               {rows.map((p) => {
-                const journal = `/eth-scalping/journal?tf=${tf}&trade=${p.id}&status=open`
+                const journal = `/eth-scalping/journal?tf=${tf}&trade=${p.id}&status=open&scanner=${encodeURIComponent(p.scannerId)}`
                 const exit = p.execution?.pending
                 const leverage = p.marginLeverage ?? p.leverage
                 return (
@@ -69,6 +72,7 @@ export function EthPaperPositions({ tf }: { tf: string }) {
                         <Link to={journal}>{p.scannerName}</Link>
                         <div className="cluster">
                           <SidePill side={p.side} />
+                          <Link to={ethLink('chart', tf, p.scannerId)}>Chart ↗</Link>
                           <span className="muted small">
                             #{p.id} · <Time t={p.entryAt} mode="datetime" />
                           </span>

@@ -1,3 +1,4 @@
+import { ethLink } from '../lib/ethWorkspace'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract } from '../../../shared/willyContracts'
@@ -111,8 +112,8 @@ function usePaperReport(tf: string, report: Report) {
   return { q, toolbar, mode: params.get('mode') ?? 'all' }
 }
 
-function journalLink(id: number, tf: string, status = 'all') {
-  return '/eth-scalping/journal?' + new URLSearchParams({ tf, trade: String(id), status })
+function journalLink(id: number, tf: string, scanner: string, status = 'all') {
+  return '/eth-scalping/journal?' + new URLSearchParams({ tf, trade: String(id), status, scanner })
 }
 
 export function EthPaperDecisions({ tf }: { tf: string }) {
@@ -235,7 +236,7 @@ export function EthPaperDecisions({ tf }: { tf: string }) {
                     render: (r) => (
                       <div className="cluster">
                         <SignalTimelineButton id={r.id} />
-                        {r.positionId && <Link to={journalLink(r.positionId, r.tf)}>Trade</Link>}
+                        {r.positionId && <Link to={journalLink(r.positionId, r.tf, r.scannerId)}>Trade</Link>}
                       </div>
                     ),
                   },
@@ -347,7 +348,12 @@ export function EthPaperFills({ tf }: { tf: string }) {
                   key: 'ledger',
                   header: 'Evidence',
                   render: (r) => (
-                    <Link to={journalLink(r.positionId, r.tf, r.positionStatus)}>Trade #{r.positionId}</Link>
+                    <>
+                      <Link to={journalLink(r.positionId, r.tf, r.scannerId, r.positionStatus)}>
+                        Trade #{r.positionId}
+                      </Link>{' '}
+                      <Link to={ethLink('chart', r.tf, r.scannerId)}>Chart ↗</Link>
+                    </>
                   ),
                 },
               ]}

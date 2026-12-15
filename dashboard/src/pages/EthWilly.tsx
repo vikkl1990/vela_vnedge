@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract, willyNativeReady } from '../../../shared/willyContracts'
 import { api } from '../api/client'
@@ -90,8 +89,8 @@ function BoardState({ row, loading }: { row: BoardRow; loading: boolean }) {
 
 export default function EthWilly({ tf }: { tf: string }) {
   const [params, setParams] = useSearchParams()
-  // Typed text is held here so the field never waits for the link to update.
-  const [search, setSearch] = useState(() => params.get('q') ?? '')
+  // The shared scanner selector can also clear the search.
+  const search = params.get('q') ?? ''
   const filters = filtersOf(params.get('show'))
   const sort = sortOf(params.get('sort'))
   const library = useScannerIndex()
@@ -140,17 +139,26 @@ export default function EthWilly({ tf }: { tf: string }) {
   const cells = new Map(live.current?.rows.map((r) => [r.scannerId, r]))
   const rows = boardRows(ethOnly ? undefined : board.data).map((row) => ({
     ...row,
-    live: cells.get(paperReaders.get(row.publication) ?? ''),
+    live:
+      params.has('scanner') && row.publication === selected?.publication
+        ? cells.get(scanner)
+        : cells.get(paperReaders.get(row.publication) ?? ''),
   }))
   const matches = sortBoardRows(filterBoardRows(rows, search, filters), sort)
   const pageSize = 8
   const pages = Math.max(1, Math.ceil(matches.length / pageSize))
-  const page = Math.min(pages, Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1))
+  const selectedIndex = params.has('scanner')
+    ? matches.findIndex((r) => r.publication === selected?.publication)
+    : -1
+  const page = Math.min(
+    pages,
+    Math.max(1, Number.parseInt(params.get('page') ?? '', 10) || Math.floor(selectedIndex / pageSize) + 1),
+  )
   const visible = ethOnly ? matches.slice((page - 1) * pageSize, page * pageSize) : matches
   /** Filters, sort, search and the selected script live in the link, without adding history entries. */
   const setParam = (name: string, value: string) => {
     const next = new URLSearchParams(params)
-    if (name === 'q' || name === 'show' || name === 'sort') next.delete('page')
+    if (name === 'scanner' || name === 'q' || name === 'show' || name === 'sort') next.delete('page')
     if (value) next.set(name, value)
     else next.delete(name)
     setParams(next, { replace: true })
@@ -240,8 +248,7 @@ export default function EthWilly({ tf }: { tf: string }) {
                 className="input"
                 value={search}
                 onChange={(event) => {
-                  setSearch(event.target.value)
-                  setParam('q', event.target.value.trim())
+                  setParam('q', event.target.value)
                 }}
                 type="search"
               />
@@ -307,7 +314,11 @@ export default function EthWilly({ tf }: { tf: string }) {
                     const latest = script?.latest ?? null
                     const active = !!selected && selected.publication === row.publication
                     // The selected row keeps the source version its link names.
-                    const id = (ethOnly && paperReader) || (active ? scanner : rowScanner(row, runnable))
+                    const id =
+                      (active && params.has('scanner') && scanner) ||
+                      (ethOnly && paperReader) ||
+                      (active ? scanner : rowScanner(row, runnable))
+                    const preview = ethOnly && id !== paperReader
                     const replayed = script?.state === 'ready' || script?.state === 'pending'
                     return (
                       <tr
@@ -328,7 +339,8 @@ export default function EthWilly({ tf }: { tf: string }) {
                             {row.name}
                           </button>
                           <span className="eth-board-tags">
-                            {paperReader && (
+                            {preview && paperReader && <Pill tone="warn">Preview version</Pill>}
+                            {!preview && paperReader && (
                               <Pill tone="accent" title={paperReader}>
                                 Paper scheduled
                               </Pill>
@@ -361,9 +373,9 @@ export default function EthWilly({ tf }: { tf: string }) {
                         </td>
                         {ethOnly ? (
                           <LiveCells
-                            cell={row.live}
+                            cell={preview ? undefined : row.live}
                             tf={tf}
-                            assigned={!!paperReader}
+                            assigned={!!paperReader && !preview}
                             closeAt={live.current?.closeAt}
                           />
                         ) : (

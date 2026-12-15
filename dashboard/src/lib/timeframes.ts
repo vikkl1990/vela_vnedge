@@ -25,6 +25,7 @@ export function deltaToVelaTf(tf: string): string {
 
 /** Accepts '15', '60', '240', 'D', '1D', '1W' style; returns Delta resolution. */
 export function velaToDeltaTf(tf: string): string {
+  if (Object.hasOwn(DELTA_TO_VELA, tf)) return tf
   const t = tf.toUpperCase()
   if (VELA_TO_DELTA[t]) return VELA_TO_DELTA[t]
   if (VELA_TO_DELTA[tf]) return VELA_TO_DELTA[tf]

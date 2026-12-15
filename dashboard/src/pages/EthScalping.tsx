@@ -20,6 +20,10 @@ import {
   Time,
   ToggleGroup,
 } from '../components/kit'
+import { ethLink, focusId } from '../lib/ethWorkspace'
+import { normalizeCandles } from '../chart/candleQuality'
+import { useEthCandles } from '../api/useEthCandles'
+import { EthContext } from './EthContext'
 import { MarketCanvas } from '../components/MarketCanvas'
 import { SignalTimelineButton } from '../components/SignalTimeline'
 import { frameList, scannedFrames } from '../lib/ethPlans'
@@ -78,9 +82,9 @@ function actionParts(action: string | null | undefined): [string | null, string]
   return !action || at < 1 ? [action ?? null, ''] : [action.slice(0, at), action.slice(at + 1).trim()]
 }
 
-function useEthJournal(tf: string, status: 'closed' | 'open' | 'pending', enabled = true) {
+function useEthJournal(tf: string, status: 'closed' | 'open' | 'pending', enabled = true, scanner?: string) {
   return useQuery({
-    queryKey: ['eth-scalping', 'journal', tf, status],
+    queryKey: ['eth-scalping', 'journal', tf, status, scanner],
     enabled,
     queryFn: () =>
       api.journal({
@@ -88,6 +92,7 @@ function useEthJournal(tf: string, status: 'closed' | 'open' | 'pending', enable
         tf,
         book: 'paper',
         status,
+        scanner,
         scope: 'all',
         history: 'current',
         dateBy: 'exit',
@@ -113,13 +118,15 @@ export default function EthScalping() {
   const view: View = availableViews.find(([id]) => id === requested)?.[0] ?? 'overview'
   const selected = params.get('tf') ?? ''
   const tf = ETH_SCALPING_FRAMES.includes(selected) ? selected : '15m'
+  const focus = ethOnly ? focusId(params) : undefined
+  const href = (id: string) => ethLink(id, tf, focus, ethOnly ? params.get('date') : null)
   return (
-    <div className="page eth-workspace">
+    <div className={ethOnly ? 'page eth-workspace eth-focused' : 'page eth-workspace'}>
       <PageHeader
         title="ETH scalping"
         subtitle={
           ethOnly
-            ? 'ETHUSD Paper execution on 1m, 3m, 5m, 15m and 30m.'
+            ? undefined
             : 'ETHUSD on the 1m to 30m scalping frames. Numbers come from the Paper book unless a view names another.'
         }
         meta={<Pill tone="muted">{symbol}</Pill>}
@@ -135,6 +142,9 @@ export default function EthScalping() {
                   setParams((current) => {
                     const next = new URLSearchParams(current)
                     next.set('tf', frame)
+                    if (ethOnly && (view === 'fills' || view === 'performance'))
+                      next.set('frames', 'selected')
+                    if (ethOnly && view === 'willy') next.delete('page')
                     return next
                   })
                 }
@@ -152,14 +162,7 @@ export default function EthScalping() {
                 className="select"
                 aria-label="ETH workspace view"
                 value={view}
-                onChange={(e) =>
-                  navigate(
-                    '/eth-scalping' +
-                      (e.target.value === 'overview' ? '' : '/' + e.target.value) +
-                      '?tf=' +
-                      tf,
-                  )
-                }
+                onChange={(e) => navigate(href(e.target.value))}
               >
                 {availableViews.map(([id, label]) => (
                   <option value={id} key={id}>
@@ -173,7 +176,7 @@ export default function EthScalping() {
                 key={id}
                 className="hub-link"
                 aria-current={id === view ? 'page' : undefined}
-                to={`/eth-scalping${id === 'overview' ? '' : '/' + id}?tf=${tf}`}
+                to={href(id)}
               >
                 {ethOnly && id === 'overview' ? 'Paper desk' : label}
               </Link>
@@ -181,6 +184,7 @@ export default function EthScalping() {
           </nav>
         }
       />
+      {ethOnly && ['overview', 'chart', 'willy'].includes(view) && <EthContext tf={tf} view={view} />}
       {view === 'overview' && <EthOverview tf={tf} />}
       {view === 'control' && (
         <Suspense fallback={<Loading kind="cards" rows={2} label="Loading the live terminal" />}>
@@ -194,7 +198,7 @@ export default function EthScalping() {
       )}
       {view === 'chart' && (
         <Suspense fallback={<Loading kind="chart" height={420} label="Loading the Vela chart" />}>
-          <EthChart fixedSymbol={symbol} />
+          <EthChart key={ethOnly ? [tf, params.get('add')].join('/') : 'chart'} fixedSymbol={symbol} />
         </Suspense>
       )}
       {view === 'willy' && (
@@ -229,57 +233,68 @@ function useWidth() {
   return [setNode, width] as const
 }
 
+// Only the quote subscribes to ticks. Keep the desk and chart stable between candle events.
+function DeskPrice({ fallback }: { fallback?: number }) {
+  const tick = useLiveTick(symbol, fallback)
+  return (
+    <div className="eth-price">
+      <span className="muted small">{tick.stale ? 'Last known price' : 'Latest trade price'}</span>
+      <span className="eth-price-value mono">
+        {tick.price == null ? '—' : '$' + fmtRecordedPrice(tick.price)}
+      </span>
+    </div>
+  )
+}
+
 function EthOverview({ tf }: { tf: string }) {
   const config = useConfig()
   const ethOnly = config.data?.runtimeProfile === 'eth-scalping'
   const [canvasBox, canvasWidth] = useWidth()
   const [params, setParams] = useSearchParams()
-  const decisionScanner = ethOnly ? (params.get('decisionScanner') ?? undefined) : undefined
+  const decisionScanner = ethOnly ? focusId(params) : undefined
   const [showAllDecisions, setShowAllDecisions] = useState(false)
   const signalLimit = ethOnly && showAllDecisions ? 30 : 8
-  const candles = useQuery({
-    queryKey: ['eth-scalping', 'candles', tf],
-    queryFn: ({ signal }) => api.candles({ symbol, tf, limit: 80 }, signal),
-    refetchInterval: 15_000,
-  })
+  const candles = useEthCandles(tf)
+  const prices = candles.data && normalizeCandles(candles.data)
   const signals = useQuery({
     queryKey: ['eth-scalping', 'signals', tf, signalLimit, decisionScanner],
     queryFn: () => api.signals({ symbol, tf, limit: signalLimit, scanner: decisionScanner }),
     refetchInterval: 30_000,
   })
-  const closed = useEthJournal(tf, 'closed'),
-    open = useEthJournal(tf, 'open'),
-    pending = useEthJournal(tf, 'pending', ethOnly)
-  const last = candles.data?.at(-1)
-  const tick = useLiveTick(symbol, last?.close)
+  const closed = useEthJournal(tf, 'closed', true, decisionScanner),
+    open = useEthJournal(tf, 'open', !ethOnly, decisionScanner),
+    pending = useEthJournal(tf, 'pending', ethOnly, decisionScanner)
+  const last = prices?.at(-1)
   const summary = closed.data?.summary
   const incomplete = !!(summary?.accountingPending || summary?.unknownNet)
   const net = incomplete ? null : summary?.net
   const book = `Paper book · ${tf}`
-  const tradeLink = (r: { id: number; status: string }) =>
-    `/eth-scalping/journal?tf=${tf}&trade=${r.id}&status=${r.status}`
+  const tradeLink = (r: { id: number; status: string; scannerId?: string }) =>
+    `/eth-scalping/journal?tf=${tf}&trade=${r.id}&status=${r.status}` +
+    (ethOnly && r.scannerId ? '&scanner=' + encodeURIComponent(r.scannerId) : '')
   // Where enabled scanners run ETHUSD, from the configuration; null when it names no frame, so nothing is claimed.
   const frames = scannedFrames(config.data, symbol)
   const quiet = (query: typeof open) => query.data !== undefined && query.data.rows.length === 0
-  const notScanned = !!frames && !frames.includes(tf) && quiet(open) && quiet(closed)
+  const notScanned = !ethOnly && !!frames && !frames.includes(tf) && quiet(open) && quiet(closed)
   const noSignals = signals.data !== undefined && signals.data.length === 0
   const market = (
     <section className="panel eth-market" aria-label="ETH price chart">
       <header className="panel-head">
-        <div className="eth-price">
-          <span className="muted small">{tick.stale ? 'Last known price' : 'Latest trade price'}</span>
-          <span className="eth-price-value mono">
-            {tick.price == null ? '—' : '$' + fmtRecordedPrice(tick.price)}
-          </span>
-        </div>
-        <Pill tone="muted">{tf} candles</Pill>
+        <DeskPrice fallback={last?.close} />
+        {ethOnly ? (
+          <Link className="btn btn-sm" to={ethLink('chart', tf, decisionScanner)}>
+            Vela · {tf} ↗
+          </Link>
+        ) : (
+          <Pill tone="muted">{tf} candles</Pill>
+        )}
       </header>
       <div className="panel-body nopad" ref={canvasBox}>
         <QueryState
           isLoading={candles.isLoading}
           isError={candles.isError}
           error={candles.error}
-          data={candles.data}
+          data={prices}
           skeleton="chart"
           skeletonHeight={320}
           empty="No candles available for this market and timeframe."
@@ -292,7 +307,8 @@ function EthOverview({ tf }: { tf: string }) {
               bars={bars}
               positions={[]}
               symbol={symbol}
-              width={Math.max(900, canvasWidth - 6)}
+              width={Math.max(ethOnly ? 365 : 900, canvasWidth - 6)}
+              height={ethOnly ? 212 : undefined}
             />
           )}
         </QueryState>
@@ -340,7 +356,8 @@ function EthOverview({ tf }: { tf: string }) {
             <div className="stack">
               {ethOnly ? (
                 <>
-                  <EthPaperPositions key={tf} tf={tf} />
+                  {market}
+                  <EthPaperPositions key={tf + (decisionScanner ?? '')} tf={tf} scanner={decisionScanner} />
                   <Section variant="panel" title="Pending entries" hint={tf}>
                     <QueryState {...pending} data={pending.data} onRetry={() => pending.refetch()}>
                       {(data) =>
@@ -429,7 +446,10 @@ function EthOverview({ tf }: { tf: string }) {
                 hint="Latest 12 · last 24h"
                 actions={
                   ethOnly && (
-                    <Link className="btn btn-sm" to={`/eth-scalping/journal?tf=${tf}&status=closed`}>
+                    <Link
+                      className="btn btn-sm"
+                      to={ethLink('journal', tf, decisionScanner) + '&status=closed'}
+                    >
                       Open journal
                     </Link>
                   )
@@ -527,6 +547,7 @@ function EthOverview({ tf }: { tf: string }) {
                       setParams((current) => {
                         const next = new URLSearchParams(current)
                         next.delete('decisionScanner')
+                        next.delete('scanner')
                         return next
                       })
                     }
@@ -552,7 +573,11 @@ function EthOverview({ tf }: { tf: string }) {
                       return (
                         <li key={s.id}>
                           <div className="eth-list-main">
-                            <b>{s.scannerName}</b>
+                            {ethOnly ? (
+                              <Link to={ethLink('chart', tf, s.scannerId)}>{s.scannerName} ↗</Link>
+                            ) : (
+                              <b>{s.scannerName}</b>
+                            )}
                             <span className="muted small">
                               {s.kind} · <SidePill side={s.side} /> · <Time t={s.at} mode="datetime" />
                             </span>
@@ -570,7 +595,6 @@ function EthOverview({ tf }: { tf: string }) {
           </div>
         </div>
       )}
-      {ethOnly && market}
       {!ethOnly && <EthShadowPlans tf={tf} />}
       {!ethOnly && <EthWillySignals tf={tf} />}
       {!ethOnly && <EthScriptTrades tf={tf} />}

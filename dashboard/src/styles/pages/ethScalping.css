@@ -473,3 +473,136 @@
     display: none;
   }
 }
+
+/* Keep the same market, close, scanner, decision and fill in view. */
+.eth-focused {
+  --gap-page: 14px;
+}
+.eth-focused .ph-title {
+  font-size: var(--fs-2xl);
+}
+.eth-focused .ph {
+  gap: var(--s-2);
+}
+.eth-focused .hub-nav {
+  gap: 3px;
+  padding-bottom: var(--s-2);
+}
+.eth-focused .hub-link {
+  font-size: var(--fs-sm);
+  padding-inline: clamp(7px, 0.8vw, 14px);
+  font-weight: 550;
+}
+.eth-focused .hub-link[aria-current='page'] {
+  box-shadow: inset 0 -2px var(--accent);
+}
+.eth-context.panel {
+  display: grid;
+  grid-template-columns: minmax(192px, 1.5fr) repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border);
+  overflow: hidden;
+}
+.eth-context-cell {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  background: var(--surface-2);
+  padding: 11px clamp(10px, 1vw, 18px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.eth-context-cell > span {
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+.eth-context-cell small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.eth-context-cell strong {
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+.eth-context-cell .select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+a.eth-context-cell:hover {
+  background: var(--accent-soft);
+  text-decoration: none;
+}
+.eth-context .eth-warning {
+  color: var(--warn);
+}
+.eth-context .eth-good {
+  color: var(--gain);
+}
+.eth-focused .eth-price {
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.eth-focused .eth-price-value {
+  font-size: var(--fs-lg);
+}
+.eth-focused .eth-market .panel-head {
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  padding: var(--s-3);
+}
+@media (max-width: 960px) {
+  .eth-context.panel {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .eth-context-cell:first-child {
+    grid-column: 1/-1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .eth-context-cell .select {
+    width: min(64%, 420px);
+  }
+  .eth-focused .hub-nav:not(.tm-navigation) {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .eth-focused .hub-link {
+    justify-content: center;
+    text-align: center;
+    line-height: 1.2;
+    padding: 4px;
+  }
+}
+@media (max-width: 640px) {
+  .eth-focused {
+    --gap-page: 10px;
+  }
+  .eth-context.panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eth-context-cell {
+    padding: 8px 10px;
+    gap: 2px;
+  }
+  .eth-focused .hub-link {
+    font-size: var(--fs-2xs);
+    overflow-wrap: anywhere;
+    padding: 2px 0;
+  }
+  .eth-focused .ph-actions .chips-label {
+    display: none;
+  }
+  .eth-focused .eth-market .panel-head {
+    padding: var(--s-2);
+  }
+}

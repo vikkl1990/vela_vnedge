@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { focusId, ethLink } from '../lib/ethWorkspace'
+import { normalizeCandles } from '../chart/candleQuality'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Candle } from '../api/types'
 import { EthPriceAlerts } from '../components/EthPriceAlerts'
@@ -54,6 +56,7 @@ function LatestEthPrice() {
 }
 
 export default function EthMarketScanner() {
+  const focus = focusId(useSearchParams()[0])
   const market = useQuery({
     queryKey: ['eth-paper', 'market'],
     queryFn: api.ethMarketFrames,
@@ -65,11 +68,11 @@ export default function EthMarketScanner() {
   const now = useNow(10_000)
   const frames = useMemo(
     () =>
-      (market.data?.frames ?? []).map((frame) => ({
-        ...frame,
-        ...frameMetrics(frame.bars, frame.tf),
-      })),
-    [market.data],
+      (market.data?.frames ?? []).map((frame) => {
+        const bars = normalizeCandles(frame.bars).filter((b) => b.time + tfMs(frame.tf) <= now)
+        return { ...frame, bars, ...frameMetrics(bars, frame.tf) }
+      }),
+    [market.data, now],
   )
   const rows = frames
     .filter((frame) => !onlyWatched || watched.includes(frame.tf))
@@ -194,10 +197,10 @@ export default function EthMarketScanner() {
                           </>
                         )}
                         <div className="cluster">
-                          <Link className="btn btn-sm" to={`/eth-scalping/chart?tf=${row.tf}`}>
+                          <Link className="btn btn-sm" to={ethLink('chart', row.tf, focus)}>
                             Open {row.tf} in Vela
                           </Link>
-                          <Link className="btn btn-sm" to={`/eth-scalping/willy?tf=${row.tf}`}>
+                          <Link className="btn btn-sm" to={ethLink('willy', row.tf, focus)}>
                             Willy on {row.tf}
                           </Link>
                         </div>

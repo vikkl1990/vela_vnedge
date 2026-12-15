@@ -4,6 +4,7 @@ import { api } from '../api/client'
 import type { Candle, Market } from '../api/types'
 import { tfMs, velaToDeltaTf } from '../lib/timeframes'
 import { sseBus } from '../sse/bus'
+import { normalizeCandles } from './candleQuality'
 import { CandleBackfill } from './candleBackfill'
 
 /**
@@ -80,19 +81,7 @@ export const deltaProvider: DataProvider = {
     const tf = velaToDeltaTf(timeframe)
     const limit = Math.min(4000, Math.max(1, range.limit ?? 1000))
     const bars = await api.candles({ symbol: ticker, tf, limit, from: range.from, to: range.to })
-    if (!Array.isArray(bars)) return []
-    const out = bars
-      .filter((b) => b && Number.isFinite(b.time) && Number.isFinite(b.close))
-      .map(toOHLCV)
-      .sort((a, b) => a.time - b.time)
-    // de-dupe by open time (keep last)
-    const dedup: typeof out = []
-    for (const b of out) {
-      const last = dedup[dedup.length - 1]
-      if (last && last.time === b.time) dedup[dedup.length - 1] = b
-      else dedup.push(b)
-    }
-    return dedup
+    return normalizeCandles(bars).map(toOHLCV)
   },
 
   subscribe(ticker, timeframe, onBar) {
@@ -110,9 +99,10 @@ export const deltaProvider: DataProvider = {
       .candles({ symbol: ticker, tf, limit: 2 })
       .then((rows) => {
         if (stopped || !Array.isArray(rows) || !rows.length) return
-        const latest = rows[rows.length - 1]
+        const latest = normalizeCandles(rows).at(-1)
+        if (!latest) return
         const bucket = interval > 0 ? Math.floor(Date.now() / interval) * interval : latest.time
-        take(latest, latest.time < bucket)
+        stream.seed(latest, latest.time < bucket)
       })
       .catch(() => {
         /* live events still start the stream */

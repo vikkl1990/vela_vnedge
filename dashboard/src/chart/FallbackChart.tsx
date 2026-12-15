@@ -1,3 +1,4 @@
+import { normalizeCandles, validCandle } from './candleQuality'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCandles } from '../api/queries'
 import type { Candle } from '../api/types'
@@ -25,7 +26,7 @@ export function FallbackChart({
 }) {
   const { data, isLoading, isError, error } = useCandles(symbol, tf, 300)
   // Live bars received over SSE for the current symbol/tf, merged on top of the query data.
-  const [live, setLive] = useState<{ key: string; bars: Candle[] }>({ key: '', bars: [] })
+  const [live, setLive] = useState<{ key: string; bars: Candle[]; closed?: boolean }>({ key: '', bars: [] })
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<Candle | null>(null)
@@ -33,7 +34,7 @@ export function FallbackChart({
   const key = `${symbol}:${tf}`
 
   const bars = useMemo(() => {
-    const base = data ?? []
+    const base = normalizeCandles(data ?? [])
     if (live.key !== key || !live.bars.length) return base
     const out = base.slice()
     for (const b of live.bars) {
@@ -46,12 +47,16 @@ export function FallbackChart({
 
   useEffect(() => {
     return sseBus.on('candle', (e) => {
-      if (e.symbol !== symbol || e.tf !== tf) return
+      if (e.symbol !== symbol || e.tf !== tf || !validCandle(e.bar)) return
       setLive((prev) => {
         const list = prev.key === key ? prev.bars : []
         const last = list[list.length - 1]
-        if (last && last.time === e.bar.time) return { key, bars: [...list.slice(0, -1), e.bar] }
-        if (!last || e.bar.time > last.time) return { key, bars: [...list.slice(-200), e.bar] }
+        if (last && last.time === e.bar.time)
+          return prev.closed && !e.closed
+            ? prev
+            : { key, closed: e.closed, bars: [...list.slice(0, -1), e.bar] }
+        if (!last || e.bar.time > last.time)
+          return { key, closed: e.closed, bars: [...list.slice(-200), e.bar] }
         return prev
       })
     })

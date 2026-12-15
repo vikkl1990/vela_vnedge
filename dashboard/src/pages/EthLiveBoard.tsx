@@ -120,7 +120,9 @@ export function LiveCells({
                   <ActionPill action={action} />
                   {reason.length > 0 && <span className="small">{reason.join(':').trim()}</span>}
                   {s.positionId && (
-                    <Link to={`/eth-scalping/journal?tf=${tf}&trade=${s.positionId}&status=all`}>
+                    <Link
+                      to={`/eth-scalping/journal?tf=${tf}&trade=${s.positionId}&status=all&scanner=${encodeURIComponent(cell!.scannerId)}`}
+                    >
                       #{s.positionId}
                     </Link>
                   )}
@@ -132,7 +134,9 @@ export function LiveCells({
       <td className={fill ? 'eth-cell-wrap' : 'eth-board-blank'} data-label="Last fill · 24h">
         {fill ? (
           <span className="eth-board-state">
-            <Link to={`/eth-scalping/journal?tf=${tf}&trade=${fill.positionId}&status=all`}>
+            <Link
+              to={`/eth-scalping/journal?tf=${tf}&trade=${fill.positionId}&status=all&scanner=${encodeURIComponent(cell!.scannerId)}`}
+            >
               #{fill.positionId} · {fill.reason}
             </Link>
             <b className="mono">{fmtRecordedPrice(fill.price)}</b>

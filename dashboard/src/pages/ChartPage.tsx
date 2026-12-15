@@ -82,12 +82,23 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     }
   })
   const frame = params.get('tf')
-  const tf = fixedSymbol && frame && DELTA_TIMEFRAMES.some((item) => item === frame) ? frame : storedTf
-  const setTf = (next: string) => {
+  const tf = ethPaper
+    ? frame && ETH_SCALPING_FRAMES.includes(frame)
+      ? frame
+      : '15m'
+    : fixedSymbol && frame && DELTA_TIMEFRAMES.some((item) => item === frame)
+      ? frame
+      : storedTf
+  const setTf = (next: string, scanner?: string) => {
     setStoredTf(next)
     if (fixedSymbol) {
       const nextParams = new URLSearchParams(params)
       nextParams.set('tf', next)
+      if (ethPaper && scanner) {
+        nextParams.set('add', scanner)
+        if (willyContract(scanner)) nextParams.set('family', 'willy')
+        else nextParams.delete('family')
+      }
       setParams(nextParams, { replace: true })
     }
   }
@@ -202,9 +213,8 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
     () =>
       positionId !== null
         ? symbolPositions.find((p) => p.id === positionId && (!fixedSymbol || p.tf === tf))
-        : (symbolPositions.find(
-            (p) => p.tf === tf && (!ethPaper || !addedIds.length || addedIds.includes(p.scannerId)),
-          ) ?? (fixedSymbol ? undefined : symbolPositions[0])),
+        : (symbolPositions.find((p) => p.tf === tf && (!ethPaper || addedIds.includes(p.scannerId))) ??
+          (fixedSymbol ? undefined : symbolPositions[0])),
     [symbolPositions, positionId, tf, fixedSymbol, ethPaper, addedIds],
   )
   // Establish the derived initial selection before painting, then retain it across a close.
@@ -589,7 +599,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
             .map((price, i) =>
               price == null
                 ? null
-                : `TP${i + 1} ${fmtPrice(price, markets.data?.find((m) => m.symbol === symbol)?.tickSize)}${position.tpHit[i] ? ' ✓' : (position.legs?.[i] ?? 0) <= 0 ? ' (no contracts)' : ` (${position.legs![i]} contracts)`}`,
+                : `TP${i + 1} ${fmtPrice(price, markets.data?.find((m) => m.symbol === symbol)?.tickSize)}${(position.legs?.[i] ?? 0) <= 0 ? ' (no contracts)' : position.tpHit[i] ? ' ✓' : ` (${position.legs![i]} contracts)`}`,
             )
             .filter(Boolean)
             .join(' · ')}
@@ -756,7 +766,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
                 }}
                 aria-label="Timeframe"
               >
-                {DELTA_TIMEFRAMES.map((t) => (
+                {(ethPaper ? ETH_SCALPING_FRAMES : DELTA_TIMEFRAMES).map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>
@@ -777,7 +787,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
                   const chosen = symbolPositions.find((p) => p.id === Number(e.target.value))
                   if (!chosen) return
                   setPositionId(chosen.id)
-                  setTf(chosen.tf)
+                  setTf(chosen.tf, chosen.scannerId)
                   if (view === 'frames' && !frames.includes(chosen.tf)) setFrames([...frames, chosen.tf])
                 }}
               >
@@ -833,7 +843,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
                 onClick={() => {
                   setSymbol(p.symbol)
                   setPositionId(p.id)
-                  setTf(p.tf)
+                  setTf(p.tf, p.scannerId)
                   if (view === 'frames' && !frames.includes(p.tf)) setFrames([...frames, p.tf])
                   setShowPosition(true)
                 }}
@@ -848,13 +858,28 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           <SearchMultiSelect
             label="Overlay scripts"
             options={scannerNames}
-            value={shownSelection}
+            value={ethPaper ? addedScanners.map((s) => scannerLabelById.get(s.id) ?? s.name) : shownSelection}
             onChange={(names) => {
+              if (ethPaper) {
+                const next = new URLSearchParams(params)
+                const ids = availableScanners
+                  .filter((s) => names.includes(scannerLabelById.get(s.id)!))
+                  .map((s) => s.id)
+                if (ids.length) next.set('add', ids.join(','))
+                else next.delete('add')
+                setParams(next, { replace: true })
+                return
+              }
               setSelected(names)
               if (!position && autoName && !names.includes(autoName)) setFocusedScannerId(null)
             }}
             emptyLabel={availableScanners.length ? 'none selected' : 'no runnable scanners'}
           />
+          {ethPaper &&
+            !scanners.isLoading &&
+            addedIds.some((id) => !addedScanners.some((s) => s.id === id)) && (
+              <Pill tone="warn">Selected overlay unavailable</Pill>
+            )}
           {addedScanners.map((s) => (
             <span key={s.id} className="chip chip-on" title="Added from the Library">
               {s.name}

@@ -1,4 +1,5 @@
-import { useSearchParams } from 'react-router-dom'
+import { ethLink } from '../lib/ethWorkspace'
+import { Link, useSearchParams } from 'react-router-dom'
 import type { JournalQuery, JournalRow } from '../api/journal'
 import { useJournal, useMarkets, useScannerIndex } from '../api/queries'
 import { useBook } from '../lib/bookScope'
@@ -154,7 +155,12 @@ export function TradeJournal({
             {r.symbol} · {r.tf}
           </b>{' '}
           <AssetChip symbol={r.symbol} withSector />
-          <div className="small muted">{r.scannerName}</div>
+          <div className="small muted">
+            {r.scannerName}{' '}
+            {fixedSymbol === 'ETHUSD' && book === 'paper' && r.scannerId && (
+              <Link to={ethLink('chart', r.tf, r.scannerId)}>Chart ↗</Link>
+            )}
+          </div>
           <SourceTag source={r.fleetSource} scale={r.entrySizeScale} />{' '}
           <span className="small">{r.evidenceScope}</span>
         </span>

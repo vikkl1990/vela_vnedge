@@ -1047,6 +1047,10 @@ test('Willy Paper scanner pause is frame-scoped and the scanner board is paged',
               ? [
                   {
                     id: 10,
+                    scannerId,
+                    symbol: 'ETHUSD',
+                    tf: '5m',
+                    barTime: closeAt - 300000,
                     at: closeAt + 2000,
                     kind: 'entry',
                     side: 'short',
@@ -1062,6 +1066,7 @@ test('Willy Paper scanner pause is frame-scoped and the scanner board is paged',
               step === 2
                 ? {
                     id: 15,
+                    scannerId,
                     at: closeAt + 4000,
                     reason: 'tp1',
                     positionId: 42,
@@ -1374,4 +1379,128 @@ test('ETH market scanner shows closed-bar context, public depth, watched frames 
   await expect(page.getByRole('button', { name: 'Unwatch 5m' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Rearm' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('one scanner links the ETH close, recorded fill, Vela and reports without crossing frames', async ({
+  page,
+  writes,
+  faults,
+  isMobile,
+}) => {
+  void faults
+  const scannerId = 'liquidity-trail-matrix-author-native'
+  const frame = 300000,
+    closeAt = Math.floor(Date.now() / frame) * frame
+  const seen = new Set<string>()
+  await page.route('**/api/config', (route) =>
+    route.fulfill({
+      json: {
+        runtimeProfile: 'eth-scalping',
+        execution: { mode: 'paper' },
+        paper: {},
+        symbols: ['ETHUSD'],
+        timeframes: ['1m', '3m', '5m', '15m', '30m'],
+        incubator: { paperOnlyCells: [{ symbol: 'ETHUSD', tf: '5m' }] },
+        scanners: { [scannerId]: { enabled: true, pairs: [{ symbol: 'ETHUSD', tf: '5m' }] } },
+      },
+    }),
+  )
+  await page.route('**/api/candles?**', (route) => {
+    const tf = new URL(route.request().url()).searchParams.get('tf')
+    return route.fulfill({
+      json:
+        tf === '5m'
+          ? Array.from({ length: 65 }, (_, i) => ({
+              time: closeAt + (i - 64) * frame,
+              open: 1451,
+              low: 1449,
+              high: 1460,
+              close: i === 64 ? 1458 : 1453.5,
+              volume: 5,
+            }))
+          : [],
+    })
+  })
+  await page.route('**/api/paper/eth/live?**', (route) => {
+    const tf = new URL(route.request().url()).searchParams.get('tf')
+    return route.fulfill({
+      json: {
+        tf,
+        closeAt,
+        at: closeAt + 2000,
+        rows:
+          tf === '5m'
+            ? [
+                {
+                  scannerId,
+                  source: 'live',
+                  completedAt: closeAt + 1300,
+                  decisions: [
+                    {
+                      symbol: 'ETHUSD',
+                      tf,
+                      scannerId,
+                      barTime: closeAt - frame,
+                      at: closeAt + 1000,
+                      id: 13,
+                      side: 'long',
+                      kind: 'entry',
+                      price: 1453.5,
+                      action: 'opened',
+                      tp: [],
+                    },
+                  ],
+                  lastFill: {
+                    scannerId,
+                    at: closeAt + 1700,
+                    positionId: 101,
+                    qty: 3,
+                    price: 1454.25,
+                    reason: 'entry',
+                    fee: 0.03,
+                  },
+                },
+              ]
+            : [],
+      },
+    })
+  })
+  await page.route('**/api/journal?**', (route) => {
+    const q = new URL(route.request().url()).searchParams
+    if (q.get('scanner') === scannerId) seen.add(q.get('tf') + ':' + q.get('status'))
+    return route.fulfill({ json: { rows: [], total: 0, summary: { closed: 0, net: 0, commission: 0 } } })
+  })
+  await page.goto('/eth-scalping?tf=5m')
+  const context = page.getByRole('region', { name: 'ETH scanner context' })
+  const nav = page.getByRole('navigation', { name: 'ETH workspace' })
+  await expect(context.getByText('Close $1,453.5')).toBeVisible()
+  await page.getByLabel('Focus scanner').selectOption(scannerId)
+  await expect(context.getByText('opened')).toBeVisible()
+  await expect(context.getByText('3 @ 1,454.25')).toBeVisible()
+  await expect(context.getByRole('link', { name: /Last fill/ })).toHaveAttribute('href', /trade=101/)
+  await expect(page.getByRole('region', { name: 'ETH price chart' })).toHaveCount(1)
+  await expect.poll(() => seen.has('5m:closed')).toBe(true)
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+  expect(await fits()).toBe(true)
+  if (!isMobile) {
+    await page.setViewportSize({ width: 820, height: 1080 })
+    expect(await fits()).toBe(true)
+  }
+  await nav.getByRole('link', { name: 'Vela chart' }).click()
+  await expect(page).toHaveURL(new RegExp('chart\\?tf=5m&family=willy&add=' + scannerId))
+  await expect(page.getByLabel('Timeframe', { exact: true })).toHaveValue('5m')
+  await expect(nav.getByRole('link', { name: 'Orders & fills' })).toHaveAttribute(
+    'href',
+    '/eth-scalping/fills?tf=5m&scanner=' + scannerId + '&frames=selected',
+  )
+  await page.getByLabel('Timeframe', { exact: true }).selectOption('1m')
+  await expect(context.getByText('Not assigned on 1m')).toBeVisible()
+  await expect(context.getByText('Missing latest close')).toBeVisible()
+  await expect(context.getByText('3 @ 1,454.25')).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'Willy Algo' })).toHaveAttribute(
+    'href',
+    '/eth-scalping/willy?tf=1m&scanner=' + scannerId,
+  )
+  expect(await fits()).toBe(true)
+  expect(writes).toEqual([])
 })

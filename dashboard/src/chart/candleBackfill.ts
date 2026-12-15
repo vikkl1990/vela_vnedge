@@ -1,4 +1,5 @@
 import type { Candle } from '../api/types'
+import { validCandle } from './candleQuality.ts'
 import { CandleStream } from './candleStream.ts'
 
 /** Deliver missing closed bars before advancing Vela's monotonic live stream. */
@@ -28,8 +29,13 @@ export class CandleBackfill {
     this.report = report
   }
 
+  /** A slow REST seed must not undo an SSE update for the same bar. */
+  seed(bar: Candle, closed: boolean) {
+    if (validCandle(bar) && bar.time > this.lastTime && !this.queued.has(bar.time)) this.candle(bar, closed)
+  }
+
   candle(bar: Candle, closed: boolean) {
-    if (this.stopped || !Number.isFinite(bar.time) || bar.time < this.lastTime) return
+    if (this.stopped || !validCandle(bar) || bar.time < this.lastTime) return
     if (this.filling || (this.lastTime >= 0 && bar.time > this.lastTime + this.interval)) {
       const previous = this.queued.get(bar.time)
       if (!previous?.closed || closed) this.queued.set(bar.time, { bar, closed })
@@ -42,7 +48,12 @@ export class CandleBackfill {
   tick(price: number, time: number) {
     if (this.stopped) return
     if (this.filling) {
-      if (Number.isFinite(time) && price > 0 && time >= (this.latestTick?.time ?? -Infinity))
+      if (
+        Number.isFinite(time) &&
+        Number.isFinite(price) &&
+        price > 0 &&
+        time >= (this.latestTick?.time ?? -Infinity)
+      )
         this.latestTick = { price, time }
     } else this.stream.tick(price, time)
   }
@@ -79,7 +90,13 @@ export class CandleBackfill {
             if (this.stopped) return
             if (!Array.isArray(rows)) throw new Error('Invalid candle backfill response')
             for (const row of rows) {
-              if (row.time >= from && row.time < nextTime && row.time <= to && !this.queued.has(row.time))
+              if (
+                validCandle(row) &&
+                row.time >= from &&
+                row.time < nextTime &&
+                row.time <= to &&
+                !this.queued.has(row.time)
+              )
                 this.queued.set(row.time, { bar: row, closed: true })
             }
           } catch (error) {

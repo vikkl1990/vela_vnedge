@@ -1,5 +1,7 @@
 import type { Candle } from '../api/types'
 
+import { validCandle } from './candleQuality.ts'
+
 /** Candle events own OHLCV. Ticks may only nudge a currently forming bar in their own bucket. */
 export class CandleStream {
   private forming: Candle | null = null
@@ -12,12 +14,7 @@ export class CandleStream {
     this.emit = emit
   }
   candle(bar: Candle, closed: boolean) {
-    if (
-      ![bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume].every(Number.isFinite) ||
-      bar.low <= 0 ||
-      bar.high < bar.low
-    )
-      return false
+    if (!validCandle(bar)) return false
     if (this.forming && bar.time < this.forming.time) return false
     if (this.forming?.time !== bar.time) {
       this.lastTick = -Infinity
@@ -35,6 +32,7 @@ export class CandleStream {
     if (
       !b ||
       this.closed ||
+      !Number.isFinite(price) ||
       !(price > 0) ||
       !Number.isFinite(time) ||
       time < this.lastTick ||
