@@ -8,6 +8,7 @@ import { Loading, Time, ToggleGroup } from '../components/kit'
 import { ethLink, focusId } from '../lib/ethWorkspace'
 import { fmtMoney, fmtPct, fmtPnlUsd, isNum, LOCAL_TZ } from '../lib/format'
 import { EthContext } from './EthContext'
+import { EthForming } from './EthForming'
 import { EthActivity } from './EthActivity'
 
 const Vela = lazy(() => import('./ChartPage').then((m) => ({ default: m.ChartPage })))
@@ -90,6 +91,12 @@ function ScannerFeed({ tf, scanner }: Scope) {
         </h2>
         <Link to={ethLink('willy', tf, scanner)}>Willy board ↗</Link>
       </header>
+      <EthForming
+        key={tf + '/' + (scanner ?? '')}
+        tf={tf}
+        focus={scanner}
+        ids={rows.filter((r) => r.source === 'live').map((r) => r.scannerId)}
+      />
       <div className="desk-tools">
         <input
           type="search"
@@ -126,7 +133,8 @@ function ScannerFeed({ tf, scanner }: Scope) {
           const live = row.source === 'live'
           const delay = current && live && row.completedAt != null ? row.completedAt - current.closeAt : null
           const fill = row.lastFill
-          const lastResult = signal?.action?.split(':')[0] || (live ? 'No signal' : (row.source ?? 'Waiting'))
+          const lastResult =
+            signal?.action?.split(':')[0] || (live ? (row.quiet ?? 'No signal') : (row.source ?? 'Waiting'))
           return (
             <Link
               key={id}
@@ -152,12 +160,20 @@ function ScannerFeed({ tf, scanner }: Scope) {
               </div>
               <div>
                 <b
-                  title={signal?.action ?? ''}
+                  title={signal?.action ?? row.quiet ?? ''}
                   className={signal?.side === 'long' ? 'gain' : signal?.side === 'short' ? 'loss' : ''}
                 >
                   {signal?.side} {lastResult}
                 </b>
-                <small>{delay != null ? '+' + (delay / 1000).toFixed(2) + 's' : '—'}</small>
+                <small>
+                  {delay != null ? (
+                    <>
+                      <Time t={row.completedAt} /> · +{(delay / 1000).toFixed(2)}s
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                </small>
               </div>
             </Link>
           )

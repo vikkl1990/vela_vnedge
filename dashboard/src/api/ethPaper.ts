@@ -4,6 +4,7 @@ export interface EthLiveCell {
   scannerId: string
   source: 'live' | 'warm' | 'recovered' | 'superseded' | 'expired' | 'overload' | 'failed' | null
   completedAt: number | null
+  quiet?: string | null
   decisions: Signal[]
   lastFill:
     | (Pick<Order, 'id' | 'at' | 'scannerId' | 'positionId' | 'price' | 'qty' | 'reason'> & {

@@ -108,7 +108,7 @@ export function LiveCells({
             </div>
           ))
         ) : (
-          <span className="muted">{cell?.source === 'live' ? 'No new signal' : '—'}</span>
+          <span className="muted">{cell?.source === 'live' ? (cell.quiet ?? 'No new signal') : '—'}</span>
         )}
       </td>
       <td className={decisions.length ? 'eth-cell-wrap' : 'eth-board-blank'} data-label="Paper decision">

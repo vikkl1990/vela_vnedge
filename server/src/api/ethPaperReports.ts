@@ -3,6 +3,7 @@ import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
 import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
 import type { RunFunnel } from '../scanners/engine.ts';
 import { rowToSignal } from '../db.ts';
+import { quietReason } from './ethHeartbeat.ts';
 import { willyContract } from '../scanners/willyContracts.ts';
 import { commissionRatePct, offerEffectiveFrom, offerStatus } from '../paper/costs.ts';
 import type { Fill } from '../paper/logic.ts';
@@ -101,8 +102,10 @@ function liveBoard(app: App, tf: string) {
     rows: ids.map((scannerId) => {
       const run = runs.find((r) => r.scannerId === scannerId);
       let stamp: RunFunnel['ethClose'];
+      let quiet: string | null = null;
       try {
-        const saved = run?.funnel && JSON.parse(run.funnel)?.ethClose;
+        const funnel: RunFunnel | undefined = run?.funnel ? JSON.parse(run.funnel) : undefined;
+        const saved = funnel?.ethClose;
         // scanner_runs is updated before its funnel. A previous stamp must never certify a new run.
         if (
           saved &&
@@ -110,8 +113,10 @@ function liveBoard(app: App, tf: string) {
           saved.at === run?.at &&
           saved.completedAt >= saved.at &&
           saved.completedAt <= at
-        )
+        ) {
           stamp = saved;
+          quiet = quietReason(funnel);
+        }
       } catch {
         /* Missing provenance remains unconfirmed. */
       }
@@ -119,6 +124,7 @@ function liveBoard(app: App, tf: string) {
         scannerId,
         source: run?.error ? 'failed' : (stamp?.source ?? null),
         completedAt: stamp?.completedAt ?? null,
+        quiet: decisions.some((d) => d.scannerId === scannerId && d.at >= (stamp?.at ?? at)) ? null : quiet,
         decisions:
           stamp?.source === 'live'
             ? decisions.filter((d) => d.scannerId === scannerId && d.at >= stamp!.at)
