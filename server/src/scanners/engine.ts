@@ -1052,6 +1052,7 @@ export class ScannerEngine extends EventEmitter {
     const scannerConfigAtStart = JSON.stringify(this.cfgRef().scanners[s.id] ?? null);
     const at = Date.now();
     const monotonicStart = performance.now();
+    let timing: ScannerRunTiming | undefined;
     try {
       const cfg = this.cfgRef();
       const sc = this.scannerConfig(s.id);
@@ -1073,6 +1074,7 @@ export class ScannerEngine extends EventEmitter {
       }
       const rule = sc.rule ?? null;
       const inputs = sc.inputs && Object.keys(sc.inputs).length ? sc.inputs : undefined;
+      let queueMs: number | undefined, queuedAt: number | undefined, startedAt: number | undefined;
       const runJob = async (b: Bar[], tailBars: number | 'all') => {
         const live = mode.live && tailBars !== 'all';
         const deadline =
@@ -1096,6 +1098,30 @@ export class ScannerEngine extends EventEmitter {
             {
               priority: live ? 'live' : 'background',
               ...(live ? { rank: TF_SECONDS[tf] ?? 0 } : {}),
+              ...(live &&
+              focused &&
+              symbol === 'ETHUSD' &&
+              mode.close &&
+              !mode.close.historical &&
+              mode.close.barTime === b.at(-1)?.time
+                ? {
+                    ethClose: {
+                      at: mode.close.barTime + (TF_SECONDS[tf] ?? 0) * 1000,
+                      exposed: this.paper
+                        .openPositions()
+                        .some((p) => p.symbol === symbol && p.tf === tf && p.scannerId === s.id),
+                    },
+                  }
+                : {}),
+              ...(live
+                ? {
+                    dispatched: (ms: number, queued: number, started: number) => {
+                      queuedAt = queued;
+                      startedAt = started;
+                      queueMs = (queueMs ?? 0) + ms;
+                    },
+                  }
+                : {}),
               ...(retry ? { deadlineMs: Math.max(1, deadline - Date.now()) } : {}),
             },
           );
@@ -1124,21 +1150,20 @@ export class ScannerEngine extends EventEmitter {
       // a deep backtest run does not see the last bars the way the live run does → separate live run
       const liveRes = mode.live && btBars !== bars ? await runJob(bars, win.tailBars) : res;
       if (mode.live) {
-        try {
-          this.observeTiming?.({
-            scannerId: s.id,
-            symbol,
-            tf,
-            barClosedAt: bars.at(-1)!.time + (TF_SECONDS[tf] ?? 0) * 1000,
-            requestedAt: at,
-            completedAt: Date.now(),
-            elapsedMs: performance.now() - monotonicStart,
-            workerMs: res.ms + (liveRes === res ? 0 : liveRes.ms),
-            ok: res.ok && liveRes.ok,
-          });
-        } catch {
-          /* advisory only */
-        }
+        timing = {
+          scannerId: s.id,
+          symbol,
+          tf,
+          barClosedAt: bars.at(-1)!.time + (TF_SECONDS[tf] ?? 0) * 1000,
+          requestedAt: at,
+          completedAt: Date.now(),
+          elapsedMs: performance.now() - monotonicStart,
+          workerMs: res.ms + (liveRes === res ? 0 : liveRes.ms),
+          queueMs,
+          queuedAt,
+          startedAt,
+          ok: res.ok && liveRes.ok,
+        };
       }
       if (mode.live && win.missed > 0)
         log.warn(
@@ -1336,6 +1361,7 @@ export class ScannerEngine extends EventEmitter {
           );
           this.marks.advance(key, lastBar.time);
           log.debug(`${key}: ${source ?? 'expired'} — exits only`);
+          if (timing) timing.deliveredAt = Date.now();
           this.emit('scanner', { id: s.id, lastRun: info, stats: this.paper.scannerStats(s.id) });
           return;
         }
@@ -1421,9 +1447,15 @@ export class ScannerEngine extends EventEmitter {
           undefined,
           source,
         );
+        if (timing) timing.deliveredAt = Date.now();
       }
       this.emit('scanner', { id: s.id, lastRun: info, stats: this.paper.scannerStats(s.id) });
     } finally {
+      try {
+        if (timing) this.observeTiming?.(timing);
+      } catch {
+        /* advisory only */
+      }
       this.inFlight.delete(key);
       const next = this.deferred.get(key);
       if (next && !this.stopping) {

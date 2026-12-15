@@ -76,6 +76,8 @@ export function compareExecution(config: AppConfig, observations: ExecutionObser
               event.trade.qty,
               event.trade.timeMs,
               event.at,
+              event.trade.id,
+              event.trade.aggressor,
             );
             break;
           case 'candle':

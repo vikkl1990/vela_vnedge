@@ -10,6 +10,8 @@ import { initChartReceipts } from '../scanners/chartReceipts.ts';
 import { AccountAudit } from './accountAudit.ts';
 import { AccountObserver } from '../connections/observer.ts';
 import { DepthRecorder } from './depthRecorder.ts';
+import { DepthWriter } from './depthWriter.ts';
+import { repoSha } from '../paper/fingerprint.ts';
 import { OrderFlowStore, FLOW_SETTLE_MS } from '../orderflow/store.ts';
 import { TF_SECONDS, DATA_DIR } from '../config.ts';
 import { fundingAssessment } from '../paper/fundingGuard.ts';
@@ -219,8 +221,19 @@ export function wireRealtime(app: App): void {
     app.feed.subscribe('ob_updates', [symbol]);
   }));
   depth.disconnect();
-  const replay = (app.replayArchive = new FocusedReplay({ dir: path.join(DATA_DIR, 'replay') }));
+  const replay = (app.replayArchive = new FocusedReplay(
+    { dir: path.join(DATA_DIR, 'replay') },
+    app.ethScalpingOnly,
+  ));
   const stopReplayCapture = wireExecutionReplay({ feed: app.feed, candles: app.candles, depth, replay });
+  if (app.ethScalpingOnly)
+    replay.record(
+      'ETHUSD',
+      'capture_version',
+      { revision: repoSha(), profile: 'eth-scalping', targetFillModel: 'shared-print-v1' },
+      Date.now(),
+      'execution-feed',
+    );
   app.tradeMonitor = new MonitorRuntime(app, app.advisoryFeedFactory);
   installMaintenanceIndexes(app.db);
   app.tradeMonitor.depth.recorder.setCapture((symbol, kind, payload, at) => {
@@ -281,30 +294,31 @@ export function wireRealtime(app: App): void {
     },
     600_000,
   );
+  const depthWriter = app.ethScalpingOnly && app.db.file !== ':memory:' ? new DepthWriter(app.db) : undefined;
   let depthTask: Promise<void> | undefined;
   const stopDepth = deferLoop(
     app,
     () => {
-      if (depthTask) return;
+      void replay.flush();
       timeDbOperation(app.db.observeOperation, 'MAINTENANCE closed_samples', () =>
         app.ml.recoverClosedSamples(),
       );
       timeDbOperation(app.db.observeOperation, 'MAINTENANCE timing_flush', () => timing.flush());
+      if (depthTask) return;
       depthTask = (async () => {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        try {
-          await depth.flushCooperative();
-        } catch (e: any) {
-          log.warn(`depth audit: ${e.message}`);
-        }
-        if (schedulerStopped) return;
         await new Promise<void>((resolve) => setImmediate(resolve));
         try {
           timeDbOperation(app.db.observeOperation, 'MAINTENANCE flow_flush', () => flow.flush());
         } catch (e: any) {
           log.warn(`order flow: ${e.message}`);
         }
-        void replay.flush();
+        if (schedulerStopped) return;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        try {
+          await depth.flushCooperative(Date.now(), depthWriter);
+        } catch (e: any) {
+          log.warn(`depth audit: ${e.message}`);
+        }
       })().finally(() => {
         depthTask = undefined;
       });
@@ -324,7 +338,13 @@ export function wireRealtime(app: App): void {
     await depth.drained();
     depth.disconnect();
     try {
-      depth.flush();
+      await depth.flushCooperative(Date.now(), depthWriter);
+    } catch (e: any) {
+      log.warn(`depth shutdown flush: ${e.message}`);
+    } finally {
+      await depthWriter?.close();
+    }
+    try {
       flow.connection(false);
     } catch (e: any) {
       log.warn(`audit shutdown flush: ${e.message}`);
@@ -462,7 +482,7 @@ export function wireRealtime(app: App): void {
     replay.record(t.symbol, 'trade', t, receivedAt, 'execution-feed');
     if (isExecutableTrade(t, receivedAt)) {
       app.tapeAudit.onTrade(t);
-      for (const b of books) b.onTrade(t.symbol, t.price, t.qty, t.timeMs, receivedAt, t.id);
+      for (const b of books) b.onTrade(t.symbol, t.price, t.qty, t.timeMs, receivedAt, t.id, t.aggressor);
     } else
       replay.record(
         t.symbol,

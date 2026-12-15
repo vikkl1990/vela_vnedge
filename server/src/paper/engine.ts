@@ -17,7 +17,7 @@ import {
   basketStopRisk,
   sizeBasketEntry,
 } from './basket.ts';
-import { PartialExits } from './partialExits.ts';
+import { PartialExits, type TargetDelivery } from './partialExits.ts';
 import {
   PartialMakerLedger,
   makerSlice,
@@ -1142,9 +1142,15 @@ export class PaperEngine extends EventEmitter {
       exitPending: !!this.exitExecution.active(p.id),
     };
   }
+  private sharedTargets(p: Position) {
+    return this.book === 0 && p.symbol === 'ETHUSD' && !!p.policy?.paper.ethScannerPaper;
+  }
   private partial(p: Position) {
     return (
-      this.causal(p) && (p.executionPlan?.partialExitVersion === 1 || p.legs.filter((q) => q > 0).length > 1)
+      this.causal(p) &&
+      (this.sharedTargets(p) ||
+        p.executionPlan?.partialExitVersion === 1 ||
+        p.legs.filter((q) => q > 0).length > 1)
     );
   }
   private setupLifecycle(cell: { executionPlan?: ExecutionPlanSnapshot }): boolean {
@@ -1258,6 +1264,7 @@ export class PaperEngine extends EventEmitter {
     qty: number = 0,
     tradeTime = at,
     tradeId?: string,
+    delivery?: TargetDelivery,
   ) {
     if (at < p.entryAt) return;
     if (this.exitExecution.active(p.id)) {
@@ -1294,10 +1301,25 @@ export class PaperEngine extends EventEmitter {
       // A candle close alone cannot establish a resting fill.
       if (fills.length && qty > 0) {
         if (this.partial(p)) {
+          const shared = this.sharedTargets(p);
+          if (shared && !delivery) throw Error('Missing ETH target delivery');
           const before = p.tpHit[0],
-            actual = this.partialExits.resting(p, price, qty, at, tradeTime, cfg, tradeId);
+            actual = this.partialExits.resting(
+              p,
+              price,
+              qty,
+              at,
+              tradeTime,
+              cfg,
+              tradeId,
+              shared ? delivery : undefined,
+            );
           if (!before && p.tpHit[0] && cfg.breakEvenAfterTp1 && p.status === 'open') p.sl = p.entryPrice;
-          if (actual.length) this.applyFills(p, actual, { source: 'tape-limit-model' });
+          if (actual.length) {
+            if (!this.applyFills(p, actual, { source: 'tape-limit-model' }))
+              throw Error('Target fill rolled back');
+            if (shared) this.partialExits.linkOrders(p, actual, delivery!);
+          }
         } else {
           Object.assign(p, probe);
           this.applyFills(p, fills, { source: 'tape-limit-model' });
@@ -4027,6 +4049,7 @@ export class PaperEngine extends EventEmitter {
     time: number,
     observedAt = this.now(),
     tradeId?: string,
+    aggressor: TargetDelivery['aggressor'] = null,
   ): void {
     // Reject before marks, tape liveness, pending orders or stops can change.
     // A delayed packet is history, even if it is the first print after a restart.
@@ -4038,6 +4061,7 @@ export class PaperEngine extends EventEmitter {
       this.marks.set(symbol, price);
     }
     const filled = new Set<number>();
+    const delivery: TargetDelivery = { aggressor };
     for (const pe of this.pending.forSymbol(symbol)) {
       const cfg = this.configFor(pe),
         makerTape = !!pe.limit && this.makerTape(pe, cfg);
@@ -4072,7 +4096,8 @@ export class PaperEngine extends EventEmitter {
       if (pe.limit && !(time >= pe.at && this.limitTouched(pe, price, price))) continue;
       const held = pe.makerPartial ? this.open.get(pe.id) : undefined;
       if (held) {
-        if (this.causal(held) && !reordered) this.causalPrice(held, price, observedAt, qty, time, tradeId);
+        if (this.causal(held) && !reordered)
+          this.causalPrice(held, price, observedAt, qty, time, tradeId, delivery);
         const stop = held.sl !== null && (held.side === 'long' ? price <= held.sl : price >= held.sl);
         const target = held.tp.some(
           (tp, i) => !held.tpHit[i] && held.legs[i] > 0 && (held.side === 'long' ? price >= tp : price <= tp),
@@ -4131,9 +4156,12 @@ export class PaperEngine extends EventEmitter {
     }
     if (reordered) return;
     const mark = this.markPrices.get(symbol)?.price;
-    for (const pos of this.open.forSymbol(symbol)) {
+    const positions = this.open.forSymbol(symbol);
+    if (this.book === 0 && symbol === 'ETHUSD' && this.cfgRef().ethScannerPaper)
+      positions.sort((a, b) => a.entryAt - b.entryAt || a.id - b.id);
+    for (const pos of positions) {
       if (pos.symbol === symbol && this.causal(pos) && !filled.has(pos.id) && time >= pos.entryAt) {
-        this.causalPrice(pos, price, observedAt, qty, time, tradeId);
+        this.causalPrice(pos, price, observedAt, qty, time, tradeId, delivery);
         continue;
       }
       if (

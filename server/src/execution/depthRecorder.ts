@@ -20,10 +20,14 @@ type Book = {
   sorted?: { asks: Array<{ price: number; size: number }>; bids: Array<{ price: number; size: number }> };
 };
 export type DepthCapture = (symbol: string, kind: string, payload: unknown, receivedAt: number) => void;
+export type DepthRow = [number, string, string, string, number];
+export interface DepthSink {
+  writeBatch(batch: DepthRow[], now: number, committed: () => void): Promise<void>;
+}
 /** Bounded diagnostic ring, independent of the execution path. A replay must start at a retained snapshot. */
 export class DepthRecorder {
   private books = new Map<string, Book>();
-  private queue: Array<[number, string, string, string, number]> = [];
+  private queue: DepthRow[] = [];
   private dropped = 0;
   private flushing: Promise<void> | undefined;
   private failures = 0;
@@ -295,9 +299,9 @@ export class DepthRecorder {
   }
   /** Same retained rows as flush(), but release the writer lock and event loop between
    * bounded diagnostic-only batches. No transaction remains open across a yield. */
-  flushCooperative(now = Date.now()): Promise<void> {
+  flushCooperative(now = Date.now(), sink: DepthSink = this): Promise<void> {
     if (this.flushing) return this.flushing;
-    this.flushing = this.flushSteps(now).finally(() => {
+    this.flushing = this.flushSteps(now, sink).finally(() => {
       this.flushing = undefined;
     });
     return this.flushing;
@@ -305,16 +309,29 @@ export class DepthRecorder {
   async drained(): Promise<void> {
     await this.flushing;
   }
-  private async flushSteps(now: number) {
-    const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  private async flushSteps(now: number, sink: DepthSink) {
+    const dropped = this.dropped,
+      accepted = this.queue.length;
     if (this.dropped) {
       this.queue.unshift([now, '*', 'gap', JSON.stringify({ dropped: this.dropped }), 64]);
       this.dropped = 0;
     }
     const batch = this.queue;
     this.queue = [];
+    let committed = false;
     try {
-      // Commit accepted observations together, before any asynchronous retention work.
+      await sink.writeBatch(batch, now, () => {
+        committed = true;
+      });
+    } catch (e) {
+      if (!committed) this.dropped += dropped + accepted;
+      throw e;
+    }
+  }
+  async writeBatch(batch: DepthRow[], now: number, committed: () => void) {
+    const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+    // Only a confirmed insert can distinguish failed retention from a lost batch.
+    if (batch.length)
       this.db.transaction(() => {
         for (const row of batch)
           this.db.run(
@@ -322,10 +339,7 @@ export class DepthRecorder {
             ...row,
           );
       });
-    } catch (e) {
-      this.dropped += batch.length;
-      throw e;
-    }
+    committed();
     await turn();
     const max = this.db.get<{ n: number | null }>('SELECT max(id) n FROM depth_tape')!.n;
     if (max !== null) {

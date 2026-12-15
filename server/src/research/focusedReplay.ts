@@ -11,7 +11,8 @@ export class FocusedReplay {
   private broadSymbols: string[] = [];
   private selected = new Set<string>();
   captureVersion = 0;
-  constructor(options: ReplayArchiveOptions) {
+  constructor(options: ReplayArchiveOptions, ethOnly = false) {
+    this.ethOnly = ethOnly;
     this.broad = new ReplayArchive(options);
     this.study = new ReplayArchive({
       ...options,
@@ -20,10 +21,17 @@ export class FocusedReplay {
       maxBytes: 4 * 1024 ** 3,
       minFreeBytes: 4 * 1024 ** 3,
     });
-    this.study.setSymbols([...EXIT_STUDY_SYMBOLS]);
+    // The ETH profile has no research monitor. Select before the first feed
+    // event, including after cold start with no open or pending positions.
+    if (this.ethOnly) {
+      this.studySymbols = new Set(['ETHUSD']);
+      this.setSymbols(['ETHUSD']);
+    }
+    this.study.setSymbols([...this.studySymbols]);
   }
+  private readonly ethOnly: boolean;
   setSymbols(symbols: string[], at?: number) {
-    this.broadSymbols = [...new Set([...symbols, ...this.studySymbols])];
+    this.broadSymbols = this.ethOnly ? ['ETHUSD'] : [...new Set([...symbols, ...this.studySymbols])];
     const next = new Set(this.broadSymbols);
     if (next.size !== this.selected.size || [...next].some((s) => !this.selected.has(s)))
       this.captureVersion++;
@@ -32,6 +40,7 @@ export class FocusedReplay {
   }
   /** Selected active/recent reference markets share the existing bounded study archive. */
   setStudySymbols(symbols: string[], at?: number) {
+    if (this.ethOnly) return;
     const next = new Set([...EXIT_STUDY_SYMBOLS, ...symbols]);
     if (next.size !== this.studySymbols.size || [...next].some((s) => !this.studySymbols.has(s)))
       this.captureVersion++;

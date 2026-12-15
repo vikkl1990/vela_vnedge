@@ -22,6 +22,12 @@ export class ExecutionTiming {
   CREATE INDEX IF NOT EXISTS scanner_run_timing_at ON scanner_run_timing(completed_at);
   CREATE TABLE IF NOT EXISTS engine_operation_timing(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,operation TEXT NOT NULL,origin TEXT NOT NULL,sql_hash TEXT NOT NULL,elapsed_ms REAL NOT NULL,cpu_ms REAL NOT NULL);
   CREATE INDEX IF NOT EXISTS engine_operation_timing_at ON engine_operation_timing(at);`);
+    const columns = new Set(
+      this.db.all<{ name: string }>('PRAGMA table_info(scanner_run_timing)').map((r) => r.name),
+    );
+    for (const name of ['queue_ms', 'queued_at', 'started_at', 'delivered_at'])
+      if (!columns.has(name))
+        this.db.db.exec('ALTER TABLE scanner_run_timing ADD COLUMN ' + name + ' INTEGER');
   }
   private db: Db;
   record(event: ExitPumpEvent) {
@@ -79,7 +85,7 @@ export class ExecutionTiming {
           );
         for (const r of scans)
           this.db.run(
-            'INSERT INTO scanner_run_timing(scanner_id,symbol,tf,bar_closed_at,requested_at,completed_at,elapsed_ms,worker_ms,ok) VALUES(?,?,?,?,?,?,?,?,?)',
+            'INSERT INTO scanner_run_timing(scanner_id,symbol,tf,bar_closed_at,requested_at,completed_at,elapsed_ms,worker_ms,ok,queue_ms,queued_at,started_at,delivered_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
             r.scannerId,
             r.symbol,
             r.tf,
@@ -89,6 +95,10 @@ export class ExecutionTiming {
             r.elapsedMs,
             r.workerMs,
             r.ok ? 1 : 0,
+            r.queueMs ?? null,
+            r.queuedAt ?? null,
+            r.startedAt ?? null,
+            r.deliveredAt ?? null,
           );
         for (const e of operations)
           this.db.run(
@@ -137,7 +147,7 @@ export class ExecutionTiming {
       scanners: this.db.all(
         `SELECT scanner_id scannerId,tf,count(*) observations,sum(ok=0) failures,
         max(requested_at-bar_closed_at) maxDispatchMs,max(completed_at-bar_closed_at) maxCompletionMs,
-        round(avg(worker_ms)) averageWorkerMs,max(worker_ms) maxWorkerMs,
+        round(avg(worker_ms)) averageWorkerMs,max(worker_ms) maxWorkerMs,max(queue_ms) maxQueueMs,max(delivered_at-bar_closed_at) maxDeliveryMs,
         max(max(0,elapsed_ms-worker_ms)) maxDispatchAndWaitMs
         FROM scanner_run_timing WHERE completed_at>=? GROUP BY scanner_id,tf ORDER BY maxCompletionMs DESC LIMIT 50`,
         now - 86400000,

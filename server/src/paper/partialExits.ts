@@ -4,6 +4,15 @@ import type { Position } from './logic.ts';
 import { stopReason, fillExit, type Fill } from './logic.ts';
 import type { PaperConfig } from '../config.ts';
 import type { PaperExitExecution } from './exitExecution.ts';
+import { randomUUID } from 'node:crypto';
+
+/** One delivery can be offered to multiple account positions. A second delivery
+ * of the same exchange event (including after restart) cannot use its remainder. */
+export interface TargetDelivery {
+  aggressor: 'buy' | 'sell' | null;
+  token?: string;
+  key?: string;
+}
 
 interface Request {
   position_id: number;
@@ -23,6 +32,17 @@ export class PartialExits {
     db.run(
       'CREATE TABLE IF NOT EXISTS paper_target_prints(position_id INTEGER NOT NULL,print_key TEXT NOT NULL,at INTEGER NOT NULL,qty INTEGER NOT NULL,PRIMARY KEY(position_id,print_key))',
     );
+    db.run(`CREATE TABLE IF NOT EXISTS paper_target_volume(
+      symbol TEXT NOT NULL, print_key TEXT NOT NULL, delivery TEXT NOT NULL,
+      exchange_at INTEGER NOT NULL, received_at INTEGER NOT NULL, price REAL NOT NULL,
+      aggressor TEXT NOT NULL, available INTEGER NOT NULL CHECK(available>0),
+      used INTEGER NOT NULL DEFAULT 0 CHECK(used>=0 AND used<=available),
+      PRIMARY KEY(symbol,print_key))`);
+    db.run('CREATE INDEX IF NOT EXISTS paper_target_clock ON paper_target_volume(symbol,exchange_at)');
+    db.run(`CREATE TABLE IF NOT EXISTS paper_target_allocations(
+      order_id INTEGER PRIMARY KEY, position_id INTEGER NOT NULL, symbol TEXT NOT NULL,
+      print_key TEXT NOT NULL, qty INTEGER NOT NULL CHECK(qty>0),
+      FOREIGN KEY(symbol,print_key) REFERENCES paper_target_volume(symbol,print_key))`);
     db.run(
       `CREATE TABLE IF NOT EXISTS paper_partial_requests(position_id INTEGER NOT NULL,target INTEGER NOT NULL,at INTEGER NOT NULL,reference REAL NOT NULL,full_reason TEXT,full_at INTEGER,full_reference REAL,PRIMARY KEY(position_id,target))`,
     );
@@ -118,12 +138,51 @@ export class PartialExits {
     time: number,
     cfg: PaperConfig,
     tradeId?: string,
+    delivery?: TargetDelivery,
   ): Fill[] {
     if (!Number.isSafeInteger(qty) || qty <= 0 || time < p.entryAt) return [];
     const key = tradeId ? `id:${tradeId}` : JSON.stringify([time, price, qty]);
     if (this.db.get('SELECT 1 FROM paper_target_prints WHERE position_id=? AND print_key=?', p.id, key))
       return [];
     let left = qty;
+    if (delivery) {
+      if (!this.db.inTransaction) throw Error('Target allocation requires a fill transaction');
+      if (delivery.aggressor !== (p.side === 'long' ? 'buy' : 'sell')) return [];
+      // The in-memory feed clock is empty after a restart. A late delivery
+      // must not take precedence over a more recent committed allocation.
+      if (
+        !delivery.token &&
+        this.db.get(
+          'SELECT 1 FROM paper_target_volume WHERE symbol=? AND exchange_at>? LIMIT 1',
+          p.symbol,
+          time,
+        )
+      )
+        return [];
+      delivery.token ??= randomUUID();
+      delivery.key = key;
+      this.db.run(
+        `INSERT INTO paper_target_volume(symbol,print_key,delivery,exchange_at,received_at,price,aggressor,available)
+         VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(symbol,print_key) DO NOTHING`,
+        p.symbol,
+        key,
+        delivery.token,
+        time,
+        at,
+        price,
+        delivery.aggressor,
+        qty,
+      );
+      const balance = this.db.get<{ remaining: number }>(
+        'SELECT available-used remaining FROM paper_target_volume WHERE symbol=? AND print_key=? AND delivery=?',
+        p.symbol,
+        key,
+        delivery.token,
+      );
+      if (!balance?.remaining) return [];
+      left = balance.remaining;
+    }
+    const available = left;
     const fills: Fill[] = [];
     for (let i = 0; i < p.tp.length && left > 0 && p.qtyOpen > 0; i++) {
       if (p.tpHit[i]) continue;
@@ -146,9 +205,37 @@ export class PartialExits {
     }
     if (fills.length) {
       this.refresh(p);
-      this.db.run('INSERT INTO paper_target_prints VALUES(?,?,?,?)', p.id, key, at, qty - left);
+      const consumed = available - left;
+      if (delivery) {
+        const changed = this.db.run(
+          'UPDATE paper_target_volume SET used=used+? WHERE symbol=? AND print_key=? AND delivery=? AND available-used>=?',
+          consumed,
+          p.symbol,
+          key,
+          delivery.token,
+          consumed,
+        );
+        if (Number(changed.changes) !== 1) throw Error('Inconsistent resting target allocation');
+      }
+      this.db.run('INSERT INTO paper_target_prints VALUES(?,?,?,?)', p.id, key, at, consumed);
     }
     return fills;
+  }
+  linkOrders(p: Position, fills: Fill[], delivery: TargetDelivery) {
+    for (const fill of fills) {
+      if (!this.db.inTransaction || !fill.orderId || !delivery.key) throw Error('Missing target order');
+      const row = this.db.run(
+        `INSERT INTO paper_target_allocations(order_id,position_id,symbol,print_key,qty)
+         SELECT ?,?,symbol,print_key,? FROM paper_target_volume WHERE symbol=? AND print_key=? AND delivery=?`,
+        fill.orderId,
+        p.id,
+        fill.qty,
+        p.symbol,
+        delivery.key,
+        delivery.token,
+      );
+      if (Number(row.changes) !== 1) throw Error('Missing target print for order');
+    }
   }
   protect(p: Position, price: number, at: number, latency: number) {
     if (p.sl !== null && (p.side === 'long' ? price <= p.sl : price >= p.sl))

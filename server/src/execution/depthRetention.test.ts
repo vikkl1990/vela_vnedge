@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Db } from '../db.ts';
 import { DepthRecorder } from './depthRecorder.ts';
+import { DepthWriter } from './depthWriter.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 const T = 100 * 86400000;
 function fixture(t: any) {
   const db = new Db(':memory:');
@@ -173,4 +177,62 @@ test('displayed depth is bounded, detached and cannot span an invalid book', asy
   assert.equal(recorder.displayedLevels('ETHUSD', at + 5001), null);
   recorder.invalidateSymbols(['ETHUSD'], at + 100);
   assert.equal(recorder.displayedLevels('ETHUSD', at + 100), null);
+});
+
+test('file-backed depth commits and checkpoint wait off-thread, restore on failure and drain on shutdown', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'depth-writer-'));
+  const db = new Db(join(root, 'test.db'));
+  const recorder = new DepthRecorder(db, ['ETHUSD']);
+  const writer = new DepthWriter(db);
+  t.after(async () => {
+    await writer.close();
+    db.db.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const checkpoint = () =>
+    db.get<{ wal_autocheckpoint: number }>('PRAGMA wal_autocheckpoint')!.wal_autocheckpoint;
+  db.db.exec('PRAGMA wal_autocheckpoint=877');
+  const tick = () => recorder.onTrade({ symbol: 'ETHUSD', price: 1381, qty: 1 } as any, T);
+  tick();
+  await recorder.flushCooperative(T, writer);
+  assert.equal(checkpoint(), 0);
+  const operations: string[] = [];
+  db.observeOperation = (r) => operations.push(r.operation);
+  db.db.exec('BEGIN IMMEDIATE');
+  tick();
+  const release = setTimeout(() => db.db.exec('ROLLBACK'), 125);
+  const flush = recorder.flushCooperative(T, writer);
+  assert.equal(recorder.flushCooperative(T, writer), flush);
+  tick();
+  await flush;
+  clearTimeout(release);
+  assert.ok(operations.includes('DEPTH_WORKER BEGIN'));
+  assert.equal(rows(db).length, 2);
+  assert.equal(recorder.summary().queued, 1);
+  db.db.exec(
+    "CREATE TRIGGER fail_batch BEFORE INSERT ON depth_tape BEGIN SELECT RAISE(ABORT,'failed batch'); END",
+  );
+  await assert.rejects(recorder.flushCooperative(T, writer), /failed batch/);
+  assert.equal(checkpoint(), 877);
+  assert.equal(recorder.summary().droppedPending, 1);
+  db.db.exec('DROP TRIGGER fail_batch');
+  seed(db, 2, 8, () => T - 86400001);
+  db.db.exec(
+    "CREATE TRIGGER fail_purge BEFORE DELETE ON depth_tape BEGIN SELECT RAISE(ABORT,'failed purge'); END",
+  );
+  tick();
+  await assert.rejects(recorder.flushCooperative(T, writer), /failed purge/);
+  assert.equal(recorder.summary().droppedPending, 0);
+  db.db.exec('DROP TRIGGER fail_purge');
+  recorder.disconnect(T);
+  await recorder.flushCooperative(T, writer);
+  await recorder.drained();
+  assert.equal(checkpoint(), 0);
+  await writer.close();
+  assert.equal(checkpoint(), 877);
+  assert.deepEqual(
+    db.all<any>('SELECT kind FROM depth_tape ORDER BY id').map((r) => r.kind),
+    ['trade', 'trade', 'gap', 'trade', 'gap'],
+  );
+  assert.equal(db.get<any>('PRAGMA integrity_check')!.integrity_check, 'ok');
 });

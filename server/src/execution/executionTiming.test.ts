@@ -64,6 +64,10 @@ test('scanner clocks remain scoped by source and timeframe and diagnostic bursts
       completedAt: T + 4500,
       elapsedMs: 3500,
       workerMs: 1500,
+      queueMs: 1840,
+      queuedAt: T + 1020,
+      startedAt: T + 2860,
+      deliveredAt: T + 4512,
       ok: true,
     });
   m.flush(T + 4500);
@@ -77,6 +81,8 @@ test('scanner clocks remain scoped by source and timeframe and diagnostic bursts
     assert.equal(r.maxCompletionMs, 4500);
     assert.equal(r.averageWorkerMs, 1500);
     assert.equal(r.maxDispatchAndWaitMs, 2000);
+    assert.equal(r.maxQueueMs, 1840);
+    assert.equal(r.maxDeliveryMs, 4512);
   }
   assert.equal(v.queued, 0);
   for (const table of ['positions', 'orders', 'trade_policies', 'signals'])

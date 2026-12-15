@@ -16,7 +16,15 @@ export type ReplayEvent = { at: number; sequence: number } & (
   | { kind: 'bar'; symbol: string; bar: Bar; historical?: boolean }
   | { kind: 'context'; symbol: string; tf: string; bar: Bar }
   | { kind: 'quote'; symbol: string; bid: number; ask: number; exchangeAt: number }
-  | { kind: 'trade'; symbol: string; price: number; qty: number; exchangeAt: number }
+  | {
+      kind: 'trade';
+      symbol: string;
+      price: number;
+      qty: number;
+      exchangeAt: number;
+      id?: string;
+      aggressor?: 'buy' | 'sell' | null;
+    }
   | {
       kind: 'exit';
       scannerId: string;
@@ -114,7 +122,7 @@ export function replayRuntime(cfgIn: AppConfig, eventsIn: ReplayEvent[], manifes
           paper!.onBar(e.symbol, e.bar, now, { historical: e.historical });
           break;
         case 'trade':
-          paper!.onTrade(e.symbol, e.price, e.qty, e.exchangeAt, now);
+          paper!.onTrade(e.symbol, e.price, e.qty, e.exchangeAt, now, e.id, e.aggressor);
           break;
         case 'exit':
           paper!.commitDecision(() =>

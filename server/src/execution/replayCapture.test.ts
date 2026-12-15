@@ -8,7 +8,7 @@ import { Db } from '../db.ts';
 import { DepthRecorder, crc32 } from './depthRecorder.ts';
 import { ReplayArchive, readReplay, type ReplayEvent } from '../research/replayArchive.ts';
 import { wireExecutionReplay } from './replayCapture.ts';
-import type { FocusedReplay } from '../research/focusedReplay.ts';
+import { FocusedReplay } from '../research/focusedReplay.ts';
 const T = 1800000000000;
 test('actual execution depth is replayable across major, alt and meme markets with epochs and candle revisions', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vnedge-execution-replay-'));
@@ -111,4 +111,66 @@ test('actual execution depth is replayable across major, alt and meme markets wi
   stop();
   assert.equal(feed.listenerCount('status'), 0);
   assert.equal(candles.listenerCount('observation'), 0);
+});
+test('ETH profile captures cold-start execution data in both archives independently of research', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'eth-execution-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const archive = new FocusedReplay({ dir, now: () => T, minFreeBytes: 0 }, true);
+  const feed = new EventEmitter(),
+    candles = new EventEmitter(),
+    depth = new DepthRecorder(db, ['ETHUSD'], () => {}, false);
+  const stop = wireExecutionReplay({ feed, candles, depth, replay: archive });
+  archive.setStudySymbols(['SOLUSD']);
+  archive.setSymbols([]);
+  feed.emit('status', { connected: true });
+  const sy = 'ETHUSD';
+  depth.onDepth(
+    {
+      sy,
+      action: 'snapshot',
+      seq: 42,
+      ts: T * 1000,
+      a: [['101', '3']],
+      b: [['99', '2']],
+      cs: crc32('101:3|99:2'),
+    },
+    T,
+  );
+  archive.record(sy, 'trade', { qty: 1, price: 101 }, T + 1, 'execution-feed');
+  archive.record('SOLUSD', 'trade', {}, T + 1, 'execution-feed');
+  candles.emit('closed', { symbol: sy, tf: '1m', receivedAt: T + 2 });
+  feed.emit('status', { connected: false });
+  depth.disconnect(T + 3);
+  feed.emit('status', { connected: true });
+  depth.onDepth(
+    {
+      sy,
+      action: 'snapshot',
+      seq: 63,
+      ts: (T + 4) * 1000,
+      a: [['101', '3']],
+      b: [['99', '2']],
+      cs: crc32('101:3|99:2'),
+    },
+    T + 4,
+  );
+  stop();
+  await archive.close();
+  for (const folder of [dir, path.join(dir, 'entry-invalidation-v1')]) {
+    const records: ReplayEvent[] = [];
+    for await (const e of readReplay(folder)) records.push(e);
+    assert.ok(!records.some((e) => e.symbol === 'SOLUSD'));
+    assert.deepEqual(
+      records.filter((e) => e.kind === 'snapshot').map((e) => (e.payload as any).executionEpoch),
+      [1, 2],
+    );
+    for (const k of ['trade', 'candle_closed'])
+      assert.ok(
+        records.some((e) => e.kind === k && e.symbol === sy),
+        k,
+      );
+    assert.ok(records.some((e) => e.kind === 'gap'));
+  }
 });

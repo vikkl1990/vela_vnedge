@@ -1,5 +1,10 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { FocusedReplay } from '../research/focusedReplay.ts';
+import { readReplay } from '../research/replayArchive.ts';
 import { Db } from '../db.ts';
 import { DEFAULT_CONFIG, validateConfig } from '../config.ts';
 import { EntryDepthGate, wireEntryDepth } from '../risk/entryDepth.ts';
@@ -90,7 +95,7 @@ function fixture(t: TestContext, scannerId = cell.scannerId) {
       exitMode: 'both',
       at: now,
       market,
-      refPrice: 100,
+      refPrice: event.price!,
       atr: 0.1,
       signalId: null,
     });
@@ -336,4 +341,180 @@ test('a Paper scanner pause survives restart, covers pending fills and leaves ot
   restored.setEthScannerEntriesPaused(scannerId, cell.tf, false);
   assert.equal(newRisk().ethScannerEntriesPaused(scannerId, cell.tf), false);
   assert.equal(f.enter().action, 'pending');
+});
+test('ETH target uses shared printed volume across single-leg positions, retries and restart', async (t) => {
+  const f = fixture(t);
+  f.cfg.paper.tpSplit = [0, 0, 1];
+  await f.prepare();
+  const a = f.enter().position!;
+  assert.equal(a.policy?.paper.ethScannerPaper?.targetFillModel, 'shared-print-v1');
+  const b = f.paper.onEntry(f.event, {
+    ...cell,
+    scannerId: 'second',
+    scannerName: 'Second',
+    exitMode: 'both',
+    at: T,
+    market: { tickSize: 0.01, contractValue: 0.01 },
+    refPrice: 100,
+    atr: 0.1,
+    signalId: null,
+  }).position!;
+  assert.ok(b);
+  assert.deepEqual(a.legs, [0, 0, a.qty]);
+  f.advance(500);
+  const qty = a.qty;
+  const tick = (engine: PaperEngine, n: number, id: string, side: 'buy' | 'sell' | null = 'buy') =>
+    engine.onTrade('ETHUSD', 103.01, n, T + 500, T + 500, id, side);
+  tick(f.paper, 1, 'wrong-way', 'sell');
+  tick(f.paper, 1, 'unknown', null);
+  assert.equal(a.qtyOpen, qty);
+  tick(f.paper, 1, 'tiny');
+  assert.equal(a.qtyOpen, qty - 1);
+  assert.equal(a.tpHit[2], false);
+  assert.equal(b.qtyOpen, b.qty);
+  tick(f.paper, 1, 'tiny');
+  assert.equal(b.qtyOpen, b.qty);
+  const after = new PaperEngine(f.db, () => f.cfg, { now: () => T + 500 });
+  after.causalExits = true;
+  after.onTrade('ETHUSD', 103.01, qty, T + 499, T + 500, 'older', 'buy');
+  tick(after, 1, 'tiny');
+  assert.equal(after.position(a.id)?.qtyOpen, qty - 1);
+  assert.equal(after.position(b.id)?.qtyOpen, b.qty);
+  tick(after, qty + 2, 'larger');
+  assert.equal(after.position(a.id)?.qtyOpen, 0);
+  assert.equal(after.position(b.id)?.qtyOpen, b.qty - 3);
+  assert.deepEqual(
+    f.db
+      .all<any>('select available,used from paper_target_volume order by rowid')
+      .map((r) => [r.available, r.used]),
+    [
+      [1, 1],
+      [qty + 2, qty + 2],
+    ],
+  );
+  assert.equal(
+    f.db.get(
+      'select count(*) n from paper_target_allocations a join orders o on a.order_id=o.id and a.position_id=o.position_id and o.qty=a.qty',
+    )!.n,
+    3,
+  );
+  assert.equal(f.db.get('select sum(qty) n from paper_target_prints')!.n, qty + 3);
+});
+test('ETH failed receipt link rolls back fill, print debit and events, leaving a protective exit for the remainder', async (t) => {
+  const f = fixture(t);
+  f.cfg.paper.tpSplit = [0, 0, 1];
+  await f.prepare();
+  const a = f.enter().position!;
+  const n = a.qty,
+    fees = a.fees;
+  const events: unknown[] = [];
+  f.paper.on('order', (e) => events.push(e));
+  f.advance(10);
+  const tick = () => f.paper.onTrade('ETHUSD', 104, 1, T + 10, T + 10, undefined, 'buy');
+  f.db.db.exec(
+    "CREATE TRIGGER abortReceipt BEFORE INSERT ON paper_target_allocations BEGIN SELECT RAISE(ABORT,'test receipt failure'); END",
+  );
+  tick();
+  assert.equal(a.qtyOpen, n);
+  assert.equal(a.fees, fees);
+  assert.equal(events.length, 0);
+  for (const table of ['paper_target_allocations', 'paper_target_volume', 'paper_target_prints'])
+    assert.equal(f.db.get('select count(*) n from ' + table)!.n, 0);
+  f.db.db.exec('DROP TRIGGER abortReceipt');
+  tick();
+  tick();
+  assert.equal(a.qtyOpen, n - 1);
+  assert.equal(events.length, 1);
+  f.advance(10);
+  f.paper.onTrade('ETHUSD', 99, n, T + 20, T + 20, 'stop', 'sell');
+  assert.equal(f.paper.pendingExits()[0].qty, n - 1);
+  assert.equal(a.qtyOpen, n - 1);
+});
+
+test('ETH short TP3 on one sell print credits one of 19 contracts and leaves 18 protected', async (t) => {
+  // Recorded price, size and relative clocks from the 15 Dec incident.
+  const f = fixture(t);
+  f.cfg.paper.tpSplit = [0, 0, 1];
+  Object.assign(f.event, { side: 'short', price: 1384.9, sl: 1386.3, tp: [1383.7, 1382.45, 1381.15] });
+  f.setBook(1384.9, 1384.95);
+  await f.prepare();
+  const r = f.enter(f.paper, cell.symbol, { tickSize: 0.05, contractValue: 0.01 });
+  assert.equal(r.action, 'opened', r.reason);
+  const p = r.position!;
+  assert.deepEqual(p.legs, [0, 0, 19]);
+  assert.equal(p.entryPrice, 1384.9);
+  const at = T + 308429;
+  f.advance(at - T);
+  f.paper.onTrade(cell.symbol, 1381, 1, at - 473, at, undefined, 'sell');
+  assert.equal(p.qtyOpen, 18);
+  assert.equal(p.tpHit[2], false);
+  assert.equal(p.sl, 1386.3);
+  assert.deepEqual(
+    p.fills.map((v) => [v.qty, v.price, v.reason]),
+    [
+      [19, 1384.9, 'entry'],
+      [1, 1381.15, 'tp3'],
+    ],
+  );
+  assert.equal(f.db.get<any>('SELECT used FROM paper_target_volume')!.used, 1);
+  f.advance(1);
+  f.paper.onScriptExit(cell.scannerId, cell.symbol, cell.tf, 'tp3', 1381, at + 1, 'both', 'short');
+  assert.equal(p.qtyOpen, 18);
+  assert.equal(f.paper.pendingExits()[0]?.qty, 18);
+  f.advance(100);
+  f.paper.settleExits(
+    cell.symbol,
+    {
+      receivedAt: at + 101,
+      exchangeAt: at + 101,
+      bids: [{ price: 1381.05, size: 20 }],
+      asks: [{ price: 1381.1, size: 18 }],
+    },
+    at + 101,
+  );
+  assert.equal(p.status, 'closed');
+  assert.equal(p.qtyOpen, 0);
+  assert.deepEqual(
+    p.fills.map((v) => v.qty),
+    [19, 1, 18],
+  );
+  assert.equal(
+    p.fees,
+    p.fills.reduce((sum, v) => sum + v.fee, 0),
+  );
+  assert.equal(f.db.get<any>('SELECT sum(fee) total FROM orders WHERE position_id=?', p.id)!.total, p.fees);
+});
+
+test('sealed ETH prints reproduce split targets, receipts and fees under an independent Paper account', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'eth-target-replay-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const archive = new FocusedReplay({ dir, now: () => T, freeBytes: async () => 30 * 1024 ** 3 }, true);
+  const live = fixture(t),
+    copy = fixture(t);
+  for (const f of [live, copy]) {
+    f.cfg.paper.tpSplit = [0.2, 0.3, 0.5];
+    await f.prepare();
+    assert.equal(f.enter().action, 'opened');
+  }
+  const send = (f: typeof live, tick: any, at: number) =>
+    f.paper.onTrade(tick.symbol, tick.price, tick.qty, tick.timeMs, at, tick.id, tick.aggressor);
+  const qty = live.paper.openPositions()[0].qty;
+  for (const [i, n] of [2, qty - 2].entries()) {
+    const at = T + 10 + i;
+    const tick = { symbol: 'ETHUSD', price: 104, qty: n, timeMs: at - 1, id: String(i), aggressor: 'buy' };
+    archive.record(tick.symbol, 'trade', tick, at, 'execution-feed');
+    send(live, tick, at);
+  }
+  await archive.close();
+  for await (const e of readReplay(dir))
+    if (e.source === 'execution-feed' && e.kind === 'trade') send(copy, e.payload, e.receivedAt);
+  assert.equal(live.paper.openPositions().length, 0);
+  assert.equal(copy.paper.openPositions().length, 0);
+  const audit = (f: typeof live) =>
+    f.db.all(
+      'SELECT o.id,o.reason,o.at,o.qty,o.price,o.fee,o.price_source,a.print_key,a.qty allocated FROM orders o LEFT JOIN paper_target_allocations a ON a.order_id=o.id ORDER BY o.id',
+    );
+  assert.equal(audit(live).length, 5);
+  assert.deepEqual(audit(copy), audit(live));
+  assert.equal(copy.db.get<any>('SELECT sum(used) n FROM paper_target_volume')!.n, qty);
 });

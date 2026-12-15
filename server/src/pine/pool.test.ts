@@ -685,3 +685,49 @@ test('an hourly burst can run a short peer while half the pool is serving long l
   ws[1].finish();
   await Promise.all(work);
 });
+
+test('ETH closes reserve first picks for exposed and 1m scans, then drain longer frames without a new tick', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1800000 });
+  const workers: FakeWorker[] = [];
+  const pool = new PinePool(2, 90000, () => {
+    const w = new FakeWorker();
+    workers.push(w);
+    return w;
+  });
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+  const started: Array<[string, number]> = [];
+  const run = (scannerId: string, tf: string, exposed = false, at = 1800000) =>
+    pool.run(
+      { ...job, scannerId, symbol: 'ETHUSD', tf },
+      {
+        priority: 'live',
+        rank: parseInt(tf) * 60,
+        ethClose: { at, exposed },
+        dispatched: (ms) => started.push([scannerId, ms]),
+      },
+    );
+  const work = [run('slow', '30m'), run('slow2', '15m')];
+  t.mock.timers.tick(20);
+  work.push(run('open', '5m', true));
+  t.mock.timers.tick(40);
+  work.push(run('fast', '1m'));
+  assert.deepEqual(started, [
+    ['open', 0],
+    ['fast', 0],
+  ]);
+  workers.forEach((w) => w.finish());
+  t.mock.timers.tick(60);
+  assert.deepEqual(started.slice(2), [
+    ['slow', 120],
+    ['slow2', 120],
+  ]);
+  work.push(run('older', '15m'), run('newer', '1m', true, 1860000));
+  workers.forEach((w) => w.finish());
+  assert.deepEqual(
+    started.slice(4).map((r) => r[0]),
+    ['older', 'newer'],
+  );
+  workers.forEach((w) => w.finish());
+  assert.ok((await Promise.all(work)).every((r) => r.ok));
+});

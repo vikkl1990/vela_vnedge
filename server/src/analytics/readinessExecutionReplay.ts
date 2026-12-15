@@ -283,7 +283,15 @@ function run(
         // The print that created a maker position did not also evaluate its exit.
         if (now < r.entry_at || (now === r.entry_at && e.archiveSequence < entryBoundary))
           held.entryAt = Infinity;
-        engine.onTrade(r.symbol, e.payload.price, e.payload.qty, e.payload.timeMs, now, e.payload.id);
+        engine.onTrade(
+          r.symbol,
+          e.payload.price,
+          e.payload.qty,
+          e.payload.timeMs,
+          now,
+          e.payload.id,
+          e.payload.aggressor,
+        );
         held.entryAt = r.entry_at;
       }
       // Seed marks before entry too; applyMark itself rejects pre-entry liquidation.

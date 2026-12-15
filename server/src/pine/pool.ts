@@ -149,6 +149,8 @@ interface Pending {
   startedAt?: number;
   onDispatch?: () => void;
   queuedAt: number;
+  ethClose?: EthClose;
+  dispatched?: (delayMs: number, queuedAt: number, startedAt: number) => void;
   deadline?: number;
   live: boolean;
   /** Dispatch order inside the live or mirror queue: higher rank first, equal ranks normally retain arrival order. */ rank?: number;
@@ -164,6 +166,19 @@ interface Pending {
  * hold up or crowd out the account's own scans.
  */
 export type JobPriority = 'live' | 'mirror' | 'shadow' | 'background';
+const ETH_LONG_JOB_MS = 2000;
+const ETH_CLOSE_WINDOW_MS = 120;
+interface EthClose {
+  at: number;
+  exposed: boolean;
+}
+interface RunOptions {
+  priority?: JobPriority;
+  deadlineMs?: number;
+  rank?: number;
+  ethClose?: EthClose;
+  dispatched?: (delayMs: number, queuedAt: number, startedAt: number) => void;
+}
 /** A live job still waiting after this long would act on a signal too old to trade: drop it. */
 export const LIVE_QUEUE_DEADLINE_MS = 240_000;
 interface Slot {
@@ -213,6 +228,9 @@ export class PinePool {
   private periodsCheckedAt = -Infinity;
   private quietWake: ReturnType<typeof setTimeout> | undefined;
   private quietUntil = 0;
+  private collectingUntil = 0;
+  private collectedClose = 0;
+  private closeTimer?: ReturnType<typeof setTimeout>;
   /** Drain lower-tier work before an account close, without preemption or more workers. */
   setLivePeriods(provider?: () => number[]) {
     this.livePeriods = provider;
@@ -511,16 +529,33 @@ export class PinePool {
    * old to trade costs a worker and produces a signal the engine will reject as stale — the worst of
    * both, and the reason 48% of signals were being discarded on the VM.
    */
-  async run(
-    job: Omit<WorkerJob, 'id'>,
-    opts: { priority?: JobPriority; deadlineMs?: number; rank?: number } = {},
-  ): Promise<WorkerResult> {
+  async run(job: Omit<WorkerJob, 'id'>, opts: RunOptions = {}): Promise<WorkerResult> {
+    const close = opts.ethClose;
+    if (close && opts.priority === 'live' && job.symbol === 'ETHUSD') {
+      // One burst per minute. Earlier closes outrank later bursts. Serve
+      // open exposure and the shortest horizon before ordinary longer scans.
+      // Preserve priority for the less frequent 30m wave behind exposure and 1m.
+      const urgency = (close.exposed ? 4 : 0) + (job.tf === '1m' ? 2 : job.tf === '30m' ? 1 : 0);
+      opts = { ...opts, rank: Number.MAX_SAFE_INTEGER - close.at + urgency };
+      if (close.at > this.collectedClose) {
+        this.collectedClose = close.at;
+        // Candle notifications for the same instant arrive separately. Give
+        // the 1m feed a bounded head start even if a longer frame arrived first.
+        this.collectingUntil = Date.now() + ETH_CLOSE_WINDOW_MS;
+        clearTimeout(this.closeTimer);
+        this.closeTimer = setTimeout(() => {
+          this.collectingUntil = 0;
+          this.pump();
+        }, ETH_CLOSE_WINDOW_MS);
+        this.closeTimer.unref();
+      }
+    }
     return this.sharing.execute({ legacyConditionTitles: readingLegacy().has(job.scannerId), ...job }, opts);
   }
 
   private async runFresh(
     job: Omit<WorkerJob, 'id'>,
-    opts: { priority?: JobPriority; deadlineMs?: number; rank?: number },
+    opts: RunOptions,
     now: number,
     observe?: (pending: Pending) => void,
   ): Promise<WorkerResult> {
@@ -538,6 +573,8 @@ export class PinePool {
         job: { legacyConditionTitles: readingLegacy().has(job.scannerId), ...job, id: this.nextId++ },
         resolve,
         queuedAt: now,
+        ethClose: opts.ethClose,
+        dispatched: opts.dispatched,
         deadline: ttl === undefined ? undefined : now + ttl,
         live: live || opts.priority === 'mirror',
         priority: opts.priority ?? 'background',
@@ -561,6 +598,11 @@ export class PinePool {
         const bar = p.job.bars.at(-1)?.time;
         const at = queue.findIndex((q) => {
           if (q.rank !== p.rank) return (q.rank ?? -Infinity) < p.rank!;
+          if (p.ethClose && q.ethClose) {
+            const other = this.liveCost.get(this.costKey(q.job)) ?? 0;
+            // Start expensive work early, then favor fast completions on the remaining lanes.
+            return cost >= ETH_LONG_JOB_MS || other >= ETH_LONG_JOB_MS ? cost > other : cost < other;
+          }
           if (cost < 2500 || bar === undefined || q.job.tf !== p.job.tf || q.job.bars.at(-1)?.time !== bar)
             return false;
           return cost > (this.liveCost.get(this.costKey(q.job)) ?? 0);
@@ -587,10 +629,15 @@ export class PinePool {
    */
   private pullLive(): Pending {
     const head = this.live[0];
-    const long = (p: Pending) => (this.liveCost.get(this.costKey(p.job)) ?? 0) >= 2500;
+
+    const long = (p: Pending) =>
+      (this.liveCost.get(this.costKey(p.job)) ?? 0) >= (head.ethClose ? ETH_LONG_JOB_MS : 2500);
     if (this.live.length > 1 && long(head)) {
       const occupied = this.workers.filter((w) => w.busy?.priority === 'live' && long(w.busy)).length;
-      if (occupied >= Math.ceil(this.size / 2)) {
+      if (head.ethClose && occupied >= Math.ceil(this.size / 4)) {
+        const next = this.live.findIndex((p) => p.rank === head.rank && !long(p));
+        if (next > 0) return this.live.splice(next, 1)[0];
+      } else if (!head.ethClose && occupied >= Math.ceil(this.size / 2)) {
         const bar = head.job.bars.at(-1)?.time;
         for (let i = 1; bar !== undefined && i < this.live.length; i++) {
           const candidate = this.live[i];
@@ -610,6 +657,15 @@ export class PinePool {
     const now = Date.now();
     const expired = (p: Pending) => p.deadline !== undefined && now > p.deadline;
     while (this.live.length) {
+      const first = this.live[0];
+      if (
+        first.ethClose?.at === this.collectedClose &&
+        !first.ethClose.exposed &&
+        first.job.tf !== '1m' &&
+        now < this.collectingUntil &&
+        !expired(first)
+      )
+        return undefined;
       const p = this.pullLive();
       if (expired(p)) {
         this.expiredLive++;
@@ -671,6 +727,11 @@ export class PinePool {
       if (!p) continue;
       slot.busy = p;
       p.startedAt = Date.now();
+      try {
+        p.dispatched?.(Math.max(0, p.startedAt - p.queuedAt), p.queuedAt, p.startedAt);
+      } catch {
+        /* timing is advisory */
+      }
       p.onDispatch?.();
       try {
         slot.w.postMessage(p.job);
@@ -711,6 +772,7 @@ export class PinePool {
   }
 
   async stop() {
+    clearTimeout(this.closeTimer);
     this.stopped = true;
     clearTimeout(this.quietWake);
     clearInterval(this.timeoutTimer);
