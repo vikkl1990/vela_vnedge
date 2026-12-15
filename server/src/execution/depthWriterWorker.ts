@@ -18,7 +18,15 @@ port.on('message', async (message: { batch: DepthRow[]; now: number } | null) =>
     return;
   }
   try {
-    await recorder.writeBatch(message.batch, message.now, () => port.postMessage({ committed: true }));
+    // setImmediate alone lets the next delete reclaim the writer before a
+    // contending account writer wakes from SQLite's busy-handler sleep.
+    // Leave a real gap on the diagnostic thread after releasing each lock.
+    await recorder.writeBatch(
+      message.batch,
+      message.now,
+      () => port.postMessage({ committed: true }),
+      () => new Promise<void>((resolve) => setTimeout(resolve, 2)),
+    );
     timeDbOperation(db.observeOperation, 'CHECKPOINT PASSIVE', () =>
       db.db.prepare('PRAGMA wal_checkpoint(PASSIVE)').get(),
     );

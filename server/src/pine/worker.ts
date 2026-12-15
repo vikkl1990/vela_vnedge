@@ -68,6 +68,18 @@ export interface WorkerResult {
 }
 
 const programs = new WorkerPrograms();
+// Idle replacement threads may compile prior successful source versions.
+// Do not evaluate a bar, seed data, or acknowledge any scanner run here.
+if (parentPort && Array.isArray(workerData?.ethWarmup)) {
+  for (const source of workerData.ethWarmup.slice(0, 4)) {
+    try {
+      const script = programs.get(source);
+      if (typeof script !== 'string') script.prepare();
+    } catch {
+      // An ordinary run must still report its own compilation failure.
+    }
+  }
+}
 const rest = new DeltaRest();
 const htfCache = new Map<string, { at: number; bars: ProviderBar[] }>();
 

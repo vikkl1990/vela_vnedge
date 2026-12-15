@@ -328,7 +328,12 @@ export class DepthRecorder {
       throw e;
     }
   }
-  async writeBatch(batch: DepthRow[], now: number, committed: () => void) {
+  async writeBatch(
+    batch: DepthRow[],
+    now: number,
+    committed: () => void,
+    betweenDeletes?: () => Promise<void>,
+  ) {
     const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
     // Only a confirmed insert can distinguish failed retention from a lost batch.
     if (batch.length)
@@ -348,7 +353,7 @@ export class DepthRecorder {
         now - 86400000,
         max - 50000,
       );
-      await this.deleteChunks(expired, turn);
+      await this.deleteChunks(expired, betweenDeletes ?? turn);
     }
     const size = this.db.get<{ n: number }>('SELECT coalesce(sum(bytes),0) n FROM depth_tape')!.n;
     if (size > 32 * 1024 * 1024) {
@@ -360,7 +365,7 @@ export class DepthRecorder {
         left -= row.bytes;
         expired.push(row);
       }
-      await this.deleteChunks(expired, turn);
+      await this.deleteChunks(expired, betweenDeletes ?? turn);
     }
   }
   private async deleteChunks(rows: Array<{ id: number; bytes: number }>, turn: () => Promise<void>) {

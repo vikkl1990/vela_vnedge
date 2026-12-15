@@ -236,3 +236,37 @@ test('file-backed depth commits and checkpoint wait off-thread, restore on failu
   );
   assert.equal(db.get<any>('PRAGMA integrity_check')!.integrity_check, 'ok');
 });
+
+test('a separate account writer can commit between every diagnostic deletion without changing retained evidence', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'depth-contention-'));
+  const db = new Db(join(dir, 'book.db'));
+  const recorder = new DepthRecorder(db);
+  const account = new Db(db.file, { schema: false });
+  t.after(() => {
+    account.db.close();
+    db.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  account.db.exec('PRAGMA busy_timeout=0');
+  seed(db, 150, 8, (i) => (i < 147 ? T - 86400001 : T));
+  let turns = 0,
+    committed = false;
+  await recorder.writeBatch(
+    [],
+    T,
+    () => {
+      committed = true;
+    },
+    async () => {
+      assert.equal(committed, true);
+      assert.equal(db.inTransaction, false);
+      account.transaction(() => account.kvSet('sample.account', ++turns));
+    },
+  );
+  assert.equal(turns, 3);
+  assert.equal(db.kvGet('sample.account'), 3);
+  assert.deepEqual(
+    rows(db).map((r) => r.id),
+    [148, 149, 150],
+  );
+});

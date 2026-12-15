@@ -181,7 +181,9 @@ interface RunOptions {
 }
 /** A live job still waiting after this long would act on a signal too old to trade: drop it. */
 export const LIVE_QUEUE_DEADLINE_MS = 240_000;
+export type WorkerSource = Pick<WorkerJob, 'scannerId' | 'source' | 'symbol' | 'inputs'>;
 interface Slot {
+  nextWarmup?: WorkerSource[];
   w: PoolWorker;
   busy: Pending | null;
   index: number;
@@ -213,7 +215,7 @@ export class PinePool {
   private nextId = 1;
   // Successful live worker time only. Bound the cache as the scanned universe changes.
   private liveCost = new Map<string, number>();
-  private costKey(j: WorkerJob) {
+  private costKey(j: Pick<WorkerJob, 'scannerId' | 'symbol' | 'tf'>) {
     return JSON.stringify([j.scannerId, j.symbol, j.tf]);
   }
   readonly size: number;
@@ -271,7 +273,50 @@ export class PinePool {
     return until > now;
   }
   private timeoutTimer: ReturnType<typeof setInterval>;
-  private createWorker: (index: number) => PoolWorker;
+  private createWorker: (index: number, heapMb?: number, warmup?: WorkerSource[]) => PoolWorker;
+  private recentMinute = new Map<string, { at: number; program: WorkerSource }>();
+  private warmingUntil = 0;
+
+  /** Only a real ETH minute immediately before the 48-reader half-hour burst may
+   * trigger early recycling. Rotate one idle slot at a time, away from closes.
+   * No bars, tapes or executions cross runs. The hard run cap still applies. */
+  private prepareHalfHour() {
+    const now = Date.now();
+    const remaining = 1800000 - (now % 1800000);
+    if (
+      this.stopped ||
+      this.size < 4 ||
+      this.maxRuns < 12 ||
+      remaining < 18000 ||
+      remaining > 42000 ||
+      this.collectedClose !== now + remaining - 60000 ||
+      now < this.warmingUntil ||
+      this.live.length ||
+      this.queue.length ||
+      this.shadow.length ||
+      this.mirror.length ||
+      this.workers.some((w) => w.busy || w.retiring || !w.ready)
+    )
+      return;
+    const candidate = this.workers.reduce((a, b) => (a.runs > b.runs ? a : b));
+    if (candidate.runs < this.maxRuns - 6) return;
+    const programs = [...this.recentMinute.values()]
+      .filter((x) => x.at === this.collectedClose)
+      .sort(
+        (a, b) =>
+          (this.liveCost.get(this.costKey({ ...b.program, tf: '1m' })) ?? 0) -
+          (this.liveCost.get(this.costKey({ ...a.program, tf: '1m' })) ?? 0),
+      )
+      .slice(0, 4)
+      .map((x) => x.program);
+    if (!programs.length || !(this.rssReader() < this.memoryGuardBytes * 0.9)) return;
+    candidate.nextWarmup = programs;
+    this.warmingUntil = now + 2000;
+    this.recycled++;
+    this.recycleTimes.push(now);
+    if (this.recycleTimes.length > 1000) this.recycleTimes.shift();
+    this.retire(candidate, 'recycled');
+  }
 
   /**
    * Workers default to one per core, capped at 12. Measured on an 8-core VM with live-shaped runs:
@@ -282,9 +327,13 @@ export class PinePool {
   constructor(
     size = workerBudget().workers,
     timeoutMs = 90_000,
-    createWorker: (index: number) => PoolWorker = (index) =>
+    createWorker: (index: number, heapMb?: number, warmup?: WorkerSource[]) => PoolWorker = (
+      index,
+      _heapMb,
+      warmup,
+    ) =>
       new Worker(WORKER_FILE, {
-        workerData: { index },
+        workerData: { index, ethWarmup: warmup },
         execArgv: ['--no-warnings=ExperimentalWarning'],
         // A script that runs away with memory must fail its own job, not take the machine down:
         // one did, filling 22 GB until the VM stopped answering. V8 ends the worker at this heap
@@ -305,7 +354,10 @@ export class PinePool {
     for (let i = 0; i < size; i++) this.spawn(i);
     this.timeoutTimer = setInterval(() => this.reapTimeouts(), 5_000);
     this.timeoutTimer.unref();
-    this.memoryTimer = setInterval(() => this.reapMemory(), 1_000);
+    this.memoryTimer = setInterval(() => {
+      this.reapMemory();
+      if (this.recentMinute.size) this.prepareHalfHour();
+    }, 1_000);
     this.memoryTimer.unref();
   }
 
@@ -451,11 +503,19 @@ export class PinePool {
     t.unref?.();
   }
 
-  private spawn(index: number) {
+  private spawn(index: number, warmup?: WorkerSource[]) {
     if (this.stopped) return;
-    const w = this.createWorker(index);
+    const w = this.createWorker(index, undefined, warmup);
     const slot: Slot = { w, busy: null, index, ready: false, retiring: false, runs: 0 };
     this.workers[index] = slot;
+    if (warmup?.length) {
+      // A compiler stall must not take a slot into the next close. Retry cold.
+      const watchdog = setTimeout(() => {
+        if (!this.stopped && this.workers[index] === slot && !slot.ready && !slot.retiring)
+          this.retire(slot, 'idle preparation timeout');
+      }, 5000);
+      watchdog.unref();
+    }
     w.on('message', (msg: WorkerResult & { ready?: boolean }) => {
       if (this.stopped || slot.retiring || this.workers[index] !== slot) return;
       if (msg.ready) {
@@ -475,6 +535,20 @@ export class PinePool {
           ].slice(0, 6);
         }
         if (p.priority === 'live' && msg.ok && Number.isFinite(msg.ms) && msg.ms > 0) {
+          if (
+            p.ethClose &&
+            p.job.tf === '1m' &&
+            p.job.symbol === 'ETHUSD' &&
+            p.job.source.length < 180000 &&
+            !/^\s*import\s/m.test(p.job.source)
+          ) {
+            const { scannerId, source, symbol, inputs } = p.job;
+            this.recentMinute.set(scannerId, {
+              at: p.ethClose.at,
+              program: { scannerId, source, symbol, inputs: inputs && { ...inputs } },
+            });
+            if (this.recentMinute.size > 32) this.recentMinute.delete(this.recentMinute.keys().next().value!);
+          }
           const key = this.costKey(p.job);
           const old = this.liveCost.get(key) ?? msg.ms;
           this.liveCost.delete(key);
@@ -511,7 +585,14 @@ export class PinePool {
       if (!this.stopped) {
         // decision 184: a spawn that fails (EAGAIN, ENOMEM) is retried rather than thrown out of the exit listener
         try {
-          this.spawn(index);
+          // A slow exit or new demand cancels optional preparation.
+          const delay = 1800000 - (Date.now() % 1800000);
+          this.spawn(
+            index,
+            slot.nextWarmup && delay >= 15000 && delay <= 42000 && !this.live.length
+              ? slot.nextWarmup
+              : undefined,
+          );
         } catch (e) {
           log.error(
             `worker ${index} could not be respawned: ${String(e)}; retrying in ${RETIRE_GRACE_MS / 1000}s`,

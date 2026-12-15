@@ -755,3 +755,70 @@ test('ETH reuses an available warm worker but never waits for a busy worker', as
   workers.forEach((w) => w.finish());
   await Promise.all(next);
 });
+
+test('only idle ETH workers approaching the cap rotate before half-hour; source preparation is bounded and never counts as a scan', async (t) => {
+  const at = 1800000 - 60000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const workers: FakeWorker[] = [];
+  const payloads: unknown[] = [];
+  const pool = new PinePool(
+    4,
+    90000,
+    (_i, _heapMb, warm) => {
+      const w = new FakeWorker();
+      workers.push(w);
+      payloads.push(warm);
+      return w;
+    },
+    12,
+  );
+  t.after(() => pool.stop());
+  pool.rssReader = () => pool.memoryGuardBytes;
+  workers.forEach((w) => w.ready());
+  const run = (i: number) =>
+    pool.run(
+      { ...job, scannerId: 'id' + i, symbol: 'ETHUSD', source: 'script' + i, inputs: { test: i } },
+      { priority: 'live', ethClose: { at, exposed: true } },
+    );
+  const finish = (w: FakeWorker, ms: number) => w.emit('message', { id: w.jobs.at(-1)!.id, ok: true, ms });
+  for (let i = 0; i < 6; i++) {
+    const assigned = run(i);
+    finish(workers[0], i + 1);
+    assert.ok((await assigned).ok);
+  }
+  t.mock.timers.tick(18000);
+  assert.equal(pool.recycled, 0, 'no precompilation under memory pressure');
+  pool.rssReader = () => 1;
+  const inFlight = run(6);
+  t.mock.timers.tick(2000);
+  assert.equal(pool.recycled, 0, 'no rotation while the pool is busy');
+  finish(workers[0], 7);
+  assert.ok((await inFlight).ok);
+  t.mock.timers.tick(1000);
+  assert.equal(pool.recycled, 1);
+  assert.equal(workers[0].terminated, 1);
+  workers[0].emit('exit', 0);
+  assert.deepEqual(
+    payloads[4],
+    [6, 5, 4, 3].map((i) => ({
+      scannerId: 'id' + i,
+      source: 'script' + i,
+      inputs: { test: i },
+      symbol: 'ETHUSD',
+    })),
+  );
+  assert.equal(workers[4].jobs.length, 0);
+  t.mock.timers.tick(5000);
+  assert.equal(workers[4].terminated, 1, 'a stuck preparation is retired');
+  workers[4].emit('exit', 1);
+  assert.equal(payloads[5], undefined, 'the replacement starts cold');
+  workers[5].ready();
+  t.mock.timers.tick(20000);
+  for (let i = 0; i < 6; i++) {
+    const assigned = run(i);
+    finish(workers[5], i + 1);
+    await assigned;
+  }
+  t.mock.timers.tick(10000);
+  assert.equal(pool.recycled, 1, 'no optional recycling near the bar boundary');
+});

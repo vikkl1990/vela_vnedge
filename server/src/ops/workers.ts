@@ -5,7 +5,7 @@
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WORKER_HEAP_MB } from '../pine/pool.ts';
+import { WORKER_HEAP_MB, type WorkerSource } from '../pine/pool.ts';
 
 const WORKER_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'pine', 'worker.ts');
 
@@ -17,11 +17,11 @@ export class WorkerTracker {
   respawns = 0;
 
   /** `createWorker` for `PinePool`. */
-  factory = (index: number): Worker => {
+  factory = (index: number, _heapMb?: number, warmup?: WorkerSource[]): Worker => {
     this.note(index);
     // the same heap cap the pool's own factory applies: a runaway script fails its job, not the machine
     return new Worker(WORKER_FILE, {
-      workerData: { index },
+      workerData: { index, ethWarmup: warmup },
       execArgv: ['--no-warnings=ExperimentalWarning'],
       resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB },
     });

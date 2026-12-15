@@ -2,10 +2,10 @@
   "date": "2026-12-15",
   "previousCommit": "d9a233858c454ac05a5b844980eaf838bbe403a3",
   "previousRuntime": "648a854bcee6ed02a725106205f97eccc86477feff8ee5d9382eaf19d8efae31",
-  "currentRuntime": "d5244080d4abf9798e3f00d1e8804e998c9c032c4ac22c42204a4c63aa86d151",
-  "reason": "The ETH worker reuses prepared indicators and overlaps independent requests for the pinned STRAT source. The hash includes the new worker helper. Historical certificates retain their original runtime. No historical evidence was reclassified.",
+  "currentRuntime": "ef344deb0fe9950c169382d3cd2ad29e8976265c3ebe454148203d919feb1db9",
+  "reason": "The ETH worker reuses prepared indicators and overlaps independent requests for the pinned STRAT source. The hash includes the new worker helper. Historical certificates retain their original runtime. No historical evidence was reclassified. A second worker revision prepares up to four recently successful ETH scripts on idle replacement threads. It never runs a scan or receives bars during preparation.",
   "runtimeSources": {
-    "pine/worker.ts": "e3fa2eaae3b261af0732c9e0091585e5bad75ac63c2a1b7cc13ec2459993e355",
+    "pine/worker.ts": "9f26377cf92a649cdd101275af73502e3f2aba5aa8794d164f687208f55ed5e0",
     "pine/ethWorker.ts": "f28065cc4f2b92adc3d403c1b9978adb35d94c74740b9bc198b3e11331ed4a9e",
     "pine/provider.ts": "004da98aa6c046259b48d5ef423c73bcffe0ba5221d68b2574bf95771a7c3d86",
     "pine/strategyLedger.ts": "e3f69e12ac9af774389d5ec6f5a1fb0a315c89498359f4aea31e5f437522d8dc",
@@ -25,5 +25,10 @@
       "astring": "^1.9.0"
     }
   },
-  "evaluation": "Compared 48 ETH assignments over two frozen 1000-bar windows with identical captured primary and higher-frame inputs. All 96 full worker outputs matched except for elapsed time. Live external inputs remain unfrozen. These trials do not establish promotion eligibility."
+  "evaluation": "Compared 48 ETH assignments over two frozen 1000-bar windows with identical captured primary and higher-frame inputs. All 96 full worker outputs matched except for elapsed time. Live external inputs remain unfrozen. These trials do not establish promotion eligibility.",
+  "intermediateRuntime": {
+    "commit": "4cc4c85b798121a36ed7db391c5c6a3a37ca28cd",
+    "runtime": "d5244080d4abf9798e3f00d1e8804e998c9c032c4ac22c42204a4c63aa86d151",
+    "workerSource": "e3fa2eaae3b261af0732c9e0091585e5bad75ac63c2a1b7cc13ec2459993e355"
+  }
 }
