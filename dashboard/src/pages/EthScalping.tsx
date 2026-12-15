@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { useConfig } from '../api/queries'
 import {
@@ -31,6 +31,7 @@ import { EthPaperPositions } from './EthPaperPositions'
 import { EthJournal, EthOperations, EthResearch } from './EthScalpingViews'
 import '../styles/pages/ethScalping.css'
 
+const LiveTerminal = lazy(() => import('../terminal/LiveTerminal'))
 const EthMarketScanner = lazy(() => import('./EthMarketScanner'))
 const EthWilly = lazy(() => import('./EthWilly'))
 const EthDecisions = lazy(() =>
@@ -45,6 +46,7 @@ const EthPerformance = lazy(() =>
 const EthChart = lazy(() => import('./ChartPage').then(({ ChartPage }) => ({ default: ChartPage })))
 const views = [
   ['overview', 'Overview'],
+  ['control', 'Live terminal'],
   ['market', 'Market scanner'],
   ['willy', 'Willy Algo'],
   ['chart', 'Vela chart'],
@@ -99,11 +101,15 @@ function useEthJournal(tf: string, status: 'closed' | 'open' | 'pending', enable
 
 export default function EthScalping() {
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const requested = useParams().view
   const ethOnly = useConfig().data?.runtimeProfile === 'eth-scalping'
   const availableViews = ethOnly
     ? views.filter(([id]) => id !== 'research')
-    : views.filter(([id]) => id !== 'market' && id !== 'decisions' && id !== 'fills' && id !== 'performance')
+    : views.filter(
+        ([id]) =>
+          id !== 'control' && id !== 'market' && id !== 'decisions' && id !== 'fills' && id !== 'performance',
+      )
   const view: View = availableViews.find(([id]) => id === requested)?.[0] ?? 'overview'
   const selected = params.get('tf') ?? ''
   const tf = ETH_SCALPING_FRAMES.includes(selected) ? selected : '15m'
@@ -137,7 +143,31 @@ export default function EthScalping() {
           )
         }
         tabs={
-          <nav className="hub-nav" aria-label="ETH workspace">
+          <nav
+            className={view === 'control' ? 'hub-nav tm-navigation' : 'hub-nav'}
+            aria-label="ETH workspace"
+          >
+            {view === 'control' && (
+              <select
+                className="select"
+                aria-label="ETH workspace view"
+                value={view}
+                onChange={(e) =>
+                  navigate(
+                    '/eth-scalping' +
+                      (e.target.value === 'overview' ? '' : '/' + e.target.value) +
+                      '?tf=' +
+                      tf,
+                  )
+                }
+              >
+                {availableViews.map(([id, label]) => (
+                  <option value={id} key={id}>
+                    {id === 'overview' ? 'Paper desk' : label}
+                  </option>
+                ))}
+              </select>
+            )}
             {availableViews.map(([id, label]) => (
               <Link
                 key={id}
@@ -152,6 +182,11 @@ export default function EthScalping() {
         }
       />
       {view === 'overview' && <EthOverview tf={tf} />}
+      {view === 'control' && (
+        <Suspense fallback={<Loading kind="cards" rows={2} label="Loading the live terminal" />}>
+          <LiveTerminal />
+        </Suspense>
+      )}
       {view === 'market' && (
         <Suspense fallback={<Loading kind="cards" rows={2} label="Loading the ETH market scanner" />}>
           <EthMarketScanner />

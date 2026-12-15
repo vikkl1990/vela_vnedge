@@ -460,3 +460,16 @@
 .eth-fee-schedule {
   margin-bottom: var(--s-4);
 }
+
+.tm-navigation .select {
+  display: none;
+}
+@media (max-width: 640px) {
+  .tm-navigation .select {
+    display: block;
+    width: 100%;
+  }
+  .tm-navigation .hub-link {
+    display: none;
+  }
+}
