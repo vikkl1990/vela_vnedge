@@ -111,8 +111,9 @@ export class IntrabarProtectionStudy {
     )!.started_at;
     // No reconstruction of missed intrabar decisions or fills across downtime.
     db.run(
-      `UPDATE advisory_intrabar_cohort SET status='unverified',payload=json_set(payload,'$.status','unverified','$.reason','Observer restarted before continuous comparison completed')
-   WHERE rule=? AND (status='watching' OR (status='triggered' AND
+      `UPDATE advisory_intrabar_cohort INDEXED BY idx_maintenance_cohort_state
+   SET status='unverified',payload=json_set(payload,'$.status','unverified','$.reason','Observer restarted before continuous comparison completed')
+   WHERE rule=? AND status IN ('watching','triggered') AND (status='watching' OR (status='triggered' AND
     (SELECT count(*) FROM advisory_exits a WHERE a.position_id=advisory_intrabar_cohort.position_id AND a.entry_at=advisory_intrabar_cohort.entry_at AND a.rule IN (?,?) AND a.status='filled')<2))`,
       this.rule,
       this.rule,

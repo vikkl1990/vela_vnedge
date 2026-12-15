@@ -7,8 +7,9 @@ import {signalMetadataText} from '../../../shared/signalMetadata.ts';
 import { parentPort, workerData } from 'node:worker_threads';
 import { ledgerAlerts } from './strategyLedger.ts';
 import { pineLibraries } from './libraries.ts';
-import { PineTS, Indicator } from 'pinets';
-import { DeltaPineProvider, type ProviderBar } from './provider.ts';
+import { PineTS } from 'pinets';
+import { marketProvider, WorkerPrograms } from './ethWorker.ts';
+import { type ProviderBar } from './provider.ts';
 import { DeltaRest } from '../delta/rest.ts';
 import { TF_SECONDS, TF_TO_PINE } from '../config.ts';
 import type { FlowMinute } from '../orderflow/store.ts';
@@ -66,6 +67,7 @@ export interface WorkerResult {
   ledger?: { closed: LedgerTrade[]; open: LedgerTrade[] };
 }
 
+const programs = new WorkerPrograms();
 const rest = new DeltaRest();
 const htfCache = new Map<string, { at: number; bars: ProviderBar[] }>();
 
@@ -101,7 +103,8 @@ async function runJob(job: WorkerJob): Promise<WorkerResult> {
   const t0 = Date.now();
   const base: WorkerResult = { id: job.id, ok: false, ms: 0, bars: job.bars.length, lastBarTime: job.bars.at(-1)?.time ?? 0, warnings: 0, alerts: [], shapes: [], labels: [], plots: [] };
   try {
-    const provider = new DeltaPineProvider({ symbol: job.symbol, tf: job.tf, bars: job.bars, tickSize: job.tickSize, timezone: job.timezone, fetchOther, footprints: job.footprints });
+    const program = programs.get(job);
+    const provider = marketProvider(job, fetchOther);
     if (/\brequest\.footprint\s*\(/.test(job.source)) {
       const observed = await provider.getFootprintData(job.symbol, TF_TO_PINE[job.tf] ?? '15');
       const latest = job.bars.at(-1)?.time;
@@ -111,15 +114,6 @@ async function runJob(job: WorkerJob): Promise<WorkerResult> {
     pine.setImportResolver(pineLibraries().resolver(job.source));
     pine.setAlertMode('all');
     pine.setMaxLoops(200_000);
-    let program: string | Indicator = job.source;
-    if (job.inputs && Object.keys(job.inputs).length) {
-      // PineTS validates each override (type, minval/maxval, options); an invalid override fails the run rather than silently using the default
-      const ind = new Indicator(job.source);
-      const bad: string[] = [];
-      for (const [k, v] of Object.entries(job.inputs)) { try { (ind.input as any)[k] = v; } catch (e: any) { bad.push(String(e?.message ?? e)); } }
-      if (bad.length) throw new Error(`input overrides rejected: ${bad.join('; ')}`);
-      program = ind;
-    }
     const ctx: any = await pine.run(program as any);
     const n = job.bars.length;
     const fromIdx = job.tailBars === 'all' ? 0 : Math.max(0, n - job.tailBars);

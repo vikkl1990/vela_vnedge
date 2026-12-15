@@ -7,6 +7,7 @@ type Job = Omit<WorkerJob, 'id'>;
 const sha = (v: string) => createHash('sha256').update(v).digest('hex');
 const runtimeFiles = [
   '../pine/worker.ts',
+  '../pine/ethWorker.ts',
   '../pine/provider.ts',
   '../pine/strategyLedger.ts',
   '../pine/libraries.ts',

@@ -24,16 +24,29 @@ test('housekeeping preserves byte-bound ML feature and scanner certification ide
   );
 });
 
-test('Vela upgrade changes certification identity explicitly while server Pine and reader bytes remain pinned', () => {
+test('ETH worker migration pins new code while linking the previous Vela certification and unchanged reader bytes', () => {
   const migration = JSON.parse(
     fs.readFileSync(
       new URL('../../docs/research/vela-chart-runtime-migration-2026-12-04.json', import.meta.url),
       'utf8',
     ),
   );
-  assert.equal(SCANNER_RUNTIME, migration.currentRuntime);
+  const current = JSON.parse(
+    fs.readFileSync(
+      new URL('../../docs/research/eth-scanner-runtime-migration-2026-12-15.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  assert.equal(current.previousRuntime, migration.currentRuntime);
+  assert.equal(SCANNER_RUNTIME, current.currentRuntime);
+  assert.notEqual(current.previousRuntime, current.currentRuntime);
+  assert.notEqual(current.runtimeSources['pine/worker.ts'], migration.runtimeSources['pine/worker.ts']);
+  assert.ok(current.runtimeSources['pine/ethWorker.ts']);
+  for (const [name, digest] of Object.entries(migration.runtimeSources))
+    if (name !== 'pine/worker.ts') assert.equal(current.runtimeSources[name], digest);
+  assert.deepEqual(current.serverDependency, migration.serverDependency);
   assert.notEqual(migration.previousRuntime, migration.currentRuntime);
-  for (const [file, hash] of Object.entries(migration.runtimeSources))
+  for (const [file, hash] of Object.entries(current.runtimeSources))
     assert.equal(
       createHash('sha256')
         .update(fs.readFileSync(new URL(`../src/${file}`, import.meta.url)))

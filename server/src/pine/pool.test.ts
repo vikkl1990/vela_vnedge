@@ -731,3 +731,27 @@ test('ETH closes reserve first picks for exposed and 1m scans, then drain longer
   workers.forEach((w) => w.finish());
   assert.ok((await Promise.all(work)).every((r) => r.ok));
 });
+
+test('ETH reuses an available warm worker but never waits for a busy worker', async (t) => {
+  const workers: FakeWorker[] = [];
+  const pool = new PinePool(2, 90000, () => {
+    const w = new FakeWorker();
+    workers.push(w);
+    return w;
+  });
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+  const run = (scannerId: string, tf: string) =>
+    pool.run(
+      { ...job, scannerId, symbol: 'ETHUSD', tf },
+      { priority: 'live', rank: 60, ethClose: { at: 1800000, exposed: true } },
+    );
+  const jobs = [run('first', '1m'), run('strat', '1m')];
+  workers.forEach((w) => w.finish());
+  await Promise.all(jobs);
+  const next = [run('strat', '5m'), run('strat', '3m')];
+  assert.equal(workers[1].jobs.at(-1)?.tf, '5m');
+  assert.equal(workers[0].jobs.at(-1)?.tf, '3m');
+  workers.forEach((w) => w.finish());
+  await Promise.all(next);
+});

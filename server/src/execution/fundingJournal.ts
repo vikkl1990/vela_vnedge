@@ -70,14 +70,17 @@ export class FundingJournal {
   }
   mark(m: WsMark) {
     if (!(Number.isFinite(m.markPrice) && m.markPrice > 0 && Number.isFinite(m.timeMs))) return;
+    // A no-op UPDATE still takes SQLite's writer lock. Probe the indexed
+    // window first, then recheck eligibility atomically on the actual write.
+    const eligible =
+      "symbol=? AND at BETWEEN ? AND ? AND status!='applied' AND source!='verified-import' AND (mark_at IS NULL OR abs(mark_at-at)>abs(?-at))";
+    const args = [m.symbol, m.timeMs - 10000, m.timeMs + 10000, m.timeMs];
+    if (!this.db.get('SELECT 1 FROM funding_settlements WHERE ' + eligible + ' LIMIT 1', ...args)) return;
     this.db.run(
-      "UPDATE funding_settlements SET mark=?,mark_at=? WHERE symbol=? AND at BETWEEN ? AND ? AND status!='applied' AND source!='verified-import' AND (mark_at IS NULL OR abs(mark_at-at)>abs(?-at))",
+      'UPDATE funding_settlements SET mark=?,mark_at=? WHERE ' + eligible,
       m.markPrice,
       m.timeMs,
-      m.symbol,
-      m.timeMs - 10000,
-      m.timeMs + 10000,
-      m.timeMs,
+      ...args,
     );
   }
   private due(now: number) {

@@ -537,6 +537,32 @@ export class Db {
     const r = this.get<{ v: string }>('SELECT v FROM kv WHERE k = ?', k);
     return r ? JSON.parse(r.v) : undefined;
   }
+  /** Best-effort diagnostics only. Never use for account state or receipts.
+   * Keep the timeout override local to one synchronous SQLite call. */
+  tryMetric(k: string, v: unknown): boolean {
+    if (this.inTransaction || this.readOnly) return false;
+    const sql = 'INSERT INTO kv(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v';
+    const data = JSON.stringify(v);
+    const wait = Number(this.db.prepare('PRAGMA busy_timeout').get()!.timeout);
+    if (!Number.isSafeInteger(wait) || wait < 0) return false;
+    try {
+      timeDbOperation(this.observeOperation, sql, () => {
+        const stmt = this.db.prepare(sql);
+        this.db.exec('PRAGMA busy_timeout=0');
+        try {
+          stmt.run(k, data);
+        } finally {
+          this.db.exec('PRAGMA busy_timeout=' + wait);
+        }
+      });
+      return true;
+    } catch (e) {
+      if ((Number((e as { errcode?: number }).errcode) & 255) === 5) return false; // SQLITE_BUSY
+      this.noteError(e);
+      throw e;
+    }
+  }
+
   kvSet(k: string, v: unknown) {
     this.run(
       'INSERT INTO kv(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',

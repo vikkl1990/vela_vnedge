@@ -355,8 +355,14 @@ export class IncubatorStore {
   liveMarks(): Record<string, number> | undefined {
     return this.db.kvGet<Record<string, number>>('incubator.liveMarks');
   }
+  private publishedDispatch?: string;
+  /** The live bridge publishes the counters independently. A busy writer
+   * must never hold execution up for this optional diagnostic snapshot. */
   setDispatchStats(rec: Record<string, number>): void {
-    this.db.kvSet('incubator.dispatch', rec);
+    const { at, ...counters } = rec;
+    const signature = JSON.stringify(counters);
+    if (signature === this.publishedDispatch || this.db.inTransaction) return;
+    if (this.db.tryMetric('incubator.dispatch', { ...counters, at })) this.publishedDispatch = signature;
   }
   setLiveMarks(rec: Record<string, number>): void {
     this.db.kvSet('incubator.liveMarks', rec);

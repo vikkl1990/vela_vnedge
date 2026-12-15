@@ -188,6 +188,8 @@ interface Slot {
   ready: boolean;
   retiring: boolean; /** Jobs completed by this worker; it is recycled after `WORKER_MAX_RUNS` (decision 68). */
   runs: number;
+  /** Hint only. The worker checks exact source and inputs before reusing code. */
+  programs?: string[];
 }
 
 /**
@@ -466,6 +468,12 @@ export class PinePool {
         slot.busy = null;
         slot.runs++;
         this.completed++;
+        if (msg.ok && p.job.symbol === 'ETHUSD') {
+          slot.programs = [
+            p.job.scannerId,
+            ...(slot.programs ?? []).filter((id) => id !== p.job.scannerId),
+          ].slice(0, 6);
+        }
         if (p.priority === 'live' && msg.ok && Number.isFinite(msg.ms) && msg.ms > 0) {
           const key = this.costKey(p.job);
           const old = this.liveCost.get(key) ?? msg.ms;
@@ -710,21 +718,19 @@ export class PinePool {
 
   private pump() {
     if (this.stopped) return;
-    for (const slot of this.workers) {
-      if (
-        !slot.ready ||
-        slot.retiring ||
-        slot.busy ||
-        (this.queue.length === 0 &&
-          this.live.length === 0 &&
-          this.mirror.length === 0 &&
-          this.shadow.length === 0)
-      )
-        continue;
+    const idle = this.workers.filter((w) => w.ready && !w.retiring && !w.busy);
+    while (
+      idle.length &&
+      (this.queue.length || this.live.length || this.mirror.length || this.shadow.length)
+    ) {
       const busyOnBackground = this.workers.filter((w) => w.busy && !w.busy.live).length;
       const quiet = this.lowerTierQuiet(Date.now());
       const p = this.next(busyOnBackground < this.size - this.reserved && !quiet, quiet);
-      if (!p) continue;
+      if (!p) return;
+      // Do not delay or reorder the live queue for affinity. Once the next job
+      // has won, prefer an already idle worker with that compiled program.
+      const warm = p.ethClose ? idle.findIndex((w) => w.programs?.includes(p.job.scannerId)) : -1;
+      const [slot] = idle.splice(warm < 0 ? 0 : warm, 1);
       slot.busy = p;
       p.startedAt = Date.now();
       try {
