@@ -45,7 +45,8 @@ import { protectionText, quantityText } from '../lib/protection'
 import { fmtPct, fmtPrice, pnlClass } from '../lib/format'
 import { DELTA_TIMEFRAMES, ETH_SCALPING_FRAMES, FRAME_PRESET, tfMs } from '../lib/timeframes'
 import { useNow } from '../lib/useNow'
-import { useLivePrice } from '../sse/prices'
+import type { Market } from '../api/types'
+import { useLiveTick } from '../sse/prices'
 import '../styles/pages/chart.css'
 
 import { ethOverlays } from '../chart/ethOverlays'
@@ -584,7 +585,7 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
             OPEN #{position.id} · {position.side.toUpperCase()} {position.symbol} · {position.tf}
           </strong>{' '}
           · {quantityText(position.qtyOpen, position.contractValue)} {position.symbol.replace(/USD$/, '')} ·
-          SL {fmtPrice(position.sl)} · details
+          SL {fmtPrice(position.sl, markets.data?.find((m) => m.symbol === symbol)?.tickSize)} · details
         </summary>
         <div>
           {position.scannerName}
@@ -617,293 +618,10 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
       </details>
     ) : null
   const market = markets.data?.find((m) => m.symbol === symbol)
-  const live = useLivePrice(symbol, market?.markPrice)
 
-  const jumps = (
-    <nav className="chart-jumps" aria-label="Chart sections">
-      <a className="btn btn-sm" href="#chart-price">
-        Price &amp; frames
-      </a>
-      <a className="btn btn-sm" href="#chart-order-flow" title="Measured crypto footprints: BTC, ETH, SOL">
-        Order flow · Delta / CVD
-      </a>
-      <a
-        className="btn btn-sm"
-        href="#chart-venues"
-        onClick={() => setComparisonOpen(true)}
-        title="Measured crypto footprints: BTC, ETH, SOL"
-      >
-        Compare venues
-      </a>
-      <a className="btn btn-sm" href="#chart-values" onClick={() => setReadoutOpen(true)}>
-        Scanner values
-      </a>
-    </nav>
-  )
-
-  return (
-    <div className="page page-chart">
-      {/* Embedded in a workspace, that page owns the title: one h1, and only the section jumps remain here. */}
-      {fixedSymbol ? (
-        <div className="ph-actions">{jumps}</div>
-      ) : (
-        <PageHeader
-          title="Chart"
-          subtitle="Price, the bot's decisions and the scripts behind them. Indicator plots are a live preview; the marks and the decision feed come from the bot journal."
-          actions={jumps}
-        />
-      )}
-      {heldScanner && !heldScanner.enabled && (
-        <Callout tone="info" title="Read-only script">
-          Selected scanner {heldScanner.name} is drawn read-only because it is disabled for new entries.
-        </Callout>
-      )}
-      {scripts.length > 0 && (
-        <details className="small chart-inputs">
-          <summary>Bot script inputs and source versions</summary>
-          {scripts.map((s) => (
-            <p key={s.id} className="mono">
-              {s.title} · source {s.sourceHash ?? 'unknown'} · bot timezone {s.timezone ?? 'UTC'} · inputs{' '}
-              {JSON.stringify(s.inputs ?? {})}
-              {' · Applied separately to this script’s execution; chart display clock is independent.'}
-            </p>
-          ))}
-        </details>
-      )}
-
-      <div className="chart-controls panel chart-section" id="chart-price">
-        {fixedSymbol === 'ETHUSD' && (
-          <div className="chart-row" role="group" aria-label="ETH Vela overlays">
-            {ethOverlays.map((overlay) => (
-              <label key={overlay.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={contextScripts.includes(overlay.id)}
-                  onChange={(e) =>
-                    setContextScripts(
-                      e.target.checked
-                        ? [...contextScripts, overlay.id]
-                        : contextScripts.filter((id) => id !== overlay.id),
-                    )
-                  }
-                />{' '}
-                {overlay.title}
-              </label>
-            ))}
-          </div>
-        )}
-        <Toolbar
-          end={
-            <>
-              {market && (
-                <span className="chart-quote">
-                  <span className="mono strong">{fmtPrice(live, market.tickSize)}</span>
-                  <span className={`mono ${pnlClass(market.change24hPct)}`}>
-                    {fmtPct(market.change24hPct, 1, true)}
-                  </span>
-                  <span className="muted small chart-desc">{market.description}</span>
-                </span>
-              )}
-              <span className="muted small">
-                {scripts.length} script{scripts.length === 1 ? '' : 's'} on chart
-                {Object.keys(scriptErrors).length ? (
-                  <span className="loss"> · {Object.keys(scriptErrors).length} error(s)</span>
-                ) : null}
-              </span>
-            </>
-          }
-        >
-          <label className="field-inline">
-            <span className="chips-label">Symbol</span>
-            <select
-              className="select"
-              value={symbol}
-              disabled={!!fixedSymbol}
-              onChange={(e) => {
-                setSymbol(e.target.value)
-                setPositionId(null)
-                setFocusedScannerId(null)
-              }}
-              aria-label="Symbol"
-            >
-              {!symbolOptions.includes(symbol) && <option value={symbol}>{symbol}</option>}
-              {symbolOptions.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span className="seg" role="group" aria-label="View">
-            <button
-              className={`btn btn-xs ${view === 'single' ? 'btn-on' : ''}`}
-              onClick={() => setView('single')}
-              aria-pressed={view === 'single'}
-            >
-              Single
-            </button>
-            <button
-              className={`btn btn-xs ${view === 'frames' ? 'btn-on' : ''}`}
-              onClick={() => setView('frames')}
-              aria-pressed={view === 'frames'}
-              title="The same market on several timeframes, every frame drawing the selected scripts"
-            >
-              Frames
-            </button>
-          </span>
-          {view === 'single' ? (
-            <label className="field-inline">
-              <span className="chips-label">Timeframe</span>
-              <select
-                className="select"
-                value={tf}
-                onChange={(e) => {
-                  if (fixedSymbol) {
-                    setPositionId(null)
-                    setFocusedScannerId(null)
-                  }
-                  setTf(e.target.value)
-                }}
-                aria-label="Timeframe"
-              >
-                {(ethPaper ? ETH_SCALPING_FRAMES : DELTA_TIMEFRAMES).map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <FramePicker value={frames} onChange={setFrames} />
-          )}
-          {symbolPositions.length > 0 && (
-            <label className="field-inline">
-              <span className="chips-label">Open position</span>
-              <select
-                className="select"
-                aria-label="Open position"
-                value={position?.tf === tf ? position.id : ''}
-                onChange={(e) => {
-                  const chosen = symbolPositions.find((p) => p.id === Number(e.target.value))
-                  if (!chosen) return
-                  setPositionId(chosen.id)
-                  setTf(chosen.tf, chosen.scannerId)
-                  if (view === 'frames' && !frames.includes(chosen.tf)) setFrames([...frames, chosen.tf])
-                }}
-              >
-                <option value="" disabled>
-                  Choose position and its timeframe
-                </option>
-                {symbolPositions.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    #{p.id} · {p.side} · {p.tf} · {p.scannerName}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {position && (
-            <label className="field-inline" title="Draw this position's entry, stop and targets on the chart">
-              <input
-                type="checkbox"
-                checked={showPosition}
-                onChange={(e) => setShowPosition(e.target.checked)}
-              />
-              <span className="chips-label">
-                Position #{position.id} · {position.side} · {position.tf} · {position.scannerName}
-                {peakR != null && (
-                  <span className="muted small">
-                    {' '}
-                    · legacy peak (mixed basis) {peakR >= 0 ? '+' : ''}
-                    {peakR.toFixed(2)}R
-                  </span>
-                )}
-                {entrySignal?.mlProb != null && (
-                  <span
-                    className="muted small"
-                    title="Recorded model probability when the entry was evaluated; this is not a current price forecast."
-                  >
-                    {' '}
-                    · model {(entrySignal.mlProb * 100).toFixed(0)}%
-                  </span>
-                )}
-              </span>
-            </label>
-          )}
-        </Toolbar>
-
-        {(quickPositions?.length ?? 0) > 0 && (
-          <div className="chart-row">
-            <span className="chips-label">Open positions</span>
-            {quickPositions?.map((p) => (
-              <button
-                key={p.id}
-                className={`btn btn-xs ${position?.id === p.id ? 'btn-on' : ''}`}
-                aria-pressed={position?.id === p.id}
-                onClick={() => {
-                  setSymbol(p.symbol)
-                  setPositionId(p.id)
-                  setTf(p.tf, p.scannerId)
-                  if (view === 'frames' && !frames.includes(p.tf)) setFrames([...frames, p.tf])
-                  setShowPosition(true)
-                }}
-              >
-                #{p.id} {p.symbol} · {p.tf} · {p.side}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="chips-row">
-          <SearchMultiSelect
-            label="Overlay scripts"
-            options={scannerNames}
-            value={ethPaper ? addedScanners.map((s) => scannerLabelById.get(s.id) ?? s.name) : shownSelection}
-            onChange={(names) => {
-              if (ethPaper) {
-                const next = new URLSearchParams(params)
-                const ids = availableScanners
-                  .filter((s) => names.includes(scannerLabelById.get(s.id)!))
-                  .map((s) => s.id)
-                if (ids.length) next.set('add', ids.join(','))
-                else next.delete('add')
-                setParams(next, { replace: true })
-                return
-              }
-              setSelected(names)
-              if (!position && autoName && !names.includes(autoName)) setFocusedScannerId(null)
-            }}
-            emptyLabel={availableScanners.length ? 'none selected' : 'no runnable scanners'}
-          />
-          {ethPaper &&
-            !scanners.isLoading &&
-            addedIds.some((id) => !addedScanners.some((s) => s.id === id)) && (
-              <Pill tone="warn">Selected overlay unavailable</Pill>
-            )}
-          {addedScanners.map((s) => (
-            <span key={s.id} className="chip chip-on" title="Added from the Library">
-              {s.name}
-              <button
-                className="chip-x"
-                onClick={() => removeAdded(s.id)}
-                aria-label={`Remove ${s.name} from the chart`}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          {sources.some((s) => s.isLoading) && <span className="muted small">loading sources…</span>}
-          {Object.entries(scriptErrors).map(([id, msg]) => (
-            <Pill key={id} tone="danger" title={msg}>
-              {availableScanners.find((s) => s.id === id)?.name ??
-                addedScanners.find((s) => s.id === id)?.name ??
-                id}
-              : error
-            </Pill>
-          ))}
-        </div>
-      </div>
-
+  const layers = (
+    <>
+      {' '}
       <p className="small muted">Chart selection is read-only and does not enable a scanner for trading.</p>
       <Section title="Trade layers" variant="panel">
         {!chartScannerIds.length && (
@@ -1016,11 +734,328 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           </button>
         )}
       </Section>
-      {positionBadge}
-      <p className="muted small">
-        Scanner plots are a browser preview of the Pine script in this tab. Marks, fills and position lines
-        come from the bot journal.
-      </p>
+    </>
+  )
+  const inputs = (
+    <>
+      {' '}
+      {scripts.length > 0 && (
+        <details className="small chart-inputs">
+          <summary>Bot script inputs and source versions</summary>
+          {scripts.map((s) => (
+            <p key={s.id} className="mono">
+              {s.title} · source {s.sourceHash ?? 'unknown'} · bot timezone {s.timezone ?? 'UTC'} · inputs{' '}
+              {JSON.stringify(s.inputs ?? {})}
+              {' · Applied separately to this script’s execution; chart display clock is independent.'}
+            </p>
+          ))}
+        </details>
+      )}
+    </>
+  )
+  const overlays = (
+    <>
+      {' '}
+      {fixedSymbol === 'ETHUSD' && (
+        <div className="chart-row" role="group" aria-label="ETH Vela overlays">
+          {ethOverlays.map((overlay) => (
+            <label key={overlay.id} className="check">
+              <input
+                type="checkbox"
+                checked={contextScripts.includes(overlay.id)}
+                onChange={(e) =>
+                  setContextScripts(
+                    e.target.checked
+                      ? [...contextScripts, overlay.id]
+                      : contextScripts.filter((id) => id !== overlay.id),
+                  )
+                }
+              />{' '}
+              {overlay.title}
+            </label>
+          ))}
+        </div>
+      )}
+    </>
+  )
+  const selector = (
+    <div className="chips-row">
+      <SearchMultiSelect
+        label="Overlay scripts"
+        options={scannerNames}
+        value={ethPaper ? addedScanners.map((s) => scannerLabelById.get(s.id) ?? s.name) : shownSelection}
+        onChange={(names) => {
+          if (ethPaper) {
+            const next = new URLSearchParams(params)
+            const ids = availableScanners
+              .filter((s) => names.includes(scannerLabelById.get(s.id)!))
+              .map((s) => s.id)
+            if (ids.length) next.set('add', ids.join(','))
+            else next.delete('add')
+            setParams(next, { replace: true })
+            return
+          }
+          setSelected(names)
+          if (!position && autoName && !names.includes(autoName)) setFocusedScannerId(null)
+        }}
+        emptyLabel={availableScanners.length ? 'none selected' : 'no runnable scanners'}
+      />
+      {ethPaper && !scanners.isLoading && addedIds.some((id) => !addedScanners.some((s) => s.id === id)) && (
+        <Pill tone="warn">Selected overlay unavailable</Pill>
+      )}
+      {!ethPaper &&
+        addedScanners.map((s) => (
+          <span key={s.id} className="chip chip-on" title="Added from the Library">
+            {s.name}
+            <button
+              className="chip-x"
+              onClick={() => removeAdded(s.id)}
+              aria-label={`Remove ${s.name} from the chart`}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+      {sources.some((s) => s.isLoading) && <span className="muted small">loading sources…</span>}
+      {Object.entries(scriptErrors).map(([id, msg]) => (
+        <Pill key={id} tone="danger" title={msg}>
+          {availableScanners.find((s) => s.id === id)?.name ??
+            addedScanners.find((s) => s.id === id)?.name ??
+            id}
+          : error
+        </Pill>
+      ))}
+    </div>
+  )
+  const jumps = (
+    <nav className="chart-jumps" aria-label="Chart sections">
+      <a className="btn btn-sm" href="#chart-price">
+        Price &amp; frames
+      </a>
+      <a className="btn btn-sm" href="#chart-order-flow" title="Measured crypto footprints: BTC, ETH, SOL">
+        Order flow · Delta / CVD
+      </a>
+      <a
+        className="btn btn-sm"
+        href="#chart-venues"
+        onClick={() => setComparisonOpen(true)}
+        title="Measured crypto footprints: BTC, ETH, SOL"
+      >
+        Compare venues
+      </a>
+      <a className="btn btn-sm" href="#chart-values" onClick={() => setReadoutOpen(true)}>
+        Scanner values
+      </a>
+    </nav>
+  )
+
+  return (
+    <div className="page page-chart">
+      {/* Embedded in a workspace, that page owns the title: one h1, and only the section jumps remain here. */}
+      {fixedSymbol ? (
+        !ethPaper && <div className="ph-actions">{jumps}</div>
+      ) : (
+        <PageHeader
+          title="Chart"
+          subtitle="Price, the bot's decisions and the scripts behind them. Indicator plots are a live preview; the marks and the decision feed come from the bot journal."
+          actions={jumps}
+        />
+      )}
+      {heldScanner && !heldScanner.enabled && (
+        <Callout tone="info" title="Read-only script">
+          Selected scanner {heldScanner.name} is drawn read-only because it is disabled for new entries.
+        </Callout>
+      )}
+      {!ethPaper && inputs}
+      <div className="chart-controls panel chart-section" id="chart-price">
+        {!ethPaper && overlays}
+        <Toolbar
+          end={
+            <>
+              {market && <ChartQuote market={market} />}
+              <span className="muted small">
+                {scripts.length} script{scripts.length === 1 ? '' : 's'} on chart
+                {Object.keys(scriptErrors).length ? (
+                  <span className="loss"> · {Object.keys(scriptErrors).length} error(s)</span>
+                ) : null}
+              </span>
+            </>
+          }
+        >
+          {!ethPaper && (
+            <label className="field-inline">
+              <span className="chips-label">Symbol</span>
+              <select
+                className="select"
+                value={symbol}
+                disabled={!!fixedSymbol}
+                onChange={(e) => {
+                  setSymbol(e.target.value)
+                  setPositionId(null)
+                  setFocusedScannerId(null)
+                }}
+                aria-label="Symbol"
+              >
+                {!symbolOptions.includes(symbol) && <option value={symbol}>{symbol}</option>}
+                {symbolOptions.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <span className="seg" role="group" aria-label="View">
+            <button
+              className={`btn btn-xs ${view === 'single' ? 'btn-on' : ''}`}
+              onClick={() => setView('single')}
+              aria-pressed={view === 'single'}
+            >
+              Single
+            </button>
+            <button
+              className={`btn btn-xs ${view === 'frames' ? 'btn-on' : ''}`}
+              onClick={() => setView('frames')}
+              aria-pressed={view === 'frames'}
+              title="The same market on several timeframes, every frame drawing the selected scripts"
+            >
+              Frames
+            </button>
+          </span>
+          {view === 'single' ? (
+            <label className="field-inline">
+              <span className="chips-label">Timeframe</span>
+              <select
+                className="select"
+                value={tf}
+                onChange={(e) => {
+                  if (fixedSymbol) {
+                    setPositionId(null)
+                    setFocusedScannerId(null)
+                  }
+                  setTf(e.target.value)
+                }}
+                aria-label="Timeframe"
+              >
+                {(ethPaper ? ETH_SCALPING_FRAMES : DELTA_TIMEFRAMES).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <FramePicker value={frames} onChange={setFrames} />
+          )}
+          {symbolPositions.length > 0 && (
+            <label className="field-inline">
+              <span className="chips-label">Open position</span>
+              <select
+                className="select"
+                aria-label="Open position"
+                value={position?.tf === tf ? position.id : ''}
+                onChange={(e) => {
+                  const chosen = symbolPositions.find((p) => p.id === Number(e.target.value))
+                  if (!chosen) return
+                  setPositionId(chosen.id)
+                  setTf(chosen.tf, chosen.scannerId)
+                  if (view === 'frames' && !frames.includes(chosen.tf)) setFrames([...frames, chosen.tf])
+                }}
+              >
+                <option value="" disabled>
+                  Choose position and its timeframe
+                </option>
+                {symbolPositions.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    #{p.id} · {p.side} · {p.tf} · {p.scannerName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {position && (
+            <label className="field-inline" title="Draw this position's entry, stop and targets on the chart">
+              <input
+                type="checkbox"
+                checked={showPosition}
+                onChange={(e) => setShowPosition(e.target.checked)}
+              />
+              <span className="chips-label">
+                {ethPaper ? (
+                  'Show levels'
+                ) : (
+                  <>
+                    Position #{position.id} · {position.side} · {position.tf} · {position.scannerName}
+                  </>
+                )}
+                {!ethPaper && peakR != null && (
+                  <span className="muted small">
+                    {' '}
+                    · legacy peak (mixed basis) {peakR >= 0 ? '+' : ''}
+                    {peakR.toFixed(2)}R
+                  </span>
+                )}
+                {entrySignal?.mlProb != null && (
+                  <span
+                    className="muted small"
+                    title="Recorded model probability when the entry was evaluated; this is not a current price forecast."
+                  >
+                    {' '}
+                    · model {(entrySignal.mlProb * 100).toFixed(0)}%
+                  </span>
+                )}
+              </span>
+            </label>
+          )}
+        </Toolbar>
+
+        {!ethPaper && (quickPositions?.length ?? 0) > 0 && (
+          <div className="chart-row">
+            <span className="chips-label">Open positions</span>
+            {quickPositions?.map((p) => (
+              <button
+                key={p.id}
+                className={`btn btn-xs ${position?.id === p.id ? 'btn-on' : ''}`}
+                aria-pressed={position?.id === p.id}
+                onClick={() => {
+                  setSymbol(p.symbol)
+                  setPositionId(p.id)
+                  setTf(p.tf, p.scannerId)
+                  if (view === 'frames' && !frames.includes(p.tf)) setFrames([...frames, p.tf])
+                  setShowPosition(true)
+                }}
+              >
+                #{p.id} {p.symbol} · {p.tf} · {p.side}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!ethPaper && selector}
+        {ethPaper && (
+          <details className="eth-chart-settings">
+            <summary>Indicators &amp; script versions · {scripts.length} active</summary>
+            {overlays}
+            {selector}
+            {inputs}
+          </details>
+        )}
+      </div>
+
+      {!ethPaper && layers}
+      {!ethPaper && positionBadge}
+      {ethPaper ? (
+        <div className="eth-chart-key small">
+          <span className="muted">Pine preview · Paper fills from the journal</span>
+          <a href="#eth-chart-layers">Trade layers ↓</a>
+          {!!Object.keys(scriptErrors).length && <span className="loss">Check script errors</span>}
+        </div>
+      ) : (
+        <p className="muted small">
+          Scanner plots are a browser preview of the Pine script in this tab. Marks, fills and position lines
+          come from the bot journal.
+        </p>
+      )}
       <div className={`chart-layout ${view === 'frames' ? 'chart-layout-frames' : ''}`}>
         <div className="chart-main" style={{ position: 'relative' }}>
           {symbol && view === 'frames' ? (
@@ -1121,6 +1156,13 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
           )}
         </Section>
       </div>
+      {ethPaper && (
+        <div className="stack" id="eth-chart-layers">
+          {positionBadge}
+          {layers}
+          {jumps}
+        </div>
+      )}
       {showAuthors && !comparisonActive && (
         <TradeComparisonPanel
           rows={tradeRows}
@@ -1229,5 +1271,19 @@ export function ChartPage({ fixedSymbol }: { fixedSymbol?: string } = {}) {
         onOpenChange={setComparisonOpen}
       />
     </div>
+  )
+}
+
+function ChartQuote({ market }: { market: Market }) {
+  const tick = useLiveTick(market.symbol, market.markPrice)
+  return (
+    <span className="chart-quote">
+      <span className="mono strong">
+        {tick.stale ? 'Last ' : ''}
+        {fmtPrice(tick.price, market.tickSize)}
+      </span>
+      <span className={`mono ${pnlClass(market.change24hPct)}`}>{fmtPct(market.change24hPct, 1, true)}</span>
+      <span className="muted small chart-desc">{market.description}</span>
+    </span>
   )
 }
