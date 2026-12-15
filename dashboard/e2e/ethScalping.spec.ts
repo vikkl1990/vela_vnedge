@@ -1581,6 +1581,13 @@ test('one scanner links the ETH close, recorded fill, Vela and reports without c
         .sort(),
     )
   await expect.poll(markers).toEqual([closeAt + 1700, closeAt + 2000])
+  const preview = page.getByRole('button', { name: 'Pine preview' })
+  await expect(preview).toHaveAttribute('aria-pressed', 'false')
+  await preview.click()
+  await expect(preview).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(markers).toEqual([closeAt + 1700, closeAt + 2000])
+  await preview.click()
+  await expect(preview).toHaveAttribute('aria-pressed', 'false')
   await page.getByRole('link', { name: 'Clear scanner focus' }).click()
   await expect.poll(markers).toEqual([])
   await page.getByLabel('Focus scanner').selectOption(scannerId)

@@ -42,7 +42,7 @@ import {
 } from '../components/kit'
 import { protectionText, quantityText } from '../lib/protection'
 
-import { fmtPct, fmtPrice, pnlClass } from '../lib/format'
+import { fmtPct, fmtPrice, fmtRecordedPrice, pnlClass } from '../lib/format'
 import { DELTA_TIMEFRAMES, ETH_SCALPING_FRAMES, FRAME_PRESET, tfMs } from '../lib/timeframes'
 import { useNow } from '../lib/useNow'
 import type { Market } from '../api/types'
@@ -283,8 +283,11 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
       ),
     )
 
+  // A Pine script can draw its own simulated prices and trade tables over the candles.
+  // The desk starts with journal evidence, keeping the optional overlay off the critical path.
+  const [preview, setPreview] = useState(!desk)
   const sources = useQueries({
-    queries: selectedIds.map((id) => ({
+    queries: (preview ? selectedIds : []).map((id) => ({
       queryKey: qk.scannerSource(id),
       queryFn: () => api.scannerSource(id),
       staleTime: 5 * 60_000,
@@ -293,6 +296,7 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
   })
 
   const scripts = useMemo<ChartScript[]>(() => {
+    if (!preview) return []
     const out: ChartScript[] = []
     selectedIds.forEach((id, i) => {
       const src = sources[i]?.data
@@ -317,7 +321,7 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
     if (fixedSymbol === 'ETHUSD')
       out.push(...ethOverlays.filter((overlay) => contextScripts.includes(overlay.id)))
     return out
-  }, [selectedIds, sources, scanners.data, symbol, tf, fixedSymbol, contextScripts])
+  }, [selectedIds, sources, scanners.data, symbol, tf, fixedSymbol, contextScripts, preview])
 
   const peakR = position?.peakR ?? null
 
@@ -921,7 +925,25 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
       )}
     </div>
   )
+  const previewSwitch = (
+    <button
+      type="button"
+      className="btn btn-xs"
+      aria-label="Pine preview"
+      aria-pressed={preview}
+      onClick={() => setPreview((v) => !v)}
+    >
+      {preview ? 'Hide Pine preview' : 'Show Pine preview'}
+    </button>
+  )
+  const execution = position && (
+    <strong className="desk-entry">
+      Paper #{position.id} · {position.side} {fmtRecordedPrice(position.qtyOpen)} open · Entry $
+      {fmtRecordedPrice(position.entryPrice)} · SL ${fmtRecordedPrice(position.sl)}
+    </strong>
+  )
   if (desk) {
+    const count = marks.filter((m) => m.group === 'bot-fills').length
     const failed =
       addedIds.some((id) => !!scriptErrors[id]) ||
       sources.some((q) => q.isError || (q.isSuccess && !q.data?.patched))
@@ -933,13 +955,17 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
         <div className="desk-chart-key">
           {addedIds.length ? (
             <>
-              <span className={failed || unavailable ? 'eth-warning' : ''}>
-                {failed || unavailable
-                  ? 'Pine preview unavailable'
-                  : scripts.length
-                    ? 'Pine preview'
-                    : 'Loading script…'}
-              </span>
+              {previewSwitch}
+              {execution}
+              {preview && (
+                <span className="eth-warning">
+                  {failed || unavailable
+                    ? 'Pine preview unavailable'
+                    : scripts.length
+                      ? 'Script prices are simulated'
+                      : 'Loading script…'}
+                </span>
+              )}
               <span className={signals.isError ? 'eth-warning' : ''}>
                 {signals.isError ? 'Decisions unavailable' : 'Decisions on source bars'}
               </span>
@@ -948,8 +974,9 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
                   ? 'Fill history unavailable'
                   : openTrades.isLoading || closedTrades.isLoading
                     ? 'Checking journal…'
-                    : marks.filter((m) => m.group === 'bot-fills').length +
-                      ' recorded fills · execution time' +
+                    : count +
+                      (count === 1 ? ' recorded fill' : ' recorded fills') +
+                      ' · execution time' +
                       (journalComplete ? '' : ' · partial history')}
               </span>
             </>
@@ -1157,7 +1184,12 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
       {!ethPaper && positionBadge}
       {ethPaper ? (
         <div className="eth-chart-key small">
-          <span className="muted">Pine preview · Paper fills from the journal</span>
+          {!!selectedIds.length && previewSwitch}
+          {execution}
+          <span className="muted">
+            {preview && selectedIds.length ? 'Script prices are simulated · ' : ''}Paper fills from the
+            journal
+          </span>
           <a href="#eth-chart-layers">Trade layers ↓</a>
           {!!Object.keys(scriptErrors).length && <span className="loss">Check script errors</span>}
         </div>

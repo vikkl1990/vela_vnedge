@@ -392,6 +392,16 @@
   color: var(--muted);
   border-top: 1px solid var(--border);
 }
+.desk-entry {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.eth-station [aria-label='Pine preview'][aria-pressed='true'] {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
 .desk-chart-key > span + span:before {
   content: '·';
   margin-right: 12px;

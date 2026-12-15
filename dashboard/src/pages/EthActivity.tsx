@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
+import { willyContract } from '../../../shared/willyContracts'
 import { api } from '../api/client'
 import { useEthJournal } from '../api/useEthJournal'
 import { useSignals } from '../api/queries'
@@ -29,7 +30,7 @@ function Open({ tf, scanner }: Scope) {
                 </strong>
                 {data.rows.map((r) => (
                   <Link key={r.id} to={trade(tf, r.scannerId, r.id)}>
-                    {r.scannerName} · {r.side} ·{' '}
+                    {willyContract(r.scannerId)?.name ?? r.scannerName} · {r.side} ·{' '}
                     {r.pending?.price != null
                       ? 'Limit ' + fmtRecordedPrice(r.pending.price)
                       : 'Waiting for fill'}
@@ -69,7 +70,9 @@ function Decisions({ tf, scanner }: Scope) {
         <ul>
           {data.map((s) => (
             <li key={s.id}>
-              <Link to={ethLink('overview', tf, s.scannerId)}>{s.scannerName}</Link>
+              <Link title={s.scannerId} to={ethLink('overview', tf, s.scannerId) + '&activity=Decisions'}>
+                {willyContract(s.scannerId)?.name ?? s.scannerName}
+              </Link>
               <Time t={s.at} mode="datetime" />
               <span>
                 {s.kind} <SidePill side={s.side} />
@@ -107,11 +110,18 @@ function Fills({ tf, scanner }: Scope) {
     >
       {(data) => (
         <>
-          <div className="desk-pending">Latest {Math.min(12, data.length)} confirmed fills · Today (IST)</div>
+          <div className="desk-pending">
+            {data.length === 1
+              ? '1 confirmed fill'
+              : 'Latest ' + Math.min(12, data.length) + ' confirmed fills'}{' '}
+            · Today (IST)
+          </div>
           <ul>
             {data.slice(0, 12).map((r) => (
               <li key={r.id}>
-                <Link to={ethLink('overview', tf, r.scannerId)}>{r.scannerName}</Link>
+                <Link title={r.scannerId} to={ethLink('overview', tf, r.scannerId) + '&activity=Fills'}>
+                  {willyContract(r.scannerId)?.name ?? r.scannerName}
+                </Link>
                 <Time t={r.at} mode="datetime" />
                 <span>
                   {r.reason} · {r.side}
@@ -151,7 +161,12 @@ function Closed({ tf, scanner }: Scope) {
         <ul>
           {rows.map((r) => (
             <li key={r.id}>
-              <Link to={ethLink('overview', tf, r.scannerId)}>{r.scannerName}</Link>
+              <Link
+                title={r.scannerId}
+                to={ethLink('overview', tf, r.scannerId) + '&activity=' + encodeURIComponent(tabs[3])}
+              >
+                {willyContract(r.scannerId)?.name ?? r.scannerName}
+              </Link>
               <Time t={r.exitAt} mode="datetime" />
               <span>
                 {r.side} · {r.exitReason ?? '—'}

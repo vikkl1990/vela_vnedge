@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { willyContract } from '../../../shared/willyContracts'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useClosePosition, usePositions } from '../api/queries'
@@ -69,7 +70,9 @@ export function EthPaperPositions({ tf, scanner }: { tf: string; scanner?: strin
                   <li key={p.id} className="eth-position">
                     <div className="eth-position-head">
                       <div className="stack">
-                        <Link to={journal}>{p.scannerName}</Link>
+                        <Link to={journal} title={p.scannerId}>
+                          {willyContract(p.scannerId)?.name ?? p.scannerName}
+                        </Link>
                         <div className="cluster">
                           <SidePill side={p.side} />
                           {p.scannerId && scanner !== p.scannerId && (
@@ -151,8 +154,9 @@ export function EthPaperPositions({ tf, scanner }: { tf: string; scanner?: strin
         body={
           selected && (
             <>
-              Close the remaining {fmtRecordedPrice(selected.qtyOpen)} contracts on {selected.scannerName} #
-              {selected.id}. The position stays open until observed depth confirms the exit.
+              Close the remaining {fmtRecordedPrice(selected.qtyOpen)} contracts on{' '}
+              {willyContract(selected.scannerId)?.name ?? selected.scannerName} #{selected.id}. The position
+              stays open until observed depth confirms the exit.
             </>
           )
         }
