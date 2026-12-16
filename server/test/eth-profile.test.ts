@@ -42,3 +42,40 @@ test('the ETH runtime projection preserves settings and only schedules allocated
   next.scanners.macd.enabled = true;
   assert.match(validateConfig(next).join('; '), /scanner macd: ETH scalping profile/);
 });
+
+test('an ETH position awaiting settlement cannot seed a shorter price window than the 1m scanners', async () => {
+  const { App } = await import('../src/app.ts');
+  for (const [ethScalpingOnly, symbol, expected] of [
+    [true, 'ETHUSD', 1000],
+    [true, 'BTCUSD', 300],
+    [false, 'ETHUSD', 300],
+  ] as const) {
+    const end = new Error('first subscription recorded');
+    const book = { pendingEntries: () => [], openPositions: () => [] };
+    const idle = { start: () => {} };
+    const seen: unknown[][] = [];
+    const app = {
+      ethScalpingOnly,
+      db: { readOnly: false },
+      config: { get: () => ({ historyBars: 1000 }) },
+      paper: { ...book, openPositions: () => [{ symbol }] },
+      shadow: book,
+      startExecutionLoops: () => {},
+      tapeAudit: idle,
+      context: idle,
+      accountObserver: idle,
+      feed: { ...idle, subscribe: () => {} },
+      resolveUniverse: async () => {},
+      candleArchive: idle,
+      candles: {
+        has: () => false,
+        track: async (...args: unknown[]) => {
+          seen.push(args);
+          throw end;
+        },
+      },
+    } as unknown as InstanceType<typeof App>;
+    await assert.rejects(App.prototype.start.call(app), end);
+    assert.deepEqual(seen, [[symbol, '1m', expected]]);
+  }
+});

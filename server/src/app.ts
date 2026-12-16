@@ -829,7 +829,12 @@ export class App {
         ].map((p) => p.symbol),
       ),
     ];
-    for (const s of held) if (!this.candles.has(s, '1m')) await this.candles.track(s, '1m', 300);
+    // The first subscriber owns the REST backfill. A later scanner subscription
+    // can increase retention but cannot restore the missing indicator history.
+    for (const s of held) {
+      const bars = this.ethScalpingOnly && s === 'ETHUSD' ? Math.max(300, this.config.get().historyBars) : 300;
+      if (!this.candles.has(s, '1m')) await this.candles.track(s, '1m', bars);
+    }
     if (held.length) this.feed.subscribe('v2/ticker', held);
     subscribeRealtime(this);
     if (this.executor) await this.executor.start();
