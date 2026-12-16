@@ -96,6 +96,61 @@ test('ETH lifecycle links one confirmed setup, terminal event and decision to it
     ethSetupSnapshot: () => ({
       at: snapshotAt,
       frames: [],
+      willy: {
+        cells: [],
+        recent: [
+          {
+            scannerId: ETH_STRAT,
+            tf: '1m',
+            long: true,
+            closeAt: setupTime + 120000,
+            endedAt: setupTime + 125000,
+            status: 'entry',
+            assigned: true,
+            decisionId: 2,
+          },
+          {
+            scannerId: 'precision-sniper',
+            tf: '1m',
+            long: true,
+            closeAt: setupTime + 120000,
+            endedAt: setupTime + 125000,
+            status: 'entry',
+            assigned: true,
+            decisionId: 2,
+          },
+          {
+            scannerId: ETH_STRAT,
+            tf: '3m',
+            long: true,
+            closeAt: setupTime + 120000,
+            endedAt: setupTime + 125000,
+            status: 'entry',
+            assigned: true,
+            decisionId: 2,
+          },
+          {
+            scannerId: ETH_STRAT,
+            tf: '1m',
+            long: true,
+            closeAt: setupTime + 60000,
+            endedAt: setupTime + 125000,
+            status: 'entry',
+            assigned: true,
+            decisionId: 2,
+          },
+          {
+            scannerId: ETH_STRAT,
+            tf: '1m',
+            long: true,
+            closeAt: setupTime + 120000,
+            endedAt: setupTime + 125000,
+            status: 'entry',
+            assigned: false,
+            decisionId: 2,
+          },
+        ],
+      },
       results: [{ tf: '1m', long: true, outcome: 'confirmed', decisionId: 2 }],
     }),
   } as unknown as App;
@@ -111,6 +166,13 @@ test('ETH lifecycle links one confirmed setup, terminal event and decision to it
   );
   assert.equal(row().fills[0].receipt, 'depth');
   assert.equal(report().results[0].fill.orderId, 1);
+  assert.deepEqual(
+    report().willy.recent.map((r: { fill?: { orderId: number } }) => r.fill?.orderId),
+    [1, undefined, undefined, undefined, undefined],
+  );
+  db.run('UPDATE entry_fill_evidence SET qty=1 WHERE order_id=1');
+  assert.equal(report().willy.recent[0].fill, undefined);
+  db.run('UPDATE entry_fill_evidence SET qty=2 WHERE order_id=1');
   assert.equal(report().results[0].fill.price, 121);
   db.run(
     "INSERT INTO paper_exit_intents(position_id,book,symbol,side,reason,trigger_at,ready_at,reference,qty,market_qty,status,updated_at) VALUES(22,0,'ETHUSD','sell','tp2',?,?,124,1,1,'waiting',?)",

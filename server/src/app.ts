@@ -79,7 +79,7 @@ import { readingOf } from './scanners/reading.ts';
 import { PaperEngine } from './paper/engine.ts';
 import { installEthPaperSources } from './scanners/ethPaperSources.ts';
 import { pilotLimitReached } from './paper/pilotCapacity.ts';
-import { PinePool } from './pine/pool.ts';
+import { PinePool, ethBurstBudget } from './pine/pool.ts';
 import { ScannerEngine } from './scanners/engine.ts';
 import { ScannerRegistry } from './scanners/registry.ts';
 import { createExecutor, type ExchangeExecutor } from './execution/testnet.ts';
@@ -317,7 +317,52 @@ export class App {
     this.candles = new CandleStore(this.rest, this.feed, cfg().historyBars + 50);
     this.subscriptions.watch(this.candles);
     const workers = new WorkerTracker();
-    this.pool = new PinePool(Number(process.env.VNEDGE_WORKERS) || undefined, undefined, workers.factory);
+    const count = Number(process.env.VNEDGE_WORKERS) || undefined;
+    const capacity =
+      count &&
+      this.ethScalpingOnly &&
+      !deps.db &&
+      !deps.feed &&
+      cfg().execution.mode === 'paper' &&
+      !cfg().execution.allowProduction &&
+      cfg().symbols.length === 1 &&
+      cfg().symbols[0] === 'ETHUSD'
+        ? ethBurstBudget(count)
+        : undefined;
+    this.pool = new PinePool(
+      capacity?.size ?? count,
+      undefined,
+      workers.factory,
+      undefined,
+      capacity && {
+        ...capacity,
+        programs: () =>
+          this.registry.all().flatMap((s) => {
+            const c = cfg().scanners[s.id];
+            return c?.enabled &&
+              !c.hidden &&
+              s.status === 'ok' &&
+              c.pairs?.some((pair) => pair.symbol === 'ETHUSD' && pair.tf === '15m') &&
+              this.scanners.isActive(s)
+              ? [{ scannerId: s.id, symbol: 'ETHUSD', source: s.patched, inputs: c.inputs }]
+              : [];
+          }),
+      },
+    );
+    if (capacity)
+      try {
+        this.pool.seedEthCosts(
+          this.db.all<{ scannerId: string; tf: string; ms: number }>(
+            `SELECT scanner_id scannerId, tf, avg(worker_ms) ms FROM scanner_run_timing
+        WHERE completed_at BETWEEN ? AND ? AND symbol='ETHUSD' AND ok=1 AND delivered_at IS NOT NULL AND worker_ms>0
+        GROUP BY scanner_id,tf LIMIT 256`,
+            Date.now() - 3600000,
+            Date.now(),
+          ),
+        );
+      } catch {
+        /* The timing table is optional on first boot. */
+      }
     this.paper = new PaperEngine(this.db, cfg);
     this.subscriptions.watch(this.paper);
     this.paper.atrFor = (symbol, tf) =>
@@ -844,7 +889,8 @@ export class App {
     // The first subscriber owns the REST backfill. A later scanner subscription
     // can increase retention but cannot restore the missing indicator history.
     for (const s of held) {
-      const bars = this.ethScalpingOnly && s === 'ETHUSD' ? Math.max(300, this.config.get().historyBars) : 300;
+      const bars =
+        this.ethScalpingOnly && s === 'ETHUSD' ? Math.max(300, this.config.get().historyBars) : 300;
       if (!this.candles.has(s, '1m')) await this.candles.track(s, '1m', bars);
     }
     if (held.length) this.feed.subscribe('v2/ticker', held);

@@ -101,7 +101,7 @@ export function EthLifecycle({
         </h2>
         <Link to={ethLink('decisions', tf, scanner)}>All decisions ↗</Link>
       </header>
-      {!full && (!scanner || scanner === stratId) && <EthSetupWatch tf={tf} compact />}
+      {!full && <EthSetupWatch tf={tf} scanner={scanner} compact />}
       {rows?.length ? (
         <>
           <ul>

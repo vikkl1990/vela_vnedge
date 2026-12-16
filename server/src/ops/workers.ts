@@ -23,7 +23,7 @@ export class WorkerTracker {
     return new Worker(WORKER_FILE, {
       workerData: { index, ethWarmup: warmup },
       execArgv: ['--no-warnings=ExperimentalWarning'],
-      resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB },
+      resourceLimits: { maxOldGenerationSizeMb: _heapMb ?? WORKER_HEAP_MB },
     });
   };
 

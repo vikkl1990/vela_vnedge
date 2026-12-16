@@ -1,3 +1,4 @@
+import { packSetups } from './willyMirror.ts';
 import http from 'node:http';
 import { logger } from '../log.ts';
 import { randomUUID } from 'node:crypto';
@@ -238,7 +239,7 @@ export class EngineBridge {
       entryDepth: a.entryDepth.stats,
       entryCoordinator: a.scanners.entryCoordinator.runtimeState(),
       recovery: a.scanners.recovery.counts,
-      ethSetups: a.ethSetupSnapshot?.(),
+      ethSetups: packSetups(a.ethSetupSnapshot?.()),
       depthSymbols: a.depthRecorder.symbols,
       depthCounters: {
         failures: (a.depthRecorder as any).failures,
@@ -299,7 +300,12 @@ export class EngineBridge {
     }
     if (!this.blocked && Date.now() - this.lastState >= 1000) {
       this.lastState = Date.now();
-      const json = JSON.stringify(this.state());
+      const state = this.state();
+      let json = JSON.stringify(state);
+      if (Buffer.byteLength(json) + 200 > FRAME_BYTES && state.ethSetups?.priceWatches) {
+        delete state.ethSetups.priceWatches;
+        json = JSON.stringify(state);
+      }
       if (Buffer.byteLength(json) + 200 <= FRAME_BYTES) {
         if (!this.write('state', json)) this.blocked = true;
       } else {

@@ -1,3 +1,4 @@
+import { unpackSetups } from './willyMirror.ts';
 import path from 'node:path';
 import { logger } from '../log.ts';
 import { repoSha } from '../paper/fingerprint.ts';
@@ -61,7 +62,17 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
   const build = repoSha();
   const x = app as any;
   app.config.get = () => config;
-  app.ethSetupSnapshot = () => (client.fresh ? client.state?.ethSetups : undefined);
+  let lastPacket: unknown;
+  let unpacked: ReturnType<typeof unpackSetups>;
+  app.ethSetupSnapshot = () => {
+    if (!client.fresh) return;
+    const packet = client.state?.ethSetups;
+    if (packet !== lastPacket) {
+      lastPacket = packet;
+      unpacked = unpackSetups(packet);
+    }
+    return unpacked;
+  };
   app.config.status = () =>
     client.state?.configStatus ?? { valid: false, error: 'execution mirror unavailable' };
   (app.config as any).save = () => {

@@ -180,6 +180,7 @@ export class EthSetupWatch {
         }
       }
     }
+    return print;
   }
 
   private finish(

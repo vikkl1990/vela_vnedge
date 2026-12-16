@@ -148,11 +148,40 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
     const s = app.ethSetupSnapshot?.();
     const at = Date.now();
     required(s && s.at <= at && at - s.at <= 5000, 'Awaiting current ETH setup monitor', 503);
-    const ids = s.results.flatMap((r) => (r.decisionId && r.outcome === 'confirmed' ? [r.decisionId] : []));
+    const watchIds =
+      s.willy?.recent.flatMap((r) =>
+        r.status === 'entry' && r.decisionId && r.assigned && willyContract(r.scannerId)
+          ? [r.decisionId]
+          : [],
+      ) ?? [];
+    const pendingIds =
+      s.willy?.recent
+        .filter((r) => r.reason?.startsWith('pending') && r.decisionId && watchIds.includes(r.decisionId))
+        .map((r) => r.decisionId!) ?? [];
+    const updates = pendingIds.length
+      ? app.db.all<{
+          id: number;
+          scannerId: string;
+          tf: string;
+          side: string;
+          barTime: number;
+          at: number;
+          action: string;
+        }>(
+          `SELECT id,scanner_id scannerId,tf,side,bar_time barTime,at,action FROM signals WHERE symbol='ETHUSD' AND kind='entry' AND id IN (${pendingIds.map(() => '?').join(',')})`,
+          ...pendingIds,
+        )
+      : [];
+    const ids = s.results
+      .flatMap((r) => (r.decisionId && r.outcome === 'confirmed' ? [r.decisionId] : []))
+      .concat(watchIds);
     // A trigger is provisional until the scanner reports it. Only a two-way
     // position link and matching Paper entry order can establish a fill.
     const fills = ids.length
       ? app.db.all<{
+          scannerId: string;
+          barTime: number;
+          signalAt: number;
           signalId: number;
           tf: string;
           side: string;
@@ -162,24 +191,55 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
           price: number;
           qty: number;
         }>(
-          `SELECT s.id signalId,s.tf,s.side,o.id orderId,p.id positionId,o.at,o.price,o.qty
+          `SELECT s.id signalId,s.scanner_id scannerId,s.bar_time barTime,s.at signalAt,s.tf,s.side,o.id orderId,p.id positionId,o.at,o.price,o.qty
         FROM signals s JOIN positions p ON p.id=s.position_id AND p.signal_id=s.id AND p.bt=0
         AND p.scanner_id=s.scanner_id AND p.tf=s.tf AND p.symbol=s.symbol AND p.side=s.side
         JOIN orders o ON o.position_id=p.id AND o.bt=p.bt AND o.symbol=p.symbol AND o.scanner_id=p.scanner_id
         JOIN entry_fill_evidence e ON e.position_id=p.id AND e.book=0 AND e.order_id=o.id
         AND e.qty=o.qty AND e.price=o.price AND o.side=CASE p.side WHEN 'long' THEN 'buy' ELSE 'sell' END
-        WHERE s.id IN (${ids.map(() => '?').join(',')}) AND s.symbol='ETHUSD' AND s.scanner_id=? AND s.kind='entry'
+        WHERE s.id IN (${ids.map(() => '?').join(',')}) AND s.symbol='ETHUSD' AND s.kind='entry'
         AND o.reason='entry' AND o.qty>0 AND o.price>0 AND o.at BETWEEN s.at AND ? ORDER BY o.id`,
           ...ids,
-          ETH_STRAT,
           at,
         )
       : [];
     return {
       ...s,
+      willy: s.willy && {
+        ...s.willy,
+        recent: s.willy.recent.map((r) => {
+          if (!r.decisionId || r.status !== 'entry' || !r.assigned || !willyContract(r.scannerId)) return r;
+          const fill = fills.find(
+            (f) =>
+              f.scannerId === r.scannerId &&
+              f.signalId === r.decisionId &&
+              f.tf === r.tf &&
+              f.side === (r.long ? 'long' : 'short') &&
+              f.barTime === r.closeAt - TF_SECONDS[r.tf] * 1000 &&
+              f.signalAt >= r.closeAt &&
+              f.signalAt <= r.endedAt,
+          );
+          if (fill) return { ...r, fill };
+          const update = updates.find(
+            (u) =>
+              u.id === r.decisionId &&
+              u.scannerId === r.scannerId &&
+              u.tf === r.tf &&
+              u.side === (r.long ? 'long' : 'short') &&
+              u.barTime === r.closeAt - TF_SECONDS[r.tf] * 1000 &&
+              u.at >= r.closeAt &&
+              u.at <= r.endedAt,
+          );
+          return update ? { ...r, reason: update.action.slice(0, 150) } : r;
+        }),
+      },
       results: s.results.map((r) => {
         const fill = fills.find(
-          (f) => f.signalId === r.decisionId && f.tf === r.tf && f.side === (r.long ? 'long' : 'short'),
+          (f) =>
+            f.scannerId === ETH_STRAT &&
+            f.signalId === r.decisionId &&
+            f.tf === r.tf &&
+            f.side === (r.long ? 'long' : 'short'),
         );
         return fill ? { ...r, fill } : r;
       }),

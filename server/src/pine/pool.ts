@@ -166,6 +166,19 @@ interface Pending {
  * hold up or crowd out the account's own scans.
  */
 export type JobPriority = 'live' | 'mirror' | 'shadow' | 'background';
+// Only the ETH execution process can opt in. Share its existing aggregate
+// heap budget across extra slots at the quarter-hour burst. HTF network
+// waits can overlap without admitting more background work.
+export function ethBurstBudget(
+  base: number,
+  heap = WORKER_HEAP_MB,
+  cpus = os.availableParallelism(),
+  limit = memoryLimitBytes(),
+) {
+  if (base !== 8 || cpus < 8 || limit < 10 * 1024 ** 3 || heap !== 1024) return;
+  return { size: 12, base, heapMb: Math.floor((base * heap) / 12) };
+}
+export type EthBurst = NonNullable<ReturnType<typeof ethBurstBudget>> & { programs: () => WorkerSource[] };
 const ETH_LONG_JOB_MS = 2000;
 // Shared closes have arrived up to 320 ms apart. Reserve only missing frames' slots.
 const ETH_FRAME_GRACE_MS = 400;
@@ -281,12 +294,89 @@ export class PinePool {
   private createWorker: (index: number, heapMb?: number, warmup?: WorkerSource[]) => PoolWorker;
   private recentMinute = new Map<string, { at: number; program: WorkerSource }>();
   private warmingUntil = 0;
+  private burst?: EthBurst;
+  private warmedFor = new Map<number, number>();
+
+  // Before a busy close compile only, with no bar data or network request.
+  // Spread the work over idle seconds. Every live request must still pass
+  // the worker's exact source/input check and run against its final window.
+  private prepareBurst(now: number, burst: EthBurst) {
+    const due = Math.floor(now / 900000) * 900000 + 900000;
+    if (
+      this.stopped ||
+      this.collectedClose !== due - 60000 ||
+      due - now < 16000 ||
+      due - now > 44000 ||
+      now < this.warmingUntil ||
+      this.live.length ||
+      this.queue.length ||
+      this.shadow.length ||
+      this.mirror.length ||
+      this.workers.some((w) => w.busy || w.retiring || !w.ready) ||
+      !(this.rssReader() < this.memoryGuardBytes * 0.8)
+    )
+      return;
+    const candidate = this.workers
+      .filter((w) => this.warmedFor.get(w.index) !== due)
+      .sort((a, b) => b.runs - a.runs)[0];
+    if (!candidate) return;
+    const unique = new Map<string, WorkerSource>();
+    for (const s of burst.programs())
+      if (s.symbol === 'ETHUSD' && s.source.length < 180000 && !/^\s*import\s/m.test(s.source))
+        unique.set(s.scannerId, s);
+    for (const { at, program } of this.recentMinute.values())
+      if (at === this.collectedClose) unique.set(program.scannerId, program);
+    // Assign different long programs to successive workers. Leave space for
+    // compiled copies of the most frequent (multi-frame) readers.
+    const cost = (s: WorkerSource) => Math.max(...this.dueCosts(s));
+    const all = [...unique.values()].sort((a, b) => cost(b) - cost(a));
+    if (!all.length) return;
+    const hot = all.filter((s) => this.recentMinute.has(s.scannerId)).slice(0, 4);
+    const warm = new Set<WorkerSource>();
+    for (let i = candidate.index; i < all.length && warm.size < 3; i += this.size) warm.add(all[i]);
+    for (let i = 0; i < hot.length && warm.size < 4; i++) warm.add(hot[(i + candidate.index) % hot.length]);
+    if (!warm.size) return;
+    candidate.nextWarmup = [...warm];
+    this.warmedFor.set(candidate.index, due);
+    this.warmingUntil = now + 1000;
+    this.recycled++;
+    this.recycleTimes.push(now);
+    if (this.recycleTimes.length > 1000) this.recycleTimes.shift();
+    log.info('ETH idle compile', { due, slot: candidate.index, programs: warm.size });
+    this.retire(candidate, 'recycled');
+  }
+  // Timings are advisory only, including on the first large close after boot.
+  seedEthCosts(rows: { scannerId: string; tf: string; ms: number }[]) {
+    if (!this.burst) return;
+    for (const row of rows.slice(0, 256)) {
+      if (
+        !ETH_SCANNER_PAPER_FRAMES.includes(row.tf) ||
+        !Number.isFinite(row.ms) ||
+        row.ms <= 0 ||
+        row.ms > this.timeoutMs
+      )
+        continue;
+      const k = this.costKey({ scannerId: row.scannerId, symbol: 'ETHUSD', tf: row.tf });
+      if (!this.liveCost.has(k)) this.liveCost.set(k, row.ms);
+    }
+  }
+  private dueCosts(s: WorkerSource) {
+    return ETH_SCANNER_PAPER_FRAMES.map((tf) => this.liveCost.get(this.costKey({ ...s, tf })) ?? 0);
+  }
 
   /** Only a real ETH minute immediately before the 48-reader half-hour burst may
    * trigger early recycling. Rotate one idle slot at a time, away from closes.
    * No bars, tapes or executions cross runs. The hard run cap still applies. */
   private prepareHalfHour() {
     const now = Date.now();
+    if (this.burst) {
+      try {
+        this.prepareBurst(now, this.burst);
+      } catch {
+        this.warmingUntil = now + 30000;
+      }
+      return;
+    }
     const remaining = 1800000 - (now % 1800000);
     if (
       this.stopped ||
@@ -343,18 +433,21 @@ export class PinePool {
         // A script that runs away with memory must fail its own job, not take the machine down:
         // one did, filling 22 GB until the VM stopped answering. V8 ends the worker at this heap
         // size, the pool fails the job and replaces the worker.
-        resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB },
+        resourceLimits: { maxOldGenerationSizeMb: _heapMb ?? WORKER_HEAP_MB },
       }),
     maxRuns = WORKER_MAX_RUNS,
+    burst?: EthBurst,
   ) {
+    this.burst = burst;
     this.maxRuns = maxRuns;
     this.size = size;
-    this.reserved = size >= 4 ? Math.round(size / 4) : 0;
+    const base = burst?.base ?? size;
+    this.reserved = size - base + (base >= 4 ? Math.round(base / 4) : 0);
     this.timeoutMs = timeoutMs;
     this.createWorker = createWorker;
     const b = workerBudget();
     log.info(
-      `worker pool: ${size} workers × ${WORKER_HEAP_MB} MB heap, recycled after ${maxRuns} runs (memory limit ${b.limitMb} MB fits ${b.workers})`,
+      `worker pool: ${size} workers × ${this.burst?.heapMb ?? WORKER_HEAP_MB} MB heap, recycled after ${maxRuns} runs (memory limit ${b.limitMb} MB fits ${b.workers})`,
     );
     for (let i = 0; i < size; i++) this.spawn(i);
     this.timeoutTimer = setInterval(() => this.reapTimeouts(), 5_000);
@@ -510,8 +603,16 @@ export class PinePool {
 
   private spawn(index: number, warmup?: WorkerSource[]) {
     if (this.stopped) return;
-    const w = this.createWorker(index, undefined, warmup);
-    const slot: Slot = { w, busy: null, index, ready: false, retiring: false, runs: 0 };
+    const w = this.createWorker(index, this.burst?.heapMb, warmup);
+    const slot: Slot = {
+      w,
+      programs: warmup?.map((p) => p.scannerId),
+      busy: null,
+      index,
+      ready: false,
+      retiring: false,
+      runs: 0,
+    };
     this.workers[index] = slot;
     if (warmup?.length) {
       // A compiler stall must not take a slot into the next close. Retry cold.
@@ -574,7 +675,7 @@ export class PinePool {
       // name the job that exhausted its heap, so a runaway script identifies itself in the log
       if (err.code === 'ERR_WORKER_OUT_OF_MEMORY')
         log.error(
-          `worker ${index} ran out of memory (cap ${WORKER_HEAP_MB} MB) on ${slot.busy?.job.scannerId ?? '?'} ${slot.busy?.job.symbol ?? ''}`,
+          `worker ${index} ran out of memory (cap ${this.burst?.heapMb ?? WORKER_HEAP_MB} MB) on ${slot.busy?.job.scannerId ?? '?'} ${slot.busy?.job.symbol ?? ''}`,
         );
       log.error(`worker ${index} crashed: ${err.message}`);
       this.retire(slot, 'worker crashed: ' + err.message);
@@ -591,10 +692,11 @@ export class PinePool {
         // decision 184: a spawn that fails (EAGAIN, ENOMEM) is retried rather than thrown out of the exit listener
         try {
           // A slow exit or new demand cancels optional preparation.
-          const delay = 1800000 - (Date.now() % 1800000);
+          const period = this.burst ? 900000 : 1800000;
+          const delay = period - (Date.now() % period);
           this.spawn(
             index,
-            slot.nextWarmup && delay >= 15000 && delay <= 42000 && !this.live.length
+            slot.nextWarmup && delay >= 15000 && delay <= (this.burst ? 44000 : 42000) && !this.live.length
               ? slot.nextWarmup
               : undefined,
           );
@@ -747,6 +849,16 @@ export class PinePool {
     // One first pick per due frame. Share spare workers between queued exits,
     // then the least occupied frames. Counts break ties even with one worker.
     let pick = -1;
+    // Once every due frame and exposed reader has had priority, give a
+    // frame with many outstanding full runs a proportional share of lanes.
+    const backlog = new Map<string, number>();
+    if (this.burst && this.collectedClose % 900000 === 0)
+      for (const p of this.live) {
+        if (p.ethClose?.at !== this.collectedClose) break;
+        const tf = p.job.tf;
+        backlog.set(tf, (backlog.get(tf) ?? 0) + 1);
+      }
+    const load = (tf: string) => (active.get(tf) ?? 0) / Math.sqrt(backlog.get(tf) ?? 1);
     const seen = new Set<string>();
     for (let i = 0; i < this.live.length; i++) {
       const {
@@ -764,7 +876,7 @@ export class PinePool {
         const order =
           Number(starts.has(tf)) - Number(starts.has(other)) ||
           Number(best.ethClose!.exposed) - Number(ethClose.exposed) ||
-          (active.get(tf) ?? 0) - (active.get(other) ?? 0) ||
+          load(tf) - load(other) ||
           (starts.get(tf) ?? 0) - (starts.get(other) ?? 0);
         if (order >= 0) continue;
       }
@@ -804,11 +916,17 @@ export class PinePool {
     }
     return this.live.splice(index, 1)[0];
   }
-  private next(canTakeReserved: boolean, closeQuiet: boolean, idle: number): Pending | undefined {
+  private next(
+    canTakeReserved: boolean,
+    closeQuiet: boolean,
+    idle: number,
+    onlyClose?: number,
+  ): Pending | undefined {
     const now = Date.now();
     const expired = (p: Pending) => p.deadline !== undefined && now > p.deadline;
     while (this.live.length) {
       const first = this.live[0];
+      if (onlyClose !== undefined && first.ethClose?.at !== onlyClose) return;
       const parallel = first.ethClose?.at === this.collectedClose && this.dueFrames.length > 1;
       const index = parallel && !expired(first) ? this.framePick(idle, now) : 0;
       if (index < 0) return undefined;
@@ -820,6 +938,7 @@ export class PinePool {
       }
       return p;
     }
+    if (onlyClose !== undefined) return;
     while (this.mirror.length) {
       // Account exits keep their reserved lane. A shadow-only close can arrive
       // before the clock announces the account closes for the same instant.
@@ -856,19 +975,30 @@ export class PinePool {
 
   private pump() {
     if (this.stopped) return;
+    const base = this.burst?.base ?? this.size;
     const idle = this.workers.filter((w) => w.ready && !w.retiring && !w.busy);
+    // Slots beyond base can only service the matching ETH live wave.
+    const freeBase = () => idle.filter((w) => w.index < base).length;
     while (
       idle.length &&
       (this.queue.length || this.live.length || this.mirror.length || this.shadow.length)
     ) {
+      const burstClose = this.live[0]?.ethClose?.at;
+      const expanded =
+        !!this.burst && !!burstClose && burstClose === this.collectedClose && burstClose % 900000 === 0;
+      const available = expanded ? idle.length : freeBase();
+      if (!available) break;
       const busyOnBackground = this.workers.filter((w) => w.busy && !w.busy.live).length;
       const quiet = this.lowerTierQuiet(Date.now());
       const p = this.next(busyOnBackground < this.size - this.reserved && !quiet, quiet, idle.length);
       if (!p) return;
       // Do not delay or reorder the live queue for affinity. Once the next job
       // has won, prefer an already idle worker with that compiled program.
-      const warm = p.ethClose ? idle.findIndex((w) => w.programs?.includes(p.job.scannerId)) : -1;
-      const [slot] = idle.splice(warm < 0 ? 0 : warm, 1);
+      const allowed = (w: Slot) => w.index < base || (expanded && p.ethClose?.at === burstClose);
+      const warm = p.ethClose
+        ? idle.findIndex((w) => allowed(w) && w.programs?.includes(p.job.scannerId))
+        : -1;
+      const [slot] = idle.splice(warm < 0 ? idle.findIndex(allowed) : warm, 1);
       slot.busy = p;
       if (p.ethClose?.at === this.collectedClose) {
         const starts = this.dispatchedByFrame;

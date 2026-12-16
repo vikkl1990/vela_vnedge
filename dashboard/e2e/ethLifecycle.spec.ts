@@ -84,6 +84,39 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
         startedAt: at - 900000,
         connected: true,
         tick,
+        willy: {
+          cells: ['1m', '3m', '5m', '15m', '30m'].map((frame) => ({
+            tf: frame,
+            scannerId: 'precision-sniper',
+            assigned: frame === '5m',
+            closeAt: at + 120000,
+            partial: false,
+            levels: [
+              {
+                price: 1401,
+                from: at - 7000,
+                source: 'plot',
+                label: 'EMA Fast',
+                cross: { ...tick, up: true, price: 1402 },
+                returned: tick,
+              },
+            ],
+          })),
+          recent: [
+            {
+              tf: '5m',
+              scannerId: 'precision-sniper',
+              assigned: true,
+              closeAt: at - 5000,
+              endedAt: at - 4000,
+              decisionId: 189,
+              status: 'entry',
+              long: true,
+              levels: [],
+              fill: { positionId: 807, orderId: 412, at: at - 3000, price: 1399, qty: 20 },
+            },
+          ],
+        },
         frames: ['1m', '3m', '5m', '15m', '30m'].map((frame) => ({
           tf: frame,
           book: frame === '1m' ? 'Open #42' : null,
@@ -260,6 +293,29 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
     expect(await monitor.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
     expect(
       await frames.evaluate(
+        (e) => e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true)
+  }
+  const willy = page.getByRole('region', { name: 'Willy tick monitor' })
+  await expect(willy).toContainText('1/1 Paper assignments')
+  await willy.getByLabel('Monitor scanner').selectOption('precision-sniper')
+  await expect(page).toHaveURL(/scanner=precision-sniper/)
+  await expect(willy.getByText('Context only')).toHaveCount(4)
+  await expect(willy.getByText('Crossed and returned', { exact: true })).toHaveCount(5)
+  await willy.locator('.watch-frame.selected summary').click()
+  await expect(willy.locator('.watch-frame.selected')).toContainText('Pine plot')
+  await expect(willy.getByRole('link', { name: 'View in Vela ↗' }).first()).toHaveAttribute(
+    'href',
+    /tf=5m.*add=precision-sniper/,
+  )
+  await willy.getByLabel('Filter Willy outcomes').selectOption('fills')
+  await willy.locator('.willy-outcome summary').click()
+  await expect(willy).toContainText('Order #412')
+  for (const width of [375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(
+      await willy.evaluate(
         (e) => e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true)

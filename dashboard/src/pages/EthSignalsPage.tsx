@@ -51,7 +51,7 @@ export function EthSignalStrip({ tf, view, scanner }: { tf: string; view: string
   )
 }
 
-function FrameTiming({ tf }: { tf: string }) {
+function FrameTiming({ tf, scanner }: { tf: string; scanner?: string }) {
   const timing = useQuery({
     queryKey: ['eth-paper', 'frame-timing'],
     queryFn: ({ signal }) => api.ethFrameTiming(signal),
@@ -91,7 +91,7 @@ function FrameTiming({ tf }: { tf: string }) {
               <Link
                 key={f.tf}
                 aria-current={tf === f.tf ? 'page' : undefined}
-                to={ethLink('lifecycle', f.tf)}
+                to={ethLink('lifecycle', f.tf, scanner)}
               >
                 <span>
                   <b>{f.tf}</b> <Time t={f.closeAt} />
@@ -127,7 +127,7 @@ export function EthSignalsPage({ tf }: { tf: string }) {
   const close = current?.closeAt
   const proof = useQuery({
     queryKey: ['eth-strat-sync', tf, close, strat?.completedAt],
-    enabled: strat?.source === 'live' && !!close,
+    enabled: (!scanner || scanner === stratId) && strat?.source === 'live' && !!close,
     queryFn: () => api.chartReceipt(stratId, 'ETHUSD', tf),
     retry: false,
     staleTime: 15000,
@@ -156,23 +156,25 @@ export function EthSignalsPage({ tf }: { tf: string }) {
         : 'Awaiting matching scan receipt'
   return (
     <>
-      <EthSetupWatch tf={tf} />
-      <FrameTiming tf={tf} />
-      <section className="panel life-sync" aria-label="STRAT Paper sync">
-        <header className="station-row">
-          <h2>
-            STRAT Paper sync <span>{tf}</span>
-          </h2>
-          <Link to={ethLink('chart', tf, stratId)}>Open in Vela ↗</Link>
-        </header>
-        <div className="life-armed">
-          <strong>{state ? 'At scan · ' + state : reason}</strong>
-          {inputs?.entryModeInput === 'Both' && (
-            <span>Both mode · Trap first, then pattern if the trap fails</span>
-          )}
-          {strat?.completedAt && <Time t={strat.completedAt} />}
-        </div>
-      </section>
+      <EthSetupWatch tf={tf} scanner={scanner} />
+      <FrameTiming tf={tf} scanner={scanner} />
+      {(!scanner || scanner === stratId) && (
+        <section className="panel life-sync" aria-label="STRAT Paper sync">
+          <header className="station-row">
+            <h2>
+              STRAT Paper sync <span>{tf}</span>
+            </h2>
+            <Link to={ethLink('chart', tf, stratId)}>Open in Vela ↗</Link>
+          </header>
+          <div className="life-armed">
+            <strong>{state ? 'At scan · ' + state : reason}</strong>
+            {inputs?.entryModeInput === 'Both' && (
+              <span>Both mode · Trap first, then pattern if the trap fails</span>
+            )}
+            {strat?.completedAt && <Time t={strat.completedAt} />}
+          </div>
+        </section>
+      )}
       <section className="panel life-sync" aria-label="Willy scanner coverage">
         <header className="station-row">
           <h2>

@@ -1,3 +1,4 @@
+import { startWillyWatch } from './willyWiring.ts';
 import type { App } from '../app.ts';
 import type { SignalRow } from '../db.ts';
 import type { WsTrade } from '../delta/ws.ts';
@@ -69,6 +70,7 @@ export function startEthSetupWatch(app: App) {
     const record = { ...w };
     setImmediate(() => log.info(event, record));
   });
+  const willy = startWillyWatch(app, paper);
   const recent: SignalRow[] = [];
   let config = app.config.get().scanners[ETH_STRAT];
   let source = app.registry.get(ETH_STRAT)?.patched;
@@ -101,12 +103,19 @@ export function startEthSetupWatch(app: App) {
   const initial = monitor.snapshot();
   log.info('watching', { frames: initial.frames.map((f) => [f.tf, f.status, f.watch?.signalId]) });
   const signal = (s: SignalRow) => {
+    willy?.signal(s);
     if (s.symbol !== 'ETHUSD' || s.scannerId !== ETH_STRAT) return;
     recent.push(s);
     if (recent.length > 64) recent.shift();
   };
   const scan = ({ id, lastRun }: { id: string; lastRun?: RunInfo }) => {
-    if (id !== ETH_STRAT || !lastRun) return;
+    if (!lastRun) return;
+    try {
+      willy?.scan(id, lastRun);
+    } catch {
+      log.warn('Willy observation skipped');
+    }
+    if (id !== ETH_STRAT) return;
     try {
       refresh();
       if (paper() && active(lastRun.tf)) monitor.scan(lastRun, recent);
@@ -115,13 +124,20 @@ export function startEthSetupWatch(app: App) {
       log.warn('Setup observation skipped');
     }
   };
-  const status = ({ connected }: { connected: boolean }) => monitor.connection(connected);
+  const status = ({ connected }: { connected: boolean }) => {
+    monitor.connection(connected);
+    if (!connected) willy?.disconnect();
+  };
   const trade = (t: WsTrade) => {
     if (t.symbol !== 'ETHUSD') return;
     try {
-      if (paper()) monitor.trade(t);
+      if (paper()) {
+        const accepted = monitor.trade(t);
+        if (accepted) willy?.trade(accepted);
+      }
     } catch {
       monitor.connection(false);
+      willy?.disconnect();
     }
   };
   monitor.connection(app.feed.connected);
@@ -153,6 +169,11 @@ export function startEthSetupWatch(app: App) {
               ? 'Entries paused'
               : null;
       }
+      try {
+        state.willy = willy?.snapshot(state.at, open, pending);
+      } catch {
+        log.warn('Willy snapshot unavailable');
+      }
       return state;
     } catch {
       return;
@@ -163,6 +184,7 @@ export function startEthSetupWatch(app: App) {
     app.feed.off('status', status);
     app.scanners.off('signal', signal);
     app.scanners.off('scanner', scan);
+    willy?.stop();
     app.ethSetupSnapshot = undefined;
   };
 }

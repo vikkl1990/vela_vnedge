@@ -1,3 +1,4 @@
+import { WillyTickMonitor } from './WillyTickMonitor'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -120,7 +121,15 @@ function Crossing({ data, now }: { data: EthWatchSnapshot; now: number }) {
   )
 }
 
-export function EthSetupWatch({ tf, compact = false }: { tf: string; compact?: boolean }) {
+export function EthSetupWatch({
+  tf,
+  compact = false,
+  scanner,
+}: {
+  tf: string
+  compact?: boolean
+  scanner?: string
+}) {
   const [expanded, setExpanded] = useState(false)
   const now = useNow(1000)
   const q = useQuery({
@@ -204,65 +213,83 @@ export function EthSetupWatch({ tf, compact = false }: { tf: string; compact?: b
       </div>
     </>
   )
+  const board = data.willy && (
+    <WillyTickMonitor
+      data={data.willy}
+      tf={tf}
+      scanner={scanner}
+      now={now}
+      price={fresh ? tick?.price : undefined}
+      compact={compact}
+    />
+  )
+  if (compact && scanner && scanner !== stratId)
+    return board ?? <div className="life-quiet">Awaiting Willy tick data</div>
   if (compact)
     return (
       <div className="watch-compact">
+        {board}
         <Link to={ethLink('lifecycle', tf)}>STRAT · all timeframe watches ↗</Link>
         {body}
       </div>
     )
   return (
-    <section className="panel life-sync" aria-label="ETH tick monitor">
-      <header className="station-row">
-        <h2>STRAT · tick monitor</h2>
-        <span>
-          {fresh && tick ? (
-            <>
-              ETH {px(tick.price)} · last print <Time t={tick.exchangeAt} />
-            </>
-          ) : data.connected ? (
-            'Waiting for fresh trade'
-          ) : (
-            'Feed disconnected'
-          )}
-        </span>
-      </header>
-      {body}
-      <div className="life-quiet">
-        Crossings are provisional until the scanner decides at close. Other Willy readers run at candle close.
-        Near means within 10% of the trigger-to-stop distance.
-      </div>
-      <details className="watch-history" open>
-        <summary>Recent setup outcomes · {data.results.length}</summary>
-        {data.results.slice(0, expanded ? 16 : 5).map((r) => (
-          <div className="watch-result" key={r.tf + '-' + r.signalId}>
+    <>
+      {board ?? <div className="life-quiet">Waiting for Willy monitor data</div>}
+      {(!scanner || scanner === stratId) && (
+        <section className="panel life-sync" aria-label="ETH tick monitor">
+          <header className="station-row">
+            <h2>STRAT · tick monitor</h2>
             <span>
-              <Time t={r.endedAt} /> · {r.tf} · {r.long ? 'Long' : 'Short'} {px(r.trigger)}
-            </span>
-            <span>
-              {r.first ? (
+              {fresh && tick ? (
                 <>
-                  Crossed <Time t={r.first.exchangeAt} />
+                  ETH {px(tick.price)} · last print <Time t={tick.exchangeAt} />
                 </>
-              ) : r.beforeArm ? (
-                'Before publication'
+              ) : data.connected ? (
+                'Waiting for fresh trade'
               ) : (
-                'No observed cross'
+                'Feed disconnected'
               )}
             </span>
-            <Outcome r={r} />
-            <Details w={r} />
+          </header>
+          {body}
+          <div className="life-quiet">
+            Crossings are provisional until the scanner decides at close. Each STRAT setup uses the script’s
+            published trigger and invalidation. Near means within 10% of the trigger-to-stop distance.
           </div>
-        ))}
-        {data.results.length > 5 && (
-          <button className="btn btn-xs" type="button" onClick={() => setExpanded(!expanded)}>
-            {expanded ? 'Show latest five' : 'Show all ' + data.results.length + ' outcomes'}
-          </button>
-        )}
-        <div className="muted">
-          Monitoring since <Time t={data.startedAt} />. Full decisions and fees appear below.
-        </div>
-      </details>
-    </section>
+          <details className="watch-history" open>
+            <summary>Recent setup outcomes · {data.results.length}</summary>
+            {data.results.slice(0, expanded ? 16 : 5).map((r) => (
+              <div className="watch-result" key={r.tf + '-' + r.signalId}>
+                <span>
+                  <Time t={r.endedAt} /> · {r.tf} · {r.long ? 'Long' : 'Short'} {px(r.trigger)}
+                </span>
+                <span>
+                  {r.first ? (
+                    <>
+                      Crossed <Time t={r.first.exchangeAt} />
+                    </>
+                  ) : r.beforeArm ? (
+                    'Before publication'
+                  ) : (
+                    'No observed cross'
+                  )}
+                </span>
+                <Outcome r={r} />
+                <Details w={r} />
+              </div>
+            ))}
+            {data.results.length > 5 && (
+              <button className="btn btn-xs" type="button" onClick={() => setExpanded(!expanded)}>
+                {expanded ? 'Show latest five' : 'Show all ' + data.results.length + ' outcomes'}
+              </button>
+            )}
+            <div className="muted">
+              Monitoring since <Time t={data.startedAt} />. Full decisions and fees appear below.
+            </div>
+          </details>
+        </section>
+      )}
+    </>
   )
 }

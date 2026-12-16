@@ -928,3 +928,55 @@ test('only idle ETH workers approaching the cap rotate before half-hour; source 
   t.mock.timers.tick(10000);
   assert.equal(pool.recycled, 1, 'no optional recycling near the bar boundary');
 });
+
+import { ethBurstBudget } from './pool.ts';
+test('ETH Paper uses the burst lanes only on busy closes within the original aggregate heap bound', async (t) => {
+  const at = 1800000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const burst = ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!;
+  assert.equal(ethBurstBudget(8, 1024, 8, 8 * 1024 ** 3), undefined);
+  assert.equal(ethBurstBudget(8, 1024, 4, 10 * 1024 ** 3), undefined);
+  assert.equal(ethBurstBudget(6, 1024, 8, 10 * 1024 ** 3), undefined);
+  assert.ok(burst.size * burst.heapMb <= 8192);
+  const workers: FakeWorker[] = [];
+  const pool = new PinePool(
+    burst.size,
+    90000,
+    (_index, heap) => {
+      assert.equal(heap, burst.heapMb);
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    100,
+    { ...burst, programs: () => [] },
+  );
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+  const run = (i: number, close = at) =>
+    pool.run(
+      {
+        ...job,
+        symbol: 'ETHUSD',
+        tf: close === at ? ['1m', '3m', '5m', '15m', '30m'][i % 5] : '1m',
+        scannerId: 'scan' + i,
+      },
+      { priority: 'live', ethClose: { at: close, exposed: i < 5 } },
+    );
+  const wave = Array.from({ length: 66 }, (_, i) => run(i));
+  await Promise.resolve();
+  assert.equal(workers.filter((w) => w.jobs.length === 1).length, 12);
+  assert.equal(new Set(workers.map((w) => w.jobs[0].tf)).size, 5);
+  for (let n = 0; n < 6; n++) workers.forEach((w) => w.finish());
+  assert.equal((await Promise.all(wave)).length, 66);
+  const old = workers.slice(8).map((w) => w.jobs.length);
+  t.mock.timers.tick(60000);
+  const ordinary = Array.from({ length: 12 }, (_, i) => run(i, at + 60000));
+  await Promise.resolve();
+  assert.deepEqual(
+    workers.slice(8).map((w) => w.jobs.length),
+    old,
+  );
+  for (let n = 0; n < 2; n++) workers.forEach((w) => w.finish());
+  await Promise.all(ordinary);
+});
