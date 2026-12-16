@@ -68,28 +68,7 @@ export function formingAlert(
   return [...messages].slice(0, 3).join(' · ') || null
 }
 
-// Synapse requests 4× the chart interval. Delta has no direct 4m, 12m or 20m
-// stream. Aggregate contiguous samples from UTC boundaries. Drop the unobserved
-// left edge and keep only the observed portion of the currently forming bucket.
-export function fourBarFrames(rows: readonly Candle[], step: number) {
-  const out: Candle[] = []
-  for (const [i, b] of rows.entries()) {
-    if (!validCandle(b) || b.time % step !== 0 || (i && b.time !== rows[i - 1].time + step))
-      throw Error('Discontinuous frame')
-    if (b.time % (4 * step) === 0) {
-      out.push({ ...b })
-      continue
-    }
-    const current = out.at(-1)
-    if (!current) continue
-    current.high = Math.max(current.high, b.high)
-    current.low = Math.min(current.low, b.low)
-    current.close = b.close
-    current.volume += b.volume
-  }
-  if (!out.length) throw Error('Missing frame')
-  return out
-}
+export { synapseFrames as fourBarFrames } from '../../../shared/ethSynapse.ts'
 
 const halfHour = 1800000
 export function contextStart(tf: string, at: number) {

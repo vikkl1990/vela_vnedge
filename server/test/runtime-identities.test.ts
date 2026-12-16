@@ -31,13 +31,28 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
       'utf8',
     ),
   );
-  const current = JSON.parse(
+  const previous = JSON.parse(
     fs.readFileSync(
       new URL('../../docs/research/eth-scanner-runtime-migration-2026-12-15.json', import.meta.url),
       'utf8',
     ),
   );
-  assert.equal(current.previousRuntime, migration.currentRuntime);
+  const current = JSON.parse(
+    fs.readFileSync(
+      new URL('../../docs/research/eth-scanner-runtime-migration-2026-12-16.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  assert.equal(previous.previousRuntime, migration.currentRuntime);
+  assert.equal(current.previousRuntime, previous.currentRuntime);
+  assert.deepEqual(current.serverDependency, previous.serverDependency);
+  assert.ok(current.runtimeSources['pine/ethRefresh.ts']);
+  assert.ok(current.runtimeSources['../../shared/ethSynapse.ts']);
+  for (const [name, hash] of Object.entries(previous.runtimeSources)) {
+    if (['pine/ethWorker.ts', 'pine/ethPrefixClient.ts', 'pine/ethPrefixService.ts'].includes(name))
+      assert.notEqual(current.runtimeSources[name], hash);
+    else assert.equal(current.runtimeSources[name], hash);
+  }
   assert.equal(SCANNER_RUNTIME, current.currentRuntime);
   assert.notEqual(current.previousRuntime, current.currentRuntime);
   assert.notEqual(current.runtimeSources['pine/worker.ts'], migration.runtimeSources['pine/worker.ts']);

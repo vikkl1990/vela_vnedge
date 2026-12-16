@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-16",
+  "previousCommit": "0927f16851fad84a81d26a30b4c97852160cabed",
+  "previousRuntime": "f9bd734a9b016bf1ebdff28ea96fcf1094f4d40065bfc705c183ff2ab504b78e",
+  "currentRuntime": "086551974822f8c5ef202f924f0b8f8a59a58340afb741557f338a1a409e5f5d",
+  "runtimeSources": {
+    "pine/worker.ts": "ecc7c7cda32b625fb6eb1243bcb9c64daa21eb7a9cd0e38f78a32fce110b10fb",
+    "pine/ethWorker.ts": "149d486739bb022d4b8fcc29964206c70f67625490f38203931c1ef800075891",
+    "pine/provider.ts": "004da98aa6c046259b48d5ef423c73bcffe0ba5221d68b2574bf95771a7c3d86",
+    "pine/strategyLedger.ts": "e3f69e12ac9af774389d5ec6f5a1fb0a315c89498359f4aea31e5f437522d8dc",
+    "pine/libraries.ts": "9a77a3d94318669b34993c24a34ba4d77768e18219b9f9d79e651c746a0011d1",
+    "scanners/extractor.ts": "35882d9b70d34001950799a186a26972e546ace818c6602709c4c3a3633fd03f",
+    "scanners/reading.ts": "c2b993938b0c98cfbac4c0b44d6615aab9ccc10857098f4fde7ef4e7bb39e2cf",
+    "scanners/rules.ts": "66aad6b7f7a96e9e257131198b3b2de4256af9e170de94a97f33dd39366db7c3",
+    "pine/ethPrefix.ts": "156d5b6758bd0ae18c4dd9e11b6925dc9b961b7482703495a2aefd4daaab6ae3",
+    "pine/ethPrefixClient.ts": "7ab1c2326b6307922e45363c1dda86a563cf569ec146aa85bb27221d9a5f705c",
+    "pine/ethPrefixService.ts": "56301fd3d96f9ffe8ac7ded96fe6723c46293928d42d49e72cc0e36fa55e7fd8",
+    "pine/ethRefresh.ts": "15de0110a988604d8c6952b55aa102e987a73f3586c87a287117b09cf94969e6",
+    "../../shared/ethSynapse.ts": "64bef16d3e1b061eb873988cc64c2354dea1810bbc22b3f6020d91832b1e64df"
+  },
+  "serverDependency": {
+    "version": "0.13.1",
+    "resolved": "https://registry.npmjs.org/pinets/-/pinets-0.13.1.tgz",
+    "integrity": "sha512-iBIWiuapykqPHHg0EFByRFpuwHX17etDoFN8HNsG7Idqd5fwjawkl7Fxb3Y2dAJSiXniluJHrD+NFLrAdDj2Ow==",
+    "license": "AGPL-3.0-only",
+    "dependencies": {
+      "acorn": "^8.14.0",
+      "acorn-walk": "^8.3.4",
+      "astring": "^1.9.0"
+    }
+  },
+  "reason": "ETH Synapse uses UTC 4m, 12m and 20m candles aggregated from the primary series. Eligible 15m and 30m historical calculations can use a reconciled snapshot. The engine must supply identical history and the real final bar.",
+  "evaluation": "Of 48 captured assignments, the only output changes beyond timing were Synapse alerts and labels on 1m, 3m and 5m. Corrected historical inputs matched the full worker in both long-frame regression cases. Later mutations discarded the prepared state. Prior certifications retain their original identity. No promotion."
+}

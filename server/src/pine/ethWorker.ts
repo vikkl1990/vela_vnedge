@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Indicator } from 'pinets';
-import { DeltaPineProvider, type DeltaPineProviderOptions } from './provider.ts';
+import { synapseFrames } from '../../../shared/ethSynapse.ts';
+import { DeltaPineProvider, parseTicker, toKlines, type DeltaPineProviderOptions } from './provider.ts';
 import type { WorkerJob } from './worker.ts';
 
 // This revision requests exactly these unconditional ETH higher frames. Do
@@ -20,6 +21,38 @@ export function marketProvider(job: WorkerJob, load: FetchOther): DeltaPineProvi
     bars: job.bars,
     footprints: job.footprints,
   };
+  // Numeric Pine resolutions 4, 12 and 20 have no Delta resolution code.
+  // Catch them before the generic provider's unknown-resolution fallback.
+  if (
+    job.symbol === 'ETHUSD' &&
+    ['synapse-trail-pro-author-native', 'synapse-trail-pro'].includes(job.scannerId) &&
+    ['1m', '3m', '5m'].includes(job.tf)
+  ) {
+    const provider = new DeltaPineProvider({ ...opts, fetchOther: load });
+    const original = provider.getMarketData.bind(provider);
+    const minutes = parseInt(job.tf, 10);
+    provider.getMarketData = async (ticker, tf, limit) => {
+      const { symbol, modifier } = parseTicker(ticker, job.symbol);
+      if (String(tf) !== String(minutes * 4) || symbol !== job.symbol || modifier)
+        return original(ticker, tf, limit);
+      const bars = synapseFrames(job.bars, minutes * 60000);
+      const series = toKlines(bars, minutes * 240);
+      if (job.tailBars !== 'all' && !job.ledger && process.env.NODE_ENV === 'production') {
+        console.info(
+          '[synapse] ETHUSD',
+          job.tf,
+          '->',
+          minutes * 4 + 'm',
+          'bars',
+          bars.length,
+          'through',
+          job.bars.at(-1)?.time,
+        );
+      }
+      return limit ? series.slice(-limit) : series;
+    };
+    return provider;
+  }
   if (
     job.symbol !== 'ETHUSD' ||
     job.scannerId !== 'strat-trap-vwap-engine-author-native' ||

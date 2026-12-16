@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { serialize } from 'node:v8';
 import { TF_SECONDS } from '../config.ts';
+import { reconciled } from './ethRefresh.ts';
 import { eligible, preparePrefix } from './ethPrefix.ts';
 import { build, readPacket, socketPath } from './ethPrefixClient.ts';
 import { runJob, type WorkerJob } from './worker.ts';
@@ -38,6 +39,9 @@ export class PrefixQueue {
         this.slots.delete(key);
         continue;
       }
+      // For long frames wait until the engine has reconciled the previous
+      // candles and the independent snapshot reader has had time to finish.
+      if ((slot.job.tf === '15m' || slot.job.tf === '30m') && slot.due - now > 150000) continue;
       if (!slot.resume && (!candidate || slot.due < candidate.due)) candidate = slot;
     }
     if (!candidate) return;
@@ -46,7 +50,10 @@ export class PrefixQueue {
     const key = job.scannerId + '/' + job.tf;
     const start = Date.now();
     try {
-      const prepared = await preparePrefix(job, runJob);
+      const fresh = reconciled(job, candidate.due, now);
+      const seed = fresh !== job && eligible(fresh, candidate.due - TF_SECONDS[job.tf] * 1000) ? fresh : job;
+      if (seed !== job) console.log('reconciled', key, candidate.due);
+      const prepared = await preparePrefix(seed, runJob);
       if (prepared) {
         candidate.resume = prepared;
         console.log('prepared', key, candidate.due, Date.now() - start);

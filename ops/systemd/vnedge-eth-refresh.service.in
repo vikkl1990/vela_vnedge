@@ -1,0 +1,26 @@
+[Unit]
+Description=Read reconciled ETH closed windows for the Pine helper
+After=vnedge-eth-prefix.service
+ConditionPathIsDirectory=/run/vnedge-eth-prefix
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/vnedge/server
+UMask=0077
+ExecStart=@RUNTIME@/bin/node --no-warnings=ExperimentalWarning src/pine/ethRefresh.ts
+TimeoutStartSec=8
+Nice=10
+MemoryMax=180M
+CPUQuota=50%
+TasksMax=20
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run/vnedge-eth-prefix
+LimitCORE=0

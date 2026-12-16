@@ -11,6 +11,8 @@ const runtimeFiles = [
   '../pine/ethPrefix.ts',
   '../pine/ethPrefixClient.ts',
   '../pine/ethPrefixService.ts',
+  '../pine/ethRefresh.ts',
+  '../../../shared/ethSynapse.ts',
   '../pine/provider.ts',
   '../pine/strategyLedger.ts',
   '../pine/libraries.ts',

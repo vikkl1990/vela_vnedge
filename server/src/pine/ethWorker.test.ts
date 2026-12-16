@@ -76,3 +76,113 @@ test('STRAT requests exactly the original windows, with bounded concurrency and 
   marketProvider({ ...job, source: source + '\n// edit' }, load);
   assert.equal(calls.length, 0);
 });
+
+import { runJob } from './worker.ts';
+const synapseFile = 'RjkDXQnZ-Synapse-Trail-Pro-WillyAlgoTrader.pine';
+const synapseSource = applyPatches(
+  readFileSync(new URL('../../../scripts/pine/' + synapseFile, import.meta.url), 'utf8'),
+  synapseFile,
+).source;
+function synapse(minutes: number): WorkerJob {
+  const start = Date.UTC(2026, 10, 1);
+  return {
+    id: 42,
+    scannerId: 'synapse-trail-pro-author-native',
+    symbol: 'ETHUSD',
+    source: synapseSource,
+    tf: minutes + 'm',
+    tickSize: 0.05,
+    tailBars: 4,
+    plotTail: 400,
+    bars: bars.map((b, i) => ({
+      ...b,
+      time: start + i * minutes * 60000,
+      high: 1450 + i,
+      low: 1360 - i,
+      close: 1400 + i,
+      volume: i + 1,
+    })),
+  };
+}
+
+test('Synapse serves UTC four-bar OHLCV and never aliases short primary bars', async () => {
+  for (const m of [1, 3, 5]) {
+    const job = synapse(m);
+    const calls: string[] = [];
+    const provider = marketProvider(job, async (_, tf) => {
+      calls.push(tf);
+      return [];
+    });
+    const result = await provider.getMarketData('DELTA:ETHUSD', String(m * 4));
+    assert.equal(result.length, 250);
+    for (const [i, k] of result.entries()) {
+      const [a, b, c, d] = job.bars.slice(4 * i, 4 * i + 4);
+      assert.deepEqual(
+        [k.openTime, k.closeTime, k.open, k.high, k.low, k.close, k.volume],
+        [
+          a.time,
+          d.time + m * 60000,
+          a.open,
+          d.high,
+          d.low,
+          d.close,
+          a.volume + b.volume + c.volume + d.volume,
+        ],
+      );
+    }
+    assert.deepEqual(await provider.getMarketData('ETHUSD', String(m * 4), 2), result.slice(-2));
+    assert.equal((await provider.getMarketData('ETHUSD', String(m))).length, 1000);
+    await provider.getMarketData('ETHUSD', 'D');
+    assert.deepEqual(calls, ['1d']);
+  }
+  for (const m of [15, 30]) {
+    const calls: string[] = [];
+    await marketProvider(synapse(m), async (_, tf) => {
+      calls.push(tf);
+      return [];
+    }).getMarketData('ETHUSD', String(m * 4));
+    assert.deepEqual(calls, [m === 15 ? '1h' : '2h']);
+  }
+});
+
+test('Synapse rejects a gap instead of emitting a result from the wrong timeframe', async () => {
+  const job = synapse(3);
+  job.bars.splice(300, 1);
+  job.source =
+    '//@version=6\nindicator("gap")\nx=request.security(syminfo.tickerid,"12",close[1],barmerge.gaps_off,barmerge.lookahead_on)\nplot(x)';
+  const res = await runJob(job);
+  assert.equal(res.ok, false);
+  assert.match(res.error ?? '', /Invalid Synapse primary history/);
+  assert.deepEqual(res.alerts, []);
+});
+
+test('PineTS reads only the prior completed Synapse interval, including the EMA', async () => {
+  for (const m of [1, 3, 5]) {
+    const job = synapse(m);
+    const begin = synapseSource.indexOf('[htfClose, htfEma] = request.security');
+    const end = synapseSource.indexOf('barmerge.lookahead_on)', begin);
+    assert.ok(begin > 0 && end > begin);
+    job.source = [
+      '//@version=6',
+      'indicator("Synapse context")',
+      'htfRes = timeframe.from_seconds(int(timeframe.in_seconds() * 4))',
+      synapseSource.slice(begin, end + 'barmerge.lookahead_on)'.length),
+      'plot(htfClose,"confirmed")',
+      'plot(htfEma,"average")',
+    ].join('\n');
+    job.plotTail = 8;
+    job.bars.at(-1)!.close = 1500;
+    const res = await runJob(job);
+    assert.ok(res.ok, res.error);
+    assert.deepEqual(
+      res.plots[0].data.map((d) => d.value),
+      [2391, 2391, 2391, 2391, 2395, 2395, 2395, 2395],
+    );
+    // The 50 sample SMA seeds the EMA. A linear ramp of 4 per interval
+    // lags its last value by (50 - 1) / 2 * 4 = 98.
+    assert.deepEqual(
+      res.plots[1].data.map((d) => d.value),
+      [2293, 2293, 2293, 2293, 2297, 2297, 2297, 2297],
+    );
+  }
+});

@@ -125,3 +125,56 @@ test('an absent or unresponsive helper cannot hold a worker', async (t) => {
   assert.equal(await tryPrefix(make(), path), null);
   assert.ok(performance.now() - start < 1500);
 });
+
+import { snapshot, reconciled } from './ethRefresh.ts';
+test('15m and 30m use reconciled historical prices only, with exact parity and late correction fallback', async () => {
+  for (const tf of ['15m', '30m'] as const) {
+    const step = parseInt(tf) * 60000;
+    const due = Math.floor(close / 1800000) * 1800000;
+    const job = { ...make(), tf };
+    job.bars = job.bars.map((bar, i) => ({ ...bar, time: due - (1001 - i) * step }));
+    const meta = {
+      tf,
+      symbol: 'ETHUSD',
+      loaded: true,
+      recovering: false,
+      dormant: false,
+      lastClosedBarTime: due - 2 * step,
+    };
+    const revised = structuredClone(job.bars);
+    revised[999].volume += 1504;
+    revised[999].close += 0.1;
+    const last = { ...revised[999], time: due - step, high: 2000, close: 1900 };
+    const rows = [...revised, last];
+    const at = due - 160000;
+    const view = snapshot(tf, at, { meta, bars: rows });
+    assert.ok(view);
+    assert.deepEqual(view.bars, revised);
+    assert.equal(snapshot(tf, at, { meta, bars: rows.slice(1) }), null);
+    assert.equal(snapshot(tf, at, { meta: { ...meta, recovering: true }, bars: rows }), null);
+    assert.equal(snapshot(tf, at, { meta: { ...meta, symbol: 'BTCUSD' }, bars: rows }), null);
+    assert.equal(snapshot(tf, due - 1000, { meta, bars: rows }), null);
+    assert.equal(
+      reconciled(job, due, due - 110000, () => ({ ...view, due: due - step })),
+      job,
+    );
+    assert.equal(
+      reconciled(job, due, due - 110000, () => {
+        throw Error('absent');
+      }),
+      job,
+    );
+    const updated = reconciled(job, due, due - 110000, () => view);
+    assert.ok(eligible(updated, due - step));
+    const live = { ...job, id: 4, bars: [...revised.slice(1), last] };
+    const cold = await runJob(live);
+    assert.ok(cold.ok);
+    const warm = await (await preparePrefix(updated, runJob))?.(live);
+    assert.ok(warm?.ok);
+    assert.deepEqual({ ...warm, ms: 0 }, { ...cold, ms: 0 });
+    const late = structuredClone(live);
+    late.bars[998].volume++;
+    assert.equal(await (await preparePrefix(updated, runJob))?.(late), null);
+    assert.equal(await (await preparePrefix(job, runJob))?.(live), null);
+  }
+});

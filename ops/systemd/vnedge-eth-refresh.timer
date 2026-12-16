@@ -1,0 +1,9 @@
+[Unit]
+Description=Prepare eligible ETH windows between candle closes
+
+[Timer]
+OnCalendar=*-*-* *:12,27,42,57:20 UTC
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

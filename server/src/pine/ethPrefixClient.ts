@@ -23,6 +23,8 @@ function revision() {
       'ethPrefix.ts',
       'ethPrefixClient.ts',
       'ethPrefixService.ts',
+      'ethRefresh.ts',
+      '../../../shared/ethSynapse.ts',
       'provider.ts',
       '../config.ts',
       '../../../shared/signalMetadata.ts',

@@ -164,7 +164,7 @@ export function EthForming({ tf, ids, focus }: { tf: string; ids: string[]; focu
       <strong>{willyContract(p.scannerId)?.name ?? p.scannerId}</strong> · <Time t={p.at} /> ·{' '}
       {fmtRecordedPrice(p.price)} · {p.message}
       {p.scannerId === 'synapse-trail-pro-author-native' && ['1m', '3m', '5m'].includes(tf) && (
-        <small> · Derived {parseInt(tf) * 4}m context may differ from Paper</small>
+        <small> · {parseInt(tf) * 4}m UTC context · Paper waits for close</small>
       )}
     </Link>
   )
