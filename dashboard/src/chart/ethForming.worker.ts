@@ -6,13 +6,56 @@ import type { Candle } from '../api/types'
 import { signalSymbolInfo } from '../../../shared/signalMetadata'
 import { deltaToVelaTf, tfMs, velaToDeltaTf, DELTA_TIMEFRAMES } from '../lib/timeframes'
 import { normalizeCandles } from './candleQuality'
-import { fourBarFrames, formingAlert, previewWindow, type Observation, type Preview } from '../lib/ethForming'
+import {
+  contextFrames,
+  contextStart,
+  fourBarFrames,
+  formingAlert,
+  previewWindow,
+  type Observation,
+  type Preview,
+} from '../lib/ethForming'
 
 const symbol = 'ETHUSD'
 const scripts = new Map<string, { program: Indicator; zone?: string; at: number }>()
 const cache = new Map<string, { bars: Candle[]; at: number }>()
 let primary: { tf: string; time: number; bars: Candle[] } | undefined
 let tickSize = 0
+let history: Candle[] = []
+let refreshed = 0
+async function context(tf: string, at: number) {
+  const step = 1800000,
+    end = Math.floor(at / step) * step,
+    from = contextStart(tf, at)
+  if (!history.length || end - history.at(-1)!.time > step || at - refreshed > 120000) {
+    history = normalizeCandles(
+      await api.candles({ symbol, tf: '30m', limit: 3200, from: end - 3199 * step, to: at }),
+    )
+    refreshed = at
+  } else if (history.at(-1)!.time !== end || at - refreshed > 10000) {
+    const recent = await api.candles({ symbol, tf: '30m', limit: 3, from: end - 2 * step, to: at })
+    history = normalizeCandles([...history, ...recent]).slice(-9400)
+    refreshed = at
+  }
+  // Fetch older pages once, only for scripts needing calendar context.
+  for (let page = 0; history.length && history[0].time > from && page < 2; page++) {
+    const until = history[0].time - step
+    const prior = await api.candles({
+      symbol,
+      tf: '30m',
+      limit: 4000,
+      from: Math.max(from, until - 3999 * step),
+      to: until,
+    })
+    history = normalizeCandles([...prior, ...history])
+  }
+  if (!history.length || history[0].time > from) throw Error('Short context')
+  return contextFrames(
+    tf,
+    history.filter((b) => b.time >= from && b.time <= end),
+    at,
+  )
+}
 
 async function script(id: string) {
   const cached = scripts.get(id)
@@ -58,7 +101,7 @@ async function preview(o: Observation) {
     primary = undefined
     throw Error('Incomplete history')
   }
-  let missing = false
+  let missing = ''
   const provider = {
     configure() {},
     async getSymbolInfo() {
@@ -73,11 +116,16 @@ async function preview(o: Observation) {
           series = fourBarFrames(bars, tfMs(tf))
         } else if (![...DELTA_TIMEFRAMES, '1w', '1M', '3M'].includes(other)) {
           throw Error('Unsupported frame')
+        } else if (!['1m', '3m', '5m', '15m', '30m'].includes(other)) {
+          series = await context(other, at)
         } else if (other !== tf) {
           let saved = cache.get(other)
           if (!saved || at - saved.at > 15000) {
             const count = Math.min(4000, Math.ceil((1000 * tfMs(tf)) / duration(other, bar.time)) + 300)
-            const rows = normalizeCandles(await api.candles({ symbol, tf: other, limit: count }))
+            const from = at - duration(other, bar.time) * (count + 2)
+            const rows = normalizeCandles(
+              await api.candles({ symbol, tf: other, limit: count, from, to: at }),
+            )
             if (!rows.length || rows.at(-1)!.time + duration(other, rows.at(-1)!.time) < at)
               throw Error('Stale secondary series')
             saved = { at, bars: rows }
@@ -98,7 +146,8 @@ async function preview(o: Observation) {
           ignore: 0,
         }))
       } catch (e) {
-        missing = true
+        missing =
+          other + (e instanceof Error && e.message === 'Stale secondary series' ? ' stale' : ' unavailable')
         throw e
       }
     },
@@ -111,11 +160,17 @@ async function preview(o: Observation) {
   )
   pine.setAlertMode('all')
   pine.setMaxLoops(200000)
-  const ctx = await pine.run(program)
-  if (missing) throw Error('Missing inputs')
-  return formingAlert(ctx.alerts ?? [], bars.length - 1)
+  try {
+    const ctx = await pine.run(program)
+    if (missing) throw Error('Missing inputs')
+    return formingAlert(ctx.alerts ?? [], bars.length - 1)
+  } catch (e) {
+    if (missing) throw new FrameError(missing)
+    throw e
+  }
 }
 
+class FrameError extends Error {}
 self.onmessage = async ({ data: o }: MessageEvent<Observation>) => {
   const reply: Preview = {
     tf: o.tf,
@@ -127,8 +182,14 @@ self.onmessage = async ({ data: o }: MessageEvent<Observation>) => {
   }
   try {
     reply.message = await preview(o)
-  } catch {
-    reply.error = 'Preview unavailable'
+  } catch (e) {
+    reply.error =
+      e instanceof FrameError
+        ? e.message
+        : e instanceof Error &&
+            ['No tick size', 'Incomplete history', 'Unsupported script'].includes(e.message)
+          ? e.message
+          : 'Preview unavailable'
   }
   self.postMessage(reply)
 }

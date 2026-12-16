@@ -30,5 +30,48 @@ export function useEthLiveBoard(tf: string, enabled: boolean) {
     return () => window.clearTimeout(timer)
   }, [enabled, validUntil])
   const current = enabled && query.isSuccess && data?.tf === tf && validUntil > expired ? data : undefined
-  return { current, query }
+  // A still-running release can predate per-run funnel details. Read its own
+  // time-scoped information events and never interpret a missing row as a trade.
+  const legacy = current?.rows.some(
+    (r) => r.source === 'live' && r.quiet === undefined && !r.decisions.length,
+  )
+  const close = current?.closeAt
+  const context = useQuery({
+    enabled: !!legacy && !!close,
+    queryKey: ['eth-paper', 'quiet', tf, close],
+    queryFn: () => api.signals({ symbol: 'ETHUSD', tf, kind: 'info', since: close, limit: 100 }),
+    retry: false,
+    staleTime: 3000,
+    gcTime: 60000,
+    refetchInterval: legacy ? 15000 : false,
+  })
+  if (!current || !legacy) return { current, query }
+  const latest = current.closeAt - tfMs(tf)
+  const ids = new Set(
+    (Array.isArray(context.data) ? context.data : [])
+      .filter(
+        (s) =>
+          s.tf === tf &&
+          s.symbol === 'ETHUSD' &&
+          s.barTime === latest &&
+          s.kind === 'info' &&
+          s.at >= current.closeAt &&
+          s.at <= current.at,
+      )
+      .map((s) => s.scannerId),
+  )
+  return {
+    current: {
+      ...current,
+      rows: current.rows.map((r) =>
+        r.source !== 'live' || r.quiet !== undefined || r.decisions.length
+          ? r
+          : {
+              ...r,
+              quiet: ids.has(r.scannerId) ? 'Context only' : 'No decision',
+            },
+      ),
+    },
+    query,
+  }
 }

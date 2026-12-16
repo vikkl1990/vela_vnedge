@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Candle } from '../api/types'
@@ -19,9 +19,12 @@ export function EthForming({ tf, ids, focus }: { tf: string; ids: string[]; focu
   const [state, setState] = useState('Waiting for a live ETH trade')
   const group = (focus ? ids.filter((id) => id === focus) : ids).sort().join(',')
   const [now, setNow] = useState(Date.now)
+  const liveIds = useRef<string[]>([])
   useEffect(() => {
-    if (!enabled || !group) return
-    const selected = group.split(',')
+    liveIds.current = group ? group.split(',') : []
+  }, [group])
+  useEffect(() => {
+    if (!enabled) return
     let index = 0,
       alive = true,
       inFlight: Observation | undefined,
@@ -99,6 +102,8 @@ export function EthForming({ tf, ids, focus }: { tf: string; ids: string[]; focu
         setResults((old) => (Object.keys(old).length ? {} : old))
         return
       }
+      const selected = liveIds.current
+      if (!selected.length) return
       if (inFlight || at - lastStart < (selected.length === 1 ? 1500 : 500)) return
       const scannerId = selected[index++ % selected.length]
       if ((seen.get(scannerId) ?? 0) >= observed) return
@@ -121,7 +126,7 @@ export function EthForming({ tf, ids, focus }: { tf: string; ids: string[]; focu
               !pending ||
               pending.scannerId !== p.scannerId ||
               pending.at !== p.at ||
-              !currentPreview(p, tf, selected, Date.now()) ||
+              !currentPreview(p, tf, liveIds.current, Date.now()) ||
               document.hidden
             )
               return
@@ -146,7 +151,7 @@ export function EthForming({ tf, ids, focus }: { tf: string; ids: string[]; focu
       stop()
       document.removeEventListener('visibilitychange', run)
     }
-  }, [tf, group, enabled])
+  }, [tf, enabled])
   const active = group ? group.split(',') : []
   const fresh = Object.values(results)
     .filter((p) => currentPreview(p, tf, active, now))
@@ -206,10 +211,21 @@ export function EthForming({ tf, ids, focus }: { tf: string; ids: string[]; focu
               {alerts.slice(2).map(visibleAlert)}
             </details>
           )}
+          {fresh.length > valid.length && (
+            <details>
+              <summary>{fresh.length - valid.length} unavailable</summary>
+              {fresh
+                .filter((p) => p.error)
+                .map((p) => (
+                  <div key={p.scannerId}>
+                    {willyContract(p.scannerId)?.name ?? p.scannerId} · {p.error}
+                  </div>
+                ))}
+            </details>
+          )}
           <span>
             {latest && !alerts.length ? 'No current alert · ' : ''}
-            {fresh.length > valid.length ? fresh.length - valid.length + ' unavailable · ' : ''}Provisional
-            script alerts can change. Paper waits for the close.
+            Provisional script alerts can change. Paper waits for the close.
           </span>
         </div>
       )}

@@ -56,3 +56,30 @@ test('derived Synapse frames align to UTC and never pad a partial bucket or skip
     ),
   )
 })
+import { contextFrames, contextStart } from '../src/lib/ethForming.ts'
+test('Delta ETH context builds UTC hours, days, Monday weeks and calendar quarters from 30m', () => {
+  const at = Date.UTC(2026, 11, 16, 14, 14)
+  const from = contextStart('3M', at)
+  assert.equal(from, Date.UTC(2026, 6, 1))
+  const rows = Array.from({ length: 1 + Math.floor((at - from) / 1800000) }, (_, i) => ({
+    ...bar,
+    time: from + 1800000 * i,
+    volume: 1,
+  }))
+  assert.deepEqual(
+    contextFrames('3M', rows, at).map((c) => c.time),
+    [from, Date.UTC(2026, 9, 1)],
+  )
+  assert.equal(contextFrames('1M', rows, at).at(-1)?.time, Date.UTC(2026, 11, 1))
+  assert.equal(contextFrames('1w', rows, at).at(-1)?.time, Date.UTC(2026, 11, 14))
+  assert.equal(contextFrames('1d', rows, at).at(-2)?.volume, 48)
+  assert.equal(contextFrames('4h', rows, at).at(-1)?.volume, 5)
+  assert.throws(() => contextFrames('4h', rows.slice(0, -1), at))
+  assert.throws(() =>
+    contextFrames(
+      '1h',
+      rows.filter((_, i) => i !== 33),
+      at,
+    ),
+  )
+})

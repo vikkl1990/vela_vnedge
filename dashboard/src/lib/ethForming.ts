@@ -90,3 +90,46 @@ export function fourBarFrames(rows: readonly Candle[], step: number) {
   if (!out.length) throw Error('Missing frame')
   return out
 }
+
+const halfHour = 1800000
+export function contextStart(tf: string, at: number) {
+  const d = new Date(at)
+  if (tf === '3M' || tf === '1M')
+    return Date.UTC(d.getUTCFullYear(), Math.floor(d.getUTCMonth() / 3) * 3 - 3, 1)
+  return Math.floor(at / halfHour) * halfHour - 3199 * halfHour
+}
+function bucket(tf: string, time: number) {
+  if (tf === '1w') return Math.floor((time + 259200000) / 604800000) * 604800000 - 259200000
+  if (tf === '1M' || tf === '3M') {
+    const d = new Date(time),
+      m = parseInt(tf)
+    return Date.UTC(d.getUTCFullYear(), Math.floor(d.getUTCMonth() / m) * m, 1)
+  }
+  if (!['1h', '2h', '4h', '6h', '1d'].includes(tf)) throw Error('Unsupported context')
+  return Math.floor(time / tfMs(tf)) * tfMs(tf)
+}
+
+// Only the scalping intervals are available to the browser. Use real Delta
+// half-hour bars for context, aligned to UTC days, Monday weeks and calendar
+// months. A missing half-hour invalidates the series.
+export function contextFrames(tf: string, bars: readonly Candle[], at: number) {
+  const out: Candle[] = []
+  const end = Math.floor(at / halfHour) * halfHour
+  if (bars.at(-1)?.time !== end) throw Error('Stale secondary series')
+  for (const [i, b] of bars.entries()) {
+    if (!validCandle(b) || b.time % halfHour || (i && bars[i - 1].time + halfHour !== b.time))
+      throw Error('Discontinuous context')
+    if (b.time === bucket(tf, b.time)) {
+      out.push({ ...b })
+      continue
+    }
+    const head = out.at(-1)
+    if (!head) continue
+    head.high = Math.max(head.high, b.high)
+    head.low = Math.min(head.low, b.low)
+    head.volume += b.volume
+    head.close = b.close
+  }
+  if (out.length < 2) throw Error('Missing context')
+  return out
+}
