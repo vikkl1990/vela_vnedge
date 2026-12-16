@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { ScannerRegistry } from './registry.ts';
+import { ethPaperSource, installEthPaperSources } from './ethPaperSources.ts';
+import { readPrefix } from './repaint.ts';
+import { runJob, type WorkerJob } from '../pine/worker.ts';
+import { DeltaRest } from '../delta/rest.ts';
+
+const registry = new ScannerRegistry();
+const strat = 'strat-trap-vwap-engine-author-native';
+const squeeze = 'adaptive-squeeze-momentum-pro';
+const phantom = 'phantom-trend-cloud';
+const ids = [squeeze, phantom, strat];
+
+function job(scannerId: string): WorkerJob {
+  let seed = 77;
+  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32;
+  let last = 1500;
+  const bars = Array.from({ length: 480 }, (_, i) => {
+    const open = last;
+    const close = (last = Math.round(20 * (open + (random() - 0.5) * (i % 80 < 40 ? 1 : 7))) / 20);
+    return {
+      time: 1797354000000 + i * 60000,
+      open,
+      high: Math.max(open, close) + random() * 2,
+      low: Math.min(open, close) - random() * 2,
+      close,
+      volume: 20 + 200 * random(),
+    };
+  });
+  return {
+    id: 1,
+    scannerId,
+    symbol: 'ETHUSD',
+    tf: '1m',
+    bars,
+    tickSize: 0.05,
+    tailBars: 'all',
+    plotTail: 480,
+    source: registry.get(scannerId)!.patched,
+    timezone: 'America/New_York',
+  };
+}
+
+test('ETH Paper variants pin exact publications and fail closed on revision drift', () => {
+  const copies = ids.map((id) => structuredClone(registry.get(id)!));
+  installEthPaperSources(copies);
+  for (const s of copies) {
+    assert.equal(s.status, 'ok');
+    assert.equal(s.source, registry.get(s.id)!.source);
+    assert.notEqual(s.patched, registry.get(s.id)!.patched);
+    assert.throws(() => ethPaperSource(s.id, s.patched + ' '), /revision/);
+  }
+  assert.equal(
+    createHash('sha256').update(copies[2].patched).digest('hex'),
+    '4ab66e0897f243c95119c8403ddb71091a44130834285e6c2c23eaa80892d48b',
+  );
+  assert.equal(ethPaperSource('other', 'abc'), null);
+  const drift = { ...registry.get(strat)!, patched: 'revised' };
+  installEthPaperSources([drift]);
+  assert.equal(drift.status, 'incompatible');
+});
+
+test('STRAT Both allows trigger entries, preserves author trades and explains suppressed triggers', async (t) => {
+  t.mock.method(DeltaRest.prototype, 'candles', async () => []);
+  const base = job(strat);
+  for (const mode of ['Trap Bar', 'Both']) {
+    const inputs = {
+      entryModeInput: mode,
+      enableAlertsInput: true,
+      entryAlertInput: true,
+      tpBeAlertInput: true,
+      slAlertInput: true,
+      alertFmtInput: 'JSON',
+      minFtcAlignInput: 0,
+    };
+    const read = async (source: string) => {
+      const r = await runJob({ ...base, inputs, source });
+      assert.ok(r.ok, r.error);
+      const trades = readPrefix(
+        r,
+        base.bars,
+        strat,
+        { reader: 3, sources: ['alert'], inputs },
+        Infinity,
+        source,
+      );
+      const messages = r.alerts
+        .filter((x) => x.type === 'alert' && x.message.startsWith('{'))
+        .map((x) => JSON.parse(x.message));
+      return {
+        trades,
+        blocked: messages.filter((x) => x.action?.startsWith('trigger_') && x.entry === undefined),
+      };
+    };
+    const before = await read(base.source);
+    const after = await read(ethPaperSource(strat, base.source)!);
+    assert.deepEqual(after.trades, before.trades);
+    assert.ok(after.blocked.length > 0);
+    assert.equal(before.blocked.length, after.blocked.length);
+    assert.ok(
+      after.blocked.every(
+        (x) =>
+          x.ethReason?.trim() &&
+          (mode === 'Both' ? x.ethReason !== 'trap_only' : x.ethReason === 'trap_only'),
+      ),
+    );
+    const entries = after.trades.filter((e) => e.kind === 'entry');
+    assert.ok(entries.length > 0);
+    assert.equal(
+      entries.some((e) => JSON.parse(e.message).action.startsWith('trigger_')),
+      mode === 'Both',
+    );
+  }
+});
+
+test('ETH plans keep signal candles and direction and publish explicit structural stops and 2/4/6R', async (t) => {
+  t.mock.method(DeltaRest.prototype, 'candles', async () => []);
+  for (const id of [squeeze, phantom]) {
+    const base = job(id);
+    const read = async (source: string) => {
+      const r = await runJob({ ...base, source });
+      assert.ok(r.ok, r.error);
+      return readPrefix(
+        r,
+        base.bars,
+        id,
+        source === base.source ? {} : { sources: ['alert'] },
+        Infinity,
+        source,
+      ).filter((x) => x.kind === 'entry');
+    };
+    const orig = await read(base.source);
+    const plans = await read(ethPaperSource(id, base.source)!);
+    assert.ok(plans.length > 0, id);
+    assert.deepEqual(
+      plans.map((x) => [x.barTime, x.side]),
+      orig.map((x) => [x.barTime, x.side]),
+    );
+    assert.ok(orig.every((x) => !x.sl));
+    for (const p of plans) {
+      assert.match(p.message, id === squeeze ? /ETH Paper momentum range/ : /ETH Paper cloud edge/);
+      assert.ok(p.price && p.sl);
+      const dist = p.price - p.sl;
+      assert.ok(p.side === 'long' ? dist > 0 : dist < 0);
+      assert.equal(p.tp.length, 3);
+      p.tp.forEach((tp, i) => assert.ok(Math.abs(tp - (p.price! + 2 * (i + 1) * dist)) < 0.001));
+    }
+  }
+});
+
+test('an invalid edge, including one rounded onto entry, never becomes a trade', async () => {
+  const base = job(squeeze);
+  base.bars = base.bars.slice(0, 5);
+  const fn = ethPaperSource(squeeze, base.source)!
+    .split('// ETH Paper structural plan v1')[1]
+    .split('if sqzJustReleased')[0];
+  const source =
+    '//@version=6\nindicator("Reject invalid stop")\n' +
+    fn +
+    '\nalert(vnPaperPlan(true, close - 0.001, "momentum range"))\nalert(vnPaperPlan(false, close - 2, "cloud edge"))';
+  const r = await runJob({ ...base, source });
+  assert.ok(r.ok, r.error);
+  assert.ok(r.alerts.length > 0);
+  assert.ok(r.alerts.every((x) => x.message.includes('invalid structural stop')));
+  assert.deepEqual(readPrefix(r, base.bars, squeeze, { sources: ['alert'] }, Infinity, source), []);
+});

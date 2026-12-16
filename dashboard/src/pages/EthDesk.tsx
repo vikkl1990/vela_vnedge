@@ -1,3 +1,4 @@
+import { triggerDetail } from '../lib/ethTrigger'
 import { lazy, Suspense, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract } from '../../../shared/willyContracts'
@@ -72,7 +73,8 @@ function ScannerFeed({ tf, scanner }: Scope) {
   const matches = rows
     .filter(
       (r) =>
-        (mode === 'All' || (mode === 'Signals' ? r.decisions.length : open.has(r.scannerId))) &&
+        (mode === 'All' ||
+          (mode === 'Signals' ? r.decisions.length || r.contexts?.length : open.has(r.scannerId))) &&
         (nameOf(r.scannerId) + ' ' + r.scannerId).toLowerCase().includes(search.toLowerCase().trim()),
     )
     .sort(
@@ -133,6 +135,9 @@ function ScannerFeed({ tf, scanner }: Scope) {
           const live = row.source === 'live'
           const delay = current && live && row.completedAt != null ? row.completedAt - current.closeAt : null
           const fill = row.lastFill
+          const reason = [signal ? triggerDetail(signal) : '', ...(row.contexts ?? []).map(triggerDetail)]
+            .filter(Boolean)
+            .join(' · ')
           const lastResult =
             signal?.action?.split(':')[0] || (live ? (row.quiet ?? 'No signal') : (row.source ?? 'Waiting'))
           return (
@@ -160,7 +165,7 @@ function ScannerFeed({ tf, scanner }: Scope) {
               </div>
               <div>
                 <b
-                  title={signal?.action ?? row.quiet ?? ''}
+                  title={reason || signal?.action || row.quiet || ''}
                   className={signal?.side === 'long' ? 'gain' : signal?.side === 'short' ? 'loss' : ''}
                 >
                   {signal?.side} {lastResult}
@@ -175,6 +180,7 @@ function ScannerFeed({ tf, scanner }: Scope) {
                   )}
                 </small>
               </div>
+              {reason && <span className="eth-reason">{reason}</span>}
             </Link>
           )
         })}

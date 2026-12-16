@@ -1,3 +1,4 @@
+import { triggerDetail } from '../lib/ethTrigger'
 import { Link } from 'react-router-dom'
 import type { EthLiveBoard, EthLiveCell } from '../api/ethPaper'
 import { useHealth } from '../api/queries'
@@ -64,6 +65,7 @@ export function LiveCells({
 }) {
   const fill = cell?.lastFill
   const decisions = cell?.decisions ?? []
+  const context = cell?.contexts ?? []
   return (
     <>
       <td className="eth-cell-wrap" data-label="Scan">
@@ -108,17 +110,27 @@ export function LiveCells({
             </div>
           ))
         ) : (
-          <span className="muted">{cell?.source === 'live' ? (cell.quiet ?? 'No new signal') : '—'}</span>
+          <span className="muted">
+            {context.length
+              ? 'Script notice'
+              : cell?.source === 'live'
+                ? (cell.quiet ?? 'No new signal')
+                : '—'}
+          </span>
         )}
       </td>
-      <td className={decisions.length ? 'eth-cell-wrap' : 'eth-board-blank'} data-label="Paper decision">
+      <td
+        className={decisions.length || context.length ? 'eth-cell-wrap' : 'eth-board-blank'}
+        data-label="Paper decision"
+      >
         {decisions.length
           ? decisions.map((s) => {
-              const [action, ...reason] = s.action.split(':')
+              const [action] = s.action.split(':')
+              const reason = triggerDetail(s)
               return (
                 <div className="eth-board-state" key={s.id}>
                   <ActionPill action={action} />
-                  {reason.length > 0 && <span className="small">{reason.join(':').trim()}</span>}
+                  {reason && <span className="small">{reason}</span>}
                   {s.positionId && (
                     <Link
                       to={`/eth-scalping/journal?tf=${tf}&trade=${s.positionId}&status=all&scanner=${encodeURIComponent(cell!.scannerId)}`}
@@ -129,7 +141,14 @@ export function LiveCells({
                 </div>
               )
             })
-          : '—'}
+          : context.length
+            ? null
+            : '—'}
+        {context.map((s) => (
+          <div className="eth-board-state" key={s.id}>
+            <span className="small">{triggerDetail(s)}</span>
+          </div>
+        ))}
       </td>
       <td className={fill ? 'eth-cell-wrap' : 'eth-board-blank'} data-label="Last fill · 24h">
         {fill ? (

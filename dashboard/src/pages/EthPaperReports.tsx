@@ -1,3 +1,4 @@
+import { triggerDetail } from '../lib/ethTrigger'
 import { ethLink } from '../lib/ethWorkspace'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -231,7 +232,8 @@ export function EthPaperDecisions({ tf }: { tf: string }) {
                       const outcome = split < 0 ? r.action : r.action.slice(0, split)
                       return (
                         <>
-                          <ActionPill action={outcome} /> {split >= 0 && r.action.slice(split + 1).trim()}
+                          <ActionPill action={outcome} />{' '}
+                          {triggerDetail(r) && <span className="eth-reason">{triggerDetail(r)}</span>}
                         </>
                       )
                     },

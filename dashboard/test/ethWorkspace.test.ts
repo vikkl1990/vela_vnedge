@@ -96,6 +96,7 @@ test('late REST seeding, malformed bars and invalid ticks cannot overwrite a for
 test('a delayed scanner snapshot expires at rollover and never borrows a fill or a foreign signal', () => {
   const at = 2 * interval - 75
   const d = { scannerId: scanner, symbol: 'ETHUSD', tf: '1m', barTime: 0, at }
+  const info = { ...d, kind: 'info' }
   const board = {
     at,
     tf: '1m',
@@ -105,6 +106,7 @@ test('a delayed scanner snapshot expires at rollover and never borrows a fill or
         scannerId: scanner,
         source: 'live',
         completedAt: at,
+        contexts: [info, d, { ...info, scannerId: 'other' }, { ...info, tf: '5m' }, { ...info, at: at + 1 }],
         decisions: [
           d,
           { ...d, tf: '5m' },
@@ -119,8 +121,10 @@ test('a delayed scanner snapshot expires at rollover and never borrows a fill or
   const s = liveSnapshot(board, '1m', interval, 400)
   assert.equal(s.validUntil, 475)
   assert.deepEqual(s.rows[0].decisions, [d])
+  assert.deepEqual(s.rows[0].contexts, [info])
   assert.equal(s.rows[0].lastFill, null)
   assert.throws(() => liveSnapshot(board, '3m', interval, 400))
   board.rows[0].source = 'recovered'
+  assert.deepEqual(liveSnapshot(board, '1m', interval, 400).rows[0].contexts, [])
   assert.deepEqual(liveSnapshot(board, '1m', interval, 400).rows[0].decisions, [])
 })

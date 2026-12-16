@@ -59,6 +59,19 @@ export function liveSnapshot(
                 d.at <= at,
             )
           : [],
+      contexts:
+        source === 'live'
+          ? (row.contexts ?? []).filter(
+              (s) =>
+                s.kind === 'info' &&
+                s.symbol === 'ETHUSD' &&
+                s.scannerId === row.scannerId &&
+                s.tf === tf &&
+                s.barTime === closeAt - interval &&
+                s.at >= closeAt &&
+                s.at <= at,
+            )
+          : [],
       lastFill:
         fill &&
         fill.scannerId === row.scannerId &&

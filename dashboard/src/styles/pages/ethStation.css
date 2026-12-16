@@ -854,3 +854,20 @@
   color: var(--station-ink);
   padding: 4px 0;
 }
+
+.eth-reason {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desk-scan:has(> .eth-reason) {
+  max-height: none;
+  row-gap: 4px;
+}
+.desk-scan > .eth-reason {
+  grid-column: 2 / -1;
+  text-align: left;
+}

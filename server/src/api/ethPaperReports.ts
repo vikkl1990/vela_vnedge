@@ -63,10 +63,10 @@ function liveBoard(app: App, tf: string) {
     closeAt,
     at,
   );
-  const decisions = app.db
+  const signals = app.db
     .all(
       `SELECT * FROM signals WHERE symbol=? AND tf=? AND bar_time=? AND at BETWEEN ? AND ?
-      AND kind IN ('entry','exit') ORDER BY at DESC,id DESC`,
+      AND kind IN ('entry','exit','info') ORDER BY at DESC,id DESC`,
       SYMBOL,
       tf,
       barTime,
@@ -74,6 +74,7 @@ function liveBoard(app: App, tf: string) {
       at,
     )
     .map(rowToSignal);
+  const decisions = signals.filter((s) => s.kind !== 'info');
   // A stop or resting fill can arrive without a new signal. Never attach it to an unrelated decision.
   const fills = app.db.all<{
     scannerId: string;
@@ -128,6 +129,12 @@ function liveBoard(app: App, tf: string) {
         decisions:
           stamp?.source === 'live'
             ? decisions.filter((d) => d.scannerId === scannerId && d.at >= stamp!.at)
+            : [],
+        // Context carries the script's disposition, including a trigger
+        // suppressed on a candle with an independent exit or trap entry.
+        contexts:
+          stamp?.source === 'live'
+            ? signals.filter((s) => s.kind === 'info' && s.scannerId === scannerId && s.at >= stamp!.at)
             : [],
         lastFill: fills.find((f) => f.scannerId === scannerId) ?? null,
       };

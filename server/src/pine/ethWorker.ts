@@ -6,7 +6,11 @@ import type { WorkerJob } from './worker.ts';
 
 // This revision requests exactly these unconditional ETH higher frames. Do
 // not speculate on conditional, edited or user-supplied security calls.
-const STRAT = '13d6c8e84a6b5658486f88844021b67490df2f7aa6442babef0848ffdbccda20';
+const STRAT = new Set([
+  '13d6c8e84a6b5658486f88844021b67490df2f7aa6442babef0848ffdbccda20',
+  // ETH Paper v1 adds reasons only to the context messages.
+  '4ab66e0897f243c95119c8403ddb71091a44130834285e6c2c23eaa80892d48b',
+]);
 const frames = ['15', '30', '60', '240', 'D', 'W', 'M', '3M'];
 type FetchOther = NonNullable<DeltaPineProviderOptions['fetchOther']>;
 
@@ -57,7 +61,7 @@ export function marketProvider(job: WorkerJob, load: FetchOther): DeltaPineProvi
     job.symbol !== 'ETHUSD' ||
     job.scannerId !== 'strat-trap-vwap-engine-author-native' ||
     !job.bars.length ||
-    createHash('sha256').update(job.source).digest('hex') !== STRAT
+    !STRAT.has(createHash('sha256').update(job.source).digest('hex'))
   ) {
     return new DeltaPineProvider({ ...opts, fetchOther: load });
   }

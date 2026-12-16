@@ -166,3 +166,60 @@ test('Paper reports bound trades, fees, signals and gate receipts to ETH, timefr
   assert.equal(call('performance').summary.closes, 1);
   assert.equal(call('fills').rows[0].accountingPending, 1);
 });
+
+test('a STRAT context and an independent decision stay distinct on the same live close', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const scanner = 'strat-trap-vwap-engine-author-native';
+  const cfg = structuredClone(DEFAULT_CONFIG);
+  cfg.scanners[scanner] = {
+    enabled: true,
+    pairs: [{ symbol: 'ETHUSD', tf: '1m' }],
+    symbols: null,
+    timeframes: null,
+    exitMode: 'both',
+  };
+  const close = 1797354000000;
+  t.mock.timers.enable({ apis: ['Date'], now: close + 800 });
+  const app = { db, config: { get: () => cfg }, ethScalpingOnly: true } as App;
+  let read!: () => any;
+  ethPaperReportRoutes((_method, route, handler) => {
+    if (route === '/api/paper/eth/live')
+      read = () => handler({}, new URL('http://localhost/?tf=1m'), undefined);
+  }, app);
+  const stamp = { at: close + 200, completedAt: close + 510, source: 'live' };
+  db.run(
+    "INSERT INTO scanner_runs(scanner_id,symbol,tf,at,ms,bar_time,funnel) VALUES(?,'ETHUSD','1m',?,20,?,?)",
+    scanner,
+    stamp.at,
+    close - 60000,
+    JSON.stringify({ ethClose: stamp }),
+  );
+  for (const [delta, kind, label] of [
+    [100, 'info', 'before run'],
+    [250, 'info', 'trigger'],
+    [270, 'exit', 'exit'],
+    [850, 'info', 'future'],
+  ] as const) {
+    db.run(
+      "INSERT INTO signals(at,bar_time,scanner_id,scanner_name,symbol,tf,kind,label,message,source,action) VALUES(?,?,?,'STRAT','ETHUSD','1m',?,?,'{}','alert','ignored')",
+      close + delta,
+      close - 60000,
+      scanner,
+      kind,
+      label,
+    );
+  }
+  const row = read().rows.find((r: any) => r.scannerId === scanner);
+  assert.deepEqual(
+    row.contexts.map((s: any) => s.label),
+    ['trigger'],
+  );
+  assert.deepEqual(
+    row.decisions.map((s: any) => s.label),
+    ['exit'],
+  );
+  assert.equal(row.lastFill, null);
+  db.run('UPDATE scanner_runs SET funnel=?', JSON.stringify({ ethClose: { ...stamp, source: 'recovered' } }));
+  assert.deepEqual(read().rows.find((r: any) => r.scannerId === scanner).contexts, []);
+});

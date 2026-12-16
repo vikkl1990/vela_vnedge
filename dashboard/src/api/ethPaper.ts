@@ -6,6 +6,7 @@ export interface EthLiveCell {
   completedAt: number | null
   quiet?: string | null
   decisions: Signal[]
+  contexts?: Signal[]
   lastFill:
     | (Pick<Order, 'id' | 'at' | 'scannerId' | 'positionId' | 'price' | 'qty' | 'reason'> & {
         fee: number | null

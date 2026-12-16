@@ -1,3 +1,4 @@
+import { triggerDetail } from '../lib/ethTrigger'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract } from '../../../shared/willyContracts'
@@ -78,7 +79,10 @@ function Decisions({ tf, scanner }: Scope) {
                 {s.kind} <SidePill side={s.side} />
               </span>
               <span>Signal {fmtRecordedPrice(s.price)}</span>
-              <span>{s.action || '—'}</span>
+              <span>
+                {s.action?.split(':')[0] || '—'}
+                {triggerDetail(s) && <small className="eth-reason">{triggerDetail(s)}</small>}
+              </span>
               {s.positionId ? (
                 <Link to={trade(tf, s.scannerId, s.positionId)}>Trade #{s.positionId}</Link>
               ) : (

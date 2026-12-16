@@ -77,6 +77,7 @@ import { filledEntries, proposalTimes, sizingDescription } from './api/uiMetrics
 import { bookPaperConfig, scannerExitPolicy } from './paper/policy.ts';
 import { readingOf } from './scanners/reading.ts';
 import { PaperEngine } from './paper/engine.ts';
+import { installEthPaperSources } from './scanners/ethPaperSources.ts';
 import { pilotLimitReached } from './paper/pilotCapacity.ts';
 import { PinePool } from './pine/pool.ts';
 import { ScannerEngine } from './scanners/engine.ts';
@@ -305,6 +306,8 @@ export class App {
           }
         : undefined);
     this.registry = deps.registry ?? new ScannerRegistry();
+    if (this.ethScalpingOnly && cfg().execution.mode === 'paper' && cfg().execution.allowProduction === false)
+      installEthPaperSources(this.registry.all());
     this.profiles = new ProfileStore(this.db);
     this.candles = new CandleStore(this.rest, this.feed, cfg().historyBars + 50);
     this.subscriptions.watch(this.candles);
