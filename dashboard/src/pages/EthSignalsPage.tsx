@@ -9,6 +9,7 @@ import { stratId, currentSetup } from '../lib/ethSetup'
 import { ethLink, focusId } from '../lib/ethWorkspace'
 import { fmtMs } from '../lib/format'
 import { tfMs } from '../lib/timeframes'
+import { EthSetupWatch } from './EthSetupWatch'
 import { EthLifecycle } from './EthLifecycle'
 
 const states = new Map([
@@ -155,6 +156,7 @@ export function EthSignalsPage({ tf }: { tf: string }) {
         : 'Awaiting matching scan receipt'
   return (
     <>
+      <EthSetupWatch tf={tf} />
       <FrameTiming tf={tf} />
       <section className="panel life-sync" aria-label="STRAT Paper sync">
         <header className="station-row">

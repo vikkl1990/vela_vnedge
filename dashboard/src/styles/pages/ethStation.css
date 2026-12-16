@@ -1074,3 +1074,111 @@
     font-size: 11px;
   }
 }
+
+/* The monitor is independent of the selected chart. Cards wrap at narrow widths. */
+.watch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+  align-items: start;
+  gap: 8px;
+  padding: 12px 12px 0;
+}
+.watch-frame,
+.watch-result,
+.watch-history,
+.watch-compact {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.watch-frame {
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.watch-frame.selected,
+.watch-flash {
+  background: var(--station-faint);
+  border-color: var(--station-ink);
+}
+.watch-frame b,
+.watch-result b,
+.watch-book {
+  font-weight: 600;
+  color: var(--text);
+}
+.watch-row,
+.watch-result,
+.watch-grid.compact .watch-frame {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  align-items: baseline;
+}
+.watch-row {
+  justify-content: space-between;
+  margin-bottom: 3px;
+}
+.watch-row a,
+.watch-details a,
+.watch-compact > a {
+  color: var(--station-ink);
+  font-weight: 650;
+}
+.watch-row a {
+  font-size: 14px;
+}
+.watch-history,
+.watch-compact {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.watch-compact .watch-grid {
+  padding: 5px 0;
+  display: block;
+}
+.watch-flash {
+  color: var(--station-ink);
+  margin: 10px 12px 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.watch-history summary,
+.watch-details summary {
+  cursor: pointer;
+  color: var(--text);
+  padding-block: 4px;
+}
+.watch-result {
+  border-top: 1px solid var(--border);
+  padding: 5px 0;
+}
+.watch-result .watch-details {
+  margin-left: auto;
+}
+.watch-result .watch-details[open],
+.watch-grid.compact .watch-details[open] {
+  width: 100%;
+}
+@media (max-width: 600px) {
+  .watch-grid {
+    padding: 8px 8px 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 141px), 1fr));
+    gap: 6px;
+  }
+  .watch-frame {
+    font-size: 11px;
+    padding: 7px;
+  }
+  .watch-result {
+    display: grid;
+    gap: 1px;
+  }
+  .watch-result .watch-details {
+    margin: 0;
+  }
+}

@@ -1,6 +1,6 @@
 import type { Signal } from '../api/types'
 
-const reasons = new Map([
+export const reasons = new Map([
   ['trap_only', 'Trap Bar mode excludes pattern triggers'],
   ['disabled', 'Script entries disabled'],
   ['forming', 'Waiting for candle close'],

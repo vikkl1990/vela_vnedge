@@ -1,3 +1,4 @@
+import { ETH_STRAT } from '../scanners/ethStrat.ts';
 import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
 import type { App } from '../app.ts';
@@ -137,6 +138,53 @@ function liveBoard(app: App, tf: string) {
 }
 
 export function ethPaperReportRoutes(add: RouteAdder, app: App) {
+  add('GET', '/api/paper/eth/setup-watch', () => {
+    const cfg = app.config.get();
+    required(
+      app.ethScalpingOnly && cfg.execution.mode === 'paper' && cfg.execution.allowProduction === false,
+      'ETH Paper is required',
+      409,
+    );
+    const s = app.ethSetupSnapshot?.();
+    const at = Date.now();
+    required(s && s.at <= at && at - s.at <= 5000, 'Awaiting current ETH setup monitor', 503);
+    const ids = s.results.flatMap((r) => (r.decisionId && r.outcome === 'confirmed' ? [r.decisionId] : []));
+    // A trigger is provisional until the scanner reports it. Only a two-way
+    // position link and matching Paper entry order can establish a fill.
+    const fills = ids.length
+      ? app.db.all<{
+          signalId: number;
+          tf: string;
+          side: string;
+          orderId: number;
+          positionId: number;
+          at: number;
+          price: number;
+          qty: number;
+        }>(
+          `SELECT s.id signalId,s.tf,s.side,o.id orderId,p.id positionId,o.at,o.price,o.qty
+        FROM signals s JOIN positions p ON p.id=s.position_id AND p.signal_id=s.id AND p.bt=0
+        AND p.scanner_id=s.scanner_id AND p.tf=s.tf AND p.symbol=s.symbol AND p.side=s.side
+        JOIN orders o ON o.position_id=p.id AND o.bt=p.bt AND o.symbol=p.symbol AND o.scanner_id=p.scanner_id
+        JOIN entry_fill_evidence e ON e.position_id=p.id AND e.book=0 AND e.order_id=o.id
+        AND e.qty=o.qty AND e.price=o.price AND o.side=CASE p.side WHEN 'long' THEN 'buy' ELSE 'sell' END
+        WHERE s.id IN (${ids.map(() => '?').join(',')}) AND s.symbol='ETHUSD' AND s.scanner_id=? AND s.kind='entry'
+        AND o.reason='entry' AND o.qty>0 AND o.price>0 AND o.at BETWEEN s.at AND ? ORDER BY o.id`,
+          ...ids,
+          ETH_STRAT,
+          at,
+        )
+      : [];
+    return {
+      ...s,
+      results: s.results.map((r) => {
+        const fill = fills.find(
+          (f) => f.signalId === r.decisionId && f.tf === r.tf && f.side === (r.long ? 'long' : 'short'),
+        );
+        return fill ? { ...r, fill } : r;
+      }),
+    };
+  });
   add('GET', '/api/paper/eth/frame-timing', () => {
     required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
     return ethFrameTiming(app.db, app.config.get());

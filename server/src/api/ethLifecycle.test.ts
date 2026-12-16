@@ -4,6 +4,8 @@ import { Db } from '../db.ts';
 import { DEFAULT_CONFIG } from '../config.ts';
 import { PaperEngine } from '../paper/engine.ts';
 import { ETH_STRAT } from '../scanners/ethStrat.ts';
+import { ethPaperReportRoutes } from './ethPaperReports.ts';
+import type { App } from '../app.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
 
 test('ETH lifecycle links one confirmed setup, terminal event and decision to its own Paper fills only', (t) => {
@@ -11,6 +13,7 @@ test('ETH lifecycle links one confirmed setup, terminal event and decision to it
   t.after(() => db.db.close());
   new PaperEngine(db, () => DEFAULT_CONFIG);
   const now = 1800000000000;
+  t.mock.timers.enable({ apis: ['Date'], now });
   const setupTime = now - 360000;
   function signal(id: number, bar: number, action: string, kind = 'info', origin = setupTime, tf = '1m') {
     const msg = JSON.stringify({
@@ -82,11 +85,33 @@ test('ETH lifecycle links one confirmed setup, terminal event and decision to it
   assert.equal(row().stage, 'open');
   assert.equal(row().net, null);
   assert.equal(row().fills[0].receipt, null);
+  const cfg = structuredClone(DEFAULT_CONFIG);
+  cfg.execution.mode = 'paper';
+  cfg.execution.allowProduction = false;
+  let snapshotAt = Date.now();
+  const app = {
+    db,
+    ethScalpingOnly: true,
+    config: { get: () => cfg },
+    ethSetupSnapshot: () => ({
+      at: snapshotAt,
+      frames: [],
+      results: [{ tf: '1m', long: true, outcome: 'confirmed', decisionId: 2 }],
+    }),
+  } as unknown as App;
+  let report!: () => any;
+  ethPaperReportRoutes((_m, path, handler) => {
+    if (path === '/api/paper/eth/setup-watch')
+      report = () => handler({}, new URL('http://localhost'), undefined);
+  }, app);
+  assert.equal(report().results[0].fill, undefined);
   db.run(
     "INSERT INTO entry_fill_evidence(position_id,order_id,book,at,role,source,qty,price) VALUES (22,1,0,?,'taker','depth',2,121)",
     now - 149999,
   );
   assert.equal(row().fills[0].receipt, 'depth');
+  assert.equal(report().results[0].fill.orderId, 1);
+  assert.equal(report().results[0].fill.price, 121);
   db.run(
     "INSERT INTO paper_exit_intents(position_id,book,symbol,side,reason,trigger_at,ready_at,reference,qty,market_qty,status,updated_at) VALUES(22,0,'ETHUSD','sell','tp2',?,?,124,1,1,'waiting',?)",
     now,
@@ -109,5 +134,10 @@ test('ETH lifecycle links one confirmed setup, terminal event and decision to it
   assert.equal(row().net, null);
   assert.equal(row().fills.at(-1)?.fee, null);
   db.run("UPDATE positions SET tf='5m' WHERE id=22");
+  assert.equal(report().results[0].fill, undefined);
+  snapshotAt -= 6000;
+  assert.throws(report, /Awaiting current/);
+  cfg.execution.allowProduction = true;
+  assert.throws(report, /ETH Paper/);
   assert.deepEqual(row().fills, []);
 });

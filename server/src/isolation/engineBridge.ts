@@ -238,6 +238,7 @@ export class EngineBridge {
       entryDepth: a.entryDepth.stats,
       entryCoordinator: a.scanners.entryCoordinator.runtimeState(),
       recovery: a.scanners.recovery.counts,
+      ethSetups: a.ethSetupSnapshot?.(),
       depthSymbols: a.depthRecorder.symbols,
       depthCounters: {
         failures: (a.depthRecorder as any).failures,

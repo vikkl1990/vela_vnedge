@@ -92,6 +92,8 @@ import type { DepthRecorder } from './execution/depthRecorder.ts';
 import type { OrderFlowStore } from './orderflow/store.ts';
 import type { MonitorRuntime } from './research/monitorRuntime.ts';
 import type { FocusedReplay } from './research/focusedReplay.ts';
+import { startEthSetupWatch } from './execution/ethSetupWiring.ts';
+import type { EthWatchSnapshot } from '../../shared/ethSetupWatch.ts';
 import type { ExecutionTiming } from './execution/executionTiming.ts';
 import { eligibleEvidence } from './evidence/trades.ts';
 import { TapeAudit } from './execution/tapeAudit.ts';
@@ -207,6 +209,7 @@ export class App {
     this.quiesced = true;
     if (this.productionReadinessTimer) clearInterval(this.productionReadinessTimer);
     this.productionReadinessTimer = null;
+    this.stopSetupWatch?.();
     this.scanners.stop();
     this.boundExits.stop();
     this.incubator.stop();
@@ -269,6 +272,8 @@ export class App {
   tradeMonitor!: MonitorRuntime;
   replayArchive!: FocusedReplay;
   executionTiming!: ExecutionTiming;
+  ethSetupSnapshot?: () => EthWatchSnapshot | undefined;
+  private stopSetupWatch?: () => void;
   readonly advisoryFeedFactory: (() => DeltaFeed) | undefined;
   stopExecutionAudit?: () => void | Promise<void>;
   readonly risk: RiskManager;
@@ -788,6 +793,13 @@ export class App {
     this.paper.closedPositions();
     this.shadow.closedPositions();
     this.executionLoopsStarted = true;
+    if (this.ethScalpingOnly) {
+      try {
+        this.stopSetupWatch = startEthSetupWatch(this);
+      } catch {
+        log.warn('ETH setup monitor unavailable');
+      }
+    }
     for (const start of this.executionLoops) start();
     if (!this.ethScalpingOnly) this.tradeMonitor?.start();
   }

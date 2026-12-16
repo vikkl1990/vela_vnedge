@@ -45,6 +45,76 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
       },
     })
   })
+  let crossed = false
+  await page.route('**/api/paper/eth/setup-watch', (r) => {
+    const at = Date.now(),
+      tick = { exchangeAt: at - 100, receivedAt: at - 50, price: 1400 }
+    const w = {
+      signalId: 131,
+      tf,
+      origin: at - span,
+      trigger: 1401,
+      stop: 1390,
+      pattern: '2-1-2 Cont',
+      long: true,
+      armedAt: at - 5000,
+      nextClose: at + 100000,
+      expires: at + span * 2,
+      partial: false,
+      last: tick,
+      ...(crossed
+        ? {
+            first: {
+              ...tick,
+              price: 1402,
+              receivedAt: at - 2000,
+              exchangeAt: at - 2100,
+              closeAt: at + 100000,
+              aligned: ['15m'],
+              opposing: ['30m'],
+            },
+            returned: tick,
+            extreme: 1402,
+          }
+        : {}),
+    }
+    return r.fulfill({
+      json: {
+        at,
+        startedAt: at - 900000,
+        connected: true,
+        tick,
+        frames: ['1m', '3m', '5m', '15m', '30m'].map((frame) => ({
+          tf: frame,
+          book: frame === '1m' ? 'Open #42' : null,
+          status: 'armed',
+          watch: {
+            ...w,
+            tf: frame,
+            ...(frame === '30m' ? { long: false, stop: 1410, first: undefined, returned: undefined } : {}),
+          },
+        })),
+        results: [
+          {
+            ...w,
+            signalId: 129,
+            outcome: 'confirmed',
+            endedAt: at - 99000,
+            reason: 'paper_open',
+            first: undefined,
+          },
+          {
+            ...w,
+            signalId: 123,
+            outcome: 'confirmed',
+            endedAt: at - 150000,
+            first: undefined,
+            fill: { price: 1398.25, qty: 10, positionId: 87, orderId: 11, at: at - 148000 },
+          },
+        ],
+      },
+    })
+  })
   await page.route('**/api/paper/eth/live?**', (r) => {
     const at = Date.now(),
       closeAt = Math.floor(at / span) * span,
@@ -149,18 +219,10 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
   await expect(area).toContainText('Long armed')
   await expect(area).toContainText('Pattern after failed trap')
   await expect(area).toContainText('Filled 1,409.75')
-  await expect
-    .poll(async () => {
-      await page.evaluate(() =>
-        window.dispatchEvent(
-          new CustomEvent('fixture-sse', {
-            detail: { name: 'tick', data: { symbol: 'ETHUSD', price: 1402, time: Date.now() } },
-          }),
-        ),
-      )
-      return area.innerText()
-    })
-    .toContain('Crossed')
+  // The latest tick already returned below the trigger. Only engine memory
+  // can report a crossing that took place between browser snapshots.
+  crossed = true
+  await expect(area).toContainText('Crossed and returned')
   await area.getByText('Fills & fees', { exact: false }).first().click()
   await expect(area).toContainText('depth')
   for (const width of [375, 768, 1440]) {
@@ -176,6 +238,15 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
   await expect(page.getByRole('region', { name: 'STRAT Paper sync' })).toContainText('At scan · Flat')
   await expect(page.getByRole('region', { name: 'Willy scanner coverage' })).toContainText('1 assigned')
   await expect(area).toContainText('Pattern after failed trap')
+  const monitor = page.getByRole('region', { name: 'ETH tick monitor' })
+  await expect(monitor.locator('.watch-frame')).toHaveCount(5)
+  await expect(monitor.getByRole('status')).toHaveCount(1)
+  await expect(monitor.getByRole('status')).toContainText('1m + 3m + 5m + 15m')
+  await expect(monitor).toContainText('Opposing vs 5m')
+  await expect(monitor).toContainText('Confirmed · Blocked · Paper position open')
+  await expect(monitor).toContainText('Confirmed · Filled 1,398.25 · #87')
+  await monitor.locator('.watch-frame.selected summary').click()
+  await expect(monitor).toContainText('aligned 15m · opposing 30m')
   const frames = page.getByRole('region', { name: 'Timeframe activity' })
   await expect(frames).toContainText('5 frames ran in parallel')
   await expect(frames.getByRole('link')).toHaveCount(5)
@@ -186,6 +257,7 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
   await expect(halfHour).toContainText('17ms')
   for (const width of [375, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 })
+    expect(await monitor.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
     expect(
       await frames.evaluate(
         (e) => e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth,

@@ -1,105 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import { memo, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { EthLifecycleRow } from '../../../shared/ethLifecycle'
 import { api } from '../api/client'
-import { useEthLiveBoard } from '../api/useEthLiveBoard'
+import { EthSetupWatch } from './EthSetupWatch'
 import { Time } from '../components/kit'
 import { SignalTimelineButton } from '../components/SignalTimeline'
-import {
-  currentSetup,
-  setupProgress,
-  stratId,
-  updateSetup,
-  type Setup,
-  type SetupTick,
-} from '../lib/ethSetup'
+import { stratId } from '../lib/ethSetup'
 import { triggerDetail } from '../lib/ethTrigger'
 import { ethLink } from '../lib/ethWorkspace'
 import { fmtPnlUsd, fmtRecordedPrice as px, fmtMoney } from '../lib/format'
-import { tfMs } from '../lib/timeframes'
-import { useNow } from '../lib/useNow'
-import { sseBus } from '../sse/bus'
-
-const PriceWatch = memo(
-  function PriceWatch({ setup, tf }: { setup: Setup; tf: string }) {
-    const [tick, setTick] = useState<SetupTick>()
-    const now = useNow(1000)
-    useEffect(() => {
-      // The high/low of the current forming bar preserves a wick across
-      // navigation. Only an exchange-timestamped tick can mark the price fresh.
-      let high = 0,
-        low = Infinity,
-        alive = true
-      const observe = (t: number, h: number, l: number) => {
-        if (t !== setup.closeAt || !Number.isFinite(h) || !Number.isFinite(l) || l <= 0 || h < l) return
-        high = Math.max(high, h)
-        low = Math.min(low, l)
-      }
-      void api
-        .candles({ symbol: 'ETHUSD', tf, limit: 2 })
-        .then((bars) => {
-          const b = bars.at(-1)
-          if (alive && b) observe(b.time, b.high, b.low)
-        })
-        .catch(() => {})
-      const off = sseBus.on('candle', (c) => {
-        if (c.symbol === 'ETHUSD' && c.tf === tf && !c.closed) observe(c.bar.time, c.bar.high, c.bar.low)
-      })
-      const stop = sseBus.on('tick', (t) => {
-        if (t.symbol !== 'ETHUSD') return
-        const h = Math.max(high, t.price),
-          l = Math.min(low, t.price),
-          at = Date.now()
-        setTick((last) => updateSetup(setup, last, t.price, t.time, at, h, l))
-      })
-      return () => {
-        alive = false
-        off()
-        stop()
-      }
-    }, [setup, tf])
-    return <span className="life-watch">{setupProgress(setup, tick, Math.max(now, tick?.time ?? 0))}</span>
-  },
-  (a, b) =>
-    a.tf === b.tf &&
-    a.setup.id === b.setup.id &&
-    a.setup.closeAt === b.setup.closeAt &&
-    a.setup.trigger === b.setup.trigger &&
-    a.setup.stop === b.setup.stop &&
-    a.setup.long === b.setup.long &&
-    a.setup.expires === b.setup.expires,
-)
-
-function Watch({ tf }: { tf: string }) {
-  const { current } = useEthLiveBoard(tf, true)
-  const cell = current?.rows.find((c) => c.scannerId === stratId)
-  const setup = current && currentSetup(cell, current.closeAt, tfMs(tf))
-  if (!setup)
-    return (
-      <div className="life-quiet">
-        {cell?.source === 'live'
-          ? 'No active STRAT setup on this close'
-          : 'Waiting for a confirmed STRAT scan'}
-      </div>
-    )
-  return (
-    <div className="life-armed">
-      <Link to={ethLink('chart', tf, stratId)}>STRAT · {setup.pattern} ↗</Link>
-      <strong className={setup.long ? 'gain' : 'loss'}>{setup.long ? 'Long' : 'Short'} armed</strong>
-      <span>
-        Trigger {setup.long ? '>' : '<'} {px(setup.trigger)}
-      </span>
-      <span>
-        Invalid if close {setup.long ? '<' : '>'} {px(setup.stop)}
-      </span>
-      <span>
-        Expires <Time t={setup.expires} />
-      </span>
-      <PriceWatch key={setup.id} tf={tf} setup={setup} />
-    </div>
-  )
-}
 
 function verb(r: EthLifecycleRow) {
   if (r.scannerId === stratId) {
@@ -191,7 +101,7 @@ export function EthLifecycle({
         </h2>
         <Link to={ethLink('decisions', tf, scanner)}>All decisions ↗</Link>
       </header>
-      {(!scanner || scanner === stratId) && <Watch tf={tf} />}
+      {!full && (!scanner || scanner === stratId) && <EthSetupWatch tf={tf} compact />}
       {rows?.length ? (
         <>
           <ul>

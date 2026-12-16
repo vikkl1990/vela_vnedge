@@ -61,6 +61,7 @@ export async function createReadModel(dataDir: string, client: EngineClient, boo
   const build = repoSha();
   const x = app as any;
   app.config.get = () => config;
+  app.ethSetupSnapshot = () => (client.fresh ? client.state?.ethSetups : undefined);
   app.config.status = () =>
     client.state?.configStatus ?? { valid: false, error: 'execution mirror unavailable' };
   (app.config as any).save = () => {
