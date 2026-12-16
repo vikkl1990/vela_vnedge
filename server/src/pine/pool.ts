@@ -990,7 +990,15 @@ export class PinePool {
       if (!available) break;
       const busyOnBackground = this.workers.filter((w) => w.busy && !w.busy.live).length;
       const quiet = this.lowerTierQuiet(Date.now());
-      const p = this.next(busyOnBackground < this.size - this.reserved && !quiet, quiet, idle.length);
+      // Count only eligible workers when reserving the first start for each
+      // frame. Expiring the last job in a burst must not let another tier
+      // borrow a burst-only slot.
+      const p = this.next(
+        busyOnBackground < this.size - this.reserved && !quiet,
+        quiet,
+        available,
+        expanded && !freeBase() ? burstClose : undefined,
+      );
       if (!p) return;
       // Do not delay or reorder the live queue for affinity. Once the next job
       // has won, prefer an already idle worker with that compiled program.

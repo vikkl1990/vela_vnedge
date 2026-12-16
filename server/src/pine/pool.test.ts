@@ -980,3 +980,38 @@ test('ETH Paper uses the burst lanes only on busy closes within the original agg
   for (let n = 0; n < 2; n++) workers.forEach((w) => w.finish());
   await Promise.all(ordinary);
 });
+
+test('a staggered 3m arrival keeps a real base slot when quarterly workers are idle', async (t) => {
+  const at = 1800000 + 180000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const burst = ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!;
+  const workers: FakeWorker[] = [];
+  const pool = new PinePool(
+    burst.size,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    100,
+    { ...burst, programs: () => [] },
+  );
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+  const run = (tf: string, i: number) =>
+    pool.run(
+      { ...job, symbol: 'ETHUSD', tf, scannerId: 'scan' + i },
+      { priority: 'live', ethClose: { at, exposed: false } },
+    );
+  const wave = Array.from({ length: 12 }, (_, i) => run('1m', i));
+  await Promise.resolve();
+  assert.equal(workers.filter((w) => w.jobs.length).length, 7);
+  t.mock.timers.tick(120);
+  wave.push(run('3m', 12));
+  await Promise.resolve();
+  assert.ok(workers.slice(0, 8).some((w) => w.jobs[0]?.tf === '3m'));
+  assert.ok(workers.slice(8).every((w) => !w.jobs.length));
+  for (let n = 0; n < 2; n++) workers.slice(0, 8).forEach((w) => w.finish());
+  await Promise.all(wave);
+});
