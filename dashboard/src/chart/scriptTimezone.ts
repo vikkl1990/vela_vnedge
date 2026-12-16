@@ -5,6 +5,7 @@ import type {
   ExecutionSession,
   EngineAlert,
 } from '@luxalgo/vela/plugin'
+import { synapseFrames } from '../../../shared/ethSynapse.ts'
 import { chartHistoryText } from '../../../shared/chartVerification.ts'
 import { signalMetadataText } from '../../../shared/signalMetadata.ts'
 import { alertKey, labelKey, type ChartChannels } from '../../../shared/chartChannels.ts'
@@ -15,6 +16,44 @@ export interface ClosedProof {
   history: { text: string; count: number; from: number | null }
   signalMetadata: string
   channels: ChartChannels
+}
+
+// The Vela engine routes request.security through fetchSeries. Derive
+// Synapse's non-native intervals from this execution's own primary bars.
+// Static proof must bind a new accessor to its immutable receipt window.
+function withSynapseFrames(id: string | undefined, request: ExecutionRequest): ExecutionRequest {
+  const { market, fetchSeries } = request
+  const eth = /^(?:delta:)?ETHUSD$/i
+  if (
+    !id ||
+    !['vn:synapse-trail-pro-author-native', 'vn:synapse-trail-pro'].includes(id) ||
+    !eth.test(market.symbol) ||
+    !['1', '3', '5'].includes(market.timeframe) ||
+    market.chartStyle === 'heikinashi'
+  )
+    return request
+  const minutes = Number(market.timeframe)
+  return {
+    ...request,
+    async fetchSeries(symbol, tf, range) {
+      if (!eth.test(symbol) || String(tf) !== String(minutes * 4))
+        return fetchSeries ? fetchSeries(symbol, tf, range) : []
+      const bars = request.getBars?.() ?? request.bars
+      const series = synapseFrames(
+        bars.map((b) => {
+          if (b.volume === undefined) throw Error('Missing Synapse volume')
+          return { ...b, volume: b.volume }
+        }),
+        minutes * 60000,
+      )
+      const selected = series.filter(
+        (b) =>
+          (range.from === undefined || b.time >= range.from) &&
+          (range.to === undefined || b.time <= range.to),
+      )
+      return range.limit ? selected.slice(-range.limit) : selected
+    },
+  }
 }
 
 /** Script timezone and closed-run diagnostics share the installed bridge worker.
@@ -55,7 +94,7 @@ export function withScriptTimezones(
         windows.set(id, request.getBars ?? (() => request.bars))
         requests.set(id, effective)
       }
-      const session = engine.execute(effective, handlers)
+      const session = engine.execute(withSynapseFrames(id, effective), handlers)
       return {
         ...session,
         stop() {
@@ -116,7 +155,14 @@ export function withScriptTimezones(
           cancelProof.set(id, () => finish(null))
           try {
             session = engine.execute(
-              { ...request, mode: 'static', historyState: 'complete', bars, getBars: () => bars, inputs },
+              withSynapseFrames(id, {
+                ...request,
+                mode: 'static',
+                historyState: 'complete',
+                bars,
+                getBars: () => bars,
+                inputs,
+              }),
               {
                 onModel(value) {
                   model = value

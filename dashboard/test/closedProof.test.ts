@@ -94,3 +94,68 @@ test('verification failure and removed script resolve unavailable rather than ag
   assert.equal(await queued, null)
   assert.ok(stopped() > 0)
 })
+
+test('Vela Synapse binds 4x security to live or recorded ETH history and preserves verification limits', async () => {
+  for (const m of [1, 3, 5]) {
+    const { adapter, seen } = setup(),
+      id = 'vn:synapse-trail-pro-author-native'
+    const prepared = await adapter.engine.prepare(
+      'indicator("Fixture")\nx=request.security(syminfo.tickerid,"D",high[1])',
+      id,
+    )
+    const step = m * 60000,
+      start = Date.UTC(2026, 11, 16)
+    const bars = Array.from({ length: 12 }, (_, i) => ({
+      time: start + i * step,
+      open: 100 + i,
+      high: 105 + i,
+      low: 98 + i,
+      close: 101 + i,
+      volume: i + 1,
+    }))
+    const calls: string[] = []
+    const session = adapter.engine.execute(
+      {
+        prepared,
+        bars,
+        market: { symbol: 'delta:ETHUSD', timeframe: String(m) },
+        mode: 'live',
+        getBars: () => bars,
+        fetchSeries: async (_, tf) => {
+          calls.push(tf)
+          return []
+        },
+      },
+      { onModel() {} },
+    )
+    const read = seen[0].fetchSeries!
+    const tf = String(m * 4)
+    assert.deepEqual((await read('DELTA:ETHUSD', tf, { limit: 1 }))[0], {
+      time: start + 8 * step,
+      open: 108,
+      high: 116,
+      low: 106,
+      close: 112,
+      volume: 42,
+    })
+    assert.equal((await read('ETHUSD', tf, { from: start + 4 * step, to: start + 7 * step })).length, 1)
+    await read('ETHUSD', 'D', {})
+    await read('BTCUSD', tf, {})
+    assert.deepEqual(calls, ['D', tf])
+    const closed = structuredClone(bars.slice(0, 8))
+    const proof = await adapter.closedProof(id, closed[7].time, {}, closed)
+    assert.match(proof?.channels.unavailable ?? '', /unverified/)
+    bars[7].volume = 1000
+    assert.deepEqual(
+      (await seen[1].fetchSeries!('ETHUSD', tf, {})).map((b) => b.volume),
+      [10, 26],
+    )
+    assert.deepEqual(
+      (await read('ETHUSD', tf, {})).map((b) => b.volume),
+      [10, 1018, 42],
+    )
+    bars.splice(2, 1)
+    await assert.rejects(read('ETHUSD', tf, {}), /Invalid Synapse/)
+    session.stop()
+  }
+})
