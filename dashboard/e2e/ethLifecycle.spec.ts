@@ -19,7 +19,9 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
         symbols: [symbol],
         timeframes: ['1m', '3m', '5m', '15m', '30m'],
         incubator: { paperOnlyCells: [{ symbol, tf }] },
-        scanners: { [scannerId]: { enabled: true, pairs: [{ symbol, tf }] } },
+        scanners: {
+          [scannerId]: { enabled: true, inputs: { entryModeInput: 'Both' }, pairs: [{ symbol, tf }] },
+        },
       },
     }),
   )
@@ -112,6 +114,19 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
       },
     })
   })
+  await page.route('**/api/scanners/*/chart-receipt?**', (r) => {
+    const close = Math.floor(Date.now() / span) * span
+    return r.fulfill({
+      json: {
+        scannerId,
+        symbol,
+        tf,
+        barTime: close - span,
+        at: close,
+        inputs: { entryModeInput: 'Both', vnPaperState: 1 },
+      },
+    })
+  })
   await page.goto('/eth-scalping?tf=5m')
   const area = page.getByRole('region', { name: 'Signal lifecycle' })
   await expect(area).toContainText('Long armed')
@@ -139,5 +154,10 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
       ),
     ).toBe(true)
   }
+  await page.getByRole('link', { name: 'Signal lifecycle ↗' }).click()
+  await expect(page).toHaveURL(/eth-scalping\/lifecycle\?tf=5m$/)
+  await expect(page.getByRole('region', { name: 'STRAT Paper sync' })).toContainText('At scan · Flat')
+  await expect(page.getByRole('region', { name: 'Willy scanner coverage' })).toContainText('1 assigned')
+  await expect(area).toContainText('Pattern after failed trap')
   expect(writes).toEqual([])
 })

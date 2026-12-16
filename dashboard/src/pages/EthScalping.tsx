@@ -32,6 +32,7 @@ import { fmtPct, fmtPnl, fmtRecordedPrice, isNum } from '../lib/format'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { useLiveTick } from '../sse/prices'
 import { EthScriptTrades, EthShadowPlans, EthWillySignals } from './EthOverviewSections'
+import { EthSignalsPage } from './EthSignalsPage'
 import { EthDesk } from './EthDesk'
 import { EthJournal, EthOperations, EthResearch } from './EthScalpingViews'
 import '../styles/pages/ethScalping.css'
@@ -56,6 +57,7 @@ const views = [
   ['market', 'Market scanner'],
   ['willy', 'Willy Algo'],
   ['chart', 'Vela chart'],
+  ['lifecycle', 'Signal lifecycle'],
   ['decisions', 'Decisions'],
   ['fills', 'Orders & fills'],
   ['journal', 'Trade journal'],
@@ -84,13 +86,19 @@ export default function EthScalping() {
     ? views.filter(([id]) => id !== 'research')
     : views.filter(
         ([id]) =>
-          id !== 'control' && id !== 'market' && id !== 'decisions' && id !== 'fills' && id !== 'performance',
+          id !== 'lifecycle' &&
+          id !== 'control' &&
+          id !== 'market' &&
+          id !== 'decisions' &&
+          id !== 'fills' &&
+          id !== 'performance',
       )
   const view: View = availableViews.find(([id]) => id === requested)?.[0] ?? 'overview'
   const selected = params.get('tf') ?? ''
   const tf = ETH_SCALPING_FRAMES.includes(selected) ? selected : '15m'
   const detail = (
     <>
+      {view === 'lifecycle' && <EthSignalsPage tf={tf} />}
       {view === 'control' && (
         <Suspense fallback={<Loading kind="cards" rows={2} label="Loading the live terminal" />}>
           <LiveTerminal />

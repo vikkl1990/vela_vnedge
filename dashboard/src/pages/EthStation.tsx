@@ -7,6 +7,7 @@ import { ethLink, focusId } from '../lib/ethWorkspace'
 import { fmtRecordedPrice } from '../lib/format'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { useLiveTick } from '../sse/prices'
+import { EthSignalStrip } from './EthSignalsPage'
 import { EthContext } from './EthContext'
 
 const groups = [
@@ -41,9 +42,10 @@ const groups = [
     ],
   ],
 ] as const
-const labels = new Map<string, string>(
-  groups.flatMap(([, links]) => links.map(([id, name]) => [id, name] as const)),
-)
+const labels = new Map<string, string>([
+  ['lifecycle', 'Signal lifecycle'],
+  ...groups.flatMap(([, links]) => links.map(([id, name]) => [id, name] as const)),
+])
 
 function FramePositions({ tf }: { tf: string }) {
   const query = usePositions()
@@ -184,6 +186,7 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
             </div>
           )}
         </header>
+        <EthSignalStrip tf={tf} view={view} scanner={scanner} />
         {context && <EthContext tf={tf} view={view} />}
         {children}
       </div>

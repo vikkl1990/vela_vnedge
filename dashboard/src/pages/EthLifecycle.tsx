@@ -166,8 +166,16 @@ function Decision({ row: r, tf }: { row: EthLifecycleRow; tf: string }) {
   )
 }
 
-export function EthLifecycle({ tf, scanner }: { tf: string; scanner?: string }) {
-  const [expanded, set] = useState(false)
+export function EthLifecycle({
+  tf,
+  scanner,
+  full = false,
+}: {
+  tf: string
+  scanner?: string
+  full?: boolean
+}) {
+  const [expanded, set] = useState(full)
   const q = useQuery({
     queryKey: ['eth-paper', 'lifecycle', tf, scanner],
     queryFn: ({ signal }) => api.ethLifecycle(tf, scanner, signal),
@@ -179,7 +187,7 @@ export function EthLifecycle({ tf, scanner }: { tf: string; scanner?: string }) 
     <section className="panel desk-life" aria-label="Signal lifecycle">
       <header className="station-row">
         <h2>
-          Signal lifecycle <span>{tf} · 24h</span>
+          {full ? 'Recent decisions' : 'Signal lifecycle'} <span>{tf} · 24h</span>
         </h2>
         <Link to={ethLink('decisions', tf, scanner)}>All decisions ↗</Link>
       </header>
@@ -191,7 +199,7 @@ export function EthLifecycle({ tf, scanner }: { tf: string; scanner?: string }) 
               <Decision key={r.id} row={r} tf={tf} />
             ))}
           </ul>
-          {rows.length > 4 && (
+          {!full && rows.length > 4 && (
             <button type="button" className="btn btn-xs" onClick={() => set(!expanded)}>
               {expanded ? 'Show fewer' : 'Show ' + rows.length + ' recent decisions'}
             </button>
