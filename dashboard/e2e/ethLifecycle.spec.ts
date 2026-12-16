@@ -28,6 +28,23 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
   await page.route('**/api/markets', (r) =>
     r.fulfill({ json: [{ symbol, tickSize: 0.05, contractValue: 0.01, description: 'ETH' }] }),
   )
+  await page.route('**/api/paper/eth/frame-timing', (r) => {
+    const at = Math.floor(Date.now() / 1800000) * 1800000 + 12000
+    return r.fulfill({
+      json: {
+        at,
+        frames: ['1m', '3m', '5m', '15m', '30m'].map((tf) => ({
+          tf,
+          closeAt: at - 12000,
+          assigned: 1,
+          timed: 1,
+          firstStartMs: 258,
+          maxQueueMs: 17,
+        })),
+        overlap: { closeAt: at - 12000, due: 5, peak: 5 },
+      },
+    })
+  })
   await page.route('**/api/paper/eth/live?**', (r) => {
     const at = Date.now(),
       closeAt = Math.floor(at / span) * span,
@@ -159,5 +176,21 @@ test('desk follows confirmed STRAT levels and displays independent order receipt
   await expect(page.getByRole('region', { name: 'STRAT Paper sync' })).toContainText('At scan · Flat')
   await expect(page.getByRole('region', { name: 'Willy scanner coverage' })).toContainText('1 assigned')
   await expect(area).toContainText('Pattern after failed trap')
+  const frames = page.getByRole('region', { name: 'Timeframe activity' })
+  await expect(frames).toContainText('5 frames ran in parallel')
+  await expect(frames.getByRole('link')).toHaveCount(5)
+  await expect(frames.locator('[aria-current=page]')).toContainText('5m')
+  const halfHour = frames.getByRole('link', { name: /^30m/ })
+  await expect(halfHour).toHaveAttribute('href', '/eth-scalping/lifecycle?tf=30m')
+  await expect(halfHour).toContainText('+258ms')
+  await expect(halfHour).toContainText('17ms')
+  for (const width of [375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(
+      await frames.evaluate(
+        (e) => e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true)
+  }
   expect(writes).toEqual([])
 })

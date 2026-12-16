@@ -314,6 +314,8 @@ export const api = {
       `/paper/eth/lifecycle${qs({ tf, scanner })}`,
       { signal },
     ),
+  ethFrameTiming: (signal: AbortSignal) =>
+    request<import('../../../shared/ethFrameTiming').EthFrameTiming>('/paper/eth/frame-timing', { signal }),
   ethLiveBoard: (tf: string, signal: AbortSignal) =>
     request<import('./ethPaper').EthLiveBoard>(`/paper/eth/live${qs({ tf })}`, { signal }),
   ethDisplayDepth: () => get<import('./ethPaper').EthDisplayDepth>('/paper/eth/depth'),

@@ -976,6 +976,41 @@
     flex-wrap: wrap;
   }
 }
+.life-frames {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 7px;
+  padding: 12px 12px 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.life-frames a {
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+}
+.life-frames a[aria-current],
+.life-frames a:hover {
+  background: var(--station-faint);
+  border-color: var(--station-ink);
+}
+.life-frames a > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  line-height: 1.6;
+}
+.life-frames b {
+  color: var(--text);
+  font-weight: 600;
+}
+.life-frames span:first-child b {
+  color: var(--station-ink);
+  font-size: 15px;
+}
 .life-strip,
 .life-select {
   display: flex;

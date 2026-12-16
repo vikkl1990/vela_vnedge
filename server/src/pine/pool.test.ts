@@ -732,6 +732,112 @@ test('ETH closes reserve first picks for exposed and 1m scans, then drain longer
   assert.ok((await Promise.all(work)).every((r) => r.ok));
 });
 
+function sharedClose(t: import('node:test').TestContext, size: number) {
+  const at = 1800000;
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: at });
+  const workers: FakeWorker[] = [];
+  const pool = new PinePool(
+    size,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    100,
+  );
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+  const starts: Array<{ tf: string; scannerId: string; ms: number }> = [];
+  const run = (tf: string, scannerId: string, exposed = false, deadlineMs?: number, close = at) =>
+    pool.run(
+      { ...job, symbol: 'ETHUSD', scannerId, tf },
+      {
+        priority: 'live',
+        ethClose: { at: close, exposed },
+        dispatched: (ms) => starts.push({ tf, scannerId, ms }),
+        deadlineMs,
+      },
+    );
+  return { workers, starts, run, at };
+}
+
+test('all five ETH frames get workers before any completion even when the 66 scans arrive in bursts', async (t) => {
+  const { workers, starts, run } = sharedClose(t, 8);
+  const work = [];
+  // First arrivals relative to 1m on the 22:30 IST close. No worker finishes during admission.
+  const arrivals = [
+    ['1m', 0, 12],
+    ['3m', 29, 12],
+    ['30m', 42, 6],
+    ['5m', 47, 12],
+    ['15m', 246, 24],
+  ] as const;
+  let elapsed = 0;
+  for (const [tf, delay, count] of arrivals) {
+    t.mock.timers.tick(delay - elapsed);
+    elapsed = delay;
+    for (let i = 0; i < count; i++) work.push(run(tf, 'scanner' + i, i === count - 1));
+    await Promise.resolve();
+    assert.deepEqual(
+      starts.find((s) => s.tf === tf),
+      { tf, scannerId: 'scanner' + (count - 1), ms: 0 },
+    );
+  }
+  assert.equal(starts.length, 8);
+  assert.equal(new Set(workers.map((w) => w.jobs[0].tf)).size, 5);
+  for (let i = 0; i < 9; i++) workers.forEach((w) => w.finish());
+  assert.equal(starts.length, 66);
+  assert.equal(new Set(starts.map((s) => s.tf + '/' + s.scannerId)).size, 66);
+  assert.ok((await Promise.all(work)).every((r) => r.ok));
+});
+
+test('ETH reserves only due frames and releases absent ones on the timer without reviving expired work', async (t) => {
+  const { workers, starts, run, at } = sharedClose(t, 5);
+  // Three minutes after the half hour only the 1m and 3m candles close.
+  t.mock.timers.tick(180000);
+  const work = Array.from({ length: 6 }, (_, i) =>
+    run('1m', String(i), false, i === 4 ? 50 : undefined, at + 180000),
+  );
+  await Promise.resolve();
+  assert.equal(starts.length, 4);
+  t.mock.timers.tick(399);
+  assert.equal(starts.length, 4);
+  t.mock.timers.tick(1);
+  assert.deepEqual(starts.at(-1), { tf: '1m', scannerId: '5', ms: 400 });
+  assert.match((await work[4]).error!, /expired/);
+  workers.forEach((w) => w.finish());
+  await Promise.all(work);
+});
+
+test('ETH rotates through unseen frames on a constrained pool and gives a late candle the next free slot', async (t) => {
+  const { workers, starts, run } = sharedClose(t, 2);
+  const work = ['1m', '3m', '5m', '15m'].flatMap((tf) => [run(tf, 'a'), run(tf, 'b')]);
+  t.mock.timers.tick(500);
+  workers.forEach((w) => w.finish());
+  assert.equal(new Set(starts.slice(0, 4).map((s) => s.tf)).size, 4);
+  work.push(run('30m', 'late'));
+  workers[0].finish();
+  assert.equal(starts[4].tf, '30m');
+  for (let i = 0; i < 3; i++) workers.forEach((w) => w.finish());
+  assert.ok((await Promise.all(work)).every((r) => r.ok));
+});
+
+test('a busy 15m close reserves no slot for 30m and never delays a single-frame minute', async (t) => {
+  const { workers, starts, run, at } = sharedClose(t, 5);
+  const work = ['15m', '1m', '3m', '5m', '15m'].map((tf, i) =>
+    run(tf, String(i), false, undefined, at + 900000),
+  );
+  await Promise.resolve();
+  assert.equal(starts.length, 5);
+  workers.forEach((w) => w.finish());
+  await Promise.all(work);
+  const minute = workers.map((_, i) => run('1m', String(i), false, undefined, at + 960000));
+  assert.equal(starts.length, 10);
+  workers.forEach((w) => w.finish());
+  await Promise.all(minute);
+});
+
 test('ETH reuses an available warm worker but never waits for a busy worker', async (t) => {
   const workers: FakeWorker[] = [];
   const pool = new PinePool(2, 90000, () => {

@@ -1,3 +1,4 @@
+import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
 import type { App } from '../app.ts';
 import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
@@ -47,15 +48,7 @@ function liveBoard(app: App, tf: string) {
   const closeAt = Math.floor(at / interval) * interval;
   const barTime = closeAt - interval;
   const cfg = app.config.get();
-  const ids = Object.entries(cfg.scanners)
-    .filter(
-      ([id, sc]) =>
-        sc.enabled &&
-        !sc.hidden &&
-        willyContract(id) &&
-        sc.pairs?.some((cell) => cell.symbol === SYMBOL && cell.tf === tf),
-    )
-    .map(([id]) => id);
+  const ids = assignedReaders(cfg, tf);
   const runs = app.db.all<{ scannerId: string; at: number; error: string | null; funnel: string | null }>(
     'SELECT scanner_id scannerId,at,error,funnel FROM scanner_runs WHERE symbol=? AND tf=? AND bar_time=? AND at BETWEEN ? AND ?',
     SYMBOL,
@@ -144,6 +137,10 @@ function liveBoard(app: App, tf: string) {
 }
 
 export function ethPaperReportRoutes(add: RouteAdder, app: App) {
+  add('GET', '/api/paper/eth/frame-timing', () => {
+    required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
+    return ethFrameTiming(app.db, app.config.get());
+  });
   add('GET', '/api/paper/eth/lifecycle', (_params, url) => {
     required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
     const tf = url.searchParams.get('tf');

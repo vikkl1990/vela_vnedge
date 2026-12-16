@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { logger } from '../log.ts';
-import { SCRIPTS_DIR } from '../config.ts';
+import { ETH_SCANNER_PAPER_FRAMES, SCRIPTS_DIR, TF_SECONDS } from '../config.ts';
 import type { WorkerJob, WorkerResult } from './worker.ts';
 import type { FlowMinute } from '../orderflow/store.ts';
 
@@ -167,7 +167,9 @@ interface Pending {
  */
 export type JobPriority = 'live' | 'mirror' | 'shadow' | 'background';
 const ETH_LONG_JOB_MS = 2000;
-const ETH_CLOSE_WINDOW_MS = 120;
+// Shared closes have arrived up to 320 ms apart. Reserve only missing frames' slots.
+const ETH_FRAME_GRACE_MS = 400;
+const ETH_SMALL_POOL_WINDOW_MS = 120;
 interface EthClose {
   at: number;
   exposed: boolean;
@@ -235,6 +237,9 @@ export class PinePool {
   private collectingUntil = 0;
   private collectedClose = 0;
   private closeTimer?: ReturnType<typeof setTimeout>;
+  private dueFrames: string[] = [];
+  private dispatchedByFrame = new Map<string, number>();
+  private dispatchQueued = false;
   /** Drain lower-tier work before an account close, without preemption or more workers. */
   setLivePeriods(provider?: () => number[]) {
     this.livePeriods = provider;
@@ -621,22 +626,24 @@ export class PinePool {
   async run(job: Omit<WorkerJob, 'id'>, opts: RunOptions = {}): Promise<WorkerResult> {
     const close = opts.ethClose;
     if (close && opts.priority === 'live' && job.symbol === 'ETHUSD') {
-      // One burst per minute. Earlier closes outrank later bursts. Serve
-      // open exposure and the shortest horizon before ordinary longer scans.
-      // Preserve priority for the less frequent 30m wave behind exposure and 1m.
+      // Rank still orders closes, exposure within a frame, and ties across frames.
       const urgency = (close.exposed ? 4 : 0) + (job.tf === '1m' ? 2 : job.tf === '30m' ? 1 : 0);
       opts = { ...opts, rank: Number.MAX_SAFE_INTEGER - close.at + urgency };
       if (close.at > this.collectedClose) {
         this.collectedClose = close.at;
-        // Candle notifications for the same instant arrive separately. Give
-        // the 1m feed a bounded head start even if a longer frame arrived first.
-        this.collectingUntil = Date.now() + ETH_CLOSE_WINDOW_MS;
+        this.dispatchedByFrame.clear();
+        this.dueFrames = ETH_SCANNER_PAPER_FRAMES.filter((tf) => close.at % (TF_SECONDS[tf] * 1000) === 0);
         clearTimeout(this.closeTimer);
-        this.closeTimer = setTimeout(() => {
-          this.collectingUntil = 0;
-          this.pump();
-        }, ETH_CLOSE_WINDOW_MS);
-        this.closeTimer.unref();
+        this.collectingUntil = 0;
+        if (this.dueFrames.length > 1) {
+          const grace = this.size >= this.dueFrames.length ? ETH_FRAME_GRACE_MS : ETH_SMALL_POOL_WINDOW_MS;
+          this.collectingUntil = Date.now() + grace;
+          this.closeTimer = setTimeout(() => {
+            this.collectingUntil = 0;
+            this.pump();
+          }, grace);
+          this.closeTimer.unref();
+        }
       }
     }
     return this.sharing.execute({ legacyConditionTitles: readingLegacy().has(job.scannerId), ...job }, opts);
@@ -707,8 +714,63 @@ export class PinePool {
               ? this.shadow
               : this.queue
         ).push(p);
-      this.pump();
+      // Let the synchronous burst from one candle enqueue its exit readers
+      // before giving that frame a worker. No wait for another exchange tick.
+      if (
+        p.ethClose?.at === this.collectedClose &&
+        this.dueFrames.length > 1 &&
+        this.size >= this.dueFrames.length
+      ) {
+        if (!this.dispatchQueued) {
+          this.dispatchQueued = true;
+          queueMicrotask(() => {
+            this.dispatchQueued = false;
+            this.pump();
+          });
+        }
+      } else this.pump();
     });
+  }
+
+  /** Only the current ETH close competes for these slots. Older closes retain precedence. */
+  private framePick(idle: number, now: number): number {
+    const collecting = now < this.collectingUntil;
+    const narrow = this.size < this.dueFrames.length;
+    const starts = this.dispatchedByFrame;
+    const reserve = collecting && !narrow ? this.dueFrames.filter((tf) => !starts.has(tf)).length : 0;
+    const active = new Map<string, number>();
+    for (const { busy } of this.workers) {
+      if (busy?.ethClose?.at !== this.collectedClose) continue;
+      active.set(busy.job.tf, (active.get(busy.job.tf) ?? 0) + 1);
+    }
+
+    // One first pick per due frame. Share spare workers between queued exits,
+    // then the least occupied frames. Counts break ties even with one worker.
+    let pick = -1;
+    const seen = new Set<string>();
+    for (let i = 0; i < this.live.length; i++) {
+      const {
+        job: { tf },
+        ethClose,
+      } = this.live[i];
+      if (ethClose?.at !== this.collectedClose) break;
+      if (seen.has(tf)) continue;
+      seen.add(tf);
+      if (collecting && narrow && !ethClose.exposed && (tf !== '1m' || starts.has(tf))) continue;
+      if (idle <= reserve && starts.has(tf)) continue;
+      if (pick !== -1) {
+        const best = this.live[pick];
+        const other = best.job.tf;
+        const order =
+          Number(starts.has(tf)) - Number(starts.has(other)) ||
+          Number(best.ethClose!.exposed) - Number(ethClose.exposed) ||
+          (active.get(tf) ?? 0) - (active.get(other) ?? 0) ||
+          (starts.get(tf) ?? 0) - (starts.get(other) ?? 0);
+        if (order >= 0) continue;
+      }
+      pick = i;
+    }
+    return pick;
   }
 
   /**
@@ -716,15 +778,15 @@ export class PinePool {
    * deadline. Background work never takes the last `reserved` workers, so a warm-up sweep of
    * 4,000-bar backtests cannot leave a bar close waiting for a free worker.
    */
-  private pullLive(): Pending {
-    const head = this.live[0];
+  private pullLive(index: number): Pending {
+    const head = this.live[index];
 
     const long = (p: Pending) =>
       (this.liveCost.get(this.costKey(p.job)) ?? 0) >= (head.ethClose ? ETH_LONG_JOB_MS : 2500);
     if (this.live.length > 1 && long(head)) {
       const occupied = this.workers.filter((w) => w.busy?.priority === 'live' && long(w.busy)).length;
       if (head.ethClose && occupied >= Math.ceil(this.size / 4)) {
-        const next = this.live.findIndex((p) => p.rank === head.rank && !long(p));
+        const next = this.live.findIndex((p) => p.rank === head.rank && p.job.tf === head.job.tf && !long(p));
         if (next > 0) return this.live.splice(next, 1)[0];
       } else if (!head.ethClose && occupied >= Math.ceil(this.size / 2)) {
         const bar = head.job.bars.at(-1)?.time;
@@ -740,22 +802,17 @@ export class PinePool {
         }
       }
     }
-    return this.live.shift()!;
+    return this.live.splice(index, 1)[0];
   }
-  private next(canTakeReserved: boolean, closeQuiet: boolean): Pending | undefined {
+  private next(canTakeReserved: boolean, closeQuiet: boolean, idle: number): Pending | undefined {
     const now = Date.now();
     const expired = (p: Pending) => p.deadline !== undefined && now > p.deadline;
     while (this.live.length) {
       const first = this.live[0];
-      if (
-        first.ethClose?.at === this.collectedClose &&
-        !first.ethClose.exposed &&
-        first.job.tf !== '1m' &&
-        now < this.collectingUntil &&
-        !expired(first)
-      )
-        return undefined;
-      const p = this.pullLive();
+      const parallel = first.ethClose?.at === this.collectedClose && this.dueFrames.length > 1;
+      const index = parallel && !expired(first) ? this.framePick(idle, now) : 0;
+      if (index < 0) return undefined;
+      const p = this.pullLive(index);
       if (expired(p)) {
         this.expiredLive++;
         this.fail(p, `expired after ${Math.round((now - p.queuedAt) / 1000)}s in the queue`);
@@ -806,13 +863,17 @@ export class PinePool {
     ) {
       const busyOnBackground = this.workers.filter((w) => w.busy && !w.busy.live).length;
       const quiet = this.lowerTierQuiet(Date.now());
-      const p = this.next(busyOnBackground < this.size - this.reserved && !quiet, quiet);
+      const p = this.next(busyOnBackground < this.size - this.reserved && !quiet, quiet, idle.length);
       if (!p) return;
       // Do not delay or reorder the live queue for affinity. Once the next job
       // has won, prefer an already idle worker with that compiled program.
       const warm = p.ethClose ? idle.findIndex((w) => w.programs?.includes(p.job.scannerId)) : -1;
       const [slot] = idle.splice(warm < 0 ? 0 : warm, 1);
       slot.busy = p;
+      if (p.ethClose?.at === this.collectedClose) {
+        const starts = this.dispatchedByFrame;
+        starts.set(p.job.tf, (starts.get(p.job.tf) ?? 0) + 1);
+      }
       p.startedAt = Date.now();
       try {
         p.dispatched?.(Math.max(0, p.startedAt - p.queuedAt), p.queuedAt, p.startedAt);

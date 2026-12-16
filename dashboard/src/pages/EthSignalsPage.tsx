@@ -7,6 +7,7 @@ import { useEthLiveBoard } from '../api/useEthLiveBoard'
 import { Time } from '../components/kit'
 import { stratId, currentSetup } from '../lib/ethSetup'
 import { ethLink, focusId } from '../lib/ethWorkspace'
+import { fmtMs } from '../lib/format'
 import { tfMs } from '../lib/timeframes'
 import { EthLifecycle } from './EthLifecycle'
 
@@ -49,6 +50,73 @@ export function EthSignalStrip({ tf, view, scanner }: { tf: string; view: string
   )
 }
 
+function FrameTiming({ tf }: { tf: string }) {
+  const timing = useQuery({
+    queryKey: ['eth-paper', 'frame-timing'],
+    queryFn: ({ signal }) => api.ethFrameTiming(signal),
+    retry: false,
+    refetchInterval: ({ state }) => {
+      const data = state.data
+      if (!data || state.error) return 10000
+      // A single read for all five frames. Check for late receipts only near the close.
+      const phase = data.at % 60000
+      if (phase < 15000 && data.frames.some((f) => f.timed < f.assigned)) return 2000
+      return Math.min(30000, 60500 - phase)
+    },
+  })
+  const data = timing.isSuccess ? timing.data : undefined
+  const overlap = data?.overlap
+  return (
+    <section className="panel life-sync" aria-label="Timeframe activity">
+      <header className="station-row">
+        <h2>
+          Timeframe activity{' '}
+          {data && (
+            <span>
+              as of <Time t={data.at} />
+            </span>
+          )}
+        </h2>
+        {overlap && overlap.peak > 1 && (
+          <strong className="gain">
+            {overlap.peak} frames ran in parallel at <Time t={overlap.closeAt} />
+          </strong>
+        )}
+      </header>
+      {data ? (
+        <>
+          <div className="life-frames">
+            {data.frames.map((f) => (
+              <Link
+                key={f.tf}
+                aria-current={tf === f.tf ? 'page' : undefined}
+                to={ethLink('lifecycle', f.tf)}
+              >
+                <span>
+                  <b>{f.tf}</b> <Time t={f.closeAt} />
+                </span>
+                <span>{f.assigned ? f.timed + '/' + f.assigned + ' timed' : 'Unassigned'}</span>
+                <span>
+                  First start <b>{f.firstStartMs === null ? '–' : '+' + fmtMs(f.firstStartMs)}</b>
+                </span>
+                <span>
+                  Max queue <b>{fmtMs(f.maxQueueMs)}</b>
+                </span>
+              </Link>
+            ))}
+          </div>
+          <div className="life-quiet">
+            Each frame runs at its candle close. Counts include live scans with matched timings. Selecting a
+            frame changes the view only.
+          </div>
+        </>
+      ) : (
+        <div className="life-quiet">{timing.isError ? 'Timing unavailable' : 'Loading scan timings…'}</div>
+      )}
+    </section>
+  )
+}
+
 export function EthSignalsPage({ tf }: { tf: string }) {
   const [params] = useSearchParams()
   const scanner = focusId(params)
@@ -87,6 +155,7 @@ export function EthSignalsPage({ tf }: { tf: string }) {
         : 'Awaiting matching scan receipt'
   return (
     <>
+      <FrameTiming tf={tf} />
       <section className="panel life-sync" aria-label="STRAT Paper sync">
         <header className="station-row">
           <h2>
