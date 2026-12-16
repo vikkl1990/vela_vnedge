@@ -26,6 +26,7 @@ import { ScanRecovery } from './recovery.ts';
  */
 import { EventEmitter } from 'node:events';
 import type { AppConfig, ScannerConfig, ExitMode, OosTuneConfig } from '../config.ts';
+import { ETH_STRAT, stratSnapshot } from './ethStrat.ts';
 import { ethScannerPaperFor, TF_SECONDS } from '../config.ts';
 import type { OosSummary } from '../validation/walkForward.ts';
 import type { CandleStore, Bar } from '../data/candleStore.ts';
@@ -1074,6 +1075,25 @@ export class ScannerEngine extends EventEmitter {
       }
       const rule = sc.rule ?? null;
       const inputs = sc.inputs && Object.keys(sc.inputs).length ? sc.inputs : undefined;
+      const sync =
+        focused &&
+        mode.live &&
+        s.id === ETH_STRAT &&
+        s.patches.includes('eth-strat-paper-v2') &&
+        !cfg.execution.allowProduction &&
+        ethScannerPaperFor(cfg, { symbol, tf }, this.paper.book)
+          ? stratSnapshot(this.paper, this.db, tf, bars.at(-1)!.time)
+          : undefined;
+      // A historical exit on the watermark must never bind to a later fill.
+      const matchesBook = (ev: ScanEvent) =>
+        !sync ||
+        ev.kind === 'info' ||
+        (ev.kind === 'exit'
+          ? sync.inputs.vnPaperStart > 0 &&
+            ev.barTime >= sync.inputs.vnPaperStart * 1000 &&
+            this.paper.findOpen(s.id, symbol, tf)?.id === sync.positionId
+          : sync.inputs.vnPaperState === 1 &&
+            stratSnapshot(this.paper, this.db, tf, bars.at(-1)!.time).key === sync.key);
       let queueMs: number | undefined, queuedAt: number | undefined, startedAt: number | undefined;
       const runJob = async (b: Bar[], tailBars: number | 'all') => {
         const live = mode.live && tailBars !== 'all';
@@ -1092,7 +1112,7 @@ export class ScannerEngine extends EventEmitter {
               bars: b,
               tailBars,
               plotTail: rule ? b.length : 400,
-              inputs,
+              inputs: live && sync ? { ...inputs, ...sync.inputs } : inputs,
               timezone: sc.timezone,
             },
             {
@@ -1148,7 +1168,8 @@ export class ScannerEngine extends EventEmitter {
       const win = this.marks.window(key, bars.at(-1)!.time, tf);
       const res = await runJob(mode.backtest ? btBars : bars, mode.backtest ? 'all' : win.tailBars);
       // a deep backtest run does not see the last bars the way the live run does → separate live run
-      const liveRes = mode.live && btBars !== bars ? await runJob(bars, win.tailBars) : res;
+      const liveRes =
+        mode.live && (btBars !== bars || (mode.backtest && sync)) ? await runJob(bars, win.tailBars) : res;
       if (mode.live) {
         timing = {
           scannerId: s.id,
@@ -1344,7 +1365,7 @@ export class ScannerEngine extends EventEmitter {
             sinceBarTime: win.since,
             derived: staleDerived,
             ...READ.extract,
-          }).filter((ev) => ev.kind === 'exit');
+          }).filter((ev) => ev.kind === 'exit' && matchesBook(ev));
           for (const ev of exits)
             await this.handleLiveEvent(s, symbol, tf, ev, bars, market, exitMode, lastBar);
           this.recordFunnel(
@@ -1388,6 +1409,10 @@ export class ScannerEngine extends EventEmitter {
           ...READ.extract,
           drops,
         }).filter((ev) => {
+          if (!matchesBook(ev)) {
+            drops['STRAT: no matching Paper state'] = (drops['STRAT: no matching Paper state'] ?? 0) + 1;
+            return false;
+          }
           if (ev.kind === 'entry' && ev.barTime < lastBar.time) {
             drops['entry: superseded bar'] = (drops['entry: superseded bar'] ?? 0) + 1;
             return false;
@@ -1395,12 +1420,25 @@ export class ScannerEngine extends EventEmitter {
           return true;
         });
         const readerAt = Date.now();
-        recordChartReceipt(this.db, s.id, symbol, tf, s.patched, cfg.scanners[s.id], bars, liveRes, events);
+        recordChartReceipt(
+          this.db,
+          s.id,
+          symbol,
+          tf,
+          s.patched,
+          cfg.scanners[s.id],
+          bars,
+          liveRes,
+          events,
+          undefined,
+          sync?.inputs,
+        );
         if (since < lastBar.time && events.some((ev) => ev.barTime < lastBar.time))
           log.info(
             `${key}: ${events.filter((ev) => ev.barTime < lastBar.time).length} event(s) from a superseded bar read on this run`,
           );
         for (const ev of [...events].sort((a, b) => Number(b.kind === 'exit') - Number(a.kind === 'exit'))) {
+          if (!matchesBook(ev)) continue;
           if (mode.exitsOnly && ev.kind !== 'exit') {
             drops['entry: queue overload'] =
               (drops['entry: queue overload'] ?? 0) + (ev.kind === 'entry' ? 1 : 0);

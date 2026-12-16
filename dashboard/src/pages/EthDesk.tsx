@@ -10,6 +10,7 @@ import { ethLink, focusId } from '../lib/ethWorkspace'
 import { fmtMoney, fmtPct, fmtPnlUsd, isNum, LOCAL_TZ } from '../lib/format'
 import { EthContext } from './EthContext'
 import { EthForming } from './EthForming'
+import { EthLifecycle } from './EthLifecycle'
 import { EthActivity } from './EthActivity'
 
 const Vela = lazy(() => import('./ChartPage').then((m) => ({ default: m.ChartPage })))
@@ -263,6 +264,7 @@ export function EthDesk({ tf }: { tf: string }) {
         </section>
         <ScannerFeed key={tf} tf={tf} scanner={scanner} />
       </div>
+      <EthLifecycle key={tf + '/' + (scanner ?? '')} tf={tf} scanner={scanner} />
       <EthActivity tf={tf} scanner={scanner} />
     </>
   )

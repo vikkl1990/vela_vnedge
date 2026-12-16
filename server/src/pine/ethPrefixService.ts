@@ -22,7 +22,7 @@ export class PrefixQueue {
     const close = job.bars.at(-1)!.time + span;
     const prior = this.slots.get(key);
     if (prior && prior.due > close) return null;
-    if (prior || this.slots.size < 32) this.slots.set(key, { job, due: close + span });
+    if (prior || this.slots.size < 35) this.slots.set(key, { job, due: close + span });
     if (prior?.due !== close || !prior.resume) return null;
     const out = await prior.resume(job);
     console.log(out ? 'matched' : 'fallback', key, close);

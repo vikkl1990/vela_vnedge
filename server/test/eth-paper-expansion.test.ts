@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_CONFIG, ETH_SCANNER_PAPER_FRAMES } from '../src/config.ts';
+import { expandShortFrames } from '../../ops/eth-paper-lifecycle.ts';
 import { expandPaper, requestEthClear } from '../../ops/eth-paper-expansion.ts';
 import type { PaperEngine } from '../src/paper/engine.ts';
 
@@ -72,4 +73,27 @@ test('manual clear refuses a stale reference or unverified position before issui
   assert.throws(() => requestEthClear(book, 1500, Date.now() - 20000), /Fresh/);
   assert.throws(() => requestEthClear(book, 1500, Date.now()), /unverified/);
   assert.equal(touched, false);
+});
+
+test('short frame cutover changes only nine ETH Paper assignments, refusing drift and ML RSI', () => {
+  const cfg = expandPaper(fixture());
+  const sweep = 'htf-sweep-cisd-market';
+  cfg.scanners[sweep] = {
+    ...structuredClone(cfg.scanners[stopIds[0]]),
+    inputs: { entryModeInput: 'Market', webhookInput: true, intrabarModelInput: 'Conservative' },
+  };
+  const expected = structuredClone(cfg);
+  for (const id of [sweep, ...stopIds])
+    expected.scanners[id].pairs!.push(...['1m', '3m', '5m'].map((tf) => ({ symbol: 'ETHUSD', tf })));
+  const next = expandShortFrames(cfg);
+  assert.deepEqual(next, expected);
+  assert.deepEqual(expandShortFrames(next), next);
+  assert.throws(() => expandShortFrames({ ...cfg, execution: { ...cfg.execution, allowProduction: true } }));
+  cfg.scanners[strat].inputs!.entryModeInput = 'Trap Bar';
+  assert.throws(() => expandShortFrames(cfg), /Both/);
+  cfg.scanners[strat].inputs!.entryModeInput = 'Both';
+  cfg.scanners[sweep].inputs!.intrabarModelInput = 'Other';
+  assert.throws(() => expandShortFrames(cfg), /reading/);
+  next.scanners['machine-learning-rsi-ai-classification-ranking-zeiierman'] = next.scanners[sweep];
+  assert.throws(() => expandShortFrames(next), /held/);
 });

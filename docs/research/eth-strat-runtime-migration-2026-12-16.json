@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-16",
+  "previousCommit": "f3d07a84ff03d1ac000a4eb5a7a40ea8451821ad",
+  "previousRuntime": "1494d2ec4c83a46302912ab9f3569db3b5d39d69b4a8425ccd564d5c31945d38",
+  "currentRuntime": "051ef2243a98edb3df7cd8eaaacceda73eb6de84b6c033a704ad2fe55d0c4eab",
+  "runtimeSources": {
+    "pine/worker.ts": "ecc7c7cda32b625fb6eb1243bcb9c64daa21eb7a9cd0e38f78a32fce110b10fb",
+    "pine/ethWorker.ts": "7f5faa3583d03ace374815236a1013dd4b35aa6e47734adb3cd9f61400354e88",
+    "pine/provider.ts": "004da98aa6c046259b48d5ef423c73bcffe0ba5221d68b2574bf95771a7c3d86",
+    "pine/strategyLedger.ts": "e3f69e12ac9af774389d5ec6f5a1fb0a315c89498359f4aea31e5f437522d8dc",
+    "pine/libraries.ts": "9a77a3d94318669b34993c24a34ba4d77768e18219b9f9d79e651c746a0011d1",
+    "scanners/extractor.ts": "35882d9b70d34001950799a186a26972e546ace818c6602709c4c3a3633fd03f",
+    "scanners/reading.ts": "c2b993938b0c98cfbac4c0b44d6615aab9ccc10857098f4fde7ef4e7bb39e2cf",
+    "scanners/rules.ts": "66aad6b7f7a96e9e257131198b3b2de4256af9e170de94a97f33dd39366db7c3",
+    "pine/ethPrefix.ts": "156d5b6758bd0ae18c4dd9e11b6925dc9b961b7482703495a2aefd4daaab6ae3",
+    "pine/ethPrefixClient.ts": "7ab1c2326b6307922e45363c1dda86a563cf569ec146aa85bb27221d9a5f705c",
+    "pine/ethPrefixService.ts": "049e29c5d870f4270c16ee00366b4c87a504c008e7d292d672333fe21bf569c6",
+    "pine/ethRefresh.ts": "15de0110a988604d8c6952b55aa102e987a73f3586c87a287117b09cf94969e6",
+    "../../shared/ethSynapse.ts": "64bef16d3e1b061eb873988cc64c2354dea1810bbc22b3f6020d91832b1e64df",
+    "scanners/ethPaperSources.ts": "884aa61a71b92f425db721cbf349b9593b7b09174884d70ed0918757c57ee7df",
+    "scanners/ethStrat.ts": "f8b6450202c329761ac75d1084ae52cdeea310a1079455b2180e759b8d77e58e"
+  },
+  "serverDependency": {
+    "version": "0.13.1",
+    "resolved": "https://registry.npmjs.org/pinets/-/pinets-0.13.1.tgz",
+    "integrity": "sha512-iBIWiuapykqPHHg0EFByRFpuwHX17etDoFN8HNsG7Idqd5fwjawkl7Fxb3Y2dAJSiXniluJHrD+NFLrAdDj2Ow==",
+    "license": "AGPL-3.0-only",
+    "dependencies": {
+      "acorn": "^8.14.0",
+      "acorn-walk": "^8.3.4",
+      "astring": "^1.9.0"
+    }
+  },
+  "reason": "ETH Paper STRAT v2 binds the current trade to its Paper frame, retries a pattern after a failed trap in Both mode and identifies setup transitions. Prefetch follows the new exact source pin. Three new HTF Sweep frames use the existing prefix gate.",
+  "evaluation": "Default author trades are checked separately from ETH live decisions. Matched book inputs are captured with the live receipt. No prior certificate or trade evidence is reassigned."
+}

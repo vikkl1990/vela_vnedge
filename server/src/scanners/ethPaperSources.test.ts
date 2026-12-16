@@ -1,3 +1,4 @@
+import { stratSnapshot } from './ethStrat.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -54,7 +55,7 @@ test('ETH Paper variants pin exact publications and fail closed on revision drif
   }
   assert.equal(
     createHash('sha256').update(copies[2].patched).digest('hex'),
-    '4ab66e0897f243c95119c8403ddb71091a44130834285e6c2c23eaa80892d48b',
+    '559480929a3aa7ac68e945fade75745b9b0b2cfa805157cc3216c752e9ad303d',
   );
   assert.equal(ethPaperSource('other', 'abc'), null);
   const drift = { ...registry.get(strat)!, patched: 'revised' };
@@ -165,4 +166,123 @@ test('an invalid edge, including one rounded onto entry, never becomes a trade',
   assert.ok(r.alerts.length > 0);
   assert.ok(r.alerts.every((x) => x.message.includes('invalid structural stop')));
   assert.deepEqual(readPrefix(r, base.bars, squeeze, { sources: ['alert'] }, Infinity, source), []);
+});
+
+test('STRAT reads the exact Paper frame, retains the original plan and fails closed on ambiguity', () => {
+  const p = {
+    scannerId: strat,
+    tf: '1m',
+    symbol: 'ETHUSD',
+    side: 'long',
+    id: 443,
+    entryAt: 181000,
+    signalId: 230,
+  };
+  const open = [{ ...p, tf: '5m' }],
+    pending = [{ ...p, symbol: 'BTCUSD' }];
+  const plan = {
+    ind: 'STRAT',
+    v: '1.9.0',
+    action: 'trigger_bull',
+    sym: p.symbol,
+    tf: '1',
+    entry: 115,
+    sl: 111,
+    tp1: 119,
+    tp2: 123,
+    tp3: 127,
+  };
+  const read = () =>
+    stratSnapshot(
+      { book: 0, openPositions: () => open, pendingEntries: () => pending } as unknown as Parameters<
+        typeof stratSnapshot
+      >[0],
+      {
+        get: (_: string, ...args: unknown[]) => {
+          assert.deepEqual(args, [230, 443, strat, '1m', 'long']);
+          return { bar_time: 60000, message: JSON.stringify(plan) };
+        },
+      } as unknown as Parameters<typeof stratSnapshot>[1],
+      '1m',
+      240000,
+    );
+  assert.equal(read().inputs.vnPaperState, 1);
+  pending.push(p);
+  assert.equal(read().inputs.vnPaperState, 2);
+  pending.pop();
+  open.push(p);
+  assert.deepEqual(read().inputs, {
+    vnPaperState: 3,
+    vnPaperStart: 180,
+    vnPaperEntry: 115,
+    vnPaperSL: 111,
+    vnPaperT1: 119,
+    vnPaperT2: 123,
+    vnPaperT3: 127,
+  });
+  plan.sl = 116;
+  assert.equal(read().inputs.vnPaperState, 5);
+  open.pop();
+  assert.equal(read().inputs.vnPaperState, 1);
+});
+
+test('STRAT Both tries a qualified pattern once after a failed trap, blocks duplicate entries, and reads held stops', async (t) => {
+  t.mock.method(DeltaRest.prototype, 'candles', async () => []);
+  const base = job(strat),
+    source = ethPaperSource(strat, base.source)!;
+  const read = async (
+    vnPaperState: number,
+    extra: Record<string, number | string | boolean> = {},
+    n = 154,
+  ) => {
+    const bars = base.bars.slice(0, n);
+    const inputs = {
+      entryModeInput: 'Both',
+      enableAlertsInput: true,
+      entryAlertInput: true,
+      tpBeAlertInput: true,
+      slAlertInput: true,
+      alertFmtInput: 'JSON',
+      minFtcAlignInput: 0,
+      vnPaperState,
+      ...extra,
+    };
+    const r = await runJob({ ...base, bars, source, inputs, tailBars: 3 });
+    assert.ok(r.ok, r.error);
+    return r.alerts
+      .filter((x) => x.type === 'alert' && x.time === bars.at(-1)!.time && x.message.startsWith('{'))
+      .map((x) => JSON.parse(x.message));
+  };
+  const trigger = (a: Record<string, string>) => a.action.startsWith('trigger_');
+  assert.equal((await read(0)).find(trigger).ethReason, 'active');
+  const flat = await read(1);
+  const entries = flat.filter((a) => a.entry);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].fallback, true);
+  assert.ok(entries[0].sl < entries[0].entry && entries[0].entry < entries[0].tp1);
+  assert.equal(entries[0].setupTime, base.bars[152].time);
+  assert.equal(flat.find((a) => a.action === 'setup_bull').setupTime, base.bars[153].time);
+  assert.equal((await read(1, { entryModeInput: 'Trap Bar' })).find(trigger).ethReason, 'trap_only');
+  assert.equal((await read(1, { maxRiskAtrInput: 0.1 })).filter((a) => a.entry).length, 0);
+  for (const [state, reason] of [
+    [2, 'paper_pending'],
+    [5, 'paper_unknown'],
+  ] as const) {
+    const messages = await read(state);
+    assert.equal(messages.find(trigger).ethReason, reason);
+    assert.equal(messages.filter((a) => a.entry).length, 0);
+  }
+  const held = await read(3, {
+    vnPaperStart: base.bars[153].time / 1000,
+    vnPaperEntry: 1800,
+    vnPaperSL: 1799,
+    vnPaperT1: 1801,
+    vnPaperT2: 1802,
+    vnPaperT3: 1803,
+  });
+  assert.equal(held.find(trigger).ethReason, 'paper_open');
+  assert.equal(held.find((a) => a.action === 'sl_hit').sl, 1799);
+  const trap = await read(1, {}, 216);
+  assert.equal(trap.filter((a) => a.entry).length, 1);
+  assert.equal(trap.find(trigger).ethReason, 'trap_priority');
 });

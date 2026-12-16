@@ -309,6 +309,11 @@ export const api = {
   positions: () => get<Position[]>('/positions'),
   positionsHealth: () => get<import('../../../shared/positionHealth').PositionsHealth>('/positions/health'),
   ethMarketFrames: () => get<import('./ethPaper').EthMarketFrames>('/paper/eth/market'),
+  ethLifecycle: (tf: string, scanner: string | undefined, signal: AbortSignal) =>
+    request<import('../../../shared/ethLifecycle').EthLifecycle>(
+      `/paper/eth/lifecycle${qs({ tf, scanner })}`,
+      { signal },
+    ),
   ethLiveBoard: (tf: string, signal: AbortSignal) =>
     request<import('./ethPaper').EthLiveBoard>(`/paper/eth/live${qs({ tf })}`, { signal }),
   ethDisplayDepth: () => get<import('./ethPaper').EthDisplayDepth>('/paper/eth/depth'),

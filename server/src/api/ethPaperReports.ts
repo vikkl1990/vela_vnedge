@@ -1,3 +1,4 @@
+import { ethLifecycle } from './ethLifecycle.ts';
 import type { App } from '../app.ts';
 import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
 import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
@@ -143,6 +144,14 @@ function liveBoard(app: App, tf: string) {
 }
 
 export function ethPaperReportRoutes(add: RouteAdder, app: App) {
+  add('GET', '/api/paper/eth/lifecycle', (_params, url) => {
+    required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
+    const tf = url.searchParams.get('tf');
+    required(tf && ETH_SCANNER_PAPER_FRAMES.includes(tf), 'Choose an ETH scalping timeframe');
+    const scanner = url.searchParams.get('scanner') || undefined;
+    const read = () => ethLifecycle(app.db, tf, scanner);
+    return app.db.readOnly ? app.db.transaction(read) : read();
+  });
   add('GET', '/api/paper/eth/live', (_params, url) => {
     required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
     const tf = url.searchParams.get('tf');

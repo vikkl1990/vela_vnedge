@@ -5,7 +5,7 @@ export function decisionRefreshKeys(event: string, type?: string): string[][] {
     ['eth-paper', 'fills'],
     ['eth-paper', 'performance'],
   ]
-  if (event === 'accounting') return [...financial, ['eth-paper', 'live']]
+  if (event === 'accounting') return [...financial, ['eth-paper', 'live'], ['eth-paper', 'lifecycle']]
   if (!['signal', 'order', 'pending', 'trade', 'position'].includes(event)) return []
   if (event === 'position' && type === 'updated') return []
   // Receipt refreshes follow order/position changes, not each scanner observation.
@@ -14,6 +14,7 @@ export function decisionRefreshKeys(event: string, type?: string): string[][] {
     ...receipts,
     ['eth-scalping', 'signals'],
     ['eth-paper', 'live'],
+    ['eth-paper', 'lifecycle'],
     ['eth-paper', 'decisions'],
     ['eth-paper', 'gates'],
     ['signals'],

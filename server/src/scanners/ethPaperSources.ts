@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { syncStrat } from './ethStrat.ts';
 import type { LoadedScanner } from './registry.ts';
 
 // Only the ETH Paper composition root opts in. The original publication and
@@ -67,8 +68,7 @@ export function ethPaperSource(id: string, source: string) {
       );
     }
   } else {
-    // Instrument the branches that actually decide a trigger. These fields
-    // are only attached to context alerts. Never change trade dispatch.
+    // Record the reason on the branch that made the decision.
     change('float stp, string ftc) =>', 'float stp, string ftc, string vnReason) =>');
     change(`str.tostring(stp) + ',"ftc":"'`, `str.tostring(stp) + ',"ethReason":"' + vnReason + '","ftc":"'`);
     change('trigStp, buildFtc(fV, fG, FTC_LBL))', 'trigStp, buildFtc(fV, fG, FTC_LBL), vnBlock)');
@@ -89,6 +89,7 @@ export function ethPaperSource(id: string, source: string) {
       '        if not (volOk and ftcOk and pvteOk)',
       '\n            if openedByTrig\n                vnBlock := (volOk ? "" : "volume ") + (ftcOk ? "" : "continuity ") + (pvteOk ? "" : "regime")',
     );
+    return syncStrat(out);
   }
   return out;
 }
@@ -102,7 +103,7 @@ export function installEthPaperSources(scanners: LoadedScanner[]) {
         scanner.patched = patched;
         scanner.patches = [
           ...scanner.patches,
-          scanner.id.startsWith('strat-trap-') ? 'eth-trigger-reasons-v1' : 'eth-structural-plan-v1',
+          scanner.id.startsWith('strat-trap-') ? 'eth-strat-paper-v2' : 'eth-structural-plan-v1',
         ];
       }
     } catch (e) {

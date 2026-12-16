@@ -4,6 +4,9 @@ const reasons = new Map([
   ['trap_only', 'Trap Bar mode excludes pattern triggers'],
   ['disabled', 'Script entries disabled'],
   ['forming', 'Waiting for candle close'],
+  ['paper_open', 'Paper position open on this frame'],
+  ['paper_pending', 'Paper entry already pending on this frame'],
+  ['paper_unknown', 'Paper position could not be matched safely'],
   ['active', 'STRAT already tracks a trade on this frame'],
   ['risk_history', 'Risk distance unavailable during warm-up'],
   ['trap_priority', 'A trap bar took priority'],
@@ -34,6 +37,11 @@ export function triggerDetail(s: Pick<Signal, 'kind' | 'label' | 'action' | 'sca
       const data = JSON.parse(msg)
       if (data?.ind === 'STRAT' && data.v === '1.9.0') {
         const pattern = typeof data.pattern === 'string' ? data.pattern.slice(0, 34) + ' · ' : ''
+        if (data.action === 'setup_end')
+          return ['expired', 'invalidated', 'replaced'].includes(data.ethReason)
+            ? 'Setup ' + data.ethReason
+            : 'Setup ended'
+        if (/^watch_(bear|bull)$/.test(data.action)) return pattern + 'Setup still armed'
         if (/^setup_(bear|bull)$/.test(data.action)) return pattern + 'Setup armed · waiting for trigger'
         if (/^trigger_(bear|bull)$/.test(data.action) && data.entry === undefined) {
           const codes = typeof data.ethReason === 'string' ? data.ethReason.trim().split(/\s+/) : []

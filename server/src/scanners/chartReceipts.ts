@@ -50,6 +50,7 @@ export function recordChartReceipt(
   res: WorkerResult,
   events: ScanEvent[],
   cohort?: SignalReceipt['cohort'],
+  paperInputs?: Record<string, number>,
 ) {
   try {
     const bar = bars.at(-1);
@@ -85,7 +86,7 @@ export function recordChartReceipt(
       barTime: bar.time,
       at: Date.now(),
       sourceHash: sourceHash(source),
-      inputs: sc?.inputs ?? {},
+      inputs: { ...sc?.inputs, ...paperInputs },
       timezone: sc?.timezone ?? 'UTC',
       historyFrom: bars[0].time,
       bars: bars.length,

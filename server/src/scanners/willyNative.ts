@@ -158,6 +158,10 @@ export function readWillyNative(
           continue;
         }
         const key = String(p.action ?? '');
+        if (['setup_end', 'watch_bull', 'watch_bear'].includes(key)) {
+          push(a, { label: 'Author context: ' + key });
+          continue;
+        }
         if (
           ![
             'trap_long',

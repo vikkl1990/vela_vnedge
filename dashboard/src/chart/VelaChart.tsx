@@ -8,7 +8,7 @@ import { toastExternal } from '../lib/toast'
 import { deltaProvider } from './deltaProvider'
 import { FallbackChart } from './FallbackChart'
 import { createLibraryResolver } from './libraryResolver'
-import { scriptInputs } from './scriptInputs'
+import { scriptInputs, stratProofState } from './scriptInputs'
 import { withScriptTimezones } from './scriptTimezone'
 import { scriptContextKey, settledTrades, type AuthorLedger } from './tradeComparison'
 import { venueSymbol, type ChartVenue } from './venues'
@@ -353,6 +353,7 @@ export function VelaChart({
                 context = scriptContextKey(script)
               const time = run.forming ? run.time - tfMs(market.tf) : run.time
               let verificationIssue: string | undefined
+              let checkedInputs = script.inputs ?? {}
               let checkedTime = time
               const inputHistory = history(run.id, time)
               const handle = handlesRef.current.get(script.id)?.handle
@@ -421,6 +422,24 @@ export function VelaChart({
                   void loading.catch(() => verificationHistory.delete(windowKey))
                 }
                 const bars = await loading
+                // Reproduce only the recorded book snapshot. User-configured
+                // scanner inputs must still pass the normal comparison.
+                if (
+                  handle &&
+                  !inputsChanged &&
+                  market.symbol === 'ETHUSD' &&
+                  script.id === 'strat-trap-vwap-engine-author-native' &&
+                  receipt.scannerId === script.id &&
+                  receipt.tf === market.tf &&
+                  receipt.symbol === market.symbol &&
+                  receipt.sourceHash === script.sourceHash
+                ) {
+                  const state = stratProofState(handle.inputs, receipt.inputs ?? {})
+                  if (state) {
+                    checkedInputs = { ...checkedInputs, ...state.values }
+                    return verifyClosed(run.id, checkedTime, { ...actual, ...state.keys }, bars)
+                  }
+                }
                 return verifyClosed(run.id, checkedTime, actual, bars)
               })()
                 .catch((error: unknown) => {
@@ -477,7 +496,7 @@ export function VelaChart({
                       ? Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
                       : undefined,
                     historyBars: proofHistory?.count,
-                    inputs: script.inputs ?? {},
+                    inputs: checkedInputs,
                     inputsChanged,
                     timezone: script.timezone ?? 'UTC',
                     complete: run.complete,
