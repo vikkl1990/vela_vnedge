@@ -84,11 +84,17 @@ if (parentPort && Array.isArray(workerData?.ethWarmup)) {
 const rest = new DeltaRest();
 const htfCache = new Map<string, { at: number; bars: ProviderBar[] }>();
 
+export function higherWindowKey(symbol: string, tf: string, bars: number, endMs: number, secs: number) {
+  return symbol === 'ETHUSD' ? `${symbol}:${tf}:${endMs}:${bars}` : `${symbol}:${tf}:${Math.floor(endMs / (secs * 1000))}`;
+}
+
 async function fetchOther(symbol: string, deltaTf: string, bars: number, endMs: number): Promise<ProviderBar[]> {
   const secs = TF_SECONDS[deltaTf] ?? (deltaTf === '1w' ? 604800 : 2592000);
   // decision 184: keyed by the window's end as well — a cut window (the repaint check, the screen's holdout) and the full
   // window must not share higher-timeframe bars, or the result depends on which ran first on this worker
-  const key = `${symbol}:${deltaTf}:${Math.floor(endMs / (secs * 1000))}`;
+  // A warm ETH worker may see more than one primary close within a higher
+  // candle. Never reuse an in-progress OHLCV series from a different close or lookback.
+  const key = higherWindowKey(symbol, deltaTf, bars, endMs, secs);
   const cached = htfCache.get(key);
   if (cached && Date.now() - cached.at < secs * 1000 * 0.5 && cached.bars.length >= bars) return cached.bars;
   if (htfCache.size > 64) htfCache.delete(htfCache.keys().next().value!);
@@ -207,8 +213,9 @@ export async function runJob(job: WorkerJob, prepare?: (pine: PineTS) => Promise
 
 if (parentPort) {
   parentPort.on('message', async (job: WorkerJob) => {
-    const res = (await tryPrefix(job)) ?? await runJob(job);
-    parentPort!.postMessage(res);
+    const prepared = await tryPrefix(job);
+    if (prepared) parentPort!.postMessage({ ...prepared, prefixHit: true });
+    else parentPort!.postMessage(await runJob(job));
   });
   parentPort.postMessage({ id: -1, ok: true, ready: true, worker: workerData?.index });
 } else if (process.send) {

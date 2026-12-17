@@ -76,6 +76,7 @@ import {
 import { alignmentRule, alignmentRefusal } from './entryAlignment.ts';
 import { createReclaim, advanceReclaim, type ReclaimState } from './reclaim.ts';
 import { selectiveReclaimRule, trialRiskConfig, expansionRatio } from './selectiveEntry.ts';
+import { spentEthEntry } from './ethEntryIdentity.ts';
 import { protectEntry, scannerEntryConfig } from './entryProtection.ts';
 import { initReclaimAudit, recordReclaimEvent } from './reclaimAudit.ts';
 import type { Bar } from '../data/candleStore.ts';
@@ -1829,9 +1830,16 @@ export class PaperEngine extends EventEmitter {
     write('received', null);
     try {
       const blocked = this.scannerPaperEntryRefusal(ctx, feeConfig);
+      const repeated =
+        !blocked && this.book === 0 && feeConfig.ethScannerPaper && ctx.symbol === 'ETHUSD' &&
+        ctx.tf === '1m' && this.cfgRef().runtimeProfile === 'eth-scalping'
+          ? spentEthEntry(this.db, ctx.scannerId, ev)
+          : undefined;
       const decision: EntryDecision = blocked
         ? { action: 'rejected', reason: blocked }
-        : this.decideEntry(protectEntry(ev, protection), ctx);
+        : repeated
+          ? { action: 'ignored', reason: repeated }
+          : this.decideEntry(protectEntry(ev, protection), ctx);
       write(decision.action, decision.reason ?? null, decision.position?.id ?? decision.pendingId ?? null);
       if (decision.action === 'rejected' || decision.action === 'ignored')
         this.recordGatedEntry(ev, ctx, decision.reason ?? decision.action);

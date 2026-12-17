@@ -207,6 +207,7 @@ interface Slot {
   ready: boolean;
   retiring: boolean; /** Jobs completed by this worker; it is recycled after `WORKER_MAX_RUNS` (decision 68). */
   runs: number;
+  preparedRuns?: number;
   /** Hint only. The worker checks exact source and inputs before reusing code. */
   programs?: string[];
 }
@@ -319,7 +320,14 @@ export class PinePool {
     )
       return;
     const candidate = this.workers
-      .filter((w) => this.warmedFor.get(w.index) !== due)
+      // Compiling source on a replacement thread still discards its optimized
+      // Pine runtime. Keep a healthy worker with room for the next wave. A
+      // worker that has only forwarded prepared results is still cold.
+      .filter(
+        (w) =>
+          this.warmedFor.get(w.index) !== due &&
+          (w.runs === (w.preparedRuns ?? 0) || w.runs + 7 > this.maxRuns),
+      )
       .sort((a, b) => b.runs - a.runs)[0];
     if (!candidate) return;
     const unique = new Map<string, WorkerSource>();
@@ -624,7 +632,7 @@ export class PinePool {
       }, 5000);
       watchdog.unref();
     }
-    w.on('message', (msg: WorkerResult & { ready?: boolean }) => {
+    w.on('message', (msg: WorkerResult & { ready?: boolean; prefixHit?: boolean }) => {
       if (this.stopped || slot.retiring || this.workers[index] !== slot) return;
       if (msg.ready) {
         slot.ready = true;
@@ -636,7 +644,14 @@ export class PinePool {
         slot.busy = null;
         slot.runs++;
         this.completed++;
-        if (msg.ok && p.job.symbol === 'ETHUSD') {
+        // A validated prefix ran outside this worker. Its program did not
+        // enter the local six-program cache. Count every job for recycling.
+        const prepared = msg.prefixHit === true;
+        if (prepared) {
+          slot.preparedRuns = (slot.preparedRuns ?? 0) + 1;
+          delete msg.prefixHit;
+        }
+        if (msg.ok && !prepared && p.job.symbol === 'ETHUSD') {
           slot.programs = [
             p.job.scannerId,
             ...(slot.programs ?? []).filter((id) => id !== p.job.scannerId),

@@ -152,6 +152,10 @@ interface Trial {
   delta: number | null;
   error: string | null;
 }
+function ethRetreat(t: Trial) {
+  return t.book === 0 && t.symbol === 'ETHUSD' && t.rule.startsWith('scanner-profit-retreat-guard');
+}
+
 interface TrialExecution {
   extraLatencyMs: number;
   maxWaitMs: number;
@@ -515,8 +519,15 @@ export class OpenTradeMonitor {
       .sort((a, b) => (a.book === 0 ? 0 : 1) - (b.book === 0 ? 0 : 1) || a.ready_at - b.ready_at);
   }
   /** Called only with a NEW public depth observation. Never calls the real execution queue. */
-  settle(symbol: string, book: ExitBook | null, now: number, current: (id: number) => Position | undefined) {
+  settle(
+    symbol: string,
+    book: ExitBook | null,
+    now: number,
+    current: (id: number) => Position | undefined,
+    ethOnly = false,
+  ) {
     for (const t of this.due(now).filter((t) => t.symbol === symbol)) {
+      if (ethOnly && !ethRetreat(t)) continue;
       const x: Payload = JSON.parse(t.payload),
         actual = current(t.position_id);
       if (!actual || actual.entryAt !== t.entry_at) {
@@ -616,15 +627,16 @@ export class OpenTradeMonitor {
     );
     this.pending.delete(t.id);
   }
-  resolve(now = Date.now()) {
+  resolve(now = Date.now(), ethOnly = false) {
     for (const t of this.pending.values()) {
+      if (ethOnly && !ethRetreat(t)) continue;
       const x: Payload = JSON.parse(t.payload);
       if (now > (x.execution ? t.trigger_at + x.execution.maxWaitMs : t.ready_at + 60000))
         this.finish(t, 'unpriced', 'Observation window expired; no inferred fill', now);
     }
     // Funding may be reconciled after a position closed. Revalue only settlements before the hypothetical fill.
     for (const row of this.db.all<{ id: number; payload: string; fills: string; qty: number; net: number }>(
-      `SELECT a.id,a.payload,p.fills,p.qty,a.net FROM advisory_exits a INDEXED BY idx_maintenance_trial_state JOIN positions p ON p.id=a.position_id AND p.entry_at=a.entry_at WHERE a.status='filled' AND (a.actual_net IS NULL OR EXISTS(SELECT 1 FROM advisory_reconcile r WHERE r.position_id=a.position_id AND r.entry_at=a.entry_at)) AND p.status='closed'`,
+      `SELECT a.id,a.payload,p.fills,p.qty,a.net FROM advisory_exits a INDEXED BY idx_maintenance_trial_state JOIN positions p ON p.id=a.position_id AND p.entry_at=a.entry_at WHERE a.status='filled' ${ethOnly ? "AND a.book=0 AND a.symbol='ETHUSD' AND a.rule LIKE 'scanner-profit-retreat-guard%'" : ''} AND (a.actual_net IS NULL OR EXISTS(SELECT 1 FROM advisory_reconcile r WHERE r.position_id=a.position_id AND r.entry_at=a.entry_at)) AND p.status='closed'`,
     )) {
       const x: Payload = JSON.parse(row.payload),
         actual = JSON.parse(row.fills)?.fills ?? [];
@@ -635,10 +647,24 @@ export class OpenTradeMonitor {
     this.db.run(
       `UPDATE advisory_exits INDEXED BY idx_maintenance_trial_state SET actual_net=(SELECT realized_pnl-fees FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at),
    delta=CASE WHEN status='filled' THEN net-(SELECT realized_pnl-fees FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at) ELSE NULL END,
-   updated_at=? WHERE (actual_net IS NULL OR EXISTS(SELECT 1 FROM advisory_reconcile r WHERE r.position_id=advisory_exits.position_id AND r.entry_at=advisory_exits.entry_at))
+   updated_at=? WHERE ${ethOnly ? "book=0 AND symbol='ETHUSD' AND rule LIKE 'scanner-profit-retreat-guard%' AND" : ''} (actual_net IS NULL OR EXISTS(SELECT 1 FROM advisory_reconcile r WHERE r.position_id=advisory_exits.position_id AND r.entry_at=advisory_exits.entry_at))
    AND EXISTS(SELECT 1 FROM positions p WHERE p.id=position_id AND p.entry_at=advisory_exits.entry_at AND p.status='closed')`,
       now,
     );
+    if (ethOnly) {
+      // The ETH profile does not run the general monitor or its retention sweep.
+      this.db.run(
+        "DELETE FROM advisory_reconcile WHERE position_id IN (SELECT id FROM positions WHERE symbol='ETHUSD' AND bt=0)",
+      );
+      this.retreatGuard.reconcile(now);
+      for (const study of this.scannerProfit)
+        if (study.rule.startsWith('scanner-profit-retreat-guard-')) study.reconcile(now);
+      this.db.run(
+        "DELETE FROM advisory_exit_liquidity WHERE scope LIKE 'paper:scanner-profit-retreat-guard%' AND symbol='ETHUSD' AND at<?",
+        now - 86400000,
+      );
+      return;
+    }
     this.db.run('DELETE FROM advisory_reconcile');
     this.invalidation.reconcile(now);
     this.scannerExits.reconcile(now);

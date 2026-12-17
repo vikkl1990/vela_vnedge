@@ -92,6 +92,7 @@ import type { DepthRecorder } from './execution/depthRecorder.ts';
 import type { OrderFlowStore } from './orderflow/store.ts';
 import type { MonitorRuntime } from './research/monitorRuntime.ts';
 import type { FocusedReplay } from './research/focusedReplay.ts';
+import { startEthRetreat } from './research/ethRetreat.ts';
 import { startEthSetupWatch } from './execution/ethSetupWiring.ts';
 import type { EthWatchSnapshot } from '../../shared/ethSetupWatch.ts';
 import type { ExecutionTiming } from './execution/executionTiming.ts';
@@ -210,6 +211,7 @@ export class App {
     if (this.productionReadinessTimer) clearInterval(this.productionReadinessTimer);
     this.productionReadinessTimer = null;
     this.stopSetupWatch?.();
+    this.stopRetreat?.();
     this.scanners.stop();
     this.boundExits.stop();
     this.incubator.stop();
@@ -274,6 +276,7 @@ export class App {
   executionTiming!: ExecutionTiming;
   ethSetupSnapshot?: () => EthWatchSnapshot | undefined;
   private stopSetupWatch?: () => void;
+  private stopRetreat?: () => void;
   readonly advisoryFeedFactory: (() => DeltaFeed) | undefined;
   stopExecutionAudit?: () => void | Promise<void>;
   readonly risk: RiskManager;
@@ -839,6 +842,11 @@ export class App {
     this.shadow.closedPositions();
     this.executionLoopsStarted = true;
     if (this.ethScalpingOnly) {
+      try {
+        this.stopRetreat=startEthRetreat(this);
+      } catch {
+        log.warn('ETH retreat observation unavailable');
+      }
       try {
         this.stopSetupWatch = startEthSetupWatch(this);
       } catch {

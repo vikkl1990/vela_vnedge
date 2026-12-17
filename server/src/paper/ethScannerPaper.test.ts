@@ -518,3 +518,63 @@ test('sealed ETH prints reproduce split targets, receipts and fees under an inde
   assert.deepEqual(audit(copy), audit(live));
   assert.equal(copy.db.get<any>('SELECT sum(used) n FROM paper_target_volume')!.n, qty);
 });
+
+test('ETH 1m skips an already filled decision after a fast exit and admits the next fresh candle', async (t) => {
+  const f = fixture(t);
+  f.cfg.runtimeProfile = 'eth-scalping';
+  f.cfg.symbols = ['ETHUSD'];
+  const tf = '1m';
+  const submit = (time: number, signalId: number, label: string) => {
+    const barTime = time - 60000;
+    f.db.run(
+      `INSERT INTO signals(id,at,bar_time,scanner_id,scanner_name,symbol,tf,kind,side,label,message,source,action)
+  VALUES(?,?,?,'scanner','Scanner','ETHUSD','1m','entry','long',?,'','alert','new')`,
+      signalId,
+      time,
+      barTime,
+      label,
+    );
+    return f.paper.onEntry(
+      { ...f.event, barTime, label },
+      {
+        ...cell,
+        tf,
+        scannerName: 'Scanner',
+        exitMode: 'both',
+        at: time,
+        market: { tickSize: 0.01, contractValue: 0.01 },
+        refPrice: 100,
+        atr: 0.1,
+        signalId,
+      },
+    );
+  };
+  await f.prepare();
+  const d = submit(T, 7, 'first');
+  assert.equal(d.action, 'opened', d.reason);
+  f.db.updateSignalAction(7, 'opened', d.position!.id);
+  f.advance(100);
+  f.paper.onScriptExit(cell.scannerId, cell.symbol, tf, 'close', 100.3, T + 100, 'both', 'long');
+  f.paper.settleExits(
+    cell.symbol,
+    {
+      receivedAt: T + 200,
+      exchangeAt: T + 200,
+      bids: [{ price: 100.3, size: 10000 }],
+      asks: [{ price: 100.31, size: 10000 }],
+    },
+    T + 200,
+  );
+  assert.equal(d.position!.status, 'closed');
+  const receipts = f.db.all('SELECT * FROM orders');
+  f.advance(200);
+  const dup = submit(T, 8, 'relabeled');
+  assert.equal(dup.action, 'ignored', dup.reason);
+  assert.match(dup.reason!, /already filled/);
+  assert.deepEqual(f.db.all('SELECT * FROM orders'), receipts);
+  f.advance(59700);
+  await f.prepare();
+  const fresh = submit(T + 60000, 9, 'first');
+  assert.equal(fresh.action, 'opened', fresh.reason);
+  assert.notEqual(fresh.position!.id, d.position!.id);
+});

@@ -1072,3 +1072,49 @@ test('shared ETH closes stagger eligible prefix requests across frames and immed
   for (let n = 0; n < 3; n++) workers.forEach((w) => w.finish());
   assert.equal((await Promise.all(wave)).length, 25);
 });
+
+test('ETH idle preparation preserves warmed workers with room for a whole burst but still rotates cold or nearly exhausted slots', async (t) => {
+  const at = 1800000000000 - 60000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const burst = ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!;
+  const workers: FakeWorker[] = [];
+  const pool = new PinePool(
+    12,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    12,
+    { ...burst, programs: () => [] },
+  );
+  t.after(() => pool.stop());
+  pool.rssReader = () => 1;
+  workers.forEach((w) => w.ready());
+  // A one-minute close uses only the base workers.
+  const wave = Array.from({ length: 8 }, (_, i) =>
+    pool.run(
+      { ...job, scannerId: 'cold-' + i, symbol: 'ETHUSD' },
+      { priority: 'live', ethClose: { at, exposed: false } },
+    ),
+  );
+  await Promise.resolve();
+  for (let i = 0; i < 8; i++) {
+    const j = workers[i].jobs[0];
+    workers[i].emit('message', { id: j.id, ok: true, ms: 20, ...(i === 0 ? { prefixHit: true } : {}) });
+  }
+  const results = await Promise.all(wave);
+  assert.ok(results.every((r) => r.ok && !('prefixHit' in r)));
+  t.mock.timers.tick(17000);
+  assert.equal(workers[0].terminated, 1, 'a prepared result did not warm a full worker');
+  assert.ok(workers.slice(1, 8).every((w) => !w.terminated));
+});
+
+test('warm ETH workers do not share an incomplete higher candle across close times or lookbacks', async () => {
+  const { higherWindowKey } = await import('./worker.ts');
+  const key = (bars: number, end: number) => higherWindowKey('ETHUSD', '1d', bars, end, 86400);
+  assert.notEqual(key(310, 1800000000000), key(310, 1800000060000));
+  assert.notEqual(key(310, 1800000000000), key(400, 1800000000000));
+  assert.equal(key(310, 1800000000000), key(310, 1800000000000));
+});
