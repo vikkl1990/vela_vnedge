@@ -11,9 +11,11 @@ import { Callout } from './kit'
 
 export function JournalExport({
   query,
+  fixedSymbol,
   total,
   filterError,
 }: {
+  fixedSymbol?: string
   query: JournalQuery
   total?: number
   filterError: string | null
@@ -35,7 +37,7 @@ export function JournalExport({
     setError(null)
     setDownload(null)
     try {
-      const file = await api.journalExport(journalExportQuery(query, range), kind, exportBook)
+      const file = await api.journalExport(journalExportQuery(query, range, fixedSymbol), kind, exportBook)
       const url = URL.createObjectURL(file.blob),
         link = document.createElement('a')
       link.href = url
@@ -59,7 +61,7 @@ export function JournalExport({
         <p>
           {book} ·{' '}
           {range === 'complete'
-            ? 'All closed trades, all markets and scanners, including before account resets.'
+            ? `All closed trades, ${fixedSymbol ?? 'all markets'} and all scanners, including before account resets.`
             : 'Uses the journal filters below and includes every matching page.'}
         </p>
         {exportBook === 'both' && (
@@ -70,7 +72,8 @@ export function JournalExport({
         )}
         <p className="small muted">
           CSV for Excel or Sheets. Trades include entry, exit, SL/TP, sizing, fees, funding and net P&amp;L.
-          Fills contain individual executions.
+          The fills file includes the entire history of each matching trade, including fills outside the
+          selected dates. CSV times use UTC.
         </p>
         {exportBook !== 'paper' && (
           <p className="small muted">

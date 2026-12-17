@@ -1,9 +1,10 @@
+import { useNow } from '../lib/useNow'
 import { useEffect, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract } from '../../../shared/willyContracts'
 import { usePositions } from '../api/queries'
 import { ToggleGroup } from '../components/kit'
-import { ethLink, focusId } from '../lib/ethWorkspace'
+import { dailyJournalLink, ethLink, focusId } from '../lib/ethWorkspace'
 import { fmtRecordedPrice } from '../lib/format'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { useLiveTick } from '../sse/prices'
@@ -107,7 +108,12 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
   const aggregate = report && params.get('frames') !== 'selected'
   const context = view === 'willy' || view === 'chart'
   const canChange = !['chart', 'journal', 'control', 'market'].includes(view)
+  const now = useNow(60_000)
   function href(id: string) {
+    if (id === 'journal' && view === 'performance') {
+      const date = params.get('date') || new Date(now + 330 * 60_000).toISOString().slice(0, 10)
+      return dailyJournalLink({ date, tf: aggregate ? undefined : tf, scanner })
+    }
     const link = ethLink(id, tf, scanner, params.get('date'))
     if (id === 'fills' || id === 'performance') {
       if (aggregate) return link.replace('&frames=selected', '')

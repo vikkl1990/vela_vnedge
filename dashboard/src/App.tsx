@@ -9,6 +9,7 @@ import {
   useLocation,
   useParams,
 } from 'react-router-dom'
+import { SSEProvider } from './sse/SSEProvider'
 import { AuthGate, useAuth } from './auth/AuthGate'
 import { useConfig, useHealth, useKill, useResume, useRisk } from './api/queries'
 import { ConfirmDialog, Loading, Pill, QueryState, Time } from './components/kit'
@@ -63,7 +64,9 @@ export default function App() {
       <RouteScroll />
       <BookProvider>
         <AuthGate>
-          <RuntimeRoutes />
+          <SSEProvider>
+            <RuntimeRoutes />
+          </SSEProvider>
         </AuthGate>
       </BookProvider>
     </BrowserRouter>

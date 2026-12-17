@@ -8,6 +8,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { currentSession, signedOut, signedIn } from '../api/session'
 import { api, ApiError } from '../api/client'
 import type { Me, Permission, Role } from '../api/types'
 import { BrandLockup } from '../components/Brand'
@@ -47,16 +48,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const me = useQuery({
     queryKey: ['auth', 'me'],
     queryFn: api.me,
+    enabled: !currentSession().expired,
     retry: (count, e) => !(e instanceof ApiError && e.status === 401) && count < 1,
     staleTime: 60_000,
   })
 
   const signOut = useCallback(() => {
-    void api.logout().finally(() => {
-      qc.clear()
-      void qc.invalidateQueries()
-    })
-  }, [qc])
+    const session = currentSession()
+    void api.logout().then(
+      () => signedOut(session),
+      () => signedOut(session),
+    )
+  }, [])
 
   const value = useMemo<AuthValue | null>(() => {
     if (!me.data) return null
@@ -81,15 +84,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return <Splash>Checking your session…</Splash>
   }
   if (status.data && !status.data.configured) {
-    return (
-      <SetupForm
-        canSetup={status.data.canSetup}
-        onDone={() => void qc.invalidateQueries({ queryKey: ['auth'] })}
-      />
-    )
+    return <SetupForm canSetup={status.data.canSetup} onDone={signedIn} />
   }
   if (!value) {
-    return <SignInForm onDone={() => void qc.invalidateQueries({ queryKey: ['auth'] })} />
+    return <SignInForm onDone={signedIn} />
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

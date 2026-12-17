@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-17",
+  "previousCommit": "7c57adf5d1dc6d30b37f827b0e4868faea8058ed",
+  "previousRuntime": "94e380ced9a4f7634b358a00f4cdca46622dddfab166ff0921e470be90601db8",
+  "currentRuntime": "1ae96f3e9052a310de4e5891f6c835b4fc9e0e37d7d75d21a704dc2172c27d88",
+  "runtimeSources": {
+    "pine/worker.ts": "31b75cab97d4af9b81999579010aa9ffbd74c55584b27b37d7be05b608baefc8",
+    "pine/ethWorker.ts": "7f5faa3583d03ace374815236a1013dd4b35aa6e47734adb3cd9f61400354e88",
+    "pine/provider.ts": "004da98aa6c046259b48d5ef423c73bcffe0ba5221d68b2574bf95771a7c3d86",
+    "pine/strategyLedger.ts": "e3f69e12ac9af774389d5ec6f5a1fb0a315c89498359f4aea31e5f437522d8dc",
+    "pine/libraries.ts": "9a77a3d94318669b34993c24a34ba4d77768e18219b9f9d79e651c746a0011d1",
+    "scanners/extractor.ts": "35882d9b70d34001950799a186a26972e546ace818c6602709c4c3a3633fd03f",
+    "scanners/reading.ts": "c2b993938b0c98cfbac4c0b44d6615aab9ccc10857098f4fde7ef4e7bb39e2cf",
+    "scanners/rules.ts": "66aad6b7f7a96e9e257131198b3b2de4256af9e170de94a97f33dd39366db7c3",
+    "pine/ethPrefix.ts": "156d5b6758bd0ae18c4dd9e11b6925dc9b961b7482703495a2aefd4daaab6ae3",
+    "pine/ethPrefixClient.ts": "b0965acbff3e9c151ced0850914e2c84087dd86a13134dcb3d226f0bbdede85d",
+    "pine/ethPrefixService.ts": "ed6c09fd38798b6f1d0705ce548a75795cfa0d8f09b2698e7f027eb9fa96192c",
+    "pine/ethRefresh.ts": "15de0110a988604d8c6952b55aa102e987a73f3586c87a287117b09cf94969e6",
+    "../../shared/ethSynapse.ts": "64bef16d3e1b061eb873988cc64c2354dea1810bbc22b3f6020d91832b1e64df",
+    "scanners/ethPaperSources.ts": "884aa61a71b92f425db721cbf349b9593b7b09174884d70ed0918757c57ee7df",
+    "scanners/ethStrat.ts": "f8b6450202c329761ac75d1084ae52cdeea310a1079455b2180e759b8d77e58e"
+  },
+  "serverDependency": {
+    "version": "0.13.1",
+    "resolved": "https://registry.npmjs.org/pinets/-/pinets-0.13.1.tgz",
+    "integrity": "sha512-iBIWiuapykqPHHg0EFByRFpuwHX17etDoFN8HNsG7Idqd5fwjawkl7Fxb3Y2dAJSiXniluJHrD+NFLrAdDj2Ow==",
+    "license": "AGPL-3.0-only",
+    "dependencies": {
+      "acorn": "^8.14.0",
+      "acorn-walk": "^8.3.4",
+      "astring": "^1.9.0"
+    }
+  },
+  "reason": "The ETH Paper helper can precompute reviewed 15m and 30m histories on startup. A seed can only be acknowledged. The actual closed candle and exact input match are still required for any result.",
+  "evaluation": "Private-socket cold starts on both long frames matched the entire normal worker result excluding elapsed time. Mismatched historical bars fall back. No certificate, position or policy is migrated."
+}

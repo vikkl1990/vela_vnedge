@@ -241,7 +241,10 @@ export function SSEProvider({ children }: { children: ReactNode }) {
       es.onerror = () => {
         // EventSource auto-retries, but we manage backoff ourselves for control.
         es.close()
-        if (esRef.current === es) esRef.current = null
+        if (esRef.current !== es || closedRef.current) return
+        esRef.current = null
+        // EventSource hides HTTP status. Recheck the session on disconnect.
+        void qc.invalidateQueries({ queryKey: ['auth', 'me'], exact: true })
         scheduleReconnect()
       }
       for (const name of EVENTS) {

@@ -1,3 +1,4 @@
+import { checkSession, currentSession } from '../api/session.ts'
 import type { JournalQuery } from '../api/journal'
 
 export type JournalExportRange = 'filtered' | 'complete'
@@ -5,10 +6,15 @@ export type JournalExportKind = 'trades' | 'fills'
 export type JournalExportBook = 'paper' | 'shadow' | 'both'
 
 /** CSV exports cover all matching rows, independently of the table's current page. */
-export function journalExportQuery(query: JournalQuery, range: JournalExportRange): JournalQuery {
+export function journalExportQuery(
+  query: JournalQuery,
+  range: JournalExportRange,
+  fixedSymbol?: string,
+): JournalQuery {
   if (range === 'complete')
     return {
       book: query.book,
+      ...(fixedSymbol ? { symbol: fixedSymbol } : {}),
       status: 'closed',
       history: 'all',
       scope: 'all',
@@ -60,11 +66,13 @@ async function fetchBookCsv(query: JournalQuery, kind: JournalExportKind) {
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
   }
+  const session = currentSession()
   const response = await fetch(`/api/journal/export?${params}`, {
     credentials: 'include',
     headers: { Accept: 'text/csv' },
     cache: 'no-store',
   })
+  checkSession(session, '/journal/export', response.status)
   if (response.status === 401) throw new Error('Your session expired. Sign in again, then retry the export.')
   if (!response.ok) {
     let message = `Export failed (${response.status}). Please retry.`

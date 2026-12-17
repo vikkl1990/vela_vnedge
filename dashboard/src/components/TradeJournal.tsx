@@ -90,14 +90,15 @@ export function TradeJournal({
   }
   if (defaultBook) params.set('book', shownJournalBook(params, bookScope, defaultBook))
   else if (bookScope === 'paper' || bookScope === 'shadow') params.set('book', bookScope)
-  const f = journalFilters(params, useNow(60_000), JOURNAL_PAGE_SIZE)
+  const zone = fixedSymbol === 'ETHUSD' ? 'IST' : 'UTC'
+  const f = journalFilters(params, useNow(60_000), JOURNAL_PAGE_SIZE, zone)
   const book = params.get('book') ?? 'paper',
     status = params.get('status') ?? 'closed',
     scope = params.get('scope') ?? 'all'
   const listParam = params.get('list')
   const list = listParam === 'own' || listParam === 'copy' || listParam === 'unknown' ? listParam : 'all'
   const history = params.get('history') ?? 'current'
-  const dateBy = params.get('dateBy') ?? 'exit',
+  const dateBy = params.get('dateBy') ?? (['open', 'pending', 'all'].includes(status) ? 'entry' : 'exit'),
     sort = params.get('sort') ?? 'newest'
   const query: JournalQuery = {
     ...f.query,
@@ -304,7 +305,13 @@ export function TradeJournal({
         <div className="stack">
           {exportOpen && (
             <div className="journal-export-wrap">
-              <JournalExport key={book} query={query} total={q.data?.total} filterError={f.error} />
+              <JournalExport
+                fixedSymbol={fixedSymbol}
+                key={book}
+                query={query}
+                total={q.data?.total}
+                filterError={f.error}
+              />
               {onExportClose && (
                 <button className="btn btn-sm journal-export-close" onClick={onExportClose}>
                   Close export
@@ -452,7 +459,7 @@ export function TradeJournal({
                   >
                     {JOURNAL_PERIODS.map(([v, l]) => (
                       <option key={v} value={v}>
-                        {l}
+                        {l.replace('UTC', zone)}
                       </option>
                     ))}
                   </select>
@@ -492,7 +499,7 @@ export function TradeJournal({
                 {f.period === 'custom' && (
                   <>
                     <label>
-                      From (UTC)
+                      From ({zone})
                       <input
                         className="input"
                         type="date"
@@ -501,7 +508,7 @@ export function TradeJournal({
                       />
                     </label>
                     <label>
-                      Through (UTC)
+                      Through ({zone})
                       <input
                         className="input"
                         type="date"
@@ -654,7 +661,7 @@ export function TradeJournal({
                         <p className="small muted">
                           Every retained record in the selected history is available across pages. Archived
                           open / pending records describe the pre-reset state, not current exposure. Date
-                          ranges use UTC; displayed timestamps use your local zone.{' '}
+                          ranges use {zone}. Displayed timestamps use your local zone.{' '}
                           {book === 'shadow'
                             ? 'Shadow dollars are synthetic and do not represent account profit. All-record totals include watch-only and plan comparisons; choose Performance / incubator evidence to match performance scope.'
                             : 'Paper and shadow totals are kept separate.'}{' '}

@@ -151,3 +151,14 @@ test('a single book can be exported without switching the displayed journal', as
   assert.match(file.filename, /^vn-edge-paper-trades-/)
   assert.equal(query.book, 'shadow')
 })
+
+test('complete export respects an ETH-only journal even for archived trades', () => {
+  const result = journalExportQuery(
+    { book: 'paper', symbol: 'ETHUSD', tf: '5m', from: 1 },
+    'complete',
+    'ETHUSD',
+  )
+  assert.equal(result.symbol, 'ETHUSD')
+  assert.equal(result.tf, undefined)
+  assert.equal(result.from, undefined)
+})

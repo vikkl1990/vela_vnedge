@@ -49,6 +49,8 @@ export interface JournalRow {
   sl: number | null
   targets: number[] | null
   targetsHit: boolean[] | null
+  targetLegs?: (number | null)[] | null
+  targetFilled?: (number | null)[] | null
   levelsSource: string | null
   risk: number | null
   notional: number | null

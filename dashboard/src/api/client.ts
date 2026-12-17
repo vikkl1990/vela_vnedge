@@ -1,3 +1,4 @@
+import { checkSession, currentSession } from './session'
 import type { SignalTimeline, SelectionStudyView } from '../../../shared/signalFlow'
 import type { SignalReceipt, FillComparison, ChartCohort } from '../../../shared/chartVerification'
 import type { ScannerContractDetail, ScannerReadiness } from '../../../shared/scannerContracts'
@@ -99,6 +100,7 @@ function qs(params: object): string {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const session = currentSession()
   let res: Response
   try {
     res = await fetch(`${BASE}${path}`, {
@@ -114,6 +116,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch (e) {
     throw new ApiError(0, `Backend unreachable (${(e as Error).message})`)
   }
+  checkSession(session, path, res.status)
   const text = await res.text()
   let body: unknown = null
   if (text) {

@@ -1,5 +1,5 @@
 import { triggerDetail } from '../lib/ethTrigger'
-import { ethLink } from '../lib/ethWorkspace'
+import { dailyJournalLink, ethLink } from '../lib/ethWorkspace'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract } from '../../../shared/willyContracts'
@@ -477,7 +477,7 @@ export function EthPaperPerformance({ tf }: { tf: string }) {
               <Section title="Why trades lost" hint="By scanner, timeframe, and effective policy">
                 <TradeDiagnosticsTable report={report} />
               </Section>
-              <Link className="btn btn-sm" to={ethLink('journal', tf, q.scanner) + '&status=closed'}>
+              <Link className="btn btn-sm" to={dailyJournalLink(q)}>
                 Review trade journal
               </Link>
             </>

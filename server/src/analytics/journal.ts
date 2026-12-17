@@ -98,6 +98,20 @@ export function journalRow(r: Raw) {
   const notional = [r.entry_price, r.qty, r.contract_value].every((n) => finite(n) !== null)
     ? r.entry_price * r.qty * r.contract_value
     : null;
+  // Engine flags also retire zero-size legs. A retirement is never a TP execution.
+  const targets = arrays(r.tp);
+  const targetLegs = targets?.map((_, i) => finite(meta?.legs?.[i])) ?? null;
+  const targetFilled =
+    targets?.map((_, i) => {
+      if (!fills) return null;
+      let qty = 0;
+      for (const f of fills) {
+        if (f?.reason !== 'tp' + (i + 1)) continue;
+        if (finite(f.qty) === null || f.qty <= 0 || !(f.price > 0) || !Number.isFinite(f.price)) return null;
+        qty += f.qty;
+      }
+      return qty;
+    }) ?? null;
   const pending = meta?.limitEntry ?? meta?.pending;
   return {
     id: r.id as number,
@@ -125,8 +139,11 @@ export function journalRow(r: Raw) {
     contractValue: finite(r.contract_value),
     slOriginal: finite(r.sl_original),
     sl: finite(r.sl),
-    targets: arrays(r.tp),
-    targetsHit: arrays(r.tp_hit),
+    targets,
+    targetLegs,
+    targetFilled,
+    targetsHit:
+      targetLegs?.map((leg, i) => leg !== null && leg > 0 && (targetFilled?.[i] ?? 0) >= leg) ?? null,
     levelsSource: r.levels_source ?? null,
     risk,
     notional,
@@ -529,6 +546,8 @@ export class Journal {
             'fills_recorded',
             'missing_position',
             'archived',
+            'target_contracts',
+            'target_filled_contracts',
           ];
       const lines = [header.map(csvCell).join(',')];
       const orders = new Map<number, Raw[]>();
@@ -667,6 +686,8 @@ export class Journal {
               r.fills?.length,
               r.missingPosition,
               r.archived,
+              JSON.stringify(r.targetLegs),
+              JSON.stringify(r.targetFilled),
             ]
               .map(csvCell)
               .join(','),

@@ -4,7 +4,7 @@ import { serialize } from 'node:v8';
 import { TF_SECONDS } from '../config.ts';
 import { reconciled } from './ethRefresh.ts';
 import { eligible, preparePrefix } from './ethPrefix.ts';
-import { build, readPacket, socketPath } from './ethPrefixClient.ts';
+import { build, readPacket, socketPath, seedable } from './ethPrefixClient.ts';
 import { runJob, type WorkerJob } from './worker.ts';
 
 type Resume = NonNullable<Awaited<ReturnType<typeof preparePrefix>>>;
@@ -15,6 +15,18 @@ type Slot = { due: number; job: WorkerJob; resume?: Resume };
 export class PrefixQueue {
   private slots = new Map<string, Slot>();
   private busy = false;
+  seed(job: WorkerJob, now = Date.now()) {
+    if (!seedable(job, now)) return false;
+    const key = job.scannerId + '/' + job.tf;
+    const due = job.bars.at(-1)!.time + 2 * TF_SECONDS[job.tf] * 1000;
+    const existing = this.slots.get(key);
+    if (existing && existing.due >= due) return existing.due === due;
+    if (!existing && this.slots.size >= 35) return false;
+    this.slots.set(key, { job, due });
+    console.log('seeded', key, due);
+    return true;
+  }
+
   async receive(job: WorkerJob, now = Date.now()) {
     if (!eligible(job, now)) return null;
     const key = job.scannerId + '/' + job.tf;
@@ -74,9 +86,13 @@ export function serve(queue: PrefixQueue) {
     socket.once('error', () => socket.destroy());
     socket.once('close', () => clearTimeout(timer));
     readPacket(socket, true, (request) => {
-      const packet = request as { build: string; job: WorkerJob };
+      const packet = request as { build: string; job: WorkerJob; seed?: WorkerJob };
       if (!build || packet?.build !== build) {
         socket.end();
+        return;
+      }
+      if (packet.seed) {
+        socket.end(serialize(queue.seed(packet.seed)));
         return;
       }
       void queue

@@ -18,8 +18,13 @@ function utcDate(value: string): number | undefined {
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value ? ms : undefined
 }
 
-/** Closing dates use UTC, matching Daily. The selected end day is inclusive. */
-export function journalFilters(params: URLSearchParams, now: number, pageSize = JOURNAL_PAGE_SIZE) {
+/** ETH daily reports use IST. Other journals use UTC. The selected end day is inclusive. */
+export function journalFilters(
+  params: URLSearchParams,
+  now: number,
+  pageSize = JOURNAL_PAGE_SIZE,
+  zone: 'UTC' | 'IST' = 'UTC',
+) {
   const scanner = params.get('scanner') ?? '',
     symbol = params.get('symbol') ?? ''
   const reason = params.get('reason') ?? '',
@@ -32,7 +37,8 @@ export function journalFilters(params: URLSearchParams, now: number, pageSize = 
     end = params.get('end') ?? ''
   const pageValue = Number(params.get('page') ?? 0)
   const page = Number.isSafeInteger(pageValue) && pageValue >= 0 && pageValue <= 1_000_000 ? pageValue : 0
-  const today = Math.floor(now / DAY) * DAY
+  const shift = zone === 'IST' ? 330 * 60_000 : 0
+  const today = Math.floor((now + shift) / DAY) * DAY
   let from: number | undefined,
     to: number | undefined,
     error: string | null = null
@@ -65,8 +71,8 @@ export function journalFilters(params: URLSearchParams, now: number, pageSize = 
     side: side || undefined,
     group: group || undefined,
     sector: sector || undefined,
-    from,
-    to,
+    from: from === undefined ? undefined : from - shift,
+    to: to === undefined ? undefined : to - shift,
   }
   return { scanner, symbol, reason, tf, side, group, sector, period, start, end, page, query, error }
 }

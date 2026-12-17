@@ -379,3 +379,35 @@ test('the journal filters by asset group and sector, and refuses an unknown one'
   );
   assert.throws(() => filter({ group: 'bluechip' }), /asset group/);
 });
+
+test('zero-size retirements and partial target executions stay distinct on pages, detail and CSV', (t) => {
+  const { db, j } = fixture(t);
+  const id = insert(db, {
+    qty: 7,
+    tp: '[110,120,130]',
+    tp_hit: '[true,true,false]',
+    fills: JSON.stringify({
+      legs: [0, 4, 3],
+      fills: [
+        { at: T, reason: 'tp2', qty: 1, price: 120 },
+        { at: T, reason: 'tp3', qty: 1, price: 130 },
+        { at: T + 1, reason: 'tp3', qty: 2, price: 130 },
+      ],
+    }),
+  });
+  const row = j.page(filter()).rows[0];
+  assert.deepEqual(row.targetLegs, [0, 4, 3]);
+  assert.deepEqual(row.targetFilled, [0, 1, 3]);
+  assert.deepEqual(row.targetsHit, [false, false, true]);
+  assert.deepEqual(j.detail('paper', id).row.targetsHit, row.targetsHit);
+  assert.match(j.csv(filter()), /"\[false,false,true\]"/);
+  assert.match(j.csv(filter()), /"\[0,4,3\]","\[0,1,3\]"/);
+  assert.equal(db.get<any>('select tp_hit from positions where id=?', id)?.tp_hit, '[true,true,false]');
+});
+
+test('legacy or incomplete target data cannot prove a full execution', (t) => {
+  const { db, j } = fixture(t);
+  insert(db, { fills: JSON.stringify({ legs: [1, 2], fills: [{ reason: 'tp1', qty: 1 }] }) });
+  insert(db, { fills: JSON.stringify([{ reason: 'tp1', qty: 1, price: 125 }]) });
+  assert.ok(j.page(filter()).rows.every((r) => r.targetsHit?.every((x) => !x)));
+});

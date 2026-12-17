@@ -178,3 +178,87 @@ test('15m and 30m use reconciled historical prices only, with exact parity and l
     assert.equal(await (await preparePrefix(job, runJob))?.(live), null);
   }
 });
+
+import { seedPrefix, seedable } from './ethPrefixClient.ts';
+import { coldJobs } from '../execution/prefixWarmup.ts';
+
+test('cold helper accepts only closed long-frame templates and still needs a real exact close', async (t) => {
+  const due = Math.floor(close / 1800000) * 1800000;
+  const now = due - 100000;
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const dir = mkdtempSync(join(tmpdir(), 'cold-'));
+  const path = join(dir, 'worker.sock');
+  const queue = new PrefixQueue(),
+    server = serve(queue);
+  t.after(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  server.listen(path);
+  await once(server, 'listening');
+  const actual: WorkerJob[] = [];
+  for (const tf of ['15m', '30m'] as const) {
+    const step = parseInt(tf) * 60000;
+    const job = { ...make(), tf };
+    job.bars = job.bars.map((b, i) => ({ ...b, time: due - (1001 - i) * step }));
+    const meta = {
+      tf,
+      symbol: 'ETHUSD',
+      loaded: true,
+      dormant: false,
+      recovering: false,
+      lastClosedBarTime: due - 2 * step,
+    };
+    const cfg = {
+      runtimeProfile: 'eth-scalping',
+      execution: { mode: 'paper', allowProduction: false },
+      historyBars: 1000,
+      symbols: ['ETHUSD'],
+    };
+    let active = true;
+    const app = {
+      config: { get: () => cfg },
+      candles: { tracked: () => [meta], get: () => job.bars },
+      scanners: {
+        cachedMarketInfo: () => ({ tickSize: 0.05 }),
+        runsOn: () => true,
+        isActive: () => active,
+        scannerConfig: () => ({}),
+      },
+      registry: { all: () => [{ id: job.scannerId, patched: job.source }] },
+    } as unknown as Parameters<typeof coldJobs>[0];
+    cfg.execution.allowProduction = true;
+    assert.equal(coldJobs(app, tf, now), null);
+    cfg.execution.allowProduction = false;
+    meta.recovering = true;
+    assert.equal(coldJobs(app, tf, now), null);
+    meta.recovering = false;
+    active = false;
+    assert.deepEqual(coldJobs(app, tf, now), []);
+    active = true;
+    const jobs = coldJobs(app, tf, now);
+    assert.equal(jobs?.length, 1);
+    const seed = jobs![0];
+    assert.equal(seed.tailBars, 3);
+    assert.equal(eligible(seed, now), false);
+    assert.equal(seedable(seed, due), false);
+    assert.equal(seedable(seed, due - step - 1), false);
+    assert.equal(seedable({ ...seed, source: seed.source + ' ' }, now), false);
+    assert.equal(await seedPrefix(seed, path), true);
+    await queue.prepare(now);
+    assert.equal(await seedPrefix({ ...seed, tickSize: 5 }, path), true);
+    actual.push({
+      ...seed,
+      id: 7,
+      bars: [...seed.bars.slice(1), { ...seed.bars[999], time: due - step, volume: 5000 }],
+    });
+  }
+  t.mock.timers.tick(100000);
+  for (const job of actual) {
+    const result = await tryPrefix(job, path);
+    assert.ok(result?.ok);
+    const full = await runJob(job);
+    assert.deepStrictEqual({ ...result, ms: 0 }, { ...full, ms: 0 });
+    assert.equal(await tryPrefix(job, path), null);
+  }
+});

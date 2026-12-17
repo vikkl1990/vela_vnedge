@@ -86,3 +86,20 @@ test('an embedded journal is labelled with the book it actually shows', () => {
   assert.equal(shownJournalBook(new URLSearchParams({ book: 'shadow' }), 'paper', 'paper'), 'shadow')
   assert.equal(shownJournalBook(new URLSearchParams({ book: 'live' }), 'shadow', 'paper'), 'paper')
 })
+
+test('ETH Today and custom ranges use IST boundaries including the full end date', () => {
+  for (const [period, start] of [
+    ['today', '2026-11-01'],
+    ['yesterday', '2026-10-31'],
+    ['7d', '2026-10-26'],
+    ['30d', '2026-10-03'],
+    ['custom', '2026-10-29'],
+  ]) {
+    const f = journalFilters(new URLSearchParams({ period, start, end: '2026-11-01' }), now, 50, 'IST')
+    assert.equal(f.query.from, Date.parse(start + 'T00:00:00+05:30'))
+    assert.equal(
+      f.query.to,
+      Date.parse((period === 'yesterday' ? '2026-11-01' : '2026-11-02') + 'T00:00:00+05:30'),
+    )
+  }
+})

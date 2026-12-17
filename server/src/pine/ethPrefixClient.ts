@@ -102,3 +102,57 @@ export async function tryPrefix(job: WorkerJob, path = socketPath): Promise<Work
     return null;
   }
 }
+
+// A restarted helper has no previous long-frame jobs. Key startup work to
+// the socket lifetime, never to a trade, scanner result or stored watermark.
+export function prefixGeneration(path = socketPath) {
+  try {
+    const dir = lstatSync(dirname(path), { throwIfNoEntry: false });
+    const socket = lstatSync(path, { throwIfNoEntry: false });
+    if (
+      !build ||
+      !dir?.isDirectory() ||
+      dir.uid !== process.getuid?.() ||
+      (dir.mode & 0o077) !== 0 ||
+      !socket?.isSocket() ||
+      socket.uid !== dir.uid
+    )
+      return null;
+    return [socket.dev, socket.ino, socket.ctimeMs].join('/');
+  } catch {
+    return null;
+  }
+}
+
+export function seedable(job: WorkerJob, now: number) {
+  const span = job.tf === '15m' ? 900000 : job.tf === '30m' ? 1800000 : 0;
+  if (!span || !Number.isSafeInteger(now)) return false;
+  // Check the same validated 1,000-bar window at its actual close. Only
+  // the immediately preceding window can prepare the upcoming final bar.
+  return eligible(job, Math.floor(now / span) * span);
+}
+
+/** A seed can receive only an acknowledgement, never a signal or a result. */
+export async function seedPrefix(job: WorkerJob, path = socketPath): Promise<boolean> {
+  try {
+    if (!prefixGeneration(path) || !seedable(job, Date.now())) return false;
+    const data = serialize({ build, seed: job });
+    if (data.length > maxRequest) return false;
+    return await new Promise<boolean>((resolve) => {
+      const socket = createConnection(path);
+      const deadline = setTimeout(() => socket.destroy(), 500);
+      socket.once('error', () => socket.destroy());
+      socket.once('close', () => {
+        clearTimeout(deadline);
+        resolve(false);
+      });
+      readPacket(socket, false, (value) => {
+        resolve(value === true);
+        socket.destroy();
+      });
+      socket.end(data);
+    });
+  } catch {
+    return false;
+  }
+}

@@ -79,6 +79,7 @@ import { readingOf } from './scanners/reading.ts';
 import { PaperEngine } from './paper/engine.ts';
 import { installEthPaperSources } from './scanners/ethPaperSources.ts';
 import { pilotLimitReached } from './paper/pilotCapacity.ts';
+import { startPrefixWarmup } from './execution/prefixWarmup.ts';
 import { tryPrefix } from './pine/ethPrefixClient.ts';
 import { PinePool, ethBurstBudget } from './pine/pool.ts';
 import { ScannerEngine } from './scanners/engine.ts';
@@ -204,6 +205,7 @@ export class App {
         .map((s) => [s.id, this.sourceHashFor(s.id)]),
     );
   }
+  private stopPrefixWarmup?: () => void;
   private quiesced = false;
   private restoringEvidence: Promise<boolean> | undefined;
   quiesce() {
@@ -211,6 +213,7 @@ export class App {
     this.quiesced = true;
     if (this.productionReadinessTimer) clearInterval(this.productionReadinessTimer);
     this.productionReadinessTimer = null;
+    this.stopPrefixWarmup?.();
     this.stopSetupWatch?.();
     this.stopRetreat?.();
     this.scanners.stop();
@@ -965,6 +968,7 @@ export class App {
     // A failed scanner startup is fatal; the entry point's supervisor owns process failures.
     void this.scanners.start();
     if (this.ethScalpingOnly) {
+      if (!this.quiesced) this.stopPrefixWarmup = startPrefixWarmup(this);
       this.incubator.start(); // Held legacy positions retain their scanner exits.
       return;
     }

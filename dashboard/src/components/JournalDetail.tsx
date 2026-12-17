@@ -100,7 +100,7 @@ export function JournalDetailPanel({
                         {r.targets?.length
                           ? r.targets.map((p, i) => (
                               <div key={i}>
-                                TP{i + 1}: {price(p)} {r.targetsHit?.[i] ? '· hit' : '· not recorded as hit'}
+                                TP{i + 1}: {price(p)} · {targetStatus(r.targetLegs?.[i], r.targetFilled?.[i])}
                               </div>
                             ))
                           : 'Not recorded'}
@@ -384,4 +384,13 @@ export function JournalDetailPanel({
       </Section>
     </section>
   )
+}
+
+function targetStatus(planned?: number | null, qty?: number | null) {
+  if (planned === 0 && !qty) return 'No allocation'
+  if (qty == null) return 'Fill quantity unknown'
+  if (planned == null) return qty ? `${qty} filled · allocation unknown` : 'No recorded fill'
+  if (qty > planned) return `${qty} filled · check allocation of ${planned}`
+  if (!qty) return `0 of ${planned} filled`
+  return qty === planned ? `Filled · ${qty} contracts` : `Partial · ${qty} of ${planned} filled`
 }

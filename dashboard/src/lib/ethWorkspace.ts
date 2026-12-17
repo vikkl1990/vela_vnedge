@@ -6,6 +6,20 @@ export function focusId(params: URLSearchParams) {
   return id && !id.includes(',') ? id : undefined
 }
 
+export function dailyJournalLink({ date, tf, scanner }: { date: string; tf?: string; scanner?: string }) {
+  const q = new URLSearchParams({
+    book: 'paper',
+    status: 'closed',
+    dateBy: 'exit',
+    period: 'custom',
+    start: date,
+    end: date,
+  })
+  if (tf) q.set('tf', tf)
+  if (scanner) q.set('scanner', scanner)
+  return '/eth-scalping/journal?' + q
+}
+
 export function ethLink(view: string, tf: string, scanner?: string, date?: string | null) {
   const q = new URLSearchParams({ tf })
   if (scanner && view === 'chart') {
