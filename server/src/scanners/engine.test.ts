@@ -588,3 +588,58 @@ test('a deep live queue still runs the scan and skips only new entries', async (
   const funnel = JSON.parse(db.get<any>('SELECT funnel FROM scanner_runs')!.funnel);
   assert.equal(funnel.drops['entry: queue overload'], 1);
 });
+
+import { CandleStore } from '../data/candleStore.ts';
+import { snapshot } from '../pine/ethRefresh.ts';
+
+test('ETH Paper restart keeps a full 15m and 30m snapshot when REST includes a forming candle', async (t) => {
+  const due = 1800000 * 1000000;
+  const now = due - 160000;
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const db = new Db(':memory:');
+  const cfg = structuredClone(DEFAULT_CONFIG);
+  cfg.runtimeProfile = 'eth-scalping';
+  cfg.historyBars = 1000;
+  cfg.symbols = ['ETHUSD'];
+  const candles = new CandleStore(
+    {
+      async recentCandles(_s: string, _tf: string, n: number, sec: number) {
+        return Array.from({ length: n }, (_, i) => ({
+          time: (Math.floor(now / 1000 / sec) - n + 1 + i) * sec,
+          open: 1300,
+          high: 1301,
+          low: 1299,
+          close: 1300,
+          volume: 4,
+        }));
+      },
+    } as any,
+    Object.assign(new EventEmitter(), { subscribe() {} }) as any,
+  );
+  const engine = new ScannerEngine({
+    db,
+    cfgRef: () => cfg,
+    paper: new PaperEngine(db, () => cfg),
+    candles,
+    pool: {} as any,
+    registry: { all: () => [] } as any,
+    rest: {} as any,
+  });
+  t.after(() => {
+    engine.stop();
+    db.db.close();
+  });
+  engine.requiredSeries = () => ['1m', '15m', '30m'].map((tf) => ({ symbol: 'ETHUSD', tf }));
+  await engine.start();
+  const meta = candles.tracked();
+  assert.equal(meta.find((m) => m.tf === '1m')?.bars, 1000);
+  for (const tf of ['15m', '30m'] as const) {
+    const m = meta.find((row) => row.tf === tf)!;
+    const bars = candles.get('ETHUSD', tf);
+    assert.equal(bars.length, 1001);
+    const prepared = snapshot(tf, now, { meta: { ...m, lastClosedBarTime: m.lastClosedBarTime! }, bars });
+    assert.deepEqual(prepared?.bars, candles.get('ETHUSD', tf, { closedOnly: true, limit: 1000 }));
+    assert.equal(prepared?.bars.length, 1000);
+    assert.notEqual(prepared?.bars.at(-1)?.time, bars.at(-1)?.time);
+  }
+});

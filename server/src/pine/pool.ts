@@ -142,8 +142,10 @@ export interface PoolWorker {
 export { readingLegacy as legacyConditionTitles } from '../scanners/legacy.ts';
 import { readingLegacy } from '../scanners/legacy.ts';
 import { ScanSharing } from './sharing.ts';
+import { eligible as prefixEligible } from './ethPrefix.ts';
 
 interface Pending {
+  prefixCandidate?: boolean;
   job: WorkerJob;
   resolve: (r: WorkerResult) => void;
   startedAt?: number;
@@ -782,6 +784,10 @@ export class PinePool {
         this.fail(p, 'worker pool stopped');
         return;
       }
+      // A scheduling hint only. The worker still requires a complete match
+      // against the live request and falls back to a full run on every miss.
+      if (this.burst && live && p.ethClose && p.ethClose.at % 900000 === 0)
+        p.prefixCandidate = prefixEligible(p.job, now);
       observe?.(p);
       if ((live || opts.priority === 'mirror') && p.rank !== undefined) {
         // Decision 268: every bar close of a longer timeframe lands with the closes of the shorter ones (a 4h close is also a
@@ -859,15 +865,35 @@ export class PinePool {
         backlog.set(tf, (backlog.get(tf) ?? 0) + 1);
       }
     const load = (tf: string) => (active.get(tf) ?? 0) / Math.sqrt(backlog.get(tf) ?? 1);
-    const seen = new Set<string>();
+    // One helper serves all frames. Stagger its clients to keep its 180ms
+    // deadline during a shared close. Give short checks another slot as
+    // they finish, even while long HTF jobs are running on the other cores.
+    // Never withhold a worker or let a lower priority pass an exposed job.
+    const burst = backlog.size > 0;
+    const preferPrefix =
+      burst &&
+      this.workers.filter(
+        ({ busy }) =>
+          busy?.prefixCandidate &&
+          busy.ethClose?.at === this.collectedClose &&
+          busy.startedAt !== undefined &&
+          now - busy.startedAt <= 180,
+      ).length < 3;
+    const preferred = (i: number) => burst && !!this.live[i].prefixCandidate === preferPrefix;
+    const seen = new Map<string, number>();
     for (let i = 0; i < this.live.length; i++) {
       const {
         job: { tf },
         ethClose,
       } = this.live[i];
       if (ethClose?.at !== this.collectedClose) break;
-      if (seen.has(tf)) continue;
-      seen.add(tf);
+      const first = seen.get(tf);
+      if (
+        first !== undefined &&
+        (!burst || this.live[first].rank !== this.live[i].rank || preferred(first) || !preferred(i))
+      )
+        continue;
+      seen.set(tf, i);
       if (collecting && narrow && !ethClose.exposed && (tf !== '1m' || starts.has(tf))) continue;
       if (idle <= reserve && starts.has(tf)) continue;
       if (pick !== -1) {
@@ -876,6 +902,7 @@ export class PinePool {
         const order =
           Number(starts.has(tf)) - Number(starts.has(other)) ||
           Number(best.ethClose!.exposed) - Number(ethClose.exposed) ||
+          Number(preferred(pick)) - Number(preferred(i)) ||
           load(tf) - load(other) ||
           (starts.get(tf) ?? 0) - (starts.get(other) ?? 0);
         if (order >= 0) continue;
@@ -895,10 +922,16 @@ export class PinePool {
 
     const long = (p: Pending) =>
       (this.liveCost.get(this.costKey(p.job)) ?? 0) >= (head.ethClose ? ETH_LONG_JOB_MS : 2500);
-    if (this.live.length > 1 && long(head)) {
+    if (this.live.length > 1 && long(head) && !head.prefixCandidate) {
       const occupied = this.workers.filter((w) => w.busy?.priority === 'live' && long(w.busy)).length;
       if (head.ethClose && occupied >= Math.ceil(this.size / 4)) {
-        const next = this.live.findIndex((p) => p.rank === head.rank && p.job.tf === head.job.tf && !long(p));
+        const next = this.live.findIndex(
+          (p) =>
+            p.rank === head.rank &&
+            p.job.tf === head.job.tf &&
+            p.prefixCandidate === head.prefixCandidate &&
+            !long(p),
+        );
         if (next > 0) return this.live.splice(next, 1)[0];
       } else if (!head.ethClose && occupied >= Math.ceil(this.size / 2)) {
         const bar = head.job.bars.at(-1)?.time;

@@ -162,6 +162,21 @@ interface Overlay {
 }
 
 export class ScannerEngine extends EventEmitter {
+  // Delta's last REST candle may still be forming. The long-frame helper
+  // needs a *closed* historyBars window even before the first local close.
+  // Scanner jobs still slice to cfg.historyBars in runOnce.
+  private trackScannerSeries(symbol: string, tf: string) {
+    const cfg = this.cfgRef();
+    const reserve =
+      cfg.runtimeProfile === 'eth-scalping' &&
+      symbol === 'ETHUSD' &&
+      (tf === '15m' || tf === '30m') &&
+      cfg.historyBars === 1000 &&
+      cfg.execution.mode === 'paper' &&
+      !cfg.execution.allowProduction;
+    return this.candles.track(symbol, tf, cfg.historyBars + Number(reserve));
+  }
+
   /** Decision 191: an exchange-mirrored account enters at market, so its backtests do too. */
   executorAttached?: () => boolean;
   /** Recovery must requalify copied entries against the current shared evidence, not the receipt's old approval. */
@@ -735,9 +750,8 @@ export class ScannerEngine extends EventEmitter {
       );
       this.inboxTimer.unref();
     }
-    const cfg = this.cfgRef();
     const required = this.requiredSeries();
-    await Promise.all(required.map((r) => this.candles.track(r.symbol, r.tf, cfg.historyBars)));
+    await Promise.all(required.map((r) => this.trackScannerSeries(r.symbol, r.tf)));
     for (const s of new Set([...this.symbolsRef(), ...required.map((r) => r.symbol)]))
       await this.candles.track(s, '1m', 300); // fill engine price feed
     const jobs: Promise<void>[] = [];
@@ -806,9 +820,8 @@ export class ScannerEngine extends EventEmitter {
 
   /** Called when config changed: subscribe new series, warm newly enabled scanners. */
   async refresh(): Promise<void> {
-    const cfg = this.cfgRef();
     for (const r of this.requiredSeries())
-      if (!this.candles.has(r.symbol, r.tf)) await this.candles.track(r.symbol, r.tf, cfg.historyBars);
+      if (!this.candles.has(r.symbol, r.tf)) await this.trackScannerSeries(r.symbol, r.tf);
     for (const s of new Set([...this.symbolsRef(), ...this.requiredSeries().map((r) => r.symbol)]))
       if (!this.candles.has(s, '1m')) await this.candles.track(s, '1m', 300);
     const jobs: Promise<void>[] = [];
@@ -878,7 +891,7 @@ export class ScannerEngine extends EventEmitter {
     if (blocked) throw Object.assign(Error(blocked), { status: 400 });
     const s = this.registry.get(id);
     if (!s || s.status !== 'ok') return null;
-    await this.candles.track(symbol, tf, this.cfgRef().historyBars);
+    await this.trackScannerSeries(symbol, tf);
     await this.runOnce(s, symbol, tf, { backtest: true, live: false });
     return this.getBacktest(id, symbol, tf) ?? null;
   }

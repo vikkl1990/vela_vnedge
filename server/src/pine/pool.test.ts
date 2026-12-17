@@ -1015,3 +1015,60 @@ test('a staggered 3m arrival keeps a real base slot when quarterly workers are i
   for (let n = 0; n < 2; n++) workers.slice(0, 8).forEach((w) => w.finish());
   await Promise.all(wave);
 });
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PINE_DIR } from '../config.ts';
+import { applyPatches } from './patches.ts';
+
+test('shared ETH closes stagger eligible prefix requests across frames and immediately refill a free slot', async (t) => {
+  const file = 'E31jKiTS-Structure-Anchored-VWAP-WillyAlgoTrader-v2.0.pine';
+  const source = applyPatches(readFileSync(join(PINE_DIR, file), 'utf8'), file).source;
+  const at = 1800000000000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const workers: FakeWorker[] = [];
+  const burst = ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!;
+  const pool = new PinePool(
+    12,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    100,
+    { ...burst, programs: () => [] },
+  );
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+  const frames = ['1m', '3m', '5m', '15m', '30m'];
+  const run = (tf: string, i: number) =>
+    pool.run(
+      {
+        ...job,
+        symbol: 'ETHUSD',
+        tf,
+        scannerId: i === 0 ? 'structure-anchored-vwap-upstream-2-0' : 'full' + i,
+        source: i === 0 ? source : '',
+        bars: Array.from({ length: 1000 }, (_, k) => ({
+          time: at - (1000 - k) * parseInt(tf, 10) * 60000,
+          open: 1300,
+          low: 1299,
+          high: 1301,
+          close: 1300,
+          volume: 3,
+        })),
+      },
+      { priority: 'live', ethClose: { at, exposed: i === 1 } },
+    );
+  const wave = frames.flatMap((tf) => [0, 1, 2, 3, 4].map((i) => run(tf, i)));
+  await Promise.resolve();
+  const first = workers.map((w) => w.jobs[0]);
+  assert.equal(first.filter((j) => j.scannerId === 'full1').length, 5);
+  assert.equal(first.filter((j) => j.source === source).length, 3);
+  const released = workers.find((w) => w.jobs[0].source === source)!;
+  released.finish();
+  assert.equal(released.jobs[1].source, source);
+  for (let n = 0; n < 3; n++) workers.forEach((w) => w.finish());
+  assert.equal((await Promise.all(wave)).length, 25);
+});
