@@ -180,6 +180,8 @@ for await (const l of createInterface({
 })) {
   const e = JSON.parse(l);
   assert(e.source === 'maker-execution-depth' && e.symbol === 'ETHUSD' && Number.isSafeInteger(e.receivedAt));
+  // The Phase 3 export also carries trade prints for resting-target comparisons.
+  if (e.kind === 'trade') continue;
   if (e.receivedAt < last) {
     reordered++;
     recorder.disconnect(last);
