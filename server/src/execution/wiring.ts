@@ -183,7 +183,8 @@ export function wireRealtime(app: App): void {
     paperExposure: () => app.paper.openPositions().length > 0,
     cached: (symbol, readyAt, at) => {
       const book = app.depthRecorder?.bookAt(symbol, at, 1000);
-      if (!book || book.receivedAt < readyAt) return null;
+      if (!book || book.receivedAt < readyAt || (app.ethScalpingOnly && book.exchangeAt < readyAt))
+        return null;
       return book;
     },
     observe: (event) => {
@@ -646,15 +647,18 @@ export function syncExecutionDepth(
  * Neither source may backdate an observation across the simulated order's arrival.
  */
 export async function readPaperExitBook(
-  app: Pick<App, 'rest' | 'depthRecorder'>,
+  app: Pick<App, 'rest' | 'depthRecorder'> & { ethScalpingOnly?: boolean },
   symbol: string,
   readyAt: number,
   now: () => number = () => Date.now(),
 ) {
   const cached = app.depthRecorder?.bookAt(symbol, now(), 1000);
-  if (cached && cached.receivedAt >= readyAt) return { ...cached, source: 'l2-websocket' };
+  if (cached && cached.receivedAt >= readyAt && (!app.ethScalpingOnly || cached.exchangeAt >= readyAt))
+    return { ...cached, source: 'l2-websocket' };
+  const requestedAt = now();
   const raw = await app.rest.orderbook(symbol, 100, { retries: 0, timeoutMs: 2000 });
   return {
+    ...(app.ethScalpingOnly ? { requestedAt } : {}),
     receivedAt: now(),
     exchangeAt: toMs(raw.timestamp ?? raw.last_updated_at, 0),
     source: 'l2-rest',

@@ -575,7 +575,7 @@ export class RiskManager extends EventEmitter implements RiskGate {
     this.ethEntryPauses = next;
   }
 
-  /** Manual halt: no new entries until `reset()`. Optionally flattens the paper account. */
+  /** Manual halt: no new entries until resumed. Optionally flattens the paper account. */
   kill(reason = 'manual', closeAll = false): void {
     this.st.manualHalt = { at: this.now(), reason };
     this.save();
@@ -593,8 +593,7 @@ export class RiskManager extends EventEmitter implements RiskGate {
     if (this.st.day.tripped || this.st.week.tripped)
       return {
         ok: false,
-        reason:
-          'Entries remain paused: an active daily or weekly loss limit cannot be cleared from Telegram.',
+        reason: 'Entries remain paused: the daily or weekly loss limit is active.',
       };
     if (this.st.manualHalt) {
       this.st.manualHalt = null;

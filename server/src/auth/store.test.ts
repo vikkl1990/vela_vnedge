@@ -64,6 +64,7 @@ test('every mutation is closed by default; only named routes are backtest-safe',
     '/api/config',
     '/api/scanners/x',
     '/api/risk/kill',
+    '/api/risk/resume',
     '/api/some/future/route',
   ]) {
     assert.equal(permissionFor('POST', p), 'trade', `${p} must require trade access`);
@@ -82,6 +83,7 @@ test('a backtest-only user cannot reach any trading route', () => {
     '/api/config',
     '/api/scanners/abc',
     '/api/risk/kill',
+    '/api/risk/resume',
     '/api/execution/close-all',
     '/api/scanners/auto-tune',
   ].filter((p) => can('viewer', permissionFor('POST', p)!));

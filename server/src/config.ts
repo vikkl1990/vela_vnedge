@@ -40,6 +40,7 @@ export interface PaperConfig {
   ethScannerPaper?: EthScannerPaperConfig & {
     wholeContractBounds?: true;
     targetFillModel?: 'shared-print-v1';
+    executionModel?: 'coordinated-depth-v1';
   };
   /** Ready entry candidates share a bounded allocation window; exits bypass it. 0 disables. */
   entryBatchMs?: number;
@@ -1145,7 +1146,12 @@ export function scopeEthScannerPaper(
   const history = paper.marginLeverage;
   return {
     ...paper,
-    ethScannerPaper: { ...bounds, wholeContractBounds: true, targetFillModel: 'shared-print-v1' },
+    ethScannerPaper: {
+      ...bounds,
+      wholeContractBounds: true,
+      targetFillModel: 'shared-print-v1',
+      ...(cfg.runtimeProfile === 'eth-scalping' ? { executionModel: 'coordinated-depth-v1' as const } : {}),
+    },
     feeAwareMakerCells: undefined,
     reclaimTrials: undefined,
     skipScriptStops: false,

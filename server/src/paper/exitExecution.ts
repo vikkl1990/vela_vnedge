@@ -6,6 +6,8 @@ export const CAUSAL_EXIT_VERSION = 211;
 /** New trades only. Keep 211 bound positions on their original causal model. */
 export const CAUSAL_CANDLE_VERSION = 212;
 export interface ExitBook {
+  requestedAt?: number;
+  seq?: number;
   receivedAt: number;
   exchangeAt: number;
   bids: Array<{ price: number; size: number }>;
@@ -261,11 +263,15 @@ export class PaperExitExecution {
     at: number,
     maxAgeMs: number,
     apply: (qty: number, price: number, reason: string) => void,
+    requirePostReadyExchange = false,
   ): boolean {
     const i = this.active(p.id);
     if (!i || at < i.ready_at) return false;
     // A restarted engine may only use observations obtained after the intent became executable.
-    if (book && book.receivedAt < i.ready_at) {
+    if (
+      book &&
+      (book.receivedAt < i.ready_at || (requirePostReadyExchange && book.exchangeAt < i.ready_at))
+    ) {
       this.error(i, 'depth predates exit arrival', at);
       return false;
     }
@@ -314,7 +320,11 @@ export class PaperExitExecution {
       r.qty,
       r.price,
       key,
-      JSON.stringify({ ...book, consumedQty: used }),
+      JSON.stringify({
+        ...book,
+        ...(requirePostReadyExchange ? { readyAt: i.ready_at } : {}),
+        consumedQty: used,
+      }),
     );
     this.db.run(
       'INSERT INTO paper_exit_liquidity(scope,symbol,side,book_key,consumed,at) VALUES(?,?,?,?,?,?) ON CONFLICT(scope,symbol,side,book_key) DO UPDATE SET consumed=consumed+excluded.consumed,at=excluded.at',

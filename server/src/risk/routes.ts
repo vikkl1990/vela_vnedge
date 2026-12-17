@@ -58,7 +58,18 @@ export const riskRoutes: Extension = (add, app) => {
     ),
   );
   add('GET', '/api/entry-depth', () => app.entryDepth.stats);
-  add('GET', '/api/risk', () => app.risk.state());
+  add('GET', '/api/risk', () => ({
+    ...app.risk.state(),
+    ...(app.ethScalpingOnly ? { ethPortfolio: app.paper.ethPortfolio() } : {}),
+  }));
+  add('POST', '/api/risk/resume', () => {
+    const cfg = app.config.get();
+    if (!app.ethScalpingOnly || cfg.execution.mode !== 'paper' || cfg.execution.allowProduction !== false)
+      throw Object.assign(new Error('ETH Paper profile required'), { status: 409 });
+    const result = app.risk.resumeManual();
+    if (!result.ok) throw Object.assign(new Error(result.reason), { status: 409 });
+    return app.risk.state();
+  });
   add('POST', '/api/risk/reset', () => {
     app.risk.reset();
     return app.risk.state();

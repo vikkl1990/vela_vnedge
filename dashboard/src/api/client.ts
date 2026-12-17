@@ -245,7 +245,7 @@ export const api = {
   refreshMarketsToday: () => post<MarketsToday>('/markets/today/refresh'),
   /** Manual halt: no new entries until resumed; optionally flatten the paper book. */
   riskKill: (reason: string, closeAll = false) => post<RiskState>('/risk/kill', { reason, closeAll }),
-  riskResume: () => post<RiskState>('/risk/reset'),
+  riskResume: (manualOnly = false) => post<RiskState>(manualOnly ? '/risk/resume' : '/risk/reset'),
   executionReconcile: () => post<unknown>('/execution/reconcile'),
   executionCloseAll: () => post<unknown>('/execution/close-all', { confirm: true, actor: 'dashboard' }),
   execution: () => get<ExecutionStatus>('/execution'),

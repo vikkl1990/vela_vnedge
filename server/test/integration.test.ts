@@ -1090,6 +1090,37 @@ test('failed authentication reports 401 and 400, not 500', async () => {
   assert.match(weak.body.error, /at least 10/);
 });
 
+test('ETH Paper resume clears only the manual halt and keeps the legacy reset blocked', async () => {
+  const profile = Object.getOwnPropertyDescriptor(app, 'ethScalpingOnly')!;
+  Object.defineProperty(app, 'ethScalpingOnly', { ...profile, value: true });
+  try {
+    const call = (path: string) =>
+      getJson('/api/risk/' + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'maintenance', closeAll: false }),
+      });
+    const before = app.risk.state();
+    app.risk.setEthScannerEntriesPaused('example', '1m', true);
+    assert.equal((await call('kill')).body.halted, true);
+    assert.equal((await call('reset')).status, 409);
+    assert.equal(app.risk.state().halted, true);
+    for (let i = 0; i < 2; i++) {
+      const response = await call('resume');
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      assert.equal(response.body.halted, false);
+      assert.equal(response.body.manualHalt, null);
+      assert.deepEqual(response.body.day, before.day);
+      assert.deepEqual(response.body.week, before.week);
+      assert.equal(app.risk.ethScannerEntriesPaused('example', '1m'), true);
+    }
+  } finally {
+    app.risk.resumeManual();
+    app.risk.setEthScannerEntriesPaused('example', '1m', false);
+    Object.defineProperty(app, 'ethScalpingOnly', profile);
+  }
+});
+
 test('fatal runtime state blocks both books immediately and reports unhealthy without changing saved rules', async () => {
   const before = fs.readFileSync(path.join(dataDir, 'config.json'), 'utf8');
   const haltCount = app.db.get<{ n: number }>('SELECT count(*) n FROM risk_halts')!.n;

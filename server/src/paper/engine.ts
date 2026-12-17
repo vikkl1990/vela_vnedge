@@ -76,6 +76,7 @@ import {
 import { alignmentRule, alignmentRefusal } from './entryAlignment.ts';
 import { createReclaim, advanceReclaim, type ReclaimState } from './reclaim.ts';
 import { selectiveReclaimRule, trialRiskConfig, expansionRatio } from './selectiveEntry.ts';
+import { ethWallet, isEthTerminalTp3, opposingEthOrder } from './ethPortfolio.ts';
 import { spentEthEntry } from './ethEntryIdentity.ts';
 import { protectEntry, scannerEntryConfig } from './entryProtection.ts';
 import { initReclaimAudit, recordReclaimEvent } from './reclaimAudit.ts';
@@ -266,6 +267,8 @@ export const QUIET_FILL_MS = 1000;
 export interface PendingEntry {
   /** A failed depth observation cannot be reused as a fill after the book recovers. */
   depthObservedFrom?: number;
+  /** A replacement also needs depth after the old position actually closed. */
+  replacementClosedAt?: number;
   makerPartial?: MakerProgress;
   makerArrival?: { at: number; depth: NonNullable<EntryFillEvidence['admissionDepth']> };
   /** Fresh observations only after recovery; not persisted as an inferred exchange fill. */
@@ -540,7 +543,23 @@ export class PaperEngine extends EventEmitter {
     if (this.book === 2 && cell && !cell.executionPlan && this.entryMarketQuantity)
       qty = this.entryMarketQuantity({ ...cell, symbol, qty });
     const quote = this.marketDepthPrice?.(symbol, side, qty, notBefore);
-    if (this.book !== 0 || this.executionIntent || notBefore === undefined || !quote?.depth) return quote;
+    if (this.book !== 0 || this.executionIntent || notBefore === undefined) return quote;
+    if (
+      symbol === 'ETHUSD' &&
+      this.cfgRef().runtimeProfile === 'eth-scalping' &&
+      this.cfgRef().execution.mode === 'paper' &&
+      quote &&
+      !quote.reject
+    ) {
+      if (
+        !quote.depth ||
+        ![quote.depth.receivedAt, quote.depth.exchangeAt].every(
+          (t) => Number.isFinite(t) && t >= notBefore && t <= quote.depth!.evaluatedAt,
+        )
+      )
+        return { reject: 'depth predates entry arrival' };
+    }
+    if (!quote?.depth) return quote;
     const d = quote.depth,
       key = depthBookKey(d),
       liquiditySide = side === 'long' ? 'short' : 'long';
@@ -1237,6 +1256,10 @@ export class PaperEngine extends EventEmitter {
                     throw Error('exit fill did not commit');
                   this.recordPath(p, f.price, at, f.reason, 'causal market exit from observed depth');
                 },
+                this.book === 0 &&
+                  p.symbol === 'ETHUSD' &&
+                  this.cfgRef().runtimeProfile === 'eth-scalping' &&
+                  this.cfgRef().execution.mode === 'paper',
               )
             ) {
               committed = true;
@@ -1509,6 +1532,16 @@ export class PaperEngine extends EventEmitter {
   }
   pendingEntries(): PendingEntry[] {
     return [...this.pending.values()];
+  }
+  ethPortfolio(replacing?: number) {
+    const wallet = this.initialEquity + this.realizedPnl();
+    return ethWallet(
+      this.open.values(),
+      this.pending.values(),
+      wallet,
+      wallet + this.unrealizedPnl(),
+      replacing,
+    );
   }
   private occupiedSlots() {
     return new Set([...this.open.keys(), ...this.pending.keys()]).size;
@@ -1855,8 +1888,12 @@ export class PaperEngine extends EventEmitter {
     try {
       const blocked = this.scannerPaperEntryRefusal(ctx, feeConfig);
       const repeated =
-        !blocked && this.book === 0 && feeConfig.ethScannerPaper && ctx.symbol === 'ETHUSD' &&
-        ctx.tf === '1m' && this.cfgRef().runtimeProfile === 'eth-scalping'
+        !blocked &&
+        this.book === 0 &&
+        feeConfig.ethScannerPaper &&
+        ctx.symbol === 'ETHUSD' &&
+        ctx.tf === '1m' &&
+        this.cfgRef().runtimeProfile === 'eth-scalping'
           ? spentEthEntry(this.db, ctx.scannerId, ev)
           : undefined;
       const decision: EntryDecision = blocked
@@ -2150,6 +2187,10 @@ export class PaperEngine extends EventEmitter {
     let closed: Position | undefined;
     if (this.findPending(ctx.scannerId, ctx.symbol, ctx.tf))
       return { action: 'ignored', reason: 'entry already pending' };
+    if (cfg.ethScannerPaper?.executionModel) {
+      const conflict = opposingEthOrder(this.open.values(), this.pending.values(), ev.side!, replacing?.id);
+      if (conflict) return refused(conflict);
+    }
     const positionCap = this.positionCap(cfg);
     if (positionCap > 0 && this.occupiedSlots() - (replacing ? 1 : 0) >= positionCap)
       return refused(`max open positions (${positionCap})`);
@@ -2814,9 +2855,12 @@ export class PaperEngine extends EventEmitter {
     // Shadow cells are independent experiments with a fixed reference purse. Summing their
     // synthetic positions lets one market consume another's margin/leverage ceiling and
     // starves both new entries and deferred fills. Only the account shares portfolio capital.
-    const others = this.book === 2 ? [] : [...this.open.values()].filter((p) => p.id !== replacing);
+    const portfolio =
+      this.book === 0 && cfg.ethScannerPaper?.executionModel ? this.ethPortfolio(replacing) : undefined;
+    const others =
+      this.book === 2 || portfolio ? [] : [...this.open.values()].filter((p) => p.id !== replacing);
     const reservations =
-      this.book === 0
+      this.book === 0 && !portfolio
         ? [...this.pending.values()]
             .filter((p) => p.replacingId !== replacing || replacing === undefined)
             .map((p) => p.reservation)
@@ -2827,13 +2871,14 @@ export class PaperEngine extends EventEmitter {
     const reservedMargin =
       others.reduce((a, p) => a + notionalOf(p) / (p.marginLeverage || p.leverage || cfg.maxLeverage), 0) +
       reservations.reduce((a, r) => a + r.margin, 0);
-    const wallet = this.book === 0 ? this.initialEquity + this.realizedPnl() : this.initialEquity;
+    const wallet =
+      portfolio?.wallet ?? (this.book === 0 ? this.initialEquity + this.realizedPnl() : this.initialEquity);
     return sizeContracts(
       price,
       sl,
       {
         equity: this.equity(),
-        availableMargin: wallet - reservedMargin,
+        availableMargin: portfolio?.available ?? wallet - reservedMargin,
         contractValue: market.contractValue,
         tickSize: market.tickSize,
         maintenanceMarginPct: market.maintenanceMarginPct,
@@ -2843,7 +2888,7 @@ export class PaperEngine extends EventEmitter {
         entryExecution,
         sizeScale,
       },
-      openNotional,
+      portfolio?.committedNotional ?? openNotional,
       score,
     );
   }
@@ -3744,6 +3789,22 @@ export class PaperEngine extends EventEmitter {
     if (feeErr) return cancel(feeErr);
     // decision 186: a reversal's held position is still open; it is closed only if this entry fills
     const held = pe.replacingId !== undefined ? this.open.get(pe.replacingId) : undefined;
+    if (cfg.ethScannerPaper?.executionModel) {
+      if (pe.replacingId !== undefined && !held && pe.replacementClosedAt === undefined) {
+        const closed = this.db.get<{ exit_at: number }>(
+          "SELECT exit_at FROM positions WHERE id=? AND bt=0 AND status='closed' AND symbol=? AND scanner_id=? AND tf=?",
+          pe.replacingId,
+          pe.symbol,
+          pe.scannerId,
+          pe.tf,
+        );
+        if (!closed || !(closed.exit_at > 0 && closed.exit_at <= receivedAt))
+          return cancel('ETH replacement has no confirmed predecessor exit');
+        pe.replacementClosedAt = closed.exit_at;
+      }
+      const conflict = opposingEthOrder(this.open.values(), this.pending.values(), pe.side, held?.id);
+      if (conflict) return cancel(conflict);
+    }
     const positionCap = this.positionCap(cfg);
     if (positionCap > 0 && this.open.size - (held ? 1 : 0) >= positionCap)
       return cancel(`max open positions (${positionCap})`);
@@ -3785,11 +3846,12 @@ export class PaperEngine extends EventEmitter {
     );
     if (size.qty < 1) return cancel(size.reason ?? 'size');
     size = this.capReserved(pe, size);
+    const depthReadyAt = Math.max(pe.dueAt, pe.replacementClosedAt ?? 0);
     if (
       this.cfgRef().execution.mode === 'paper' &&
       (this.limitEntryAllowed?.() ?? true) &&
       (this.book === 0 || !!pe.executionPlan || !!this.entryMarketQuantity) &&
-      this.executableEntryDepth(pe.symbol, pe.side, size.qty, pe.dueAt, {
+      this.executableEntryDepth(pe.symbol, pe.side, size.qty, depthReadyAt, {
         ...pe,
         price,
         sl: levels.sl,
@@ -3801,7 +3863,7 @@ export class PaperEngine extends EventEmitter {
         price,
         pe.side,
         (n) =>
-          this.executableEntryDepth(pe.symbol, pe.side, n, pe.dueAt, {
+          this.executableEntryDepth(pe.symbol, pe.side, n, depthReadyAt, {
             ...pe,
             price,
             sl: levels.sl,
@@ -4458,7 +4520,18 @@ export class PaperEngine extends EventEmitter {
       if (!Number.isFinite(at) || at < pos.entryAt) return undefined;
       const run = () => {
         const m = exitType.match(/^tp([123])$/);
-        if (m) this.partialExits.targets(pos, Number(m[1]) - 1, at, fallback);
+        if (
+          exitType === 'tp3' &&
+          pos.tp.length < 3 &&
+          this.book === 0 &&
+          this.cfgRef().runtimeProfile === 'eth-scalping' &&
+          this.cfgRef().execution.mode === 'paper' &&
+          isEthTerminalTp3(this.db, pos, at, targets?.positionId, event)
+        ) {
+          // A terminal notification is a market request for the remaining
+          // quantity. Never synthesize a resting TP price or backdate a fill.
+          this.partialExits.full(pos, 'script_tp3', at, fallback);
+        } else if (m) this.partialExits.targets(pos, Number(m[1]) - 1, at, fallback);
         else
           this.partialExits.full(
             pos,

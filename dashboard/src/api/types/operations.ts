@@ -399,6 +399,17 @@ export interface RiskState {
   halted: boolean
   haltReason: string | null
   manualHalt: { reason: string; at: number } | null
+  ethPortfolio?: {
+    wallet: number
+    openMargin: number
+    pendingMargin: number
+    pendingFees: number
+    available: number
+    gross: number
+    net: number
+    long: number
+    short: number
+  }
   ethCooldown?: { until: number; positionId: number; scannerName: string }
   equity: number
   peakEquity: number

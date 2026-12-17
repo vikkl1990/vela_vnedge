@@ -431,6 +431,33 @@ export function EthOperations({ tf }: { tf: string }) {
                   </Fact>
                   {ethOnly && (
                     <>
+                      {data.ethPortfolio && (
+                        <>
+                          <Fact label="ETH direction">
+                            {data.ethPortfolio.long && data.ethPortfolio.short
+                              ? 'Mixed holdings · conflicts blocked'
+                              : data.ethPortfolio.long
+                                ? 'Long'
+                                : data.ethPortfolio.short
+                                  ? 'Short'
+                                  : data.ethPortfolio.pendingMargin
+                                    ? 'Reserved'
+                                    : 'Flat'}
+                          </Fact>
+                          <Fact label="Gross / net at entry" mono>
+                            ${data.ethPortfolio.gross.toFixed(2)} / ${data.ethPortfolio.net.toFixed(2)}
+                          </Fact>
+                          <Fact label="Open margin" mono>
+                            ${data.ethPortfolio.openMargin.toFixed(2)}
+                          </Fact>
+                          <Fact label="Pending margin + fees" mono>
+                            ${(data.ethPortfolio.pendingMargin + data.ethPortfolio.pendingFees).toFixed(2)}
+                          </Fact>
+                          <Fact label="Available before risk checks" mono>
+                            ${data.ethPortfolio.available.toFixed(2)}
+                          </Fact>
+                        </>
+                      )}
                       <Fact label="Per-scanner position cap" mono>
                         {positionCap(config.data?.risk?.perScannerMaxPositions)}
                       </Fact>
@@ -458,7 +485,8 @@ export function EthOperations({ tf }: { tf: string }) {
                   </Link>
                 </Fact>
                 <Fact label="Entry and exits">Scanner signals and levels</Fact>
-                <Fact label="Fill evidence">Observed executable depth</Fact>
+                <Fact label="Opposing entries">First funded direction across all frames</Fact>
+                <Fact label="Fill evidence">Depth at or after order readiness</Fact>
                 <Fact label="ML RSI">
                   {Object.entries(config.data?.scanners ?? {}).some(
                     ([id, s]) => id.startsWith('machine-learning-rsi') && s.enabled,

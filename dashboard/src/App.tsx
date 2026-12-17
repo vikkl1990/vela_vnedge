@@ -184,10 +184,10 @@ function EthShell() {
   const health = useHealth()
   const risk = useRisk()
   const kill = useKill()
-  const resume = useResume()
+  const resume = useResume(true)
   const [confirm, setConfirm] = useState<'pause' | 'resume' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const action = confirm === 'pause' ? kill : resume
+  const limited = risk.data?.day?.tripped || risk.data?.week?.tripped
   const paused = risk.data?.halted === true
   const cooldown = risk.data?.ethCooldown
   return (
@@ -211,13 +211,13 @@ function EthShell() {
             <button
               className="btn btn-sm"
               type="button"
-              disabled={!risk.isSuccess || action.isPending}
+              disabled={!risk.isSuccess || kill.isPending || resume.isPending || limited}
               onClick={() => {
                 setError(null)
                 setConfirm(paused ? 'resume' : 'pause')
               }}
             >
-              {paused ? 'Resume entries' : 'Pause entries'}
+              {limited ? 'Loss limit active' : paused ? 'Resume entries' : 'Pause entries'}
             </button>
           )}
           <Link to="/profile">Profile</Link>
@@ -230,7 +230,9 @@ function EthShell() {
       <main className="main eth-only-main">
         {paused && (
           <div className="banner banner-warn" role="status">
-            Entries paused. {risk.data?.haltReason}
+            Entries paused. {risk.data?.manualHalt?.reason}
+            {risk.data?.day?.tripped && ' Daily loss limit active.'}
+            {risk.data?.week?.tripped && ' Weekly loss limit active.'}
           </div>
         )}
         {cooldown && (
@@ -265,7 +267,7 @@ function EthShell() {
         body={
           confirm === 'pause'
             ? 'Open positions continue through their scanner exits.'
-            : 'Eligible ETH scanner signals can enter Paper again.'
+            : 'This clears the operator pause only. Loss limits and individual scanner pauses stay in force.'
         }
       />
     </>

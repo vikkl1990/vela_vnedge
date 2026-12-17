@@ -103,7 +103,20 @@ interface DepthDependencies {
 }
 /** Bounded public reads, coalesced per symbol; checks always use the final sized quantity. */
 export class EntryDepthGate {
-  private cache = new Map<string, { receivedAt: number; exchangeAt: number; book: RawBook }>();
+  private cache = new Map<
+    string,
+    { requestedAt: number; receivedAt: number; exchangeAt: number; book: RawBook }
+  >();
+  private lastRetry = new Map<string, number>();
+  private coordinated(symbol: string) {
+    const cfg = this.deps.cfg();
+    return (
+      symbol === 'ETHUSD' &&
+      cfg.runtimeProfile === 'eth-scalping' &&
+      cfg.execution.mode === 'paper' &&
+      !!cfg.ethScannerPaper
+    );
+  }
   private pending = new Map<string, Promise<void>>();
   private queue: Array<{ symbol: string; urgent: boolean; run: () => void }> = [];
   private active = 0;
@@ -139,8 +152,10 @@ export class EntryDepthGate {
     if (!this.enabled(symbol)) return;
     const old = this.cache.get(symbol),
       now = this.now();
+    const strict = this.coordinated(symbol) && notBefore > 0 && now >= notBefore;
     if (
       old &&
+      (!strict || old.exchangeAt >= notBefore) &&
       old.receivedAt >= Math.min(notBefore, now) &&
       now - old.receivedAt < Math.min(2000, this.deps.cfg().paper.quoteMaxAgeMs) &&
       now - old.exchangeAt < Math.min(2000, this.deps.cfg().paper.quoteMaxAgeMs) &&
@@ -155,6 +170,13 @@ export class EntryDepthGate {
       }
       return existing;
     }
+    // Many tape ticks can wake the same waiting orders. Bound refreshes of
+    // an old exchange snapshot without advancing any individual deadline.
+    if (strict) {
+      const previous = this.lastRetry.get(symbol) ?? -Infinity;
+      if (previous >= notBefore && now - previous < 250) return;
+      this.lastRetry.set(symbol, now);
+    }
     if (this.queue.length >= (urgent ? 120 : 100)) {
       this.cache.delete(symbol);
       this.counts.errors++;
@@ -168,6 +190,7 @@ export class EntryDepthGate {
           this.active++;
           if (!job.urgent) this.background++;
           this.counts.requests++;
+          const requestedAt = this.now();
           void Promise.resolve()
             .then(() => this.deps.book(symbol))
             .then((book) => {
@@ -175,7 +198,7 @@ export class EntryDepthGate {
                 throw Error('malformed depth response');
               const receivedAt = this.now(),
                 exchangeAt = toMs(book.timestamp ?? book.last_updated_at, 0);
-              this.cache.set(symbol, { book, receivedAt, exchangeAt });
+              this.cache.set(symbol, { book, requestedAt, receivedAt, exchangeAt });
               // An executable REST book already contains an executable top quote. Preserve
               // both clocks rather than waiting for an unrelated ticker/L1 update to arrive.
               const maxAge = this.deps.cfg().paper.quoteMaxAgeMs;
@@ -258,7 +281,8 @@ export class EntryDepthGate {
       )
     )
       return { reject: 'fresh execution depth unavailable' };
-    if (snapshot.receivedAt < notBefore) return { reject: 'depth predates entry arrival' };
+    if (snapshot.receivedAt < notBefore || (this.coordinated(symbol) && snapshot.exchangeAt < notBefore))
+      return { reject: 'depth predates entry arrival' };
     const b = snapshot.book;
     if (
       !b.buy.length ||
@@ -284,6 +308,9 @@ export class EntryDepthGate {
       price: f.vwap,
       depth: {
         source: 'l2-rest',
+        ...(this.coordinated(symbol) && notBefore > 0
+          ? { requestedAt: snapshot.requestedAt, readyAt: notBefore }
+          : {}),
         receivedAt: snapshot.receivedAt,
         exchangeAt: snapshot.exchangeAt,
         evaluatedAt: now,
@@ -378,7 +405,7 @@ export function wireEntryDepth(account: PaperEngine, shadow: PaperEngine, gate: 
         ...account
           .pendingEntries()
           .filter((p) => p.symbol === symbol && !p.limit)
-          .map((p) => p.dueAt),
+          .map((p) => Math.max(p.dueAt, p.replacementClosedAt ?? 0)),
       ),
     );
   shadow.prepareEntryDepth = (symbol) =>

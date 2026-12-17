@@ -395,11 +395,12 @@ export function useKill() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['risk'] }),
   })
 }
-export function useResume() {
+export function useResume(manualOnly = false) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: () => api.riskResume(),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['risk'] }),
+    mutationFn: () => api.riskResume(manualOnly),
+    onSuccess: (state) => qc.setQueryData(['risk'], state),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['risk'] }),
   })
 }
 export function useReconcile() {

@@ -147,6 +147,7 @@ export class BoundExits {
           policy.exitMode,
           e.side,
           { positionId: p.id, pendingIds: [] },
+          e,
         );
       this.d.db.kvSet(key, { bar: last.time, labels: result.labels.map(labelKey) });
       this.d.db.kvSet(`${key}:error`, null);

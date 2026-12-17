@@ -6,6 +6,8 @@ import { commissionRatePct } from './costs.ts';
 /** Detached book actually used by the pricing pass, not the later diagnostic REST read. */
 export interface EntryDepthSnapshot {
   source: 'l2-rest';
+  requestedAt?: number;
+  readyAt?: number;
   receivedAt: number;
   exchangeAt: number;
   evaluatedAt: number;

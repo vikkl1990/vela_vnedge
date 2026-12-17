@@ -578,3 +578,294 @@ test('ETH 1m skips an already filled decision after a fast exit and admits the n
   assert.equal(fresh.action, 'opened', fresh.reason);
   assert.notEqual(fresh.position!.id, d.position!.id);
 });
+
+function sharedFixture(t: TestContext) {
+  const f = fixture(t);
+  f.cfg.runtimeProfile = 'eth-scalping';
+  f.cfg.symbols = [cell.symbol];
+  f.cfg.paper.latencyMs = 100;
+  const submit = (scannerId: string, side: 'long' | 'short', at = T, tf = '1m', engine = f.paper) => {
+    f.cfg.scanners[scannerId] = { ...f.cfg.scanners.scanner, timeframes: [tf] };
+    return engine.onEntry(
+      {
+        ...f.event,
+        side,
+        sl: side === 'long' ? 99.8 : 100.2,
+        tp: side === 'long' ? [101, 102, 103] : [99, 98, 97],
+        barTime: T - Number.parseInt(tf) * 60000,
+      },
+      {
+        scannerId,
+        scannerName: scannerId,
+        symbol: cell.symbol,
+        tf,
+        exitMode: 'both',
+        at,
+        market: { tickSize: 0.01, contractValue: 0.01 },
+        refPrice: 100,
+        atr: 0.1,
+        signalId: null,
+      },
+    );
+  };
+  return { ...f, submit };
+}
+
+test('ETH first funded reservation coordinates frames and survives an atomic rollback', async (t) => {
+  const f = sharedFixture(t);
+  await f.prepare();
+  assert.throws(
+    () =>
+      f.paper.commitDecision(() => {
+        assert.equal(f.submit('one', 'short').action, 'pending');
+        throw Error('abort admission');
+      }),
+    /abort admission/,
+  );
+  assert.equal(f.paper.ethPortfolio().pendingMargin, 0);
+  const a = f.submit('two', 'long');
+  assert.equal(a.action, 'pending', a.reason);
+  assert.match(f.submit('three', 'short', T, '30m').reason!, /conflict with reserved long/);
+  assert.equal(f.submit('four', 'long', T, '5m').action, 'pending');
+  const reserved = f.paper.ethPortfolio();
+  assert.equal(reserved.pendingMargin, 100);
+  assert.equal(reserved.pendingFees, 0.295);
+  assert.equal(reserved.available, 899.705);
+  f.advance(150);
+  await f.prepare();
+  f.paper.onBar(cell.symbol, { time: T, high: 100, low: 100, close: 100 }, T + 150);
+  const held = f.paper.ethPortfolio();
+  assert.equal(held.pendingMargin, 0);
+  assert.equal(held.openMargin, 100);
+  assert.equal(held.available, reserved.available);
+  assert.equal(held.net, 500);
+  f.paper.setMark(cell.symbol, 101);
+  assert.equal(f.paper.ethPortfolio().available, held.available);
+  f.paper.setMark(cell.symbol, 99);
+  assert.equal(f.paper.ethPortfolio().available, held.available - 5);
+  f.paper.setMark(cell.symbol, 100);
+  assert.match(f.submit('five', 'short', T + 150, '15m').reason!, /conflict with open long/);
+  assert.equal(f.paper.openPositions().length, 2);
+  const restored = new PaperEngine(f.db, () => f.cfg, { now: () => T + 160 });
+  restored.causalExits = true;
+  restored.quotes = f.paper.quotes;
+  wireEntryDepth(restored, f.shadow, f.gate);
+  assert.equal(restored.ethPortfolio().openMargin, held.openMargin);
+  assert.match(f.submit('six', 'short', T + 160, '3m', restored).reason!, /conflict with open long/);
+});
+
+test('ETH reserves pending opening costs without charging them or borrowing unrealized gains', async (t) => {
+  const f = sharedFixture(t);
+  f.cfg.paper.initialEquity = 100.2;
+  await f.prepare();
+  const a = f.submit('a', 'long');
+  assert.equal(a.action, 'pending', a.reason);
+  const b = f.submit('b', 'long');
+  assert.equal(b.action, 'rejected', b.reason);
+  assert.match(b.reason!, /margin/);
+  assert.equal(f.paper.realizedPnl(), 0);
+  assert.equal(f.db.all('SELECT id FROM orders').length, 0);
+  f.advance(61000);
+  f.paper.housekeeping(T + 61000);
+  assert.equal(f.paper.ethPortfolio().pendingMargin, 0);
+  assert.equal(f.paper.ethPortfolio().available, 100.2);
+});
+
+test('ETH waits for an exchange observation at readiness, even if an older REST response arrives later', async (t) => {
+  const f = sharedFixture(t);
+  let now = T,
+    stamp = T;
+  const gate = new EntryDepthGate({
+    cfg: () => f.cfg,
+    now: () => now,
+    book: async () => ({
+      timestamp: stamp * 1000,
+      buy: [{ price: 99.99, size: 5000 }],
+      sell: [{ price: 100, size: 5000 }],
+    }),
+  });
+  wireEntryDepth(f.paper, f.shadow, gate);
+  await gate.prepare('ETHUSD');
+  assert.equal(f.submit('a', 'long').action, 'pending');
+  const due = T + 100;
+  now = T + 110;
+  f.advance(110);
+  stamp = due - 1;
+  await f.paper.prepareEntryDepth!('ETHUSD');
+  const tick = () => f.paper.onBar(cell.symbol, { time: T, high: 100, low: 100, close: 100 }, now);
+  tick();
+  assert.equal(f.paper.openPositions().length, 0);
+  assert.equal(f.paper.pendingEntries()[0].dueAt, due);
+  assert.equal(gate.counts.requests, 2);
+  now += 300;
+  f.advance(300);
+  stamp = due;
+  await f.paper.prepareEntryDepth!('ETHUSD');
+  tick();
+  const p = f.paper.openPositions()[0];
+  assert.ok(p);
+  const depth = JSON.parse(
+    f.db.get<{ depth: string }>('SELECT depth FROM entry_fill_evidence WHERE position_id=?', p.id)!.depth,
+  );
+  assert.deepEqual(
+    [depth.readyAt, depth.exchangeAt, depth.requestedAt, depth.receivedAt],
+    [due, due, now, now],
+  );
+});
+
+test('verified ETH terminal TP3 without a ladder requests the remainder once and waits for post-ready depth', async (t) => {
+  const scannerId = 'stealthtrail-supertrend-ml-pro';
+  const f = fixture(t, scannerId);
+  f.cfg.runtimeProfile = 'eth-scalping';
+  f.paper.sourceHashFor = () => '49238c844a5e';
+  f.event.tp = [];
+  await f.prepare();
+  f.db.run(
+    `INSERT INTO signals(id,at,bar_time,scanner_id,scanner_name,symbol,tf,kind,side,label,message,source,action)
+    VALUES(55,?,?,?,'ML Pro','ETHUSD','15m','entry','long','LONG','','alert','new')`,
+    T,
+    T - 900000,
+    scannerId,
+  );
+  const entry = f.paper.onEntry(f.event, {
+    ...cell,
+    scannerId,
+    scannerName: 'ML Pro',
+    exitMode: 'both',
+    at: T,
+    market: { tickSize: 0.01, contractValue: 0.01 },
+    refPrice: 100,
+    atr: 0.1,
+    signalId: 55,
+  });
+  assert.equal(entry.action, 'opened', entry.reason);
+  const p = entry.position!;
+  assert.deepEqual(p.tp, []);
+  f.db.updateSignalAction(55, 'opened', p.id);
+  const at = T + 900100;
+  f.advance(at - T);
+  const trigger = (type: 'tp1' | 'tp2' | 'tp3', id = p.id, barTime = T, side?: 'long' | 'short') =>
+    f.paper.onScriptExit(
+      scannerId,
+      cell.symbol,
+      cell.tf,
+      type,
+      500,
+      at,
+      'both',
+      side,
+      { positionId: id, pendingIds: [] },
+      { barTime, source: 'alert', label: '🎯 ' + type.toUpperCase() + ' HIT' },
+    );
+  trigger('tp1');
+  trigger('tp2');
+  trigger('tp3', p.id + 1);
+  trigger('tp3', p.id, T - 900000);
+  trigger('tp3', p.id, T + 900000);
+  trigger('tp3', p.id, T, 'short');
+  const policy = p.policy!;
+  p.policy = { ...policy, sourceHash: 'different-reader' };
+  trigger('tp3');
+  p.policy = policy;
+  f.db.run(
+    `INSERT INTO signals(id,at,bar_time,scanner_id,scanner_name,symbol,tf,kind,side,label,message,source,action)
+    VALUES(56,?,?,?,'ML Pro','ETHUSD','15m','entry','long','LONG','','alert','rejected')`,
+    at,
+    T,
+    scannerId,
+  );
+  trigger('tp3');
+  f.db.run('DELETE FROM signals WHERE id=56');
+  assert.equal(f.paper.pendingExits().length, 0);
+  trigger('tp3');
+  trigger('tp3');
+  assert.equal(f.paper.pendingExits().length, 1);
+  const i = f.paper.pendingExits()[0];
+  assert.equal(i.reason, 'script_tp3');
+  assert.equal(i.qty, p.qtyOpen);
+  const book = {
+    receivedAt: at + 10,
+    exchangeAt: at - 1,
+    bids: [{ price: 102, size: 1 }],
+    asks: [{ price: 102.01, size: 1000 }],
+  };
+  assert.equal(f.paper.settleExits('ETHUSD', book, at + 10), 0);
+  assert.equal(p.qtyOpen, p.qty);
+  assert.equal(f.paper.settleExits('ETHUSD', { ...book, exchangeAt: at }, at + 10), 1);
+  assert.equal(p.qtyOpen, p.qty - 1);
+  trigger('tp3');
+  const restored = new PaperEngine(f.db, () => f.cfg, { now: () => at + 20 });
+  restored.causalExits = true;
+  assert.equal(restored.pendingExits()[0].id, i.id);
+  assert.equal(
+    restored.settleExits(
+      'ETHUSD',
+      { ...book, exchangeAt: at + 20, receivedAt: at + 20, bids: [{ price: 101, size: 10000 }] },
+      at + 20,
+    ),
+    1,
+  );
+  assert.equal(restored.openPositions().length, 0);
+  assert.equal(restored.pendingExits().length, 0);
+  assert.equal(f.db.get('SELECT count(*) n FROM paper_exit_intents')!.n, 1);
+  assert.deepEqual(
+    f.db.all('SELECT price FROM paper_exit_reports ORDER BY id').map((r) => r.price),
+    [102, 101],
+  );
+});
+
+test('ETH reversal reserves one wallet, keeps the old margin and needs fresh depth after settlement', async (t) => {
+  const f = sharedFixture(t);
+  f.cfg.paper.allowReversal = true;
+  f.cfg.paper.reversalMinR = 0;
+  const bar = (at: number) => f.paper.onBar(cell.symbol, { time: T, high: 100, low: 100, close: 100 }, at);
+  await f.prepare();
+  assert.equal(f.submit('first', 'long').action, 'pending');
+  f.advance(300);
+  await f.prepare();
+  bar(T + 300);
+  const original = f.paper.openPositions()[0];
+  const d = f.submit('first', 'short', T + 300);
+  assert.equal(d.action, 'pending', d.reason);
+  const pending = f.paper.ethPortfolio();
+  assert.equal(pending.openMargin, 50);
+  assert.ok(pending.pendingMargin < 1);
+  assert.ok(pending.available < 950 && pending.available > 949);
+  assert.match(f.submit('second', 'long', T + 300, '5m').reason!, /reserved short/);
+  f.advance(300);
+  await f.prepare();
+  bar(T + 600);
+  assert.equal(f.paper.pendingExits()[0]?.reason, 'reversal');
+  assert.equal(f.paper.openPositions()[0].id, original.id);
+  const reportAt = T + 750;
+  f.advance(150);
+  assert.equal(
+    f.paper.settleExits(
+      'ETHUSD',
+      {
+        receivedAt: reportAt,
+        exchangeAt: reportAt,
+        bids: [{ price: 99.99, size: 800 }],
+        asks: [{ price: 100, size: 800 }],
+      },
+      reportAt,
+    ),
+    1,
+  );
+  assert.equal(original.status, 'closed');
+  bar(reportAt);
+  assert.equal(f.paper.openPositions().length, 0);
+  assert.equal(f.paper.pendingEntries()[0].dueAt, T + 400);
+  f.advance(300);
+  await f.prepare();
+  bar(T + 1050);
+  const replacement = f.paper.openPositions()[0];
+  assert.equal(replacement.side, 'short');
+  const depth = JSON.parse(
+    f.db.get<{ depth: string }>('SELECT depth FROM entry_fill_evidence WHERE position_id=?', replacement.id)!
+      .depth,
+  );
+  assert.equal(depth.readyAt, reportAt);
+  assert.ok(depth.exchangeAt >= reportAt);
+  assert.equal(f.paper.pendingEntries().length, 0);
+});
