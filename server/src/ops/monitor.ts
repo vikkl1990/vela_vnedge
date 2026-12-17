@@ -213,7 +213,7 @@ export class Monitor {
     } catch (e: any) {
       log.debug(`stats failed: ${e?.message ?? e}`);
     }
-    if (stats && Number.isFinite(stats.equity)) {
+    if (stats && !stats.equityPending && Number.isFinite(stats.equity)) {
       // A paper reset starts the peak again (the risk manager does the same); without this the
       // monitor kept the pre-reset peak and reported a drawdown the Risk page did not.
       const external = this.d.peakEquity?.();

@@ -8,6 +8,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { ledgerAlerts } from './strategyLedger.ts';
 import { pineLibraries } from './libraries.ts';
 import { PineTS } from 'pinets';
+import { quarterProgram } from './ethSecondary.ts';
 import { tryPrefix } from './ethPrefixClient.ts';
 import { marketProvider, WorkerPrograms } from './ethWorker.ts';
 import { type ProviderBar } from './provider.ts';
@@ -16,6 +17,7 @@ import { TF_SECONDS, TF_TO_PINE } from '../config.ts';
 import type { FlowMinute } from '../orderflow/store.ts';
 
 export interface WorkerJob {
+  ethQuarterClose?: number; // Set by the ETH Paper pool only for full live quarter-hour jobs.
   prefixChecked?: true; // The ETH dispatcher already attempted this exact job.
   id: number;
   scannerId: string;
@@ -149,7 +151,7 @@ export async function runJob(job: WorkerJob, prepare?: (pine: PineTS) => Promise
     pine.setAlertMode('all');
     pine.setMaxLoops(200_000);
     if (prepare) await prepare(pine);
-    const ctx: any = await pine.run(program as any);
+    const ctx: any = await pine.run(prepare ? program : quarterProgram(job, program));
     if (extraRead) throw Error('Additional data requires a full run');
     base.bars = job.bars.length;
     base.lastBarTime = job.bars.at(-1)?.time ?? 0;

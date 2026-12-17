@@ -20,6 +20,7 @@ function revision() {
     for (const file of [
       'worker.ts',
       'ethWorker.ts',
+      'ethSecondary.ts',
       'ethPrefix.ts',
       'ethPrefixClient.ts',
       'ethPrefixService.ts',

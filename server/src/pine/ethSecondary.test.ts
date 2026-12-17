@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
+import { Indicator, PineTS } from 'pinets';
+import { ScannerRegistry } from '../scanners/registry.ts';
+import { installEthPaperSources } from '../scanners/ethPaperSources.ts';
+import { quarterProgram } from './ethSecondary.ts';
+import { toKlines } from './provider.ts';
+import type { WorkerJob } from './worker.ts';
+
+const registry = new ScannerRegistry();
+installEthPaperSources(registry.all());
+const at = 1797350400000;
+const bars = Array.from({ length: 1000 }, (_, i) => {
+  const x = 1500 + Math.round(20 * Math.sin(i / 8) + (i % 13));
+  return {
+    time: at - (1000 - i) * 60000,
+    open: x,
+    close: x + (i % 5) - 2,
+    high: x + 4,
+    low: x - 3,
+    volume: i % 25,
+  };
+});
+const strat = 'strat-trap-vwap-engine-author-native';
+function job(scannerId: string): WorkerJob {
+  return {
+    id: 1,
+    scannerId,
+    source: registry.get(scannerId)!.patched,
+    symbol: 'ETHUSD',
+    tf: '1m',
+    tickSize: 0.05,
+    bars,
+    tailBars: 3,
+    plotTail: 0,
+    ethQuarterClose: at,
+  };
+}
+
+test('only the pinned ETH quarter close uses a private secondary program', () => {
+  const j = job(strat);
+  const program = new Indicator(j.source);
+  const view = quarterProgram(j, program);
+  assert.ok(view instanceof Indicator && view !== program);
+  const full = program.prepare();
+  assert.notEqual(view.prepare().ltfSlices, full.ltfSlices);
+  assert.equal(program.prepare().ltfSlices, full.ltfSlices);
+  for (const change of [
+    { symbol: 'BTCUSD' },
+    { ethQuarterClose: undefined },
+    { ethQuarterClose: at + 60000 },
+    { tf: '15m' },
+    { bars: bars.slice(1) },
+    { tailBars: 'all' as const },
+    { ledger: true },
+    { scannerId: 'other' },
+  ])
+    assert.equal(quarterProgram({ ...j, ...change }, program), program);
+  const source = j.source + '\n';
+  const edited = new Indicator(source);
+  assert.equal(quarterProgram({ ...j, source }, edited), edited);
+  const changed = { ...full, ltfSlices: { ...full.ltfSlices, p466: () => 1 } };
+  program.prepare = () => changed;
+  assert.equal(view.prepare(), changed);
+});
+
+test('every pinned secondary parameter matches PineTS on every bar, including warmup and pivot ties', async () => {
+  const data = toKlines(bars.slice(-270), 60);
+  async function series(body: unknown, key: string) {
+    const p = new PineTS(data, 'ETHUSD', '1', data.length);
+    p.markAsSecondary();
+    assert.ok(typeof body === 'function');
+    const ctx = await p.runPretranspiled(body);
+    const values = ctx.params[key];
+    assert.ok(values.length >= data.length, key);
+    return values;
+  }
+  let count = 0;
+  for (const id of [
+    strat,
+    'synapse-trail-pro-author-native',
+    'reactive-trail-system-author-native',
+    'adaptive-squeeze-momentum-pro',
+    'phantom-trend-cloud',
+    'smarttrend-pro',
+    'liquidity-pools-pro',
+    'amd-po3-with-live-edge-stats',
+  ]) {
+    const j = job(id);
+    const program = new Indicator(j.source);
+    const view = quarterProgram(j, program);
+    assert.ok(view instanceof Indicator && view !== program, id);
+    const full = program.prepare().ltfSlices!;
+    const fast = view.prepare().ltfSlices!;
+    assert.notEqual(fast, full, id);
+    assert.deepEqual(Object.keys(fast), Object.keys(full));
+    for (const [key, body] of Object.entries(full)) {
+      const original = await series(body, key);
+      const actual = await series(Reflect.get(fast, key), key);
+      assert.ok(isDeepStrictEqual(original, actual), id + ' ' + key);
+      count++;
+    }
+  }
+  assert.equal(count, 25);
+});

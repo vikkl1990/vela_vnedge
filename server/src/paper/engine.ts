@@ -389,6 +389,7 @@ export class PaperEngine extends EventEmitter {
     const state = {
       peak: this.peak,
       maxDd: this.maxDd,
+      recoveringEquity: this.recoveringEquity,
       lastEquityPoint: this.lastEquityPoint,
       lastEquityValue: this.lastEquityValue,
       fpSeen: new Set(this.fpSeen),
@@ -455,6 +456,8 @@ export class PaperEngine extends EventEmitter {
   private marks = new Map<string, number>();
   private markTimes = new Map<string, number>();
   private priceBars = new Map<string, PriceBar>();
+  // A restored position has a cost basis but no current price until feed recovery.
+  private recoveringEquity = false;
   private lastEquityPoint = 0;
   private lastEquityValue = NaN;
   /** Highest equity since the last reset and the deepest drawdown from it, persisted; the one source for every drawdown the UI shows. */
@@ -734,6 +737,7 @@ export class PaperEngine extends EventEmitter {
       // the peak already recorded is the one to beat: a restart must not re-stamp it as newly observed
       if (p.peakR !== undefined) this.peakSeen.set(p.id, p.peakR);
     }
+    this.recoveringEquity = this.book === 0 && this.open.size > 0 && !this.db.readOnly;
     // pending tape entries do not survive a restart (their signal is seconds old at most); a resting limit (decision 185)
     // does, until it lapses — it can rest for hours, and a deploy must not cancel it
     for (const row of db.all<any>(
@@ -1041,6 +1045,15 @@ export class PaperEngine extends EventEmitter {
     );
   }
 
+  private missingRecoveryMark(): boolean {
+    if (!this.recoveringEquity) return false;
+    for (const p of this.open.values()) {
+      const price = this.marks.get(p.symbol);
+      if (price === undefined || !Number.isFinite(price) || price <= 0) return true;
+    }
+    return false;
+  }
+
   unrealizedPnl(): number {
     let u = 0;
     for (const p of this.open.values()) {
@@ -1061,7 +1074,9 @@ export class PaperEngine extends EventEmitter {
   equity(): number {
     if (this.book !== 0) return this.initialEquity;
     const eq = this.initialEquity + this.realizedPnl() + this.unrealizedPnl();
-    this.observeEquity(eq);
+    // Keep the value used by the existing risk checks. Incomplete observations
+    // cannot establish a new high or a drawdown record.
+    if (!this.missingRecoveryMark()) this.observeEquity(eq);
     return eq;
   }
 
@@ -1397,6 +1412,15 @@ export class PaperEngine extends EventEmitter {
     if (Number.isFinite(price) && price > 0) {
       this.marks.set(symbol, price);
       this.markTimes.set(symbol, this.now());
+      // A ticker may be the first valid price after a restart, before any trade.
+      if (this.recoveringEquity) {
+        try {
+          this.recordEquity(false);
+        } catch (error) {
+          // The next ticker can retry. Keep processing the current price.
+          log.error(`paper equity recovery failed: ${String(error)}`);
+        }
+      }
     }
   }
   /** Recovery cannot execute against the pre-crash signal price. Wait for a current quote/ticker. */
@@ -5011,6 +5035,7 @@ export class PaperEngine extends EventEmitter {
       ...g,
       profitFactor: fin(g.profitFactor),
       equity: this.equity(),
+      ...(this.missingRecoveryMark() ? { equityPending: true } : {}),
       initialEquity: initial,
       closedPnl,
       closedFees: g.fees,
@@ -5104,6 +5129,7 @@ export class PaperEngine extends EventEmitter {
     );
     return {
       equity: this.equity(),
+      ...(this.missingRecoveryMark() ? { equityPending: true } : {}),
       initialEquity: initial,
       closedPnl,
       closedFees: g.fees,
@@ -5425,12 +5451,15 @@ export class PaperEngine extends EventEmitter {
 
   private recordEquity(force: boolean) {
     // the equity table and the drawdown alert belong to the live account only
-    if (this.book !== 0) return;
+    if (this.book !== 0 || this.missingRecoveryMark()) return;
     const now = this.now();
     const eq = this.equity();
-    if (!force && (now - this.lastEquityPoint < 60_000 || Math.abs(eq - this.lastEquityValue) < 1e-9)) return;
-    this.lastEquityPoint = now;
-    this.lastEquityValue = eq;
+    if (
+      !force &&
+      !this.recoveringEquity &&
+      (now - this.lastEquityPoint < 60_000 || Math.abs(eq - this.lastEquityValue) < 1e-9)
+    )
+      return;
     this.db.run(
       'INSERT INTO equity(at, scanner_id, equity, realized, unrealized) VALUES (?,?,?,?,?)',
       now,
@@ -5439,6 +5468,9 @@ export class PaperEngine extends EventEmitter {
       this.realizedPnl(),
       this.unrealizedPnl(),
     );
+    this.lastEquityPoint = now;
+    this.lastEquityValue = eq;
+    this.recoveringEquity = false;
   }
 
   orders(limit = 200) {

@@ -1064,3 +1064,81 @@ test('a delayed market entry waits through missing status only until its origina
   assert.equal(engine.pendingEntries().length, 0);
   assert.equal(engine.openPositions().length, 0);
 });
+
+test('recovery waits for all marks, including across historical bars and forced funding snapshots', (t) => {
+  const { db, cfg, engine, open } = setup(t);
+  const p = open();
+  assert.ok(p);
+  db.run(
+    `INSERT INTO positions(status,scanner_id,scanner_name,symbol,tf,side,qty,qty_open,contract_value,entry_price,entry_at,sl,sl_original,bt,fills)
+     SELECT status,'second',scanner_name,'ETHUSD',tf,side,qty,qty_open,contract_value,entry_price,entry_at,sl,sl_original,bt,fills FROM positions WHERE id=?`,
+    p.id,
+  );
+  const before = engine.equityCurve(null);
+  let at = Date.now() + 500000;
+  const resumed = new PaperEngine(db, () => cfg, { now: () => at });
+  const peak = resumed.peakEquity(),
+    max = db.kvGet<number>('paper.maxDrawdownPct');
+  assert.equal(resumed.stats().equityPending, true);
+  resumed.onBar('BTCUSD', { time: 120000, high: 101, low: 99, close: 100 }, at, { historical: true });
+  resumed.setMark('BTCUSD', 102);
+  resumed.setMark('ETHUSD', NaN);
+  resumed.setMark('ETHUSD', 0);
+  assert.equal(resumed.chargeFunding('BTCUSD', 0.01, at), 1);
+  assert.equal(resumed.operationalStats().equityPending, true);
+  assert.equal(resumed.peakEquity(), peak);
+  assert.equal(db.kvGet<number>('paper.maxDrawdownPct'), max);
+  assert.deepEqual(resumed.equityCurve(null), before);
+  at += 5;
+  resumed.setMark('ETHUSD', 101);
+  const points = resumed.equityCurve(null);
+  assert.equal(points.length, before.length + 1);
+  assert.equal(points.at(-1)?.at, at);
+  assert.equal(points.at(-1)?.unrealized, p.qty * p.contractValue * 3);
+  assert.equal(
+    points.at(-1)?.equity,
+    resumed.initialEquity + resumed.realizedPnl() + resumed.unrealizedPnl(),
+  );
+  assert.equal(points.at(-1)?.realized, resumed.realizedPnl());
+  resumed.setMark('ETHUSD', 102);
+  assert.deepEqual(resumed.equityCurve(null), points);
+});
+
+test('a real flat mark, a first tape print and a flat book all end restart recovery', (t) => {
+  for (const source of ['ticker', 'tape', 'candle', 'close', 'reset']) {
+    const { db, cfg, open, engine } = setup(t);
+    const p = open();
+    const n = engine.equityCurve(null).length;
+    const at = Date.now() + 80000;
+    const recovered = new PaperEngine(db, () => cfg, { now: () => at });
+    if (source === 'ticker') recovered.setMark('BTCUSD', 100);
+    if (source === 'tape') recovered.onTrade('BTCUSD', 101, 1, at, at);
+    if (source === 'candle') recovered.onBar('BTCUSD', { time: at - at % 60000, high: 101, low: 99, close: 101 }, at);
+    if (source === 'close') recovered.closeManual(p.id, 'manual', at);
+    if (source === 'reset') recovered.reset();
+    const points = recovered.equityCurve(null);
+    assert.equal(points.length, source === 'reset' ? 1 : n + 1, source);
+    assert.equal(
+      points.at(-1)?.unrealized,
+      ['candle', 'tape'].includes(source) ? p.qty * p.contractValue : 0,
+      source,
+    );
+    assert.equal(recovered.stats().equityPending, undefined, source);
+  }
+});
+
+test('a failed first snapshot retries without losing the live mark or duplicating the point', (t) => {
+  const { db, cfg, engine, open } = setup(t);
+  const p = open();
+  const n = engine.equityCurve(null).length;
+  const recovered = new PaperEngine(db, () => cfg);
+  db.run("CREATE TRIGGER fault BEFORE INSERT ON equity BEGIN SELECT RAISE(ABORT,'fault'); END");
+  recovered.setMark('BTCUSD', 101);
+  assert.equal(recovered.unrealizedPnl(), p.qty * p.contractValue);
+  assert.equal(recovered.equityCurve(null).length, n);
+  db.run('DROP TRIGGER fault');
+  recovered.setMark('BTCUSD', 102);
+  recovered.setMark('BTCUSD', 103);
+  assert.equal(recovered.equityCurve(null).length, n + 1);
+  assert.equal(recovered.equityCurve(null).at(-1)?.unrealized, 2 * p.qty * p.contractValue);
+});

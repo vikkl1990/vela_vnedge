@@ -93,7 +93,25 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
     ),
   );
   assert.equal(cold.previousRuntime, dispatch.currentRuntime);
-  assert.equal(SCANNER_RUNTIME, cold.currentRuntime);
+  assert.equal(cold.currentRuntime, '1ae96f3e9052a310de4e5891f6c835b4fc9e0e37d7d75d21a704dc2172c27d88');
+  const secondary = JSON.parse(
+    fs.readFileSync(
+      new URL('../../docs/research/eth-secondary-runtime-migration-2026-12-17.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  assert.equal(secondary.previousRuntime, cold.currentRuntime);
+  assert.equal(SCANNER_RUNTIME, secondary.currentRuntime);
+  assert.deepEqual(secondary.serverDependency, cold.serverDependency);
+  assert.deepEqual(Object.keys(secondary.runtimeSources), [
+    ...Object.keys(cold.runtimeSources),
+    'pine/ethSecondary.ts',
+  ]);
+  for (const [file, hash] of Object.entries(cold.runtimeSources)) {
+    if (['pine/worker.ts', 'pine/ethPrefixClient.ts'].includes(file))
+      assert.notEqual(secondary.runtimeSources[file], hash);
+    else assert.equal(secondary.runtimeSources[file], hash);
+  }
   assert.deepEqual(cold.serverDependency, dispatch.serverDependency);
   assert.deepEqual(Object.keys(cold.runtimeSources), Object.keys(dispatch.runtimeSources));
   for (const [file, hash] of Object.entries(dispatch.runtimeSources)) {
@@ -134,7 +152,7 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
     if (name !== 'pine/worker.ts') assert.equal(current.runtimeSources[name], digest);
   assert.deepEqual(current.serverDependency, migration.serverDependency);
   assert.notEqual(migration.previousRuntime, migration.currentRuntime);
-  for (const [file, hash] of Object.entries(cold.runtimeSources))
+  for (const [file, hash] of Object.entries(secondary.runtimeSources))
     assert.equal(
       createHash('sha256')
         .update(fs.readFileSync(new URL(`../src/${file}`, import.meta.url)))

@@ -8,6 +8,7 @@ const sha = (v: string) => createHash('sha256').update(v).digest('hex');
 const runtimeFiles = [
   '../pine/worker.ts',
   '../pine/ethWorker.ts',
+  '../pine/ethSecondary.ts',
   '../pine/ethPrefix.ts',
   '../pine/ethPrefixClient.ts',
   '../pine/ethPrefixService.ts',

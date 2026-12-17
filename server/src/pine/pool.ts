@@ -1145,7 +1145,8 @@ export class PinePool {
       }
       p.onDispatch?.();
       try {
-        slot.w.postMessage(p.job);
+        const quarter = expanded && p.ethClose?.at === burstClose && p.live && !p.prefixCandidate;
+        slot.w.postMessage(quarter ? { ...p.job, ethQuarterClose: burstClose } : p.job);
       } catch (e) {
         this.retire(slot, `worker dispatch failed: ${String(e)}`);
       }
