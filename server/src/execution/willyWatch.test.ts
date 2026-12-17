@@ -229,3 +229,23 @@ test('Willy monitor shares the executable trade gate, accepts only current plots
   stop();
   assert.equal(candles.listenerCount('closed'), 0);
 });
+
+test('feed recovery retains an interrupted crossing once without confirming it on a later close', () => {
+  for (const closing of [false, true]) {
+    const w = new WillyWatch();
+    w.frame('1m', bars(), readers, start);
+    w.trade(tick(100, 30));
+    w.trade(tick(102, 55));
+    if (closing) w.frame('1m', bars('1m', start + 60000), readers, start + 60050);
+    w.invalidate('1m');
+    w.invalidate('1m');
+    w.frame('1m', bars('1m', start + 60000), readers, start + 60100, true);
+    w.scan(id, run(start + 60000), [entry], new Map(), start + 61000);
+    const { recent } = w.snapshot(start + 61000);
+    assert.equal(recent.length, 1);
+    assert.equal(recent[0].status, 'unverified');
+    assert.equal(recent[0].partial, true);
+    assert.equal(recent[0].decisionId, undefined);
+    assert.ok(recent[0].levels.some((l) => l.cross?.price === 102));
+  }
+});

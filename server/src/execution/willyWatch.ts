@@ -69,8 +69,21 @@ export class WillyWatch {
   }
   invalidate(tf: string) {
     this.frames.delete(tf);
-    for (const [k, s] of this.cells) if (s.cell.tf === tf) this.cells.delete(k);
-    for (const [k, c] of this.awaiting) if (c.tf === tf) this.awaiting.delete(k);
+    // Keep the print in history when a feed recovery invalidates the
+    // reference. Never attach a later close to that interrupted observation.
+    const interrupted = (c: WillyCell) => {
+      if (c.assigned) this.finish({ ...c, partial: true }, Date.now(), 'unverified');
+    };
+    for (const [k, s] of this.cells) {
+      if (s.cell.tf !== tf) continue;
+      this.cells.delete(k);
+      interrupted(s.cell);
+    }
+    for (const [k, c] of this.awaiting) {
+      if (c.tf !== tf) continue;
+      this.awaiting.delete(k);
+      interrupted(c);
+    }
   }
   frame(tf: string, bars: Bar[], readers: Reader[], now = Date.now(), partial = false) {
     if (!ETH_SCANNER_PAPER_FRAMES.includes(tf) || this.hasFrame(tf, now)) return false;
