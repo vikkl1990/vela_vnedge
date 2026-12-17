@@ -1118,3 +1118,164 @@ test('warm ETH workers do not share an incomplete higher candle across close tim
   assert.notEqual(key(310, 1800000000000), key(400, 1800000000000));
   assert.equal(key(310, 1800000000000), key(310, 1800000000000));
 });
+
+function preparedJob(at: number, tf: string) {
+  const file = 'E31jKiTS-Structure-Anchored-VWAP-WillyAlgoTrader-v2.0.pine';
+  const source = applyPatches(readFileSync(join(PINE_DIR, file), 'utf8'), file).source;
+  return {
+    ...job,
+    symbol: 'ETHUSD',
+    tf,
+    scannerId: 'structure-anchored-vwap-upstream-2-0',
+    source,
+    bars: Array.from({ length: 1000 }, (_, k) => ({
+      time: at - (1000 - k) * parseInt(tf, 10) * 60000,
+      open: 1300,
+      low: 1299,
+      high: 1301,
+      close: 1300,
+      volume: 3,
+    })),
+  };
+}
+
+test('ETH burst reads at most two prepared results while all workers are busy and dispatches misses once with the original queue age', async (t) => {
+  const at = 1800000000000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const workers: FakeWorker[] = [];
+  const waiting: { job: WorkerJob; send: (r: WorkerResult | null) => void }[] = [];
+  const opts = { priority: 'live' as const, ethClose: { at, exposed: false } };
+  const pool = new PinePool(
+    12,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    12,
+    {
+      ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!,
+      programs: () => [],
+      prepared: (j) => new Promise((send) => waiting.push({ job: j, send })),
+    },
+  );
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+  const frames = ['1m', '3m', '5m', '15m', '30m'];
+  const wave = Array.from({ length: 12 }, (_, i) =>
+    pool.run({ ...job, symbol: 'ETHUSD', tf: frames[i % 5], scannerId: 'full' + i }, opts),
+  );
+  await Promise.resolve();
+  assert.equal(pool.stats.busy, 12);
+  const times: number[] = [];
+  const reads = frames
+    .slice(0, 3)
+    .map((tf) => pool.run(preparedJob(at, tf), { ...opts, dispatched: (ms) => times.push(ms) }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(waiting.length, 2);
+  assert.equal(pool.stats.preparedInFlight, 2);
+  const result = (j: WorkerJob) => ({
+    id: j.id,
+    ok: true,
+    ms: 9,
+    bars: j.bars.length,
+    lastBarTime: j.bars.at(-1)!.time,
+    alerts: [],
+    shapes: [],
+    plots: [],
+    labels: [],
+    warnings: 0,
+  });
+  t.mock.timers.tick(12);
+  waiting[0].send(result(waiting[0].job));
+  waiting[1].send(null);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(waiting.length, 3);
+  waiting[2].send({ ...result(waiting[2].job), id: -1 });
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(188);
+  workers.forEach((w) => w.finish());
+  for (const w of workers) if (w.jobs.length === 2) w.finish();
+  assert.equal((await Promise.all([...wave, ...reads])).filter((x) => x.ok).length, 15);
+  assert.equal(workers.flatMap((w) => w.jobs).filter((j) => j.prefixChecked).length, 2);
+  assert.deepEqual(times, [0, 200, 200]);
+  assert.equal(pool.stats.completed, 15);
+  assert.equal(pool.stats.queued, 0);
+});
+
+test('ETH prepared reads respect expiry and stop, including a delayed response after shutdown', async (t) => {
+  const at = 1800000000000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const waiting: ((r: WorkerResult | null) => void)[] = [];
+  const pool = new PinePool(12, 90000, () => new FakeWorker(), 12, {
+    ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!,
+    programs: () => [],
+    prepared: () => new Promise((send) => waiting.push(send)),
+  });
+  t.after(() => pool.stop());
+  const wave = ['1m', '3m', '5m'].map((tf) =>
+    pool.run(preparedJob(at, tf), { priority: 'live', ethClose: { at, exposed: true }, deadlineMs: 20 }),
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(21);
+  waiting[0](null);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pool.stats.expiredLive, 2);
+  await pool.stop();
+  waiting[1](null);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok((await Promise.all(wave)).every((x) => !x.ok));
+  assert.equal(pool.stats.preparedInFlight, 0);
+  assert.equal(pool.stats.queued, 0);
+});
+
+test('two ETH preparation misses return untried jobs to normal workers for this close only', async (t) => {
+  const at = 1800000000000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const workers: FakeWorker[] = [];
+  let reads = 0;
+  const pool = new PinePool(
+    12,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    12,
+    {
+      ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!,
+      programs: () => [],
+      prepared: async () => {
+        reads++;
+        throw Error('unavailable');
+      },
+    },
+  );
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+  const run = (tf: string, close = at) =>
+    pool.run(preparedJob(close, tf), { priority: 'live', ethClose: { at: close, exposed: true } });
+  const first = ['1m', '3m', '5m', '15m'].map((tf) => run(tf));
+  await new Promise((resolve) => setImmediate(resolve));
+  first.push(run('30m'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(reads >= 2 && reads <= 3);
+  const before = reads;
+  const jobs = workers.flatMap((w) => w.jobs);
+  assert.equal(jobs.length, 5);
+  assert.equal(jobs.filter((j) => j.prefixChecked).length, before);
+  workers.forEach((w) => {
+    if (w.jobs.length) w.finish();
+  });
+  assert.ok((await Promise.all(first)).every((r) => r.ok));
+  t.mock.timers.tick(900000);
+  const next = run('1m', at + 900000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, before + 1);
+  workers.forEach((w) => {
+    if (w.jobs.length) w.finish();
+  });
+  assert.ok((await next).ok);
+});

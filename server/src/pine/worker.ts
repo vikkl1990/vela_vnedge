@@ -16,6 +16,7 @@ import { TF_SECONDS, TF_TO_PINE } from '../config.ts';
 import type { FlowMinute } from '../orderflow/store.ts';
 
 export interface WorkerJob {
+  prefixChecked?: true; // The ETH dispatcher already attempted this exact job.
   id: number;
   scannerId: string;
   source: string;
@@ -213,7 +214,7 @@ export async function runJob(job: WorkerJob, prepare?: (pine: PineTS) => Promise
 
 if (parentPort) {
   parentPort.on('message', async (job: WorkerJob) => {
-    const prepared = await tryPrefix(job);
+    const prepared = job.prefixChecked ? null : await tryPrefix(job);
     if (prepared) parentPort!.postMessage({ ...prepared, prefixHit: true });
     else parentPort!.postMessage(await runJob(job));
   });

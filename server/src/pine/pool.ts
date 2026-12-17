@@ -180,7 +180,10 @@ export function ethBurstBudget(
   if (base !== 8 || cpus < 8 || limit < 10 * 1024 ** 3 || heap !== 1024) return;
   return { size: 12, base, heapMb: Math.floor((base * heap) / 12) };
 }
-export type EthBurst = NonNullable<ReturnType<typeof ethBurstBudget>> & { programs: () => WorkerSource[] };
+export type EthBurst = NonNullable<ReturnType<typeof ethBurstBudget>> & {
+  programs: () => WorkerSource[];
+  prepared?: (job: WorkerJob) => Promise<WorkerResult | null>;
+};
 const ETH_LONG_JOB_MS = 2000;
 // Shared closes have arrived up to 320 ms apart. Reserve only missing frames' slots.
 const ETH_FRAME_GRACE_MS = 400;
@@ -298,6 +301,9 @@ export class PinePool {
   private recentMinute = new Map<string, { at: number; program: WorkerSource }>();
   private warmingUntil = 0;
   private burst?: EthBurst;
+  private reading = new Set<Pending>();
+  private direct: Pending[] = [];
+  private preparedMisses = 0;
   private warmedFor = new Map<number, number>();
 
   // Before a busy close compile only, with no bar data or network request.
@@ -312,6 +318,8 @@ export class PinePool {
       due - now > 44000 ||
       now < this.warmingUntil ||
       this.live.length ||
+      this.reading.size ||
+      this.direct.length ||
       this.queue.length ||
       this.shadow.length ||
       this.mirror.length ||
@@ -521,8 +529,10 @@ export class PinePool {
       size: this.size,
       reserved: this.reserved,
       lowerTierQuietUntil: this.quietUntil,
-      queued: this.queue.length + this.live.length + this.mirror.length + this.shadow.length,
-      queuedLive: this.live.length,
+      queued:
+        this.queue.length + this.live.length + this.mirror.length + this.shadow.length + this.direct.length,
+      queuedLive: this.live.length + this.direct.length,
+      preparedInFlight: this.reading.size,
       queuedMirror: this.mirror.length,
       queuedShadow: this.shadow.length,
       expiredShadow: this.expiredShadow,
@@ -750,6 +760,7 @@ export class PinePool {
       opts = { ...opts, rank: Number.MAX_SAFE_INTEGER - close.at + urgency };
       if (close.at > this.collectedClose) {
         this.collectedClose = close.at;
+        this.preparedMisses = 0;
         this.dispatchedByFrame.clear();
         this.dueFrames = ETH_SCANNER_PAPER_FRAMES.filter((tf) => close.at % (TF_SECONDS[tf] * 1000) === 0);
         clearTimeout(this.closeTimer);
@@ -810,7 +821,11 @@ export class PinePool {
         // A ranked job goes ahead of queued jobs of lower rank and behind higher ranks.
         // Mirror ranking serves account exits and qualified copy candidates before
         // shadow-only positions, without moving any job above the live tier.
-        const queue = live ? this.live : this.mirror;
+        const queue = live
+          ? p.prefixCandidate && this.burst?.prepared && this.preparedMisses < 2
+            ? this.direct
+            : this.live
+          : this.mirror;
         // Give expensive jobs a head start only within the same ranked live close.
         // Keep FIFO for short or unknown jobs, mirrors and previous closes.
         const cost = live ? (this.liveCost.get(this.costKey(p.job)) ?? 0) : 0;
@@ -1021,8 +1036,70 @@ export class PinePool {
     return undefined;
   }
 
+  private enqueueFallback(p: Pending) {
+    const next = this.live.findIndex((q) => (q.rank ?? -Infinity) < p.rank!);
+    this.live.splice(next < 0 ? this.live.length : next, 0, p);
+  }
+
+  // Two bounded local socket reads. A prepared answer already ran in
+  // the isolated helper. Do not retire full Pine workers for forwarding it.
+  // Misses keep their queue age, deadline, rank, exposure and original job.
+  private readPrepared() {
+    const lookup = this.burst?.prepared;
+    if (!lookup) return;
+    while (this.reading.size < 2 && this.direct.length) {
+      const p = this.direct.shift()!;
+      const at = Date.now();
+      if (p.deadline !== undefined && at > p.deadline) {
+        this.expiredLive++;
+        this.fail(p, 'expired waiting for a prepared result');
+        continue;
+      }
+      this.reading.add(p);
+      const finish = (out: WorkerResult | null) => {
+        if (!this.reading.delete(p) || this.stopped) return;
+        if (
+          out?.ok &&
+          out.id === p.job.id &&
+          out.lastBarTime === p.job.bars.at(-1)?.time &&
+          out.bars === p.job.bars.length &&
+          out.ms <= 180 &&
+          Date.now() - at <= 180
+        ) {
+          p.startedAt = at;
+          try {
+            p.dispatched?.(Math.max(0, at - p.queuedAt), p.queuedAt, at);
+          } catch {
+            // Timing is advisory.
+          }
+          p.onDispatch?.();
+          this.completed++;
+          p.resolve(out);
+        } else if (p.deadline !== undefined && Date.now() > p.deadline) {
+          this.expiredLive++;
+          this.fail(p, 'expired after a preparation miss');
+        } else {
+          p.prefixCandidate = false;
+          p.job = { ...p.job, prefixChecked: true };
+          this.enqueueFallback(p);
+          // Cold service or changed candle history. Return untried jobs
+          // to the ordinary worker path for the remainder of this close.
+          if (p.ethClose?.at === this.collectedClose && ++this.preparedMisses === 2) {
+            for (const queued of this.direct.splice(0)) this.enqueueFallback(queued);
+            log.info('ETH preparation misses, using regular workers', { close: this.collectedClose });
+          }
+        }
+        this.pump();
+      };
+      void Promise.resolve()
+        .then(() => (this.stopped ? null : lookup(p.job)))
+        .then(finish, () => finish(null));
+    }
+  }
+
   private pump() {
     if (this.stopped) return;
+    this.readPrepared();
     const base = this.burst?.base ?? this.size;
     const idle = this.workers.filter((w) => w.ready && !w.retiring && !w.busy);
     // Slots beyond base can only service the matching ETH live wave.
@@ -1099,6 +1176,7 @@ export class PinePool {
         }
       }
     };
+    drop(this.direct, () => this.expiredLive++, 'expired');
     drop(this.live, () => this.expiredLive++, 'expired');
     drop(this.mirror, () => this.expiredMirror++, 'dropped');
     drop(this.shadow, () => this.expiredShadow++, 'dropped');
@@ -1112,12 +1190,15 @@ export class PinePool {
     clearInterval(this.timeoutTimer);
     clearInterval(this.memoryTimer);
     for (const p of [
+      ...this.direct.splice(0),
+      ...this.reading,
       ...this.live.splice(0),
       ...this.mirror.splice(0),
       ...this.shadow.splice(0),
       ...this.queue.splice(0),
     ])
       this.fail(p, 'worker pool stopped');
+    this.reading.clear();
     for (const slot of this.workers) {
       slot.retiring = true;
       slot.ready = false;
