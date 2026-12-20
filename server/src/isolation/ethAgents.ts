@@ -9,6 +9,7 @@ import { willyContract } from '../scanners/willyContracts.ts';
 import { IntrabarFlow } from '../orderflow/intrabar.ts';
 import { readAgentLedger } from './ethAgentLedger.ts';
 import { openProtection } from './ethProtection.ts';
+import { attachCalls, loadAgentStudies } from './ethAgentJournal.ts';
 import { agentRoles, marketRoles, scout } from './ethAgentRoles.ts';
 
 const eth = 'ETHUSD';
@@ -23,6 +24,7 @@ const refusal = (status: number, message: string) => Object.assign(Error(message
 type Inputs = Pick<App, 'db' | 'ethSetupSnapshot' | 'depthRecorder' | 'config' | 'ethScalpingOnly'>;
 export class EthAgents {
   private app: Inputs;
+  private studies: ReturnType<typeof loadAgentStudies>;
   private flow = new IntrabarFlow();
   private previous: ReturnType<App['depthRecorder']['displayedLevels']> = null;
   private boards = new Map<string, AgentBoard>();
@@ -30,8 +32,9 @@ export class EthAgents {
   private configured?: AppConfig;
   private printPeaks = new Map<number, number>();
   private cells: { scanner: string; tf: string }[] = [];
-  constructor(app: Inputs) {
+  constructor(app: Inputs, dataDir?: string) {
     this.app = app;
+    this.studies = dataDir ? loadAgentStudies(dataDir) : new Map();
     this.flow.observeSymbols([eth]);
   }
   reset() {
@@ -96,6 +99,7 @@ export class EthAgents {
     this.previous = book;
     const { decisions, scans, protection } = app.db.transaction(() => {
       const ledger = readAgentLedger(app.db, this.cells, now);
+      attachCalls(app.db, ledger.decisions, now);
       return { ...ledger, protection: openProtection(app.db, ledger.decisions, now) };
     });
     const observed = scans.map((scan) => ({ ...scan, watch: scout(scan, s) }));
@@ -160,6 +164,7 @@ export class EthAgents {
           )
             recent.push(d);
         next.set(key, {
+          study: this.studies.get(key),
           tf,
           scanner,
           frames,
@@ -212,9 +217,9 @@ export class EthAgents {
   }
 }
 
-export function attachEthAgents(app: App, client: EngineClient) {
+export function attachEthAgents(app: App, client: EngineClient, dataDir?: string) {
   if (!app.ethScalpingOnly || !app.db.readOnly || !allowed(app.config.get())) return;
-  const desk = new EthAgents(app);
+  const desk = new EthAgents(app, dataDir);
   const original = client.onFrame;
   client.onFrame = (frame) => {
     original(frame);

@@ -28,7 +28,7 @@ const { Db } = await import('../db.ts');
 const model = await createReadModel(dataDir, client, bootstrap);
 const { attachEthAgents } = await import('./ethAgents.ts');
 const { EXTENSIONS } = await import('../api/extensions.ts');
-const agents = attachEthAgents(model.app, client);
+const agents = attachEthAgents(model.app, client, dataDir);
 if (agents) {
   EXTENSIONS.push(agents.register);
   const { calibrationRoutes } = await import('./ethCalibration.ts');

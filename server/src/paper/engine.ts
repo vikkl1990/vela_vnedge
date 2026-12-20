@@ -77,6 +77,7 @@ import { alignmentRule, alignmentRefusal } from './entryAlignment.ts';
 import { createReclaim, advanceReclaim, type ReclaimState } from './reclaim.ts';
 import { selectiveReclaimRule, trialRiskConfig, expansionRatio } from './selectiveEntry.ts';
 import { ethWallet, isEthTerminalTp3, opposingEthOrder } from './ethPortfolio.ts';
+import { confirmed, released, type Evaluation, type Subject } from '../research/ethAgentPolicy.ts';
 import { spentEthEntry } from './ethEntryIdentity.ts';
 import { protectEntry, scannerEntryConfig } from './entryProtection.ts';
 import { initReclaimAudit, recordReclaimEvent } from './reclaimAudit.ts';
@@ -718,6 +719,87 @@ export class PaperEngine extends EventEmitter {
   /** Decision 190: the hash of a scanner's patched source, for the trade's fingerprint. */
   sourceHashFor?: (scannerId: string) => string | null | undefined;
   sourceCodeFor?: (scannerId: string) => string | undefined;
+  // Optional only in the ETH execution process. An observation never grants a release.
+  agentEntry?: (ctx: EntryContext, side: Side) => Evaluation | undefined;
+  private agentScope() {
+    const c = this.cfgRef();
+    return (
+      this.book === 0 &&
+      !this.mirrored() &&
+      this.causalExits &&
+      c.runtimeProfile === 'eth-scalping' &&
+      c.execution.mode === 'paper' &&
+      c.execution.allowProduction === false &&
+      c.symbols.length === 1 &&
+      c.symbols[0] === 'ETHUSD'
+    );
+  }
+  considerAgentExit(p: Position, first: Evaluation, next: Evaluation) {
+    const policy = p.policy;
+    if (
+      !this.agentScope() ||
+      !this.agentEntry ||
+      !policy?.sourceHash ||
+      policy.adoptedAt ||
+      p.executionPlan ||
+      p.bt ||
+      p.symbol !== 'ETHUSD' ||
+      p.status !== 'open' ||
+      p.qtyOpen !== p.qty ||
+      !this.causal(p) ||
+      this.open.get(p.id) !== p ||
+      this.pending.has(p.id) ||
+      this.exitExecution.active(p.id) ||
+      !next.market ||
+      !confirmed(first, next) ||
+      !released(
+        { scanner: p.scannerId, tf: p.tf, policy: policy.id, source: policy.sourceHash, side: p.side },
+        'exit',
+      )
+    )
+      return false;
+    const at = this.now();
+    if (
+      at < next.at ||
+      at - next.market.exchange > 1000 ||
+      first.at <= p.entryAt ||
+      this.policyForCell(p).id !== policy.id
+    )
+      return false;
+    const px = p.side === 'long' ? next.market.bid : next.market.ask;
+    if (!p.sl || (p.side === 'long' ? px <= p.sl : px >= p.sl)) return false;
+    // Submit to the native latency, accounting and depth allocator. No direct fills.
+    this.commitDecision(() => this.requestExit(p, 'agent_pressure', p.qtyOpen, px, at), p);
+    return true;
+  }
+  private agentRefusal(ctx: EntryContext, side?: Side) {
+    if (
+      !this.agentEntry ||
+      !side ||
+      !ctx.signalId ||
+      !ctx.policy?.sourceHash ||
+      ctx.policy.adoptedAt ||
+      ctx.executionPlan ||
+      ctx.entryOrigin === 'copy' ||
+      ctx.symbol !== 'ETHUSD' ||
+      !this.agentScope()
+    )
+      return;
+    try {
+      const signal = this.agentEntry(ctx, side);
+      const key: Subject = {
+        scanner: ctx.scannerId,
+        tf: ctx.tf,
+        policy: ctx.policy.id,
+        source: ctx.policy.sourceHash,
+        side,
+      };
+      if (signal?.at === ctx.at && signal.wait && released(key, 'entry'))
+        return signal.chief.opposed ? 'agent: opposing scanner consensus' : 'agent: adverse flow and depth';
+    } catch (error) {
+      log.warn('ETH agent observation skipped', String(error));
+    }
+  }
   private fpSeen = new Set<string>();
 
   /** The position timeframe's trend, +1 or −1, for the trend exit (set by the composition root). */
@@ -1886,6 +1968,7 @@ export class PaperEngine extends EventEmitter {
       );
     write('received', null);
     try {
+      const agentWait = this.agentRefusal(ctx, ev.side);
       const blocked = this.scannerPaperEntryRefusal(ctx, feeConfig);
       const repeated =
         !blocked &&
@@ -1900,7 +1983,9 @@ export class PaperEngine extends EventEmitter {
         ? { action: 'rejected', reason: blocked }
         : repeated
           ? { action: 'ignored', reason: repeated }
-          : this.decideEntry(protectEntry(ev, protection), ctx);
+          : agentWait
+            ? { action: 'rejected', reason: agentWait }
+            : this.decideEntry(protectEntry(ev, protection), ctx);
       write(decision.action, decision.reason ?? null, decision.position?.id ?? decision.pendingId ?? null);
       if (decision.action === 'rejected' || decision.action === 'ignored')
         this.recordGatedEntry(ev, ctx, decision.reason ?? decision.action);

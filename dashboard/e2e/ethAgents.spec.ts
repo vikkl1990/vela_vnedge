@@ -27,6 +27,21 @@ test('Paper agents separate observations, rejections and fills on every layout w
       at = Date.now()
     const roles = ['SCOUT', 'SIGNAL', 'WHALE', 'RUG', 'SHILL', 'SNIPER', 'RISK', 'CHIEF', 'EXIT', 'JOURNAL']
     const fill = { id: 913, at, reason: 'entry', price: 1552.05, qty: 17, source: 'depth', fee: 0.1556 }
+    const trial = {
+      arm: 'combined',
+      total: 8,
+      paired: 8,
+      actual: -7,
+      candidate: -4,
+      stressDelta: -1,
+      available: 6,
+      skipped: 1,
+      early: 2,
+      avoided: 2,
+      green: 1,
+      cut: 1,
+      lost: 0,
+    }
     return r.fulfill({
       json: {
         mode: 'paper',
@@ -43,11 +58,30 @@ test('Paper agents separate observations, rejections and fills on every layout w
           tone: 'neutral',
           at,
         })),
+        study: {
+          cut: at - 86400000,
+          through: at,
+          all: [trial, { ...trial, arm: 'chief', skipped: 3 }],
+          later: [{ ...trial, total: 0, paired: 0 }],
+        },
         scanners: [{ id: scanner, name: 'STRAT Trap', live: true, crossed: false }],
         frames: frames.map((tf) => ({ tf, assigned: 10, live: 10, crossed: 2 })),
         decisions: [
           {
             id: 28,
+            review: {
+              at,
+              opposed: true,
+              against: 2,
+              support: 1,
+              frames: ['3m', '5m'],
+              sideIds: [17, 18, 19],
+              flow: -0.4,
+              depth: -0.3,
+              drop: 0.1,
+              sniper: true,
+              eligible: false,
+            },
             scanner,
             tf,
             at,
@@ -89,6 +123,14 @@ test('Paper agents separate observations, rejections and fills on every layout w
   const decision = desk.getByRole('region', { name: 'Execution decisions' })
   await expect(decision).toContainText('No order · #28 blocked')
   await expect(decision).not.toContainText('913')
+  await expect(decision).toContainText('Observation only')
+  await expect(decision).toContainText('Wait for a new signal')
+  const study = desk.getByRole('region', { name: 'Agent comparison' })
+  await expect(study).toContainText('No matched closed trades')
+  await study.getByText('Full sample').click()
+  await expect(study).toContainText('8/8 paired')
+  await study.getByLabel('Agent test').selectOption('chief')
+  await expect(study).toContainText('3 entries skipped')
   await expect(page.getByRole('group', { name: 'Scalping timeframe' })).toHaveCount(0)
   await desk.getByRole('button', { name: 'With fills' }).click()
   await desk.locator('summary').click()

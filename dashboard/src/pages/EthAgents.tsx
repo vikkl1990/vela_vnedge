@@ -6,7 +6,7 @@ import { useConfig, usePositions } from '../api/queries'
 import { api } from '../api/client'
 import { Time } from '../components/kit'
 import { ethLink, focusId } from '../lib/ethWorkspace'
-import { fmtPnlUsd, fmtRecordedPrice } from '../lib/format'
+import { fmtFractionPct, fmtPnlUsd, fmtRecordedPrice } from '../lib/format'
 import { useNow } from '../lib/useNow'
 import '../styles/pages/ethAgents.css'
 
@@ -41,6 +41,124 @@ function Role({ r }: { r: AgentReading }) {
 
 function traceLink(d: AgentDecision) {
   return ethLink('journal', d.tf, d.scanner) + '&status=all&trade=' + d.position
+}
+
+const armNames: Record<string, string> = {
+  combined: 'All agents',
+  entry: 'CHIEF + SNIPER',
+  chief: 'CHIEF',
+  sniper: 'SNIPER',
+  exit: 'EXIT',
+  whale: 'Flow only',
+  rug: 'Depth withdrawal only',
+  shill: 'Book and flow agreement',
+}
+
+function Call({ d }: { d: AgentDecision }) {
+  const v = d.review
+  if (!v) return null
+  return (
+    <div className="agent-call">
+      <div className="agent-caption">
+        <strong>
+          Before entry · #{d.id} · {v.opposed || v.sniper ? 'Wait for a new signal' : 'Keep scanner decision'}
+        </strong>
+        <small>
+          {v.eligible ? 'Released for Paper' : 'Observation only'} · <Time t={v.at} />
+        </small>
+      </div>
+      <div>
+        CHIEF · {v.support} aligned · {v.against} opposed{' '}
+        {v.frames.length > 0 ? '(' + v.frames.join(', ') + ')' : ''}{' '}
+        {v.sideIds.length > 0 ? ' · ' + v.sideIds.map((id) => '#' + id).join(' ') : ''}
+      </div>
+      <div>
+        SNIPER ·{' '}
+        {v.flow === null
+          ? 'Market evidence unavailable'
+          : (v.sniper ? 'Adverse pressure' : 'No adverse confirmation') +
+            ' · flow ' +
+            fmtFractionPct(v.flow) +
+            ' · book ' +
+            fmtFractionPct(v.depth) +
+            ' · supporting depth change ' +
+            fmtFractionPct(v.drop === null ? null : -v.drop)}
+      </div>
+      {v.exitAt && (
+        <div>
+          EXIT · Two adverse books confirmed · <Time t={v.exitAt} /> · check fills for the actual exit
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Comparison({ board }: { board: AgentBoard }) {
+  const [arm, setArm] = useState('combined')
+  const [period, setPeriod] = useState<'all' | 'later'>('later')
+  const study = board.study
+  const row = study?.[period].find((r) => r.arm === arm)
+  if (!study || !row) return null
+  const stats = [
+    ['Scanner net', fmtPnlUsd(row.actual)],
+    ['Agent test', fmtPnlUsd(row.candidate)],
+    ['Change', fmtPnlUsd(row.candidate - row.actual)],
+    ['Stressed change', fmtPnlUsd(row.stressDelta)],
+  ]
+  return (
+    <section className="panel agent-controls agent-compare" aria-label="Agent comparison">
+      <div className="agent-caption">
+        <h2>Scanner vs agents</h2>
+        <small>Historical test · Execution unchanged · {board.tf}</small>
+      </div>
+      <div className="agent-caption">
+        <label>
+          Test
+          <select aria-label="Agent test" value={arm} onChange={(e) => setArm(e.target.value)}>
+            {Object.entries(armNames).map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="agent-options">
+          {(['later', 'all'] as const).map((p) => (
+            <button type="button" key={p} aria-pressed={period === p} onClick={() => setPeriod(p)}>
+              {p === 'later' ? 'Later sample' : 'Full sample'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <small>
+        {period === 'later' && <>Entries from {new Date(study.cut).toISOString().slice(0, 10)} UTC · </>}
+        Through {new Date(study.through).toISOString().slice(0, 16).replace('T', ' ')} UTC · {row.paired}/
+        {row.total} paired trades
+      </small>
+      {!row.paired ? (
+        <p>No matched closed trades for this selection.</p>
+      ) : (
+        <>
+          <div className="agent-scores">
+            {stats.map(([label, value]) => (
+              <div key={label}>
+                <small>{label}</small>
+                <strong>{value}</strong>
+              </div>
+            ))}
+          </div>
+          <p>
+            {row.skipped} entries skipped · {row.early} earlier exits · {row.avoided} stops avoided ·{' '}
+            {row.green} losing stops turned positive · {row.cut} winners reduced ({row.lost} lost)
+          </p>
+          <small>
+            Net after fees · {row.available}/{row.paired} had entry market evidence. Missing market inputs
+            leave that check inactive. Stress adds 3s and 5 bps to alternative exits. No replacement trades.
+          </small>
+        </>
+      )}
+    </section>
+  )
 }
 
 function History({ board }: { board: AgentBoard }) {
@@ -129,6 +247,7 @@ function History({ board }: { board: AgentBoard }) {
                 </span>
               </summary>
               <div className="agent-trace">
+                <Call d={d} />
                 <div>
                   Signal {fmtRecordedPrice(d.price)} · original stop {fmtRecordedPrice(d.stop)} · {d.action}
                 </div>
@@ -254,6 +373,7 @@ function Board({ data }: { data: AgentBoard }) {
               <Role key={r.role} r={r} />
             ))}
         </div>
+        {last && <Call d={last} />}
         {last && (
           <div className="agent-links decision-path">
             {last.stage === 'blocked' ? (
@@ -307,6 +427,7 @@ function Board({ data }: { data: AgentBoard }) {
           </div>
         )}
       </section>
+      <Comparison board={data} />
       <History key={data.tf + '/' + data.scanner} board={data} />
       <section aria-label="Market observations">
         <div className="agent-caption">

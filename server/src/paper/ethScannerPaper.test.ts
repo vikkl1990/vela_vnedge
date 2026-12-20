@@ -13,6 +13,7 @@ import { PaperEngine, type MarketInfo } from './engine.ts';
 import { backtestPolicy } from './policy.ts';
 import { runBacktest } from './backtest.ts';
 import type { ScanEvent } from '../scanners/extractor.ts';
+import { evaluate } from '../research/ethAgentPolicy.ts';
 
 const T = 1800000000000;
 const cell = { scannerId: 'scanner', symbol: 'ETHUSD', tf: '15m' };
@@ -86,6 +87,7 @@ function fixture(t: TestContext, scannerId = cell.scannerId) {
     engine = paper,
     symbol = cell.symbol,
     market: MarketInfo = { tickSize: 0.01, contractValue: 0.01 },
+    signalId: number | null = null,
   ) =>
     engine.onEntry(event, {
       ...cell,
@@ -97,7 +99,7 @@ function fixture(t: TestContext, scannerId = cell.scannerId) {
       market,
       refPrice: event.price!,
       atr: 0.1,
-      signalId: null,
+      signalId,
     });
   const prepare = (symbol = cell.symbol) => gate.prepare(symbol, true, now);
   return {
@@ -296,6 +298,46 @@ test('Willy ETH skips ATR and chop at admission and when a pending fill gets fre
       ?.source,
     'depth',
   );
+});
+
+test('an unapproved agent proposal cannot change fees, stops, depth evidence, entry or exit', async (t) => {
+  const outcomes = [];
+  for (const agent of [false, true]) {
+    const f = fixture(t);
+    f.cfg.runtimeProfile = 'eth-scalping';
+    f.cfg.symbols = ['ETHUSD'];
+    f.cfg.execution.allowProduction = false;
+    f.paper.sourceHashFor = () => '000011112222';
+    const vote = evaluate(
+      { scanner: cell.scannerId, tf: cell.tf, side: 'long', policy: 'fake', source: 'fake' },
+      [],
+      T,
+    );
+    vote.wait = true;
+    let n = 0;
+    if (agent)
+      f.paper.agentEntry = () => {
+        n++;
+        return vote;
+      };
+    await f.prepare();
+    const d = f.enter(f.paper, cell.symbol, undefined, 42);
+    assert.equal(d.action, 'opened', d.reason);
+    assert.equal(n, Number(agent));
+    const p = d.position!;
+    assert.equal(f.paper.considerAgentExit(p, vote, vote), false);
+    assert.deepEqual(f.paper.pendingExits(), []);
+    outcomes.push([
+      p.qty,
+      p.entryPrice,
+      p.fees,
+      p.policy?.id,
+      p.sl,
+      p.tp,
+      f.db.get('SELECT price,qty,source FROM entry_fill_evidence WHERE position_id=?', p.id),
+    ]);
+  }
+  assert.deepEqual(outcomes[0], outcomes[1]);
 });
 
 test('the ETH-only profile rejects all new legacy account and shadow exposure', async (t) => {

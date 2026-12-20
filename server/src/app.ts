@@ -96,6 +96,7 @@ import type { OrderFlowStore } from './orderflow/store.ts';
 import type { MonitorRuntime } from './research/monitorRuntime.ts';
 import type { FocusedReplay } from './research/focusedReplay.ts';
 import { startEthRetreat } from './research/ethRetreat.ts';
+import { startAgentReview } from './research/ethAgentRuntime.ts';
 import { startEthSetupWatch } from './execution/ethSetupWiring.ts';
 import type { EthWatchSnapshot } from '../../shared/ethSetupWatch.ts';
 import type { ExecutionTiming } from './execution/executionTiming.ts';
@@ -217,6 +218,7 @@ export class App {
     this.stopPrefixWarmup?.();
     this.stopSetupWatch?.();
     this.stopRetreat?.();
+    this.stopAgentReview?.();
     this.scanners.stop();
     this.boundExits.stop();
     this.incubator.stop();
@@ -282,6 +284,7 @@ export class App {
   ethSetupSnapshot?: () => EthWatchSnapshot | undefined;
   private stopSetupWatch?: () => void;
   private stopRetreat?: () => void;
+  private stopAgentReview?: () => void;
   readonly advisoryFeedFactory: (() => DeltaFeed) | undefined;
   stopExecutionAudit?: () => void | Promise<void>;
   readonly risk: RiskManager;
@@ -848,6 +851,11 @@ export class App {
     this.shadow.closedPositions();
     this.executionLoopsStarted = true;
     if (this.ethScalpingOnly) {
+      try {
+        this.stopAgentReview = startAgentReview(this);
+      } catch {
+        log.warn('ETH agent review unavailable');
+      }
       try {
         this.stopRetreat = startEthRetreat(this);
       } catch {

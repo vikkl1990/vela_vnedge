@@ -26,6 +26,41 @@ export type AgentFill = {
   source: string;
   waived: boolean | null;
 };
+export type AgentCall = {
+  at: number;
+  opposed: boolean;
+  against: number;
+  support: number;
+  frames: string[];
+  sideIds: number[];
+  flow: number | null;
+  depth: number | null;
+  drop: number | null;
+  sniper: boolean;
+  eligible: boolean;
+  exitAt?: number;
+};
+export type AgentComparison = {
+  arm: string;
+  total: number;
+  paired: number;
+  available: number;
+  actual: number;
+  candidate: number;
+  stressDelta: number;
+  avoided: number;
+  green: number;
+  cut: number;
+  lost: number;
+  skipped: number;
+  early: number;
+};
+export type AgentStudy = {
+  through: number;
+  cut: number;
+  all: AgentComparison[];
+  later: AgentComparison[];
+};
 export type AgentDecision = {
   id: number;
   at: number;
@@ -47,9 +82,11 @@ export type AgentDecision = {
     | "unverified";
   fills: AgentFill[];
   net: number | null;
+  review?: AgentCall;
   context?: { id: number; at: number; side: string };
 };
 export type AgentBoard = {
+  study?: AgentStudy;
   servedAt?: number;
   at: number;
   started: number;
