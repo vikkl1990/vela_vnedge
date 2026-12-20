@@ -142,7 +142,6 @@ export interface PoolWorker {
 export { readingLegacy as legacyConditionTitles } from '../scanners/legacy.ts';
 import { readingLegacy } from '../scanners/legacy.ts';
 import { ScanSharing } from './sharing.ts';
-import { burstReadMs } from './ethPrefixClient.ts';
 import { eligible as prefixEligible } from './ethPrefix.ts';
 
 interface Pending {
@@ -1078,8 +1077,8 @@ export class PinePool {
           out.lastBarTime === p.job.bars.at(-1)?.time &&
           out.bars === p.job.bars.length &&
           out.ms >= 0 &&
-          out.ms <= burstReadMs &&
-          now - at <= burstReadMs
+          out.ms <= 180 &&
+          now - at <= 180
         ) {
           if (sameClose) {
             this.preparedHits++;

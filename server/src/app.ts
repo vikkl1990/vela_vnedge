@@ -81,7 +81,7 @@ import { PaperEngine } from './paper/engine.ts';
 import { installEthPaperSources } from './scanners/ethPaperSources.ts';
 import { pilotLimitReached } from './paper/pilotCapacity.ts';
 import { startPrefixWarmup } from './execution/prefixWarmup.ts';
-import { burstReadMs, tryPrefix } from './pine/ethPrefixClient.ts';
+import { tryPrefix } from './pine/ethPrefixClient.ts';
 import { PinePool, ethBurstBudget } from './pine/pool.ts';
 import { ScannerEngine } from './scanners/engine.ts';
 import { ScannerRegistry } from './scanners/registry.ts';
@@ -344,7 +344,7 @@ export class App {
       undefined,
       capacity && {
         ...capacity,
-        prepared: (job) => tryPrefix(job, undefined, burstReadMs),
+        prepared: tryPrefix,
         programs: () =>
           this.registry.all().flatMap((s) => {
             const c = cfg().scanners[s.id];

@@ -1303,7 +1303,7 @@ test('one pause on a warm ETH helper cannot spill the rest of the close into ful
         return {
           id: j.id,
           ok: true,
-          ms: 230,
+          ms: 120,
           bars: 1000,
           lastBarTime: j.bars.at(-1)!.time,
           alerts: [],
