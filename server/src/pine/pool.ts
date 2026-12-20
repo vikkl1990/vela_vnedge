@@ -142,6 +142,7 @@ export interface PoolWorker {
 export { readingLegacy as legacyConditionTitles } from '../scanners/legacy.ts';
 import { readingLegacy } from '../scanners/legacy.ts';
 import { ScanSharing } from './sharing.ts';
+import { burstReadMs } from './ethPrefixClient.ts';
 import { eligible as prefixEligible } from './ethPrefix.ts';
 
 interface Pending {
@@ -304,6 +305,9 @@ export class PinePool {
   private reading = new Set<Pending>();
   private direct: Pending[] = [];
   private preparedMisses = 0;
+  private preparedHits = 0;
+  private preparedFallbacks = 0;
+  private preparedUnavailable = false;
   private warmedFor = new Map<number, number>();
 
   // Before a busy close compile only, with no bar data or network request.
@@ -533,6 +537,8 @@ export class PinePool {
         this.queue.length + this.live.length + this.mirror.length + this.shadow.length + this.direct.length,
       queuedLive: this.live.length + this.direct.length,
       preparedInFlight: this.reading.size,
+      preparedHits: this.preparedHits,
+      preparedFallbacks: this.preparedFallbacks,
       queuedMirror: this.mirror.length,
       queuedShadow: this.shadow.length,
       expiredShadow: this.expiredShadow,
@@ -761,6 +767,9 @@ export class PinePool {
       if (close.at > this.collectedClose) {
         this.collectedClose = close.at;
         this.preparedMisses = 0;
+        this.preparedHits = 0;
+        this.preparedFallbacks = 0;
+        this.preparedUnavailable = false;
         this.dispatchedByFrame.clear();
         this.dueFrames = ETH_SCANNER_PAPER_FRAMES.filter((tf) => close.at % (TF_SECONDS[tf] * 1000) === 0);
         clearTimeout(this.closeTimer);
@@ -822,7 +831,7 @@ export class PinePool {
         // Mirror ranking serves account exits and qualified copy candidates before
         // shadow-only positions, without moving any job above the live tier.
         const queue = live
-          ? p.prefixCandidate && this.burst?.prepared && this.preparedMisses < 2
+          ? p.prefixCandidate && this.burst?.prepared && !this.preparedUnavailable
             ? this.direct
             : this.live
           : this.mirror;
@@ -1058,14 +1067,24 @@ export class PinePool {
       this.reading.add(p);
       const finish = (out: WorkerResult | null) => {
         if (!this.reading.delete(p) || this.stopped) return;
-        if (
+        const now = Date.now();
+        const sameClose = p.ethClose?.at === this.collectedClose;
+        if (p.deadline !== undefined && now > p.deadline) {
+          this.expiredLive++;
+          this.fail(p, 'expired awaiting a prepared result');
+        } else if (
           out?.ok &&
           out.id === p.job.id &&
           out.lastBarTime === p.job.bars.at(-1)?.time &&
           out.bars === p.job.bars.length &&
-          out.ms <= 180 &&
-          Date.now() - at <= 180
+          out.ms >= 0 &&
+          out.ms <= burstReadMs &&
+          now - at <= burstReadMs
         ) {
+          if (sameClose) {
+            this.preparedHits++;
+            this.preparedMisses = 0;
+          }
           p.startedAt = at;
           try {
             p.dispatched?.(Math.max(0, at - p.queuedAt), p.queuedAt, at);
@@ -1075,20 +1094,29 @@ export class PinePool {
           p.onDispatch?.();
           this.completed++;
           p.resolve(out);
-        } else if (p.deadline !== undefined && Date.now() > p.deadline) {
-          this.expiredLive++;
-          this.fail(p, 'expired after a preparation miss');
         } else {
           p.prefixCandidate = false;
           p.job = { ...p.job, prefixChecked: true };
           this.enqueueFallback(p);
-          // Cold service or changed candle history. Return untried jobs
-          // to the ordinary worker path for the remainder of this close.
-          if (p.ethClose?.at === this.collectedClose && ++this.preparedMisses === 2) {
-            for (const queued of this.direct.splice(0)) this.enqueueFallback(queued);
-            log.info('ETH preparation misses, using regular workers', { close: this.collectedClose });
+          // Two timeouts can belong to the same stall on the single helper.
+          // A working service gets a second pair of lookups. Isolated misses
+          // cannot accumulate across successes. A cold service still trips fast.
+          if (sameClose && !this.preparedUnavailable) {
+            this.preparedFallbacks++;
+            if (++this.preparedMisses >= (this.preparedHits ? 4 : 2)) {
+              this.preparedUnavailable = true;
+              for (const queued of this.direct.splice(0)) this.enqueueFallback(queued);
+              log.info('ETH preparation misses, using regular workers', { close: this.collectedClose });
+            }
           }
         }
+        if (sameClose && !this.direct.length && !this.reading.size)
+          log.info('ETH preparation drain', {
+            close: this.collectedClose,
+            hits: this.preparedHits,
+            fallbacks: this.preparedFallbacks,
+            elapsed: now - this.collectedClose,
+          });
         this.pump();
       };
       void Promise.resolve()

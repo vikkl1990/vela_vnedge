@@ -83,3 +83,46 @@ test('read-only ETH adapter drops contact on native activation, disconnect and m
   assert.ok(!next());
   stop();
 });
+
+import { AlertManager } from './alerts.ts';
+import { adoptRelayHistory } from './ethAlertHandover.ts';
+
+test('ETH Paper transfers reminder limits for the verified chat without a duplicate or invented receipt', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eth-boot-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'handover.json'),
+    now = Date.now();
+  const opts = { telegram: { botToken: 'offline', chatId: '1' }, repeatMinutes: 60, maxPerHour: 2 };
+  const relay = new AlertManager(opts);
+  const snapshot = {
+    scope: relay.deliveryScope,
+    at: now,
+    active: { 'paper.drawdown': now - 10000 },
+    attempts: [now - 10000],
+  };
+  fs.writeFileSync(file, JSON.stringify(snapshot), { mode: 0o600 });
+  assert.equal(
+    adoptRelayHistory(
+      new AlertManager({ ...opts, telegram: { botToken: 'offline', chatId: 'other' } }),
+      file,
+      now,
+    ),
+    false,
+  );
+  assert.equal(adoptRelayHistory(relay, file, now + 180001), false);
+  assert.equal(adoptRelayHistory(relay, file, now), true);
+  assert.equal(adoptRelayHistory(relay, file, now), false);
+  const sent: string[] = [];
+  relay.configure({
+    transport: async (msg) => {
+      sent.push(msg);
+    },
+  });
+  assert.equal(await relay.raise('paper.drawdown', 'Drawdown', now), false);
+  assert.equal(relay.status().lastSent, null);
+  assert.equal(await relay.raise('workers.queue', 'Queue full', now), true);
+  assert.equal(await relay.notify('capped', now), false);
+  assert.deepEqual(sent, ['Queue full']);
+  assert.equal(await relay.raise('paper.drawdown', 'Drawdown', now + 3600000), true);
+  assert.equal(sent.length, 2);
+});

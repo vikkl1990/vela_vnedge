@@ -1279,3 +1279,55 @@ test('two ETH preparation misses return untried jobs to normal workers for this 
   });
   assert.ok((await next).ok);
 });
+
+test('one pause on a warm ETH helper cannot spill the rest of the close into full workers', async (t) => {
+  const at = 1800000000000;
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: at });
+  const workers: FakeWorker[] = [];
+  let calls = 0;
+  const pool = new PinePool(
+    12,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    12,
+    {
+      ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!,
+      programs: () => [],
+      prepared: async (j) => {
+        const i = ++calls;
+        if (i === 2 || i === 3) return null;
+        return {
+          id: j.id,
+          ok: true,
+          ms: 230,
+          bars: 1000,
+          lastBarTime: j.bars.at(-1)!.time,
+          alerts: [],
+          plots: [],
+          labels: [],
+          shapes: [],
+          warnings: 0,
+        };
+      },
+    },
+  );
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+  const jobs = ['1m', '3m', '5m', '15m', '30m'].map((tf) =>
+    pool.run(preparedJob(at, tf), { priority: 'live', ethClose: { at, exposed: true } }),
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls, 5);
+  assert.equal(pool.stats.preparedHits, 3);
+  assert.equal(pool.stats.preparedFallbacks, 2);
+  const full = workers.flatMap((w) => w.jobs);
+  assert.equal(full.length, 2);
+  assert.ok(full.every((j) => j.prefixChecked));
+  workers.filter((w) => w.jobs.length).forEach((w) => w.finish());
+  assert.ok((await Promise.all(jobs)).every((j) => j.ok));
+  assert.equal(pool.stats.completed, 5);
+});

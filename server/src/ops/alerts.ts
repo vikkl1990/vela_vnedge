@@ -127,6 +127,32 @@ export class AlertManager {
     }
   }
 
+  /** Carry over only the accepted relay reminders for this verified chat.
+   * Never count an earlier relay acknowledgement as a native delivery. */
+  adoptReminders(
+    scope: string,
+    attempts: number[],
+    active: Array<{ key: string; at: number; label: string }>,
+    now = Date.now(),
+  ) {
+    if (
+      !this.configured ||
+      this.channel !== 'telegram' ||
+      this.deliveryScope !== scope ||
+      this.sentTimes.length ||
+      this.activeKeys.size
+    )
+      return false;
+    const valid = (at: number) => Number.isSafeInteger(at) && at > 0 && at <= now;
+    if (!attempts.every(valid) || active.some((a) => !valid(a.at))) return false;
+    this.sentTimes = attempts.filter((at) => now - at < 3600000);
+    for (const { key, at, label } of active) {
+      if (now - at < this.opts.repeatMinutes * 60000)
+        this.activeKeys.set(key, { since: at, lastSentAt: at, text: label });
+    }
+    return true;
+  }
+
   isActive(key: string): boolean {
     return this.activeKeys.has(key);
   }

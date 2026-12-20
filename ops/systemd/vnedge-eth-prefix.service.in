@@ -15,9 +15,11 @@ Environment=NODE_ENV=production
 ExecStart=@RUNTIME@/bin/node --max-old-space-size=1536 --no-warnings=ExperimentalWarning src/pine/ethPrefixService.ts
 Restart=on-failure
 RestartSec=10
-Nice=10
+# The helper serves live bar reads as well as idle preparation. Allow
+# concurrent garbage collection without exhausting a sub-core quota.
+Nice=0
 MemoryMax=2304M
-CPUQuota=95%
+CPUQuota=200%
 TasksMax=40
 NoNewPrivileges=yes
 PrivateTmp=yes

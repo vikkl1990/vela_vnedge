@@ -64,7 +64,13 @@ export function readPacket(socket: Socket, request: boolean, receive: (value: un
 
 /** Private, same-uid Unix socket. A miss, timeout or upgrade falls back to the
  * ordinary full worker. One connection per request, never an unbounded retry. */
-export async function tryPrefix(job: WorkerJob, path = socketPath): Promise<WorkerResult | null> {
+export const burstReadMs = 420;
+export async function tryPrefix(
+  job: WorkerJob,
+  path = socketPath,
+  budget = 180,
+): Promise<WorkerResult | null> {
+  if (!Number.isFinite(budget) || budget <= 0 || budget > burstReadMs) return null;
   const start = performance.now();
   try {
     if (!build || !eligible(job)) return null;
@@ -74,7 +80,7 @@ export async function tryPrefix(job: WorkerJob, path = socketPath): Promise<Work
     if (data.length > maxRequest) return null;
     return await new Promise<WorkerResult | null>((resolve) => {
       const socket = createConnection(path);
-      const deadline = setTimeout(() => socket.destroy(), 180);
+      const deadline = setTimeout(() => socket.destroy(), budget);
       socket.once('error', () => socket.destroy());
       socket.once('close', () => {
         clearTimeout(deadline);
@@ -84,7 +90,7 @@ export async function tryPrefix(job: WorkerJob, path = socketPath): Promise<Work
         const result = value as WorkerResult;
         const ms = Math.ceil(performance.now() - start);
         if (
-          ms <= 180 &&
+          ms <= budget &&
           result?.ok === true &&
           result.id === job.id &&
           result.bars === job.bars.length &&

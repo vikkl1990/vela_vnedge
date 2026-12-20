@@ -1,3 +1,4 @@
+import { adoptRelayHistory } from './ops/ethAlertHandover.ts';
 import { priceTimeRefusal } from './execution/observationTime.ts';
 import { peakCaptures } from './analytics/peakCapture.ts';
 import { SubscriptionScope } from './subscriptions.ts';
@@ -80,7 +81,7 @@ import { PaperEngine } from './paper/engine.ts';
 import { installEthPaperSources } from './scanners/ethPaperSources.ts';
 import { pilotLimitReached } from './paper/pilotCapacity.ts';
 import { startPrefixWarmup } from './execution/prefixWarmup.ts';
-import { tryPrefix } from './pine/ethPrefixClient.ts';
+import { burstReadMs, tryPrefix } from './pine/ethPrefixClient.ts';
 import { PinePool, ethBurstBudget } from './pine/pool.ts';
 import { ScannerEngine } from './scanners/engine.ts';
 import { ScannerRegistry } from './scanners/registry.ts';
@@ -343,7 +344,7 @@ export class App {
       undefined,
       capacity && {
         ...capacity,
-        prepared: tryPrefix,
+        prepared: (job) => tryPrefix(job, undefined, burstReadMs),
         programs: () =>
           this.registry.all().flatMap((s) => {
             const c = cfg().scanners[s.id];
@@ -931,7 +932,18 @@ export class App {
     this.marketTimer.unref?.();
     // The dedicated ETH profile deliberately skips the Telegram command loop.
     // Bind delivery only after the isolated authentication database is attached.
-    if (this.ethScalpingOnly) this.telegram.refreshDelivery();
+    if (this.ethScalpingOnly) {
+      this.telegram.refreshDelivery();
+      const file = process.env.VNEDGE_ETH_ALERT_HANDOVER;
+      if (
+        file &&
+        this.config.get().execution.mode === 'paper' &&
+        !this.config.get().execution.allowProduction
+      ) {
+        if (adoptRelayHistory(this.ops.alerts, file)) log.info('Restored ETH Paper relay reminder limits');
+        else log.warn('ETH Paper relay history unavailable or expired');
+      }
+    }
     this.ops.start();
     if (!this.ethScalpingOnly) {
       // positions already open at a restart have no record yet: take it from the bars closed at their entry, once the series are loaded
