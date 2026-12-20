@@ -287,3 +287,148 @@ test('replenished depth at the same timestamps reaches a partial exit', () => {
   assert.equal(applied, 2);
   pump.stop();
 });
+
+test('ETH Paper uses the first eligible packet between polls with both clocks, no fetch and no repeated fill', () => {
+  let now = 1490,
+    reads = 0,
+    calls = 0,
+    polls = 0;
+  let depth: ExitBook | null = null;
+  const due = { ...intent('ETHUSD', 1500), book: 0 };
+  let rows = [due];
+  const applied: number[] = [];
+  const events: string[] = [];
+  const pump = new PaperExitPump({
+    pending: () => {
+      reads++;
+      return rows;
+    },
+    now: () => now,
+    cached: () => depth,
+    fetch: async () => {
+      calls++;
+      throw Error('unexpected');
+    },
+    apply: () => {
+      polls++;
+    },
+    applyEthPaper: (_, at) => applied.push(at),
+    observe: (e) => events.push(e.kind),
+  });
+  pump.tick();
+  const armed = reads;
+  for (let t = 1490; t < 1500; t++) pump.onEthDepth(t);
+  assert.equal(reads, armed);
+  now = 1528;
+  const deliver = (exchangeAt: number, receivedAt: number, packetAt = receivedAt) => {
+    depth = { exchangeAt, receivedAt, asks: [{ price: 2, size: 9 }], bids: [{ price: 1, size: 10 }] };
+    pump.onEthDepth(packetAt);
+  };
+  pump.onEthDepth(now);
+  deliver(1499, 1520);
+  deliver(1502, 1499);
+  deliver(1501, 1510, 1512);
+  deliver(1529, 1527);
+  deliver(1510, 1530);
+  assert.deepEqual(applied, []);
+  deliver(1500, 1527);
+  deliver(1500, 1527);
+  assert.deepEqual(applied, [1528]);
+  assert.deepEqual(events, ['eth-depth']);
+  rows = [];
+  pump.onEthDepth(1528);
+  const after = reads;
+  now = 1690;
+  pump.onEthDepth(now);
+  assert.equal(after, reads);
+  pump.tick();
+  assert.equal(calls + polls, 0);
+  pump.stop();
+});
+test('ETH depth wake rechecks cancellation and new arrival, ignores other desks, stale data and stopped pumps', () => {
+  let now = 5000;
+  let rows = [{ ...intent('ETHUSD', 5100), book: 0 }];
+  let hits = 0,
+    lookups = 0;
+  const pump = new PaperExitPump({
+    pending: () => rows,
+    now: () => now,
+    fetch: async () => {
+      throw Error('unused');
+    },
+    cached: () => {
+      lookups++;
+      return { receivedAt: now, exchangeAt: 5100, asks: [], bids: [] };
+    },
+    apply: () => {},
+    applyEthPaper: () => {
+      hits++;
+    },
+  });
+  pump.tick();
+  rows = [
+    { ...intent('BTCUSD', 5100), book: 0 },
+    { ...intent('ETHUSD', 5100), book: 2 },
+    { ...intent('ETHUSD', 6100), book: 0 },
+  ];
+  now = 5200;
+  pump.onEthDepth(now);
+  assert.equal(lookups, 0);
+  rows = [{ ...intent('ETHUSD', 5100), book: 0 }];
+  now = 6200;
+  pump.onEthDepth(now);
+  assert.equal(lookups, 1);
+  rows = [];
+  pump.onEthDepth(now);
+  assert.equal(lookups, 1);
+  rows = [{ ...intent('ETHUSD', 6300), book: 0 }];
+  pump.tick();
+  pump.stop();
+  now = 6400;
+  pump.onEthDepth(now);
+  assert.equal(hits, 0);
+  assert.equal(lookups, 1);
+});
+test('ETH depth wake can finish an exit while REST is in flight, preserving the durable retry and throttle', async () => {
+  let now = 10000,
+    pending = true,
+    fetches = 0,
+    cache = false;
+  let resolve!: (b: ExitBook) => void;
+  const events: string[] = [];
+  const book = {
+    exchangeAt: 10014,
+    receivedAt: 10016,
+    bids: [{ price: 100, size: 10 }],
+    asks: [{ price: 101, size: 10 }],
+  };
+  const pump = new PaperExitPump({
+    now: () => now,
+    pending: () => (pending ? [{ ...intent('ETHUSD'), book: 0 }] : []),
+    fetch: () => {
+      fetches++;
+      return new Promise((r) => {
+        resolve = r;
+      });
+    },
+    cached: () => (cache ? book : null),
+    apply: () => {
+      if (pending) events.push('REST or poll');
+    },
+    applyEthPaper: () => {
+      events.push('stream');
+      pending = false;
+    },
+  });
+  pump.tick();
+  now = 10016;
+  cache = true;
+  pump.onEthDepth(now);
+  pump.onEthDepth(now);
+  resolve(book);
+  await flush();
+  pump.tick();
+  assert.equal(fetches, 1);
+  assert.deepEqual(events, ['stream']);
+  pump.stop();
+});

@@ -1599,3 +1599,118 @@ test('ETH rotates spent base workers before the last five minutes, keeping headr
   assert.equal(pool.stats.completed, 25);
   assert.ok(workers.slice(8).every((w) => !w.jobs.length && !w.terminated));
 });
+
+for (const miss of [false, true])
+  test('ETH shared capacity follows frame starts and two clean helper hits, miss = ' + miss, async (t) => {
+    const at = 1800000000000;
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: at });
+    const workers: FakeWorker[] = [];
+    const replies: Array<(ok: boolean) => void> = [];
+    const pump = () => new Promise((r) => setImmediate(r));
+    const p = new PinePool(
+      12,
+      90000,
+      () => {
+        const w = new FakeWorker();
+        workers.push(w);
+        return w;
+      },
+      12,
+      {
+        ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!,
+        programs: () => [],
+        prepared: (j) =>
+          new Promise((resolve) =>
+            replies.push((ok) =>
+              resolve(
+                ok
+                  ? {
+                      id: j.id,
+                      ok: true,
+                      ms: 1,
+                      bars: j.bars.length,
+                      lastBarTime: j.bars.at(-1)!.time,
+                      alerts: [],
+                      plots: [],
+                      shapes: [],
+                      labels: [],
+                      warnings: 0,
+                    }
+                  : null,
+              ),
+            ),
+          ),
+      },
+    );
+    t.after(() => p.stop());
+    workers.forEach((w) => w.ready());
+    const opts = { priority: 'live' as const, ethClose: { at, exposed: false } };
+    const tasks = ['1m', '3m', '5m', '15m'].map((tf) => p.run(preparedJob(at, tf), opts));
+    const full = (i: number, tf: string) =>
+      p.run({ ...job, tf, scannerId: 'job' + i, symbol: 'ETHUSD' }, opts);
+    for (let i = 0; i < 11; i++) tasks.push(full(i, ['1m', '3m', '5m', '15m'][i % 4]));
+    await pump();
+    replies[0](!miss);
+    await pump();
+    assert.ok(p.stats.busy <= 6);
+    replies[1](true);
+    await pump();
+    assert.ok(p.stats.busy <= 6, 'still waiting for 30m');
+    tasks.push(full(11, '30m'));
+    await pump();
+    assert.equal(p.stats.busy, miss ? 6 : 12);
+    assert.ok(workers.some((w) => w.jobs[0]?.tf === '30m'));
+    replies[2](true);
+    await pump();
+    assert.equal(p.stats.busy, miss ? 6 : 12, 'a prior miss keeps the timer in control');
+    replies[3](true);
+    await pump();
+    assert.equal(p.stats.busy, 12);
+    for (const w of workers) w.finish();
+    await pump();
+    for (const w of workers) if (w.jobs.length === 2) w.finish();
+    assert.ok((await Promise.all(tasks)).every((x) => x.ok));
+    assert.equal(p.stats.preparedFallbacks, miss ? 1 : 0);
+    assert.equal(p.stats.completed, tasks.length);
+  });
+test('STRAT keeps its frame turn after two seconds without jumping exposure or missing its original deadline', async (t) => {
+  const at = 1800000000000,
+    scannerId = 'strat-trap-vwap-engine-author-native';
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: at });
+  const workers: FakeWorker[] = [];
+  const p = new PinePool(
+    12,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    12,
+    { ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!, programs: () => [] },
+  );
+  t.after(() => p.stop());
+  workers.forEach((w) => w.ready());
+  const ids = Array.from({ length: 13 }, (_, i) => 'long-' + i);
+  p.seedEthCosts([...ids, scannerId, 'expired'].map((scannerId) => ({ scannerId, tf: '15m', ms: 4800 })));
+  const start = (name: string, exposed: boolean, deadlineMs = 9000) =>
+    p.run(
+      { ...job, tf: '15m', scannerId: name, symbol: 'ETHUSD' },
+      { priority: 'live', ethClose: { at, exposed }, deadlineMs },
+    );
+  const all = ids.map((id) => start(id, true));
+  all.push(start(scannerId, false), start('faster', false));
+  const expired = start('expired', true, 500);
+  t.mock.timers.tick(400);
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(1650);
+  workers[0].finish();
+  assert.equal(workers[0].jobs[1].scannerId, ids[12]);
+  workers[1].finish();
+  assert.equal(workers[1].jobs[1].scannerId, scannerId);
+  assert.equal((await expired).ok, false);
+  workers[2].finish();
+  assert.equal(workers[2].jobs[1].scannerId, 'faster');
+  for (const w of workers) w.finish();
+  assert.ok((await Promise.all(all)).every((x) => x.ok));
+});

@@ -5,6 +5,7 @@ import type { IntrabarFlowSnapshot } from '../orderflow/intrabar.ts';
 import { ETH_STRAT } from '../scanners/ethStrat.ts';
 import { TF_SECONDS } from '../config.ts';
 import type { Scan } from './ethAgentLedger.ts';
+import type { Capture } from './ethProtection.ts';
 
 type Depth = ReturnType<DepthRecorder['displayedLevels']>;
 const price = (n: number) => String(Number(n.toFixed(4)));
@@ -118,6 +119,7 @@ export function agentRoles(
   observed: Observed[],
   decisions: AgentDecision[],
   market: AgentReading[],
+  protection: ReadonlyMap<number, Capture> = new Map(),
 ) {
   const rows = observed.filter((r) => r.live);
   const crossed = observed.filter((r) => r.watch.crossed);
@@ -214,13 +216,39 @@ export function agentRoles(
         last.fills.at(-1)?.at ?? last.at,
       )
     : reading('CHIEF', 'Observing', 'No linked signal', at);
+  const checking = active.filter((d) => d.stage === 'open');
+  const samples = checking.flatMap((d) => {
+    const guard = d.position && protection.get(d.position);
+    return guard ? [{ ...guard, id: d.position }] : [];
+  });
+  const tracked = samples.filter((s) => s.state !== 'unverified');
+  const signals = tracked.filter((s) => s.state === 'triggered').length;
+  const confirming = tracked.filter((s) => s.state === 'confirming').length;
+  const single = checking.length === 1 ? samples[0] : undefined;
+  const study = !checking.length
+    ? ''
+    : single
+      ? ' · Retreat study #' + single.id + ' · ' + single.label
+      : ' · Retreat study ' +
+        tracked.length +
+        '/' +
+        checking.length +
+        ' verified samples · ' +
+        confirming +
+        ' confirming · ' +
+        signals +
+        ' research triggers';
   const exit = reading(
     'EXIT',
     exiting ? exiting + ' exiting' : active.length ? active.length + ' open' : 'No verified open trade',
     active.length
-      ? active.reduce((n, d) => n + (d.open ?? 0), 0) + ' contracts remaining · ' + exiting + ' exit intents'
+      ? active.reduce((n, d) => n + (d.open ?? 0), 0) +
+          ' contracts remaining · ' +
+          exiting +
+          ' exit intents' +
+          study
       : 'No open quantity matched',
-    at,
+    single?.at ?? at,
   );
   const journal = latest
     ? reading(

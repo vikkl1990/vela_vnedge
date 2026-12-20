@@ -201,6 +201,22 @@ export function wireRealtime(app: App): void {
       if (book) app.replayArchive?.record(symbol, 'exit_depth', book, at, 'paper-exit-depth');
       for (const b of books) b.settleExits(symbol, book, at);
     },
+    applyEthPaper: app.ethScalpingOnly
+      ? (book, at) => {
+          const c = app.config.get();
+          if (
+            c.runtimeProfile !== 'eth-scalping' ||
+            c.execution.mode !== 'paper' ||
+            c.execution.allowProduction !== false ||
+            app.paper.book !== 0 ||
+            c.symbols.length !== 1 ||
+            c.symbols[0] !== 'ETHUSD'
+          )
+            return;
+          app.replayArchive?.record('ETHUSD', 'exit_depth', book, at, 'paper-exit-depth');
+          app.paper.settleExits('ETHUSD', book, at);
+        }
+      : undefined,
   });
   const stopExit = deferLoop(app, () => exitPump.tick(), 100);
   const flow = (app.orderFlow = new OrderFlowStore(app.db, app.ethScalpingOnly ? ['ETHUSD'] : undefined));
@@ -258,6 +274,7 @@ export function wireRealtime(app: App): void {
     const symbol = String(packet?.sy ?? packet?.symbol ?? '');
     if (app.paper.needsMakerBook(symbol, at, 'tick-depth-v1'))
       app.paper.observeMakerBook(symbol, depth.bookAt(symbol, at, 1000), at, 'tick-depth-v1');
+    if (symbol === 'ETHUSD' && app.ethScalpingOnly) exitPump.onEthDepth(at);
     // The SOL research arm retains its own post-only arrival path.
     if (symbol === 'SOLUSD')
       app.shadow.observeMakerBook(symbol, depth.bookAt(symbol, at, 1000), at, 'tick-depth-v1');

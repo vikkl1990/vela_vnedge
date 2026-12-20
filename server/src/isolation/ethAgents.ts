@@ -8,6 +8,7 @@ import { assignedReaders } from '../api/ethFrameTiming.ts';
 import { willyContract } from '../scanners/willyContracts.ts';
 import { IntrabarFlow } from '../orderflow/intrabar.ts';
 import { readAgentLedger } from './ethAgentLedger.ts';
+import { openProtection } from './ethProtection.ts';
 import { agentRoles, marketRoles, scout } from './ethAgentRoles.ts';
 
 const eth = 'ETHUSD';
@@ -93,7 +94,10 @@ export class EthAgents {
       Math.max(0, ...this.printPeaks.values()),
     );
     this.previous = book;
-    const { decisions, scans } = app.db.transaction(() => readAgentLedger(app.db, this.cells, now));
+    const { decisions, scans, protection } = app.db.transaction(() => {
+      const ledger = readAgentLedger(app.db, this.cells, now);
+      return { ...ledger, protection: openProtection(app.db, ledger.decisions, now) };
+    });
     const observed = scans.map((scan) => ({ ...scan, watch: scout(scan, s) }));
     const tickAt =
       s.tick &&
@@ -130,6 +134,7 @@ export class EthAgents {
           scanner ? frame.filter((r) => r.scanner === scanner) : frame,
           subset,
           market,
+          protection,
         );
         const prior = this.boards.get(key);
         const changed: AgentReading[] = prior

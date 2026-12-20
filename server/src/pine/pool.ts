@@ -984,7 +984,15 @@ export class PinePool {
             p.prefixCandidate === head.prefixCandidate &&
             !long(p),
         );
-        if (next > 0) return this.live.splice(next, 1)[0];
+        // A busy 15m frame can repeatedly skip its longest reader. Once
+        // STRAT has waited a long job's worth, honor its existing turn.
+        // framePick has already selected the frame and exposure rank.
+        const waited =
+          this.burst &&
+          head.ethClose.at % 900000 === 0 &&
+          head.job.scannerId === 'strat-trap-vwap-engine-author-native' &&
+          Date.now() - head.queuedAt >= ETH_LONG_JOB_MS;
+        if (!waited && next > 0) return this.live.splice(next, 1)[0];
       } else if (!head.ethClose && occupied >= Math.ceil(this.size / 2)) {
         const bar = head.job.bars.at(-1)?.time;
         for (let i = 1; bar !== undefined && i < this.live.length; i++) {
@@ -1165,10 +1173,18 @@ export class PinePool {
       const expanded =
         !!this.burst && !!burstClose && burstClose === this.collectedClose && burstClose % 900000 === 0;
       // During frame collection the dispatcher and its single helper also
-      // need CPU. Release all slots on drain or the existing 400 ms timer,
-      // whichever happens first. Missing frames still get their first pick.
+      // need CPU. Leave the cap in place until all frames have started
+      // and two checks succeeded without a fallback. The original drain
+      // and 400 ms timer still release it independently.
+      const progressing =
+        this.preparedHits >= 2 &&
+        !this.preparedFallbacks &&
+        this.dispatchedByFrame.size === this.dueFrames.length;
       const collecting =
-        expanded && this.collectingUntil > Date.now() && (this.direct.length > 0 || this.reading.size > 0);
+        expanded &&
+        !progressing &&
+        this.collectingUntil > Date.now() &&
+        (this.direct.length > 0 || this.reading.size > 0);
       const available = collecting
         ? Math.max(0, base - 2 - (this.size - idle.length))
         : expanded
