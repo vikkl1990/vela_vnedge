@@ -310,6 +310,10 @@ export const api = {
   // signals / positions / trades
   signals: (q: SignalQuery = {}) => get<Signal[]>(`/signals${qs(q)}`),
   positions: () => get<Position[]>('/positions'),
+  ethAgents: (tf: string, scanner: string | undefined, signal: AbortSignal) =>
+    request<import('../../../shared/ethAgents').AgentBoard>(`/paper/eth/agents${qs({ tf, scanner })}`, {
+      signal,
+    }),
   positionsHealth: () => get<import('../../../shared/positionHealth').PositionsHealth>('/positions/health'),
   ethMarketFrames: () => get<import('./ethPaper').EthMarketFrames>('/paper/eth/market'),
   ethLifecycle: (tf: string, scanner: string | undefined, signal: AbortSignal) =>

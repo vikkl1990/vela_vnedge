@@ -1,0 +1,309 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import type { AgentBoard, AgentDecision, AgentReading, AgentRole } from '../../../shared/ethAgents'
+import { api } from '../api/client'
+import { Time } from '../components/kit'
+import { ethLink, focusId } from '../lib/ethWorkspace'
+import { fmtPnlUsd, fmtRecordedPrice } from '../lib/format'
+import { useNow } from '../lib/useNow'
+import '../styles/pages/ethAgents.css'
+
+const titles: Record<AgentRole, string> = {
+  SCOUT: 'Setups',
+  SIGNAL: 'Closed bars',
+  WHALE: 'Executed flow',
+  RUG: 'Liquidity',
+  SHILL: 'Book vs trades',
+  SNIPER: 'Entry plan',
+  RISK: 'Engine decision',
+  CHIEF: 'Signal outcome',
+  EXIT: 'Open exposure',
+  JOURNAL: 'Latest fill',
+}
+
+function Role({ r }: { r: AgentReading }) {
+  return (
+    <article className={'agent-role agent-' + r.tone} aria-label={r.role}>
+      <header>
+        <b>{r.role}</b>
+        <small>{titles[r.role]}</small>
+      </header>
+      <strong>{r.call}</strong>
+      <span>{r.detail}</span>
+      <small>
+        <Time t={r.at} />
+      </small>
+    </article>
+  )
+}
+
+function traceLink(d: AgentDecision) {
+  return ethLink('journal', d.tf, d.scanner) + '&status=all&trade=' + d.position
+}
+
+function History({ board }: { board: AgentBoard }) {
+  const [mode, setMode] = useState('decisions')
+  const [expanded, setExpanded] = useState(false)
+  const name = (key: string) => board.scanners.find((s) => s.id === key)?.name ?? key
+  const decisions = board.decisions.filter(
+    (d) => mode === 'decisions' || (mode === 'fills' ? d.fills.length > 0 : d.stage === 'blocked'),
+  )
+  const count = mode === 'changes' ? board.changes.length : decisions.length
+  const limit = expanded ? count : 6
+  return (
+    <section className="panel agent-log" aria-label="Decision history">
+      <div className="agent-log-head">
+        <h2>Decision history</h2>
+        <div className="agent-options">
+          {Object.entries({
+            decisions: 'All',
+            fills: 'With fills',
+            blocked: 'Blocked',
+            changes: 'Agent changes',
+          }).map(([k, v]) => (
+            <button
+              type="button"
+              key={k}
+              aria-pressed={mode === k}
+              onClick={() => {
+                setMode(k)
+                setExpanded(false)
+              }}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p>
+        {mode === 'changes'
+          ? 'Last 30 changes since the monitor started or reconnected.'
+          : 'Recent entry decisions and active positions. Prices below come from matched Paper orders.'}
+      </p>
+      {mode === 'changes'
+        ? board.changes.slice(0, limit).map((r, i) => (
+            <div className="agent-line" key={r.role + r.at + i}>
+              <small>
+                <Time t={r.at} />
+              </small>
+              <b>{r.role}</b>
+              <strong>{r.call}</strong>
+              <span>{r.detail}</span>
+            </div>
+          ))
+        : decisions.slice(0, limit).map((d) => (
+            <details key={d.id}>
+              <summary>
+                <small>
+                  <Time t={d.at} /> · #{d.id}
+                </small>
+                <b>{name(d.scanner)}</b>
+                <strong className={d.stage === 'blocked' ? 'loss' : ''}>
+                  {d.side} · {d.stage}
+                </strong>
+                <span>
+                  {d.stage === 'blocked'
+                    ? d.action.replace(/^(ignored|rejected|blocked|gated):\s*/i, '')
+                    : d.fills.length
+                      ? d.fills.length +
+                        (d.fills.length === 1 ? ' fill · ' : ' fills · ') +
+                        (d.stage === 'unverified'
+                          ? 'incomplete evidence'
+                          : d.net === null
+                            ? d.stage === 'closed'
+                              ? 'accounting pending'
+                              : (d.open ?? '—') + ' remaining'
+                            : 'net ' + fmtPnlUsd(d.net, 4))
+                      : d.action}
+                </span>
+              </summary>
+              <div className="agent-trace">
+                <div>
+                  Signal {fmtRecordedPrice(d.price)} · original stop {fmtRecordedPrice(d.stop)} · {d.action}
+                </div>
+                {d.context && (
+                  <div>
+                    Earlier 5m signal #{d.context.id} · {d.context.side} · <Time t={d.context.at} />
+                  </div>
+                )}
+                {d.fills.map((f) => (
+                  <div key={f.id} className="agent-receipt">
+                    <Time t={f.at} />
+                    <b>
+                      #{f.id} · {f.reason}
+                    </b>
+                    <span>
+                      {f.qty} @ ${fmtRecordedPrice(f.price)}
+                    </span>
+                    <span>
+                      {f.source} ·{' '}
+                      {f.fee === null
+                        ? 'fee pending'
+                        : f.waived && f.fee === 0
+                          ? 'fee waived'
+                          : 'fee $' + f.fee.toFixed(6)}
+                    </span>
+                  </div>
+                ))}
+                {d.stage === 'unverified' && <div>Execution evidence incomplete. See the order report.</div>}
+                <div className="agent-links">
+                  <Link to={ethLink('agents', d.tf, d.scanner)}>Focus scanner</Link>
+                  <Link to={ethLink('chart', d.tf, d.scanner)}>Vela chart</Link>
+                  <Link to={ethLink('lifecycle', d.tf, d.scanner)}>Lifecycle</Link>
+                  {d.position != null && <Link to={traceLink(d)}>Position #{d.position}</Link>}
+                </div>
+              </div>
+            </details>
+          ))}
+      {!count && <p>No matching observations in this window.</p>}
+      {count > 6 && (
+        <button type="button" className="agent-more" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? 'Show fewer' : 'Show all ' + count}
+        </button>
+      )}
+    </section>
+  )
+}
+
+function Board({ data }: { data: AgentBoard }) {
+  const go = useNavigate()
+  const latest = data.latestFill
+  const last = data.decisions[0]
+  const focus = (id: string) => data.scanners.find((s) => s.id === id)?.name ?? id
+  return (
+    <div className="agent-workspace">
+      <section className="panel agent-controls" aria-label="Agent scope">
+        <div>
+          <h2>
+            ETH Paper <small>· Read only</small>
+          </h2>
+          <small>
+            Snapshot <Time t={data.at} /> ·{' '}
+            {data.tickAt ? (
+              <>
+                Trade <Time t={data.tickAt} />
+              </>
+            ) : (
+              'Waiting for a fresh tick'
+            )}
+          </small>
+        </div>
+        <label>
+          Scanner
+          <select
+            aria-label="Agent scanner"
+            value={data.scanner ?? ''}
+            onChange={(e) => go(ethLink('agents', data.tf, e.target.value))}
+          >
+            <option value="">All assigned · {data.tf}</option>
+            {data.scanners.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+                {s.crossed ? ' · crossed' : !s.live ? ' · awaiting close' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
+      <nav className="agent-frames" aria-label="All scanner timeframes">
+        {data.frames.map((f) => (
+          <Link key={f.tf} to={ethLink('agents', f.tf)} aria-current={f.tf === data.tf ? 'page' : undefined}>
+            <b>{f.tf}</b>
+            <span>
+              {f.live}/{f.assigned} live
+            </span>
+            <small>{f.crossed} crossed</small>
+          </Link>
+        ))}
+      </nav>
+      <section aria-label="Market observations">
+        <div className="agent-caption">
+          <h2>Live observations</h2>
+          <small>Crossings are provisional · Flow and depth cover ETHUSD</small>
+        </div>
+        <div className="agent-grid">
+          {data.roles.slice(0, 5).map((r) => (
+            <Role key={r.role} r={r} />
+          ))}
+        </div>
+      </section>
+      <section aria-label="Execution decisions">
+        <div className="agent-caption">
+          <h2>Paper execution</h2>
+          {last && (
+            <small>
+              Latest entry decision · {focus(last.scanner)} #{last.id} · <Time t={last.at} />
+            </small>
+          )}
+        </div>
+        <div className="agent-grid">
+          {data.roles.slice(5).map((r) => (
+            <Role key={r.role} r={r} />
+          ))}
+        </div>
+      </section>
+      {latest && (
+        <div className="agent-last">
+          <b>Latest matched fill</b>
+          <span>
+            {focus(latest.scanner)} · {latest.tf} · {latest.fill.reason} · {latest.fill.qty} @ $
+            {fmtRecordedPrice(latest.fill.price)}
+          </span>
+          <Link to={ethLink('journal', latest.tf, latest.scanner) + '&status=all&trade=' + latest.position}>
+            Position #{latest.position} ↗
+          </Link>
+        </div>
+      )}
+      <History key={data.tf + '/' + data.scanner} board={data} />
+    </div>
+  )
+}
+
+export default function EthAgents({ tf }: { tf: string }) {
+  const [params] = useSearchParams()
+  const scanner = focusId(params)
+  const now = useNow(1000)
+  const query = useQuery({
+    queryKey: ['eth-paper', 'agents', tf, scanner],
+    queryFn: async ({ signal }) => {
+      const start = Date.now()
+      const data = await api.ethAgents(tf, scanner, signal)
+      if (
+        data.symbol !== 'ETHUSD' ||
+        data.mode !== 'paper' ||
+        data.tf !== tf ||
+        data.scanner !== (scanner ?? null) ||
+        data.roles.length !== 10 ||
+        new Set(data.roles.map((r) => r.role)).size !== 10 ||
+        !Number.isSafeInteger(data.at) ||
+        data.decisions.some((d) => d.tf !== tf || (scanner && d.scanner !== scanner)) ||
+        (data.latestFill &&
+          (data.latestFill.tf !== tf || (scanner && data.latestFill.scanner !== scanner))) ||
+        !data.servedAt ||
+        !Number.isSafeInteger(data.servedAt) ||
+        data.servedAt < data.at
+      )
+        throw Error('Invalid ETH agent snapshot')
+      return { data, expires: start + 5000 - (data.servedAt - data.at) }
+    },
+    retry: false,
+    refetchInterval: 2000,
+    gcTime: 30000,
+    staleTime: 0,
+  })
+  if (query.isSuccess && query.data.expires > Math.max(query.dataUpdatedAt, now))
+    return <Board data={query.data.data} />
+  return (
+    <section className="panel agent-controls" role="status">
+      <span>
+        {query.isError
+          ? query.error.message
+          : query.isLoading
+            ? 'Connecting ETH agents…'
+            : 'Snapshot expired · waiting for the next observation'}
+      </span>
+      {scanner && <Link to={ethLink('agents', tf)}>All assigned scanners</Link>}
+    </section>
+  )
+}

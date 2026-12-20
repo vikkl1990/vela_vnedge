@@ -26,6 +26,10 @@ const { paperPositionViews } = await import('../api/paperPositions.ts');
 const { ApiServer } = await import('../api/server.ts');
 const { Db } = await import('../db.ts');
 const model = await createReadModel(dataDir, client, bootstrap);
+const { attachEthAgents } = await import('./ethAgents.ts');
+const { EXTENSIONS } = await import('../api/extensions.ts');
+const agents = attachEthAgents(model.app, client);
+if (agents) EXTENSIONS.push(agents.register);
 if (
   !fs.existsSync(path.join(dataDir, 'auth-migration.json')) ||
   !fs.existsSync(path.join(dataDir, 'auth.db'))
@@ -102,6 +106,7 @@ const stop = (fatal = false) => {
   if (stopping) return;
   stopping = true;
   clearInterval(positionTimer);
+  agents?.close();
   api.close();
   model.close();
   authDb.db.close();

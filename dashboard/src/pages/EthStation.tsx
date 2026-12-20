@@ -16,6 +16,12 @@ const groups = [
     'Workspace',
     [
       ['overview', 'Paper desk', 'Desk', 'M3 4h18v16H3z M3 9h18 M15 9v11'],
+      [
+        'agents',
+        'Agents',
+        'Agents',
+        'M10 2h4v4h-4z M12 6v5M4 15v-4h16v4M12 11v4 M2 15h4v5H2z M10 15h4v5h-4z M18 15h4v5h-4z',
+      ],
       ['willy', 'Willy Algo', 'Willy', 'M3 12h4l3-8 4 16 3-8h4'],
       [
         'chart',
@@ -184,6 +190,7 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
                 onChange={(frame) => {
                   const next = new URLSearchParams(params)
                   next.set('tf', frame)
+                  if (view === 'agents') next.delete('scanner')
                   if (report) next.set('frames', 'selected')
                   next.delete('page')
                   setParams(next)

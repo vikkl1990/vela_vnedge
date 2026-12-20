@@ -80,7 +80,7 @@
   background: var(--surface);
   padding: 10px;
 }
-@media (min-width: 761px) and (min-height: 845px) {
+@media (min-width: 761px) and (min-height: 900px) {
   .station-side {
     position: sticky;
     top: 0;
@@ -687,6 +687,9 @@
   .station-side nav > div {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .station-side nav > div:first-child {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
   .station-side nav > div + div {
     border: none;
