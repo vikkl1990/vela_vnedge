@@ -79,16 +79,16 @@ export function loadMemory(dir: string | undefined, now: number): Example[] {
   }
 }
 
-export function compareHistory(
-  view: TradeIndicators | null,
+// Keep provenance when auditing a historical call without serializing it into the live snapshot.
+export function nearestHistory<T extends Example>(
+  view: TradeIndicators,
   side: 'long' | 'short',
   at: number,
-  rows: Example[],
+  rows: T[],
 ) {
-  if (!view) return null;
   const values = features(view, side);
   // Avoid multiplying the same impulse by the number of scanners that saw it.
-  const distinct = new Map<number, { distance: number; row: Example }>();
+  const distinct = new Map<number, { distance: number; row: T }>();
   for (const row of rows) {
     if (row.tf !== view.signal.tf || row.closed >= at || row.at < at - 7 * days || row.closed <= row.at)
       continue;
@@ -98,11 +98,22 @@ export function compareHistory(
     for (let i = 0; i < values.length; i++) distance += (row.values[i] - values[i]) ** 2;
     if (distance < (distinct.get(block)?.distance ?? Infinity)) distinct.set(block, { distance, row });
   }
-  if (distinct.size < 24) return view;
-  const near = [...distinct.values()]
+  if (distinct.size < 24) return [];
+  return [...distinct.values()]
     .sort((a, b) => a.distance - b.distance || a.row.at - b.row.at)
     .slice(0, 24)
     .map((x) => x.row);
+}
+
+export function compareHistory(
+  view: TradeIndicators | null,
+  side: 'long' | 'short',
+  at: number,
+  rows: Example[],
+) {
+  if (!view) return null;
+  const near = nearestHistory(view, side, at, rows);
+  if (!near.length) return view;
   const n = near.length;
   const meanR = near.reduce((v, x) => v + x.r, 0) / n;
   const se = Math.sqrt(near.reduce((v, x) => v + (x.r - meanR) ** 2, 0) / (n * (n - 1)));

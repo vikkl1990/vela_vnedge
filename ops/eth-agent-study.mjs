@@ -18,7 +18,11 @@ import {
 } from "../server/src/research/ethAgentPolicy.ts";
 import { IntrabarFlow } from "../server/src/orderflow/intrabar.ts";
 import { assessRetreat } from "../server/src/research/retreatEvidence.ts";
-import { loadControls } from "./eth-exit-controls.mjs";
+import { loadControls, fresh, applyFunding } from "./eth-exit-controls.mjs";
+import {
+  entryPattern,
+  exitAfterCosts,
+} from "../server/src/research/ethAgentTuning.ts";
 import { identity } from "./eth-momentum-tape.mjs";
 import { firstAction, makeJob, advance } from "./eth-timeframe.mjs";
 
@@ -254,7 +258,9 @@ async function* each(path) {
   }))
     yield JSON.parse(line);
 }
-export async function study(dir, cut, priorDir) {
+// An optional research selector receives only the decision clock and identity.
+// Re-run the whole book with a single shared depth ledger for the chosen rules.
+export async function study(dir, cut, priorDir, select) {
   const read = (f) => readFileSync(join(dir, f + ".gz"));
   const parse = (f) => JSON.parse(gunzipSync(read(f)));
   const bytes = read("controls"),
@@ -384,6 +390,15 @@ export async function study(dir, cut, priorDir) {
       const raw = chart.setup(t.c.tf, t.c.side, t.at);
       const indicators = compareHistory(raw, t.c.side, t.at, memory);
       t.c.entry = evaluate(t.c, peers, t.at, refreshed, 0, { indicators });
+      if (select) {
+        const { scanner, tf, side, source, policy } = t.c;
+        const subject = { scanner, tf, side, source, policy };
+        const plan = select(subject, t.at);
+        t.c.trial = {
+          ...plan,
+          skip: entryPattern(subject, t.c.entry, plan.entry),
+        };
+      }
       if (raw && t.c.exitAt < cut && t.c.reason !== "manual" && t.c.risk > 0)
         memory.push({
           tf: t.c.tf,
@@ -437,6 +452,8 @@ export async function study(dir, cut, priorDir) {
       advanceVotes(last);
       while (items[pi]?.p.entryAt <= last) {
         const item = items[pi++];
+        const trial = item.cell.trial;
+        if (trial?.skip || trial?.exit === "scanner") continue;
         if (item.cell.entry && item.until > last) active.add(item);
       }
       for (const i of active) {
@@ -452,6 +469,24 @@ export async function study(dir, cut, priorDir) {
           minute: chart.frame("1m", last),
           entryPrice: i.p.entryPrice,
         });
+        if (select && a.exit) {
+          const p = fresh(i.p);
+          for (const fill of i.p.fills.slice(1)) {
+            if (fill.at > last) break;
+            assert.equal(fill.reason, "funding");
+            applyFunding(p, fill, p.qty);
+            p.fills.push(fill);
+          }
+          const consumed = p.side === "long" ? e.bidUsed : e.askUsed;
+          a.exit = exitAfterCosts(
+            p,
+            i.cfg,
+            a,
+            e.book,
+            consumed,
+            i.cell.trial.exit,
+          );
+        }
         if (confirmed(i.previous, a)) {
           const stop =
             i.stops.findLast((x) => x.active_at <= last)?.stop ??
@@ -481,6 +516,15 @@ export async function study(dir, cut, priorDir) {
   await tape.return();
   assert(stats && last >= through && ti === targets.length && prints > 0);
   const cells = items.map((i) => i.cell);
+  // A trial must never be published as v2 or used to warm its history.
+  if (select)
+    return {
+      version: "eth-tuning-study",
+      promotionEligible: false,
+      cut,
+      through,
+      cells,
+    };
   return {
     ...summarize(cells, data.assigned, cut),
     through,
