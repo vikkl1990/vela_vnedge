@@ -1280,9 +1280,69 @@ test('two ETH preparation misses return untried jobs to normal workers for this 
   assert.ok((await next).ok);
 });
 
-test('one pause on a warm ETH helper cannot spill the rest of the close into full workers', async (t) => {
+for (const [label, misses] of [
+  ['warm helper pause', [2, 3]],
+  ['first two cold candle windows', [1, 2]],
+  ['a whole cold frame ahead of a valid window', [1, 2, 3, 4]],
+] as const)
+  test(`ETH preparation: ${label} leaves other exact results available`, async (t) => {
+    const at = 1800000000000;
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: at });
+    const workers: FakeWorker[] = [];
+    let calls = 0;
+    const pool = new PinePool(
+      12,
+      90000,
+      () => {
+        const w = new FakeWorker();
+        workers.push(w);
+        return w;
+      },
+      12,
+      {
+        ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!,
+        programs: () => [],
+        prepared: async (j) => {
+          const i = ++calls;
+          if (misses.some((n) => n === i)) {
+            t.mock.timers.tick(6);
+            return null;
+          }
+          return {
+            id: j.id,
+            ok: true,
+            ms: 120,
+            bars: 1000,
+            lastBarTime: j.bars.at(-1)!.time,
+            alerts: [],
+            plots: [],
+            labels: [],
+            shapes: [],
+            warnings: 0,
+          };
+        },
+      },
+    );
+    t.after(() => pool.stop());
+    workers.forEach((w) => w.ready());
+    const jobs = ['1m', '3m', '5m', '15m', '30m'].map((tf) =>
+      pool.run(preparedJob(at, tf), { priority: 'live', ethClose: { at, exposed: true } }),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 5);
+    assert.equal(pool.stats.preparedHits, 5 - misses.length);
+    assert.equal(pool.stats.preparedFallbacks, misses.length);
+    const full = workers.flatMap((w) => w.jobs);
+    assert.equal(full.length, misses.length);
+    assert.ok(full.every((j) => j.prefixChecked));
+    workers.filter((w) => w.jobs.length).forEach((w) => w.finish());
+    assert.ok((await Promise.all(jobs)).every((j) => j.ok));
+    assert.equal(pool.stats.completed, 5);
+  });
+
+test('ETH preparation bounds repeated real socket timeouts even without a thrown error', async (t) => {
   const at = 1800000000000;
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: at });
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
   const workers: FakeWorker[] = [];
   let calls = 0;
   const pool = new PinePool(
@@ -1297,37 +1357,27 @@ test('one pause on a warm ETH helper cannot spill the rest of the close into ful
     {
       ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!,
       programs: () => [],
-      prepared: async (j) => {
-        const i = ++calls;
-        if (i === 2 || i === 3) return null;
-        return {
-          id: j.id,
-          ok: true,
-          ms: 120,
-          bars: 1000,
-          lastBarTime: j.bars.at(-1)!.time,
-          alerts: [],
-          plots: [],
-          labels: [],
-          shapes: [],
-          warnings: 0,
-        };
+      prepared: () => {
+        calls++;
+        return new Promise((resolve) => setTimeout(() => resolve(null), 180));
       },
     },
   );
   t.after(() => pool.stop());
   workers.forEach((w) => w.ready());
-  const jobs = ['1m', '3m', '5m', '15m', '30m'].map((tf) =>
-    pool.run(preparedJob(at, tf), { priority: 'live', ethClose: { at, exposed: true } }),
-  );
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(calls, 5);
-  assert.equal(pool.stats.preparedHits, 3);
-  assert.equal(pool.stats.preparedFallbacks, 2);
-  const full = workers.flatMap((w) => w.jobs);
-  assert.equal(full.length, 2);
-  assert.ok(full.every((j) => j.prefixChecked));
+  const run = (tf: string) =>
+    pool.run(preparedJob(at, tf), { priority: 'live', ethClose: { at, exposed: true } });
+  const jobs = ['5m', '3m', '15m', '1m'].map(run);
+  await new Promise((done) => setImmediate(done));
+  for (let i = 0; i < 2; i++) {
+    t.mock.timers.tick(180);
+    await new Promise((done) => setImmediate(done));
+  }
+  jobs.push(run('30m'));
+  await new Promise((done) => setImmediate(done));
+  assert.equal(calls, 4);
+  assert.equal(pool.stats.preparedFallbacks, 4);
+  assert.equal(workers.flatMap((w) => w.jobs).length, 5);
   workers.filter((w) => w.jobs.length).forEach((w) => w.finish());
   assert.ok((await Promise.all(jobs)).every((j) => j.ok));
-  assert.equal(pool.stats.completed, 5);
 });

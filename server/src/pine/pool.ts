@@ -303,7 +303,7 @@ export class PinePool {
   private burst?: EthBurst;
   private reading = new Set<Pending>();
   private direct: Pending[] = [];
-  private preparedMisses = 0;
+  private preparedMissMs = 0;
   private preparedHits = 0;
   private preparedFallbacks = 0;
   private preparedUnavailable = false;
@@ -765,7 +765,7 @@ export class PinePool {
       opts = { ...opts, rank: Number.MAX_SAFE_INTEGER - close.at + urgency };
       if (close.at > this.collectedClose) {
         this.collectedClose = close.at;
-        this.preparedMisses = 0;
+        this.preparedMissMs = 0;
         this.preparedHits = 0;
         this.preparedFallbacks = 0;
         this.preparedUnavailable = false;
@@ -1064,7 +1064,7 @@ export class PinePool {
         continue;
       }
       this.reading.add(p);
-      const finish = (out: WorkerResult | null) => {
+      const finish = (out: WorkerResult | null, failed = false) => {
         if (!this.reading.delete(p) || this.stopped) return;
         const now = Date.now();
         const sameClose = p.ethClose?.at === this.collectedClose;
@@ -1082,7 +1082,7 @@ export class PinePool {
         ) {
           if (sameClose) {
             this.preparedHits++;
-            this.preparedMisses = 0;
+            this.preparedMissMs = 0;
           }
           p.startedAt = at;
           try {
@@ -1097,12 +1097,13 @@ export class PinePool {
           p.prefixCandidate = false;
           p.job = { ...p.job, prefixChecked: true };
           this.enqueueFallback(p);
-          // Two timeouts can belong to the same stall on the single helper.
-          // A working service gets a second pair of lookups. Isolated misses
-          // cannot accumulate across successes. A cold service still trips fast.
-          if (sameClose && !this.preparedUnavailable) {
+          // A fast miss can be a changed candle window on just one frame.
+          // Charge actual failed read time across both sockets. Allow two
+          // pairs of timeouts, or one pair of outright failures on startup.
+          if (sameClose) {
             this.preparedFallbacks++;
-            if (++this.preparedMisses >= (this.preparedHits ? 4 : 2)) {
+            this.preparedMissMs += failed && !this.preparedHits ? 360 : failed ? 180 : Math.max(0, now - at);
+            if (!this.preparedUnavailable && this.preparedMissMs >= 4 * 180) {
               this.preparedUnavailable = true;
               for (const queued of this.direct.splice(0)) this.enqueueFallback(queued);
               log.info('ETH preparation misses, using regular workers', { close: this.collectedClose });
@@ -1120,7 +1121,7 @@ export class PinePool {
       };
       void Promise.resolve()
         .then(() => (this.stopped ? null : lookup(p.job)))
-        .then(finish, () => finish(null));
+        .then(finish, () => finish(null, true));
     }
   }
 
