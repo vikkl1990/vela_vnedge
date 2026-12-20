@@ -1713,15 +1713,10 @@ export class ScannerEngine extends EventEmitter {
       accountResetAt: this.db.kvGet<number>('paper.resetAt') ?? null,
       targetPositionId: targets
         ? targets.targetPositionId
-        : (this.paper
-            .openPositions()
-            .find(
-              (p) =>
-                p.scannerId === s.id &&
-                p.symbol === symbol &&
-                p.tf === tf &&
-                (!ev.side || p.side === ev.side),
-            )?.id ?? null),
+        : ((ev.kind === 'exit'
+            ? this.paper.scriptExitPosition(s.id, symbol, tf, ev.side, ev)
+            : this.paper.findOpen(s.id, symbol, tf, ev.side)
+          )?.id ?? null),
       targetPendingIds: targets
         ? targets.targetPendingIds
         : this.paper
@@ -2132,7 +2127,9 @@ export class ScannerEngine extends EventEmitter {
         );
       if (mlProb !== null) this.db.run('UPDATE signals SET ml_prob=? WHERE id=?', mlProb, sigId);
     } else if (ev.kind === 'exit') {
-      const held = this.paper.findOpen(s.id, symbol, tf);
+      const held = this.paper.scriptExitPosition(s.id, symbol, tf, ev.side, ev);
+      if (!held && !ev.side && this.paper.findOpen(s.id, symbol, tf))
+        return { action: 'ignored:exit has no unique matching entry', positionId: null };
       if (
         held &&
         !sameExitSource(

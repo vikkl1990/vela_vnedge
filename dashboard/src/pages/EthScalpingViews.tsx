@@ -437,9 +437,14 @@ export function EthOperations({ tf }: { tf: string }) {
                     <>
                       {data.ethPortfolio && (
                         <>
+                          <Fact label="Direction policy">
+                            {data.ethPortfolio.independentSides
+                              ? 'Independent by scanner and timeframe'
+                              : 'One direction'}
+                          </Fact>
                           <Fact label="ETH direction">
                             {data.ethPortfolio.long && data.ethPortfolio.short
-                              ? 'Mixed holdings · conflicts blocked'
+                              ? 'Long and short'
                               : data.ethPortfolio.long
                                 ? 'Long'
                                 : data.ethPortfolio.short
@@ -447,6 +452,9 @@ export function EthOperations({ tf }: { tf: string }) {
                                   : data.ethPortfolio.pendingMargin
                                     ? 'Reserved'
                                     : 'Flat'}
+                          </Fact>
+                          <Fact label="Long / short at entry" mono>
+                            ${data.ethPortfolio.long.toFixed(2)} / ${data.ethPortfolio.short.toFixed(2)}
                           </Fact>
                           <Fact label="Gross / net at entry" mono>
                             ${data.ethPortfolio.gross.toFixed(2)} / ${data.ethPortfolio.net.toFixed(2)}

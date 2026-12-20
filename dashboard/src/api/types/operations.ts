@@ -400,6 +400,7 @@ export interface RiskState {
   haltReason: string | null
   manualHalt: { reason: string; at: number } | null
   ethPortfolio?: {
+    independentSides?: boolean
     wallet: number
     openMargin: number
     pendingMargin: number

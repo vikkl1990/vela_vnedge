@@ -1102,3 +1102,239 @@ for (const path of ['bar', 'housekeeping']) {
     assert.equal(f.paper.ethPortfolio().openMargin, 50);
   });
 }
+
+function independentFixture(t: TestContext) {
+  const f = sharedFixture(t);
+  f.cfg.ethScannerPaper!.independentSides = true;
+  f.cfg.paper.allowReversal = true;
+  f.cfg.paper.reversalMinR = 0;
+  const tick = async (ms = 300) => {
+    f.advance(ms);
+    await f.prepare();
+    f.paper.onBar(cell.symbol, { time: T, high: 100, low: 99.99, close: 100 }, T + ms);
+  };
+  return { ...f, tick };
+}
+
+test('independent ETH Paper reserves both sides on all five frames with no netting or duplicate slots', async (t) => {
+  const f = independentFixture(t);
+  await f.prepare();
+  for (const tf of ['1m', '3m', '5m', '15m', '30m']) {
+    for (const side of ['long', 'short'] as const) {
+      const d = f.submit('one', side, T, tf);
+      assert.equal(d.action, 'pending', d.reason);
+      assert.match(f.submit('one', side, T, tf).reason!, /already pending/);
+    }
+  }
+  assert.equal(f.paper.pendingEntries().length, 10);
+  assert.ok(f.paper.pendingEntries().every((p) => p.replacingId === undefined));
+  assert.ok(f.paper.ethPortfolio().pendingMargin >= 500);
+  assert.ok(f.paper.ethPortfolio().available < 500);
+  assert.equal(f.paper.ethPortfolio().gross, 0);
+  assert.equal(f.paper.pendingExits().length, 0);
+  await f.tick();
+  const ps = f.paper.openPositions();
+  assert.equal(ps.length, 10);
+  assert.ok(
+    ps.every((p) => p.policy?.paper.ethScannerPaper?.independentSides && p.fees > 0 && (p.sl ?? 0) > 0),
+  );
+  assert.equal(f.db.get<{ n: number }>('SELECT count(*) n FROM entry_fill_evidence')!.n, 10);
+  const a = f.paper.ethPortfolio();
+  assert.equal(a.independentSides, true);
+  assert.equal(a.pendingMargin, 0);
+  assert.ok(a.openMargin >= 500 && a.gross >= 2500);
+  assert.equal(a.gross, a.long + a.short);
+  assert.equal(a.net, a.long - a.short);
+  assert.ok(Math.abs(a.net) < 10);
+  assert.equal(f.paper.pendingExits().length, 0);
+  const restored = new PaperEngine(f.db, () => f.cfg, { now: () => T + 310 });
+  restored.causalExits = true;
+  restored.quotes = f.paper.quotes;
+  wireEntryDepth(restored, f.shadow, f.gate);
+  assert.equal(restored.ethPortfolio().openMargin, a.openMargin);
+  for (const p of ps) {
+    assert.equal(restored.findOpen(p.scannerId, p.symbol, p.tf, p.side)?.id, p.id);
+    assert.match(f.submit('one', p.side, T + 310, p.tf, restored).reason!, /already in position/);
+  }
+  assert.equal(f.submit('two', 'short', T + 310, '1m', restored).action, 'pending');
+  assert.equal(f.submit('three', 'long', T + 310, '1m', restored).action, 'pending');
+  assert.equal(restored.pendingExits().length, 0);
+});
+
+test('independent ETH assigns side-free exits to the prior journaled setup and never the surviving leg', async (t) => {
+  const f = independentFixture(t);
+  await f.prepare();
+  const long = f.submit('one', 'long');
+  const short = f.submit('one', 'short');
+  await f.tick();
+  const j = (side: 'long' | 'short', id: number, signal: number, bar: number) => {
+    f.db.run(
+      `INSERT INTO signals(id,at,bar_time,scanner_id,scanner_name,symbol,tf,kind,side,label,message,source,action,position_id)
+  VALUES(?,?,?,'one','one','ETHUSD','1m','entry',?,'entry','','alert','opened',?)`,
+      signal,
+      bar + 60000,
+      bar,
+      side,
+      id,
+    );
+    f.db.run('UPDATE positions SET signal_id=? WHERE id=?', signal, id);
+    f.paper.findOpen('one', 'ETHUSD', '1m', side)!.signalId = signal;
+  };
+  const exit = { barTime: T + 60000, label: 'SL HIT', source: 'alert' as const };
+  const hit = (id: number, side?: 'short' | 'long') =>
+    f.paper.onScriptExit(
+      'one',
+      'ETHUSD',
+      '1m',
+      'sl',
+      100,
+      T + 120005,
+      'both',
+      side,
+      { positionId: id, pendingIds: [] },
+      exit,
+    );
+  assert.equal(hit(long.pendingId!), undefined);
+  j('long', long.pendingId!, 1, T - 120000);
+  j('short', short.pendingId!, 2, T - 60000);
+  assert.equal(hit(long.pendingId!), undefined);
+  assert.equal(hit(short.pendingId!, 'long'), undefined);
+  assert.equal(f.paper.pendingExits().length, 0);
+  assert.equal(hit(short.pendingId!)?.id, short.pendingId);
+  assert.equal(f.paper.pendingExits().length, 1);
+  const at = T + 120305;
+  f.advance(120005);
+  assert.equal(
+    f.paper.settleExits(
+      'ETHUSD',
+      {
+        exchangeAt: at,
+        receivedAt: at,
+        bids: [{ price: 99.99, size: 1000 }],
+        asks: [{ price: 100, size: 1000 }],
+      },
+      at,
+    ),
+    1,
+  );
+  assert.equal(f.paper.openPositions().length, 1);
+  assert.equal(f.paper.openPositions()[0].id, long.pendingId);
+  assert.equal(hit(long.pendingId!), undefined);
+  assert.equal(f.paper.pendingExits().length, 0);
+  assert.equal(
+    f.paper.onScriptExit('one', 'ETHUSD', '1m', 'flip', 100, at, 'both', 'long')?.id,
+    long.pendingId,
+  );
+  assert.equal(f.paper.pendingExits().length, 1);
+});
+
+test('independent ETH Paper preserves shared cash, risk budgets, rollback and policy checks at fill', async (t) => {
+  const f = independentFixture(t);
+  f.cfg.paper.initialEquity = 100.2;
+  await f.prepare();
+  assert.equal(f.submit('one', 'long').action, 'pending');
+  assert.match(f.submit('one', 'short').reason!, /margin/);
+  assert.equal(f.paper.pendingEntries().length, 1);
+  f.cfg.paper.initialEquity = 1000;
+  f.cfg.paper.maxOpenPositions = 1;
+  assert.match(f.submit('one', 'short').reason!, /max open positions/);
+  f.cfg.paper.maxOpenPositions = 0;
+  assert.throws(
+    () =>
+      f.paper.commitDecision(() => {
+        assert.equal(f.submit('one', 'short').action, 'pending');
+        throw Error('rollback second side');
+      }),
+    /rollback second side/,
+  );
+  assert.equal(f.paper.pendingEntries().length, 1);
+  assert.equal(f.paper.ethPortfolio().pendingMargin, 50);
+  f.cfg.ethScannerPaper!.independentSides = false;
+  await f.tick();
+  assert.equal(f.paper.openPositions().length, 0);
+  assert.equal(f.paper.pendingEntries().length, 0);
+  assert.equal(f.paper.ethPortfolio().openMargin, 0);
+  assert.equal(f.paper.ethPortfolio().pendingMargin, 0);
+});
+
+test('independent ETH Paper keeps the original one-way position and its policy through activation', async (t) => {
+  const f = sharedFixture(t);
+  await f.prepare();
+  assert.equal(f.submit('one', 'long').action, 'pending');
+  f.advance(300);
+  await f.prepare();
+  f.paper.onBar('ETHUSD', { time: T, high: 100, low: 100, close: 100 }, T + 300);
+  const held = f.paper.openPositions()[0];
+  const policy = held.policy?.id;
+  assert.match(f.submit('two', 'short', T + 300).reason!, /conflict/);
+  f.cfg.ethScannerPaper!.independentSides = true;
+  const d = f.submit('one', 'short', T + 300);
+  assert.equal(d.action, 'pending', d.reason);
+  f.advance(300);
+  await f.prepare();
+  f.paper.onBar('ETHUSD', { time: T, high: 100, low: 100, close: 100 }, T + 600);
+  assert.equal(f.paper.findOpen('one', 'ETHUSD', '1m', 'long')?.id, held.id);
+  assert.equal(held.policy?.id, policy);
+  assert.equal(held.policy?.paper.ethScannerPaper?.independentSides, undefined);
+  const short = f.paper.findOpen('one', 'ETHUSD', '1m', 'short')!;
+  assert.equal(short.id, d.pendingId);
+  assert.notEqual(short.policy?.id, policy);
+  assert.equal(f.paper.pendingExits().length, 0);
+  assert.equal(
+    f.paper.onScriptExit('one', 'ETHUSD', '1m', 'flip', 100, T + 605, 'both', 'short')?.id,
+    d.pendingId,
+  );
+  assert.equal(f.paper.pendingExits().length, 1);
+  assert.equal(held.status, 'open');
+});
+
+test('independent slots cannot outvote scanner caps, an operator pause or a production lock', async (t) => {
+  const f = independentFixture(t);
+  f.cfg.risk.enabled = true;
+  f.cfg.risk.perScannerMaxPositions = 1;
+  f.cfg.ethScannerPaper!.skipAtrAndChop = true;
+  const risk = new RiskManager({
+    db: f.db,
+    paper: f.paper,
+    candles: null,
+    cfgRef: () => f.cfg,
+    now: () => T,
+  });
+  f.paper.risk = risk;
+  await f.prepare();
+  assert.equal(f.submit('liquidity-trail-matrix', 'long').action, 'pending');
+  assert.match(f.submit('liquidity-trail-matrix', 'short', T, '5m').reason!, /position budget/);
+  assert.equal(f.submit('phantom-trend-cloud', 'short', T, '5m').action, 'pending');
+  risk.setEthScannerEntriesPaused('phantom-trend-cloud', '5m', true);
+  await f.tick();
+  assert.equal(f.paper.openPositions().length, 1);
+  assert.equal(f.paper.openPositions()[0].scannerId, 'liquidity-trail-matrix');
+  assert.equal(f.paper.pendingEntries().length, 0);
+  f.cfg.execution.allowProduction = true;
+  assert.match(f.submit('three', 'short', T + 300).reason!, /policy changed or unavailable/);
+  f.cfg.execution.allowProduction = false;
+  f.cfg.runtimeProfile = undefined;
+  assert.ok(validateConfig(f.cfg).some((x) => x.includes('independentSides')));
+  assert.match(f.submit('three', 'short', T + 300).reason!, /policy changed or unavailable/);
+});
+
+test('independent ETH cancels a new leg with no executable depth and preserves opposite exposure', async (t) => {
+  const f = independentFixture(t);
+  await f.prepare();
+  assert.equal(f.submit('one', 'long').action, 'pending');
+  await f.tick();
+  const first = f.paper.openPositions()[0];
+  assert.equal(f.submit('one', 'short', T + 300).action, 'pending');
+  f.advance(400);
+  f.setBook(99.99, 100, 1);
+  await f.prepare();
+  f.paper.onBar('ETHUSD', { time: T, high: 100, low: 99.99, close: 100 }, T + 700);
+  assert.equal(f.paper.openPositions().length, 1);
+  assert.equal(f.paper.pendingExits().length, 0);
+  assert.equal(f.paper.openPositions()[0].id, first.id);
+  assert.equal(f.db.all('SELECT * FROM entry_fill_evidence').length, 1);
+  f.advance(61000);
+  f.paper.housekeeping(T + 61700);
+  assert.equal(f.paper.pendingEntries().length, 0);
+  assert.equal(f.paper.ethPortfolio().openMargin, 50);
+});

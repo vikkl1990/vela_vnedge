@@ -4,7 +4,7 @@ import { feeFor, notionalOf, type Position } from './logic.ts';
 import type { SetupExitEvent } from './setupLifecycle.ts';
 import { TF_SECONDS } from '../config.ts';
 
-/** The regular entry coordinator orders ready candidates. Only a successful
+/** One-direction policy only. The regular entry coordinator orders ready candidates. Only a successful
  * reservation or open fill owns direction. No votes, signals or closing intents
  * release it. Reversals may replace their own position only. */
 export function opposingEthOrder(

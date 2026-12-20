@@ -1678,12 +1678,27 @@ export class PaperEngine extends EventEmitter {
   }
   ethPortfolio(replacing?: number) {
     const wallet = this.initialEquity + this.realizedPnl();
-    return ethWallet(
-      this.open.values(),
-      this.pending.values(),
-      wallet,
-      wallet + this.unrealizedPnl(),
-      replacing,
+    return {
+      ...ethWallet(
+        this.open.values(),
+        this.pending.values(),
+        wallet,
+        wallet + this.unrealizedPnl(),
+        replacing,
+      ),
+      independentSides: this.independentEthSides(),
+    };
+  }
+  private independentEthSides() {
+    const c = this.cfgRef();
+    return (
+      this.book === 0 &&
+      c.runtimeProfile === 'eth-scalping' &&
+      c.execution.mode === 'paper' &&
+      c.execution.allowProduction === false &&
+      c.ethScannerPaper?.independentSides === true &&
+      this.causalExits &&
+      !this.mirrored()
     );
   }
   private occupiedSlots() {
@@ -1697,15 +1712,41 @@ export class PaperEngine extends EventEmitter {
 
   // ---- signals → positions ----
 
-  findOpen(scannerId: string, symbol: string, tf: string): Position | undefined {
+  findOpen(scannerId: string, symbol: string, tf: string, side?: Side): Position | undefined {
     for (const p of this.open.values())
-      if (p.scannerId === scannerId && p.symbol === symbol && p.tf === tf) return p;
+      if (p.scannerId === scannerId && p.symbol === symbol && p.tf === tf && (!side || p.side === side))
+        return p;
     return undefined;
   }
-  private findPending(scannerId: string, symbol: string, tf: string): PendingEntry | undefined {
+  private findPending(scannerId: string, symbol: string, tf: string, side?: Side): PendingEntry | undefined {
     for (const p of this.pending.values())
-      if (p.scannerId === scannerId && p.symbol === symbol && p.tf === tf) return p;
+      if (p.scannerId === scannerId && p.symbol === symbol && p.tf === tf && (!side || p.side === side))
+        return p;
     return undefined;
+  }
+
+  // An unlabelled exit belongs to the author setup preceding its candle.
+  // A closed, refused or ambiguous setup cannot transfer an exit to the other side.
+  scriptExitPosition(scannerId: string, symbol: string, tf: string, side?: Side, event?: SetupExitEvent) {
+    const first = this.findOpen(scannerId, symbol, tf, side);
+    if (!first || side || !this.sharedTargets(first)) return first;
+    const other = this.findOpen(scannerId, symbol, tf, first.side === 'long' ? 'short' : 'long');
+    if (!other && !this.independentEthSides() && !first.policy?.paper.ethScannerPaper?.independentSides)
+      return first;
+    if (!event || !Number.isSafeInteger(event.barTime)) return undefined;
+    const rows = this.db.all<{ id: number; position_id: number | null; side: Side; bar_time: number }>(
+      `SELECT id,position_id,side,bar_time FROM signals
+       WHERE scanner_id=? AND symbol=? AND tf=? AND kind='entry' AND bar_time<?
+       ORDER BY bar_time DESC,id DESC LIMIT 2`,
+      scannerId,
+      symbol,
+      tf,
+      event.barTime,
+    );
+    const last = rows[0];
+    if (!last || rows[1]?.bar_time === last.bar_time) return undefined;
+    const p = first.side === last.side ? first : other;
+    return p && p.id === last.position_id && p.signalId === last.id ? p : undefined;
   }
 
   /** Paper config with drawdown scaling applied (risk % and leverage bounds multiplied by `mult`). */
@@ -1838,6 +1879,13 @@ export class PaperEngine extends EventEmitter {
   ): string | null {
     const live = ethScannerPaperFor(this.cfgRef(), cell, this.book);
     if (!live && !paper.ethScannerPaper) return null;
+    if (
+      (live?.independentSides === true || paper.ethScannerPaper?.independentSides === true) &&
+      (!this.independentEthSides() ||
+        paper.ethScannerPaper?.independentSides !== true ||
+        paper.ethScannerPaper.executionModel !== 'coordinated-depth-v1')
+    )
+      return 'independent ETH Paper policy changed or unavailable';
     if (
       !live ||
       !paper.ethScannerPaper ||
@@ -2290,7 +2338,10 @@ export class PaperEngine extends EventEmitter {
           reason: `stale signal: bar closed ${age.toFixed(0)}s ago (max ${maxAge}s)`,
         };
     }
-    const existing = this.findOpen(ctx.scannerId, ctx.symbol, ctx.tf);
+    // Opposing legs consume separate slots and full margin. Neither leg becomes
+    // a reversal credit, even when the other leg has a close in flight.
+    const slotSide = cfg.ethScannerPaper?.independentSides ? ev.side : undefined;
+    const existing = this.findOpen(ctx.scannerId, ctx.symbol, ctx.tf, slotSide);
     if (planned && existing) return { action: 'ignored', reason: 'reclaim trial already holds a position' };
     // Reversal policy (decision 77): the replacement must pass every admission check — price, levels, fees,
     // risk gate, size, exposure — with the existing position counted as gone; only then is the existing
@@ -2340,9 +2391,9 @@ export class PaperEngine extends EventEmitter {
       return { action: 'rejected', reason: `${prefix}: ${reason}` };
     };
     let closed: Position | undefined;
-    if (this.findPending(ctx.scannerId, ctx.symbol, ctx.tf))
+    if (this.findPending(ctx.scannerId, ctx.symbol, ctx.tf, slotSide))
       return { action: 'ignored', reason: 'entry already pending' };
-    if (cfg.ethScannerPaper?.executionModel) {
+    if (cfg.ethScannerPaper?.executionModel && !slotSide) {
       const conflict = opposingEthOrder(this.open.values(), this.pending.values(), ev.side!, replacing?.id);
       if (conflict) return refused(conflict);
     }
@@ -3960,8 +4011,13 @@ export class PaperEngine extends EventEmitter {
           return cancel('ETH replacement has no confirmed predecessor exit');
         pe.replacementClosedAt = closed.exit_at;
       }
-      const conflict = opposingEthOrder(this.open.values(), this.pending.values(), pe.side, held?.id);
-      if (conflict) return cancel(conflict);
+      if (cfg.ethScannerPaper.independentSides) {
+        if (held || this.findOpen(pe.scannerId, pe.symbol, pe.tf, pe.side))
+          return cancel('ETH position already open on this side');
+      } else {
+        const conflict = opposingEthOrder(this.open.values(), this.pending.values(), pe.side, held?.id);
+        if (conflict) return cancel(conflict);
+      }
     }
     const positionCap = this.positionCap(cfg);
     if (positionCap > 0 && this.open.size - (held ? 1 : 0) >= positionCap)
@@ -4536,7 +4592,7 @@ export class PaperEngine extends EventEmitter {
     targets?: { positionId: number | null; pendingIds: number[] },
     event?: SetupExitEvent,
   ): Position | undefined {
-    const bound = this.findOpen(scannerId, symbol, tf);
+    const bound = this.scriptExitPosition(scannerId, symbol, tf, side, event);
     const pending = [...this.pending.values()].filter(
       (pe) => pe.scannerId === scannerId && pe.symbol === symbol && pe.tf === tf,
     );
@@ -4670,7 +4726,7 @@ export class PaperEngine extends EventEmitter {
         (!side || pe.side === side)
       )
         this.cancelPending(pe.id, 'script cancelled reclaim');
-    const pos = this.findOpen(scannerId, symbol, tf);
+    const pos = bound;
     if (!pos) return undefined;
     if (targets && pos.id !== targets.positionId) return undefined;
     if (side && pos.side !== side) return undefined;

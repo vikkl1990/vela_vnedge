@@ -25,6 +25,8 @@ const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 export type ExitMode = 'levels' | 'script' | 'both';
 
 export interface EthScannerPaperConfig {
+  /** ETH Paper only. Each scanner and timeframe may hold one position per side. */
+  independentSides?: boolean;
   minMarginUsd: number;
   maxMarginUsd: number;
   minLeverage: number;
@@ -1335,6 +1337,11 @@ export function validateConfig(c: AppConfig): string[] {
       errs.push('invalid ethScannerPaper margin or leverage range');
     if (e?.skipAtrAndChop !== undefined && typeof e.skipAtrAndChop !== 'boolean')
       errs.push('ethScannerPaper.skipAtrAndChop must be boolean');
+    if (
+      e?.independentSides !== undefined &&
+      (typeof e.independentSides !== 'boolean' || (e.independentSides && c.runtimeProfile !== 'eth-scalping'))
+    )
+      errs.push('ethScannerPaper.independentSides requires the ETH scalping Paper profile');
     if (
       e?.liquidationFeePct !== undefined &&
       !(Number.isFinite(e.liquidationFeePct) && e.liquidationFeePct > 0 && e.liquidationFeePct < 1)

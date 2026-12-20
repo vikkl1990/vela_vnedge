@@ -53,7 +53,18 @@ export function EthRiskRibbon({ tf }: { tf: string }) {
       aria-label="Account risk and readiness"
     >
       <span>
-        ETH exposure <b>{portfolio ? '$' + portfolio.gross.toFixed(2) : '—'}</b>
+        {portfolio?.independentSides ? (
+          <>
+            Long / short{' '}
+            <b>
+              ${portfolio.long.toFixed(2)} / ${portfolio.short.toFixed(2)}
+            </b>
+          </>
+        ) : (
+          <>
+            ETH exposure <b>{portfolio ? '$' + portfolio.gross.toFixed(2) : '—'}</b>
+          </>
+        )}
       </span>
       <span>
         Margin <b>{portfolio ? '$' + portfolio.openMargin.toFixed(2) : '—'}</b>
