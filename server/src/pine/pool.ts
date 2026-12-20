@@ -184,6 +184,9 @@ export type EthBurst = NonNullable<ReturnType<typeof ethBurstBudget>> & {
   programs: () => WorkerSource[];
   prepared?: (job: WorkerJob) => Promise<WorkerResult | null>;
 };
+// Up to 31 full jobs share twelve slots on the five-frame close. Keep
+// room for a fourth on a fast lane without recycling every warm thread.
+const ETH_BURST_RUNS = 4;
 const ETH_LONG_JOB_MS = 2000;
 // Shared closes have arrived up to 320 ms apart. Reserve only missing frames' slots.
 const ETH_FRAME_GRACE_MS = 400;
@@ -337,7 +340,7 @@ export class PinePool {
       .filter(
         (w) =>
           this.warmedFor.get(w.index) !== due &&
-          (w.runs === (w.preparedRuns ?? 0) || w.runs + 7 > this.maxRuns),
+          (w.runs === (w.preparedRuns ?? 0) || w.runs + ETH_BURST_RUNS > this.maxRuns),
       )
       .sort((a, b) => b.runs - a.runs)[0];
     if (!candidate) return;
@@ -820,7 +823,7 @@ export class PinePool {
       }
       // A scheduling hint only. The worker still requires a complete match
       // against the live request and falls back to a full run on every miss.
-      if (this.burst && live && p.ethClose && p.ethClose.at % 900000 === 0)
+      if (this.burst && live && p.ethClose && (this.burst.prepared || p.ethClose.at % 900000 === 0))
         p.prefixCandidate = prefixEligible(p.job, now);
       observe?.(p);
       if ((live || opts.priority === 'mirror') && p.rank !== undefined) {
@@ -1049,13 +1052,16 @@ export class PinePool {
     this.live.splice(next < 0 ? this.live.length : next, 0, p);
   }
 
-  // Two bounded local socket reads. A prepared answer already ran in
+  // The helper has one JS thread. A second simultaneous read would spend
+  // its 180 ms deadline behind the first. Start each clock only when the
+  // helper is available. All waiting time still counts towards the original
+  // queue age and live deadline. A prepared answer already ran in
   // the isolated helper. Do not retire full Pine workers for forwarding it.
   // Misses keep their queue age, deadline, rank, exposure and original job.
   private readPrepared() {
     const lookup = this.burst?.prepared;
     if (!lookup) return;
-    while (this.reading.size < 2 && this.direct.length) {
+    while (!this.reading.size && this.direct.length) {
       const p = this.direct.shift()!;
       const at = Date.now();
       if (p.deadline !== undefined && at > p.deadline) {
@@ -1097,9 +1103,17 @@ export class PinePool {
           p.prefixCandidate = false;
           p.job = { ...p.job, prefixChecked: true };
           this.enqueueFallback(p);
+          if (sameClose && this.collectedClose % 900000 === 0)
+            log.info('ETH prepared job fallback', {
+              close: this.collectedClose,
+              scanner: p.job.scannerId,
+              tf: p.job.tf,
+              elapsed: now - at,
+              reason: failed ? 'error' : now - at >= 180 ? 'late' : out ? 'invalid' : 'miss',
+            });
           // A fast miss can be a changed candle window on just one frame.
-          // Charge actual failed read time across both sockets. Allow two
-          // pairs of timeouts, or one pair of outright failures on startup.
+          // Charge failed read time, up to four serial timeouts or two
+          // outright failures on startup. A hit resets the failure budget.
           if (sameClose) {
             this.preparedFallbacks++;
             this.preparedMissMs += failed && !this.preparedHits ? 360 : failed ? 180 : Math.max(0, now - at);
@@ -1110,7 +1124,7 @@ export class PinePool {
             }
           }
         }
-        if (sameClose && !this.direct.length && !this.reading.size)
+        if (sameClose && this.collectedClose % 900000 === 0 && !this.direct.length && !this.reading.size)
           log.info('ETH preparation drain', {
             close: this.collectedClose,
             hits: this.preparedHits,
@@ -1139,7 +1153,16 @@ export class PinePool {
       const burstClose = this.live[0]?.ethClose?.at;
       const expanded =
         !!this.burst && !!burstClose && burstClose === this.collectedClose && burstClose % 900000 === 0;
-      const available = expanded ? idle.length : freeBase();
+      // During frame collection the dispatcher and its single helper also
+      // need CPU. Release all slots on drain or the existing 400 ms timer,
+      // whichever happens first. Missing frames still get their first pick.
+      const collecting =
+        expanded && this.collectingUntil > Date.now() && (this.direct.length > 0 || this.reading.size > 0);
+      const available = collecting
+        ? Math.max(0, base - 2 - (this.size - idle.length))
+        : expanded
+          ? idle.length
+          : freeBase();
       if (!available) break;
       const busyOnBackground = this.workers.filter((w) => w.busy && !w.busy.live).length;
       const quiet = this.lowerTierQuiet(Date.now());
@@ -1153,13 +1176,30 @@ export class PinePool {
         expanded && !freeBase() ? burstClose : undefined,
       );
       if (!p) return;
-      // Do not delay or reorder the live queue for affinity. Once the next job
-      // has won, prefer an already idle worker with that compiled program.
+      // Affinity may select an idle slot, never a different job or a later start.
       const allowed = (w: Slot) => w.index < base || (expanded && p.ethClose?.at === burstClose);
-      const warm = p.ethClose
-        ? idle.findIndex((w) => allowed(w) && w.programs?.includes(p.job.scannerId))
-        : -1;
-      const [slot] = idle.splice(warm < 0 ? idle.findIndex(allowed) : warm, 1);
+      let chosen = idle.findIndex(allowed);
+      if (p.ethClose) {
+        const id = p.job.scannerId;
+        const warm = (w: Slot) => !!w.programs?.includes(id);
+        // Spread real STRAT runs across idle base workers in the five
+        // minutes before a shared close. There are no speculative runs.
+        // WorkerPrograms still checks the full source and current inputs.
+        const rotate =
+          !expanded && p.ethClose.at % 900000 >= 600000 && id === 'strat-trap-vwap-engine-author-native';
+        const score = (w: Slot) => {
+          if (!this.burst) return warm(w) ? 0 : 1;
+          const tier = this.maxRuns + 1;
+          if (rotate) return (warm(w) ? tier : 0) + w.runs;
+          // Prefer a matching program, then an exercised runtime, then
+          // the slot with the most room before the hard recycle limit.
+          if (expanded) return (warm(w) ? 0 : 2 * tier) + (w.runs ? 0 : tier) + w.runs;
+          return (warm(w) ? 0 : ETH_BURST_RUNS) + w.runs;
+        };
+        for (let i = chosen + 1; i < idle.length; i++)
+          if (allowed(idle[i]) && score(idle[i]) < score(idle[chosen])) chosen = i;
+      }
+      const [slot] = idle.splice(chosen, 1);
       slot.busy = p;
       if (p.ethClose?.at === this.collectedClose) {
         const starts = this.dispatchedByFrame;
