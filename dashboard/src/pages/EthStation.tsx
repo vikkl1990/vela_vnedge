@@ -9,6 +9,7 @@ import { fmtRecordedPrice } from '../lib/format'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { useLiveTick } from '../sse/prices'
 import { EthSignalStrip } from './EthSignalsPage'
+import { EthRiskRibbon } from './EthControls'
 import { EthContext } from './EthContext'
 
 const groups = [
@@ -113,7 +114,7 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
   const report = view === 'fills' || view === 'performance'
   const aggregate = report && params.get('frames') !== 'selected'
   const context = view === 'willy' || view === 'chart'
-  const canChange = !['chart', 'journal', 'control', 'market'].includes(view)
+  const canChange = !['chart', 'journal', 'control', 'market', 'agents'].includes(view)
   const now = useNow(60_000)
   function href(id: string) {
     if (id === 'journal' && view === 'performance') {
@@ -171,6 +172,7 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
         <header className="station-head">
           <h1>{name}</h1>
           <Instrument />
+          {view === 'control' && <small>Delta execution reference · Binance panels are display only</small>}
           {view !== 'overview' && !context && scanner && (
             <Link
               className="station-focus"
@@ -190,7 +192,6 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
                 onChange={(frame) => {
                   const next = new URLSearchParams(params)
                   next.set('tf', frame)
-                  if (view === 'agents') next.delete('scanner')
                   if (report) next.set('frames', 'selected')
                   next.delete('page')
                   setParams(next)
@@ -199,6 +200,7 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
             </div>
           )}
         </header>
+        <EthRiskRibbon tf={tf} />
         <EthSignalStrip tf={tf} view={view} scanner={scanner} />
         {context && <EthContext tf={tf} view={view} />}
         {children}

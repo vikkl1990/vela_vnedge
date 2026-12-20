@@ -403,3 +403,17 @@ test('long polling uses durable offsets, only messages, and aborts on stop', asy
   await bot.stop();
   assert.equal(bot.status().receiverRunning, false);
 });
+
+test('Paper can restore verified alert delivery without polling for commands', async (t) => {
+  const f = await fixture(t);
+  f.alerts.configure({ telegram: null });
+  const restarted = new TelegramControl(f.options);
+  const before = f.calls.length;
+  restarted.refreshDelivery();
+  assert.equal(f.alerts.configured, true);
+  assert.equal(f.calls.length, before);
+  f.owner(false);
+  restarted.refreshDelivery();
+  assert.equal(f.alerts.configured, false);
+  await restarted.stop();
+});

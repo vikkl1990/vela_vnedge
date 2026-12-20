@@ -95,6 +95,9 @@ function RuntimeRoutes() {
         <Routes>
           <Route element={<EthShell />}>
             <Route path="eth-scalping/:view?" element={<EthScalping />} />
+            <Route path="live" element={<PaperShortcut view="operations" tool="diagnostics" />} />
+            <Route path="settings" element={<PaperShortcut view="operations" tool="settings" />} />
+            <Route path="settings/logs" element={<PaperShortcut view="operations" tool="logs" />} />
             <Route path="signals" element={<PaperShortcut view="decisions" />} />
             <Route path="signals/gates" element={<PaperShortcut view="decisions" />} />
             <Route path="trades" element={<PaperShortcut view="journal" />} />
@@ -166,11 +169,12 @@ function RuntimeRoutes() {
   )
 }
 
-function PaperShortcut({ view }: { view: string }) {
+function PaperShortcut({ view, tool }: { view: string; tool?: string }) {
   const location = useLocation()
   const trade = useParams().id
   const params = new URLSearchParams(location.search)
   for (const key of ['symbol', 'book', 'bookScope']) params.delete(key)
+  if (tool) params.set('tool', tool)
   if (location.pathname === '/signals/gates') params.set('mode', 'gates')
   if (trade) {
     params.set('trade', trade)

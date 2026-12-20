@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { EthTools } from './EthControls'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
@@ -37,7 +38,8 @@ export function EthJournal() {
   const { scope } = useBook()
   // This is a Paper workspace: the journal opens on Paper whatever the dashboard's book scope is, and only its own
   // book tabs move it. The label reads the same rule, so it names the book actually shown.
-  const book = shownJournalBook(params, scope, 'paper')
+  const paperOnly = useConfig().data?.runtimeProfile === 'eth-scalping'
+  const book = paperOnly ? 'paper' : shownJournalBook(params, scope, 'paper')
   return (
     <>
       <Toolbar
@@ -57,6 +59,7 @@ export function EthJournal() {
         <Journal
           fixedSymbol={symbol}
           defaultBook="paper"
+          paperOnly={paperOnly}
           exportOpen={exportOpen}
           onExportClose={() => setExportOpen(false)}
         />
@@ -342,6 +345,7 @@ export function EthOperations({ tf }: { tf: string }) {
   const timing = ethOnly ? undefined : quality.data?.timing
   return (
     <>
+      {ethOnly && <EthTools tf={tf} />}
       {health.isError && (
         <Callout tone="danger">
           {degraded ? 'Engine degraded' : health.error?.message}
@@ -628,7 +632,7 @@ export function EthOperations({ tf }: { tf: string }) {
           {(data) => {
             const rows = data.filter((row) => row.symbol === symbol && row.tf === tf)
             return rows.length ? (
-              <div className="table-wrap">
+              <div className="table-wrap eth-run-table">
                 <table className="table">
                   <caption className="sr-only">
                     {symbol} scanner runs on {tf} in the last 24 hours
@@ -719,14 +723,16 @@ export function EthOperations({ tf }: { tf: string }) {
           </div>
         </Section>
       )}
-      <nav className="section-links" aria-label="Account tools">
-        <Link to="/live">Live engine diagnostics</Link>
-        <Link to="/signals/gates">Entry gates</Link>
-        <Link to="/strategies/scanners">Scanner management</Link>
-        <Link to="/strategies/incubator">Incubator</Link>
-        <Link to="/settings">Account settings</Link>
-        <Link to="/settings/logs">Logs</Link>
-      </nav>
+      {!ethOnly && (
+        <nav className="section-links" aria-label="Account tools">
+          <Link to="/live">Live engine diagnostics</Link>
+          <Link to="/signals/gates">Entry gates</Link>
+          <Link to="/strategies/scanners">Scanner management</Link>
+          <Link to="/strategies/incubator">Incubator</Link>
+          <Link to="/settings">Account settings</Link>
+          <Link to="/settings/logs">Logs</Link>
+        </nav>
+      )}
     </>
   )
 }

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { AgentBoard, AgentDecision, AgentReading, AgentRole } from '../../../shared/ethAgents'
+import { useConfig, usePositions } from '../api/queries'
 import { api } from '../api/client'
 import { Time } from '../components/kit'
 import { ethLink, focusId } from '../lib/ethWorkspace'
@@ -77,9 +78,18 @@ function History({ board }: { board: AgentBoard }) {
         </div>
       </div>
       <p>
-        {mode === 'changes'
-          ? 'Last 30 changes since the monitor started or reconnected.'
-          : 'Recent entry decisions and active positions. Prices below come from matched Paper orders.'}
+        {mode === 'changes' ? (
+          'Last 30 changes since the monitor started or reconnected.'
+        ) : (
+          <>
+            Up to 24 recent decisions plus active positions and the latest fill. Filters apply to this list.{' '}
+            <Link to={ethLink('decisions', board.tf, board.scanner ?? undefined)}>Browse by date</Link>
+            {' · '}
+            <Link to={ethLink('journal', board.tf, board.scanner ?? undefined) + '&status=all'}>
+              Full Paper journal
+            </Link>
+          </>
+        )}
       </p>
       {mode === 'changes'
         ? board.changes.slice(0, limit).map((r, i) => (
@@ -159,7 +169,7 @@ function History({ board }: { board: AgentBoard }) {
       {!count && <p>No matching observations in this window.</p>}
       {count > 6 && (
         <button type="button" className="agent-more" onClick={() => setExpanded((v) => !v)}>
-          {expanded ? 'Show fewer' : 'Show all ' + count}
+          {expanded ? 'Show fewer' : 'Show ' + count + ' recent'}
         </button>
       )}
     </section>
@@ -168,8 +178,15 @@ function History({ board }: { board: AgentBoard }) {
 
 function Board({ data }: { data: AgentBoard }) {
   const go = useNavigate()
+  const config = useConfig()
+  const positions = usePositions()
   const latest = data.latestFill
   const last = data.decisions[0]
+  const blocker = last?.stage === 'blocked' && last.action?.match(/open (?:long|short) #(\d+)/i)
+  const owner = blocker && positions.data?.find((p) => p.symbol === 'ETHUSD' && p.id === Number(blocker[1]))
+  const pairs = data.scanner ? config.data?.scanners?.[data.scanner]?.pairs : undefined
+  const assigned = (tf: string) =>
+    !data.scanner || !pairs || pairs.some((p) => p.symbol === 'ETHUSD' && p.tf === tf)
   const focus = (id: string) => data.scanners.find((s) => s.id === id)?.name ?? id
   return (
     <div className="agent-workspace">
@@ -208,15 +225,89 @@ function Board({ data }: { data: AgentBoard }) {
       </section>
       <nav className="agent-frames" aria-label="All scanner timeframes">
         {data.frames.map((f) => (
-          <Link key={f.tf} to={ethLink('agents', f.tf)} aria-current={f.tf === data.tf ? 'page' : undefined}>
+          <Link
+            key={f.tf}
+            to={ethLink('agents', f.tf, assigned(f.tf) ? (data.scanner ?? undefined) : undefined)}
+            aria-current={f.tf === data.tf ? 'page' : undefined}
+          >
             <b>{f.tf}</b>
             <span>
               {f.live}/{f.assigned} live
             </span>
-            <small>{f.crossed} crossed</small>
+            <small>{assigned(f.tf) ? f.crossed + ' crossed' : 'All · unassigned'}</small>
           </Link>
         ))}
       </nav>
+      <section aria-label="Execution decisions" className="decision-focus">
+        <div className="agent-caption">
+          <h2>Paper execution</h2>
+          {last && (
+            <small>
+              {focus(last.scanner)} · {data.tf} · #{last.id} · <Time t={last.at} />
+            </small>
+          )}
+        </div>
+        <div className="agent-grid decision-grid">
+          {data.roles
+            .filter((r) => ['SNIPER', 'RISK', 'CHIEF'].includes(r.role))
+            .map((r) => (
+              <Role key={r.role} r={r} />
+            ))}
+        </div>
+        {last && (
+          <div className="agent-links decision-path">
+            {last.stage === 'blocked' ? (
+              <b>No order · #{last.id} blocked</b>
+            ) : last.stage === 'unverified' ? (
+              <b>Evidence incomplete</b>
+            ) : last.fills.length ? (
+              <b>
+                {last.fills
+                  .map((f) => f.reason + ' #' + f.id + ' · ' + f.qty + ' @ $' + fmtRecordedPrice(f.price))
+                  .join(' → ')}
+                {last.net != null && ' · net ' + fmtPnlUsd(last.net)}
+              </b>
+            ) : (
+              <b>No matched fill · {last.stage}</b>
+            )}
+            {owner && (
+              <Link to={ethLink('journal', owner.tf, owner.scannerId) + '&status=all&trade=' + owner.id}>
+                Blocking position #{owner.id} · {owner.tf} ↗
+              </Link>
+            )}
+            {last.position != null && <Link to={traceLink(last)}>Position #{last.position} ↗</Link>}
+            <Link to={ethLink('chart', data.tf, last.scanner)}>Inspect chart ↗</Link>
+          </div>
+        )}
+      </section>
+      <section aria-label="Portfolio activity">
+        <div className="agent-caption">
+          <h2>{data.tf} exposure and fills</h2>
+          <small>{data.scanner ? focus(data.scanner) : 'All assigned scanners'}</small>
+        </div>
+        <div className="agent-grid portfolio-grid">
+          {data.roles
+            .filter((r) => ['EXIT', 'JOURNAL'].includes(r.role))
+            .map((r) => (
+              <Role key={r.role} r={r} />
+            ))}
+        </div>
+        {latest && (
+          <div className="agent-last">
+            <b>
+              {latest.signal === last?.id ? 'Matched fill' : 'Separate signal'} #{latest.signal}
+            </b>
+            <span>
+              {focus(latest.scanner)} · {latest.tf} · {latest.fill.reason} · {latest.fill.qty} @ $
+              {fmtRecordedPrice(latest.fill.price)}
+            </span>
+            <Link to={ethLink('journal', latest.tf, latest.scanner) + '&status=all&trade=' + latest.position}>
+              Position #{latest.position} ↗
+            </Link>
+          </div>
+        )}
+      </section>
+      <History key={data.tf + '/' + data.scanner} board={data} />
       <section aria-label="Market observations">
         <div className="agent-caption">
           <h2>Live observations</h2>
@@ -228,34 +319,6 @@ function Board({ data }: { data: AgentBoard }) {
           ))}
         </div>
       </section>
-      <section aria-label="Execution decisions">
-        <div className="agent-caption">
-          <h2>Paper execution</h2>
-          {last && (
-            <small>
-              Latest entry decision · {focus(last.scanner)} #{last.id} · <Time t={last.at} />
-            </small>
-          )}
-        </div>
-        <div className="agent-grid">
-          {data.roles.slice(5).map((r) => (
-            <Role key={r.role} r={r} />
-          ))}
-        </div>
-      </section>
-      {latest && (
-        <div className="agent-last">
-          <b>Latest matched fill</b>
-          <span>
-            {focus(latest.scanner)} · {latest.tf} · {latest.fill.reason} · {latest.fill.qty} @ $
-            {fmtRecordedPrice(latest.fill.price)}
-          </span>
-          <Link to={ethLink('journal', latest.tf, latest.scanner) + '&status=all&trade=' + latest.position}>
-            Position #{latest.position} ↗
-          </Link>
-        </div>
-      )}
-      <History key={data.tf + '/' + data.scanner} board={data} />
     </div>
   )
 }

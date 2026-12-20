@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 
-def stream(root, start, end, out):
+def stream(root, start, end, out, candles=False):
     ordinal = None
     latest = 0
     for name in sorted(root.glob("segment-*.json")):
@@ -22,6 +22,10 @@ def stream(root, start, end, out):
         for line in gzip.decompress(data).splitlines():
             if b'"symbol":"ETHUSD"' not in line:
                 continue
+            if candles:
+                if b'"kind":"candle_closed"' in line and b'"source":"execution-candles"' in line:
+                    out.write(line + b"\n")
+                continue
             if b'"source":"maker-execution-depth"' in line or (
                     b'"source":"execution-feed"' in line and b'"kind":"quote"' in line):
                 out.write(line + b"\n")
@@ -33,8 +37,10 @@ def stream(root, start, end, out):
 
 
 if __name__ == "__main__":
-    _, root, start, end = sys.argv
+    _, root, start, end, *extra = sys.argv
+    if extra not in ([], ["--candles"]):
+        raise ValueError("Expected root start end [--candles]")
     if sys.stdout.isatty():
         raise ValueError("Redirect into a private file")
     with gzip.GzipFile(fileobj=sys.stdout.buffer, mode="wb", compresslevel=1) as out:
-        stream(Path(root), int(start), int(end), out)
+        stream(Path(root), int(start), int(end), out, candles=bool(extra))

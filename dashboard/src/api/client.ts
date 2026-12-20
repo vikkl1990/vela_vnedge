@@ -235,6 +235,12 @@ export const api = {
     get<{
       alerts?: {
         channel?: string
+        active?: string[]
+        lastSent?: { at: number; delivered: boolean } | null
+        relay?: {
+          state: 'ready' | 'failed' | 'offline'
+          lastSent?: { at: number; delivered: boolean } | null
+        }
         configured?: boolean
         sent?: number
         lastAt?: number | null
@@ -310,6 +316,8 @@ export const api = {
   // signals / positions / trades
   signals: (q: SignalQuery = {}) => get<Signal[]>(`/signals${qs(q)}`),
   positions: () => get<Position[]>('/positions'),
+  ethCalibration: () =>
+    get<import('../../../shared/ethCalibration').EthCalibration | null>('/paper/eth/calibration'),
   ethAgents: (tf: string, scanner: string | undefined, signal: AbortSignal) =>
     request<import('../../../shared/ethAgents').AgentBoard>(`/paper/eth/agents${qs({ tf, scanner })}`, {
       signal,

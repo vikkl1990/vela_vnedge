@@ -848,7 +848,7 @@ export class App {
     this.executionLoopsStarted = true;
     if (this.ethScalpingOnly) {
       try {
-        this.stopRetreat=startEthRetreat(this);
+        this.stopRetreat = startEthRetreat(this);
       } catch {
         log.warn('ETH retreat observation unavailable');
       }
@@ -929,6 +929,9 @@ export class App {
       Math.max(1, this.config.get().risk.marketGate?.refreshMinutes ?? 60) * 60_000,
     );
     this.marketTimer.unref?.();
+    // The dedicated ETH profile deliberately skips the Telegram command loop.
+    // Bind delivery only after the isolated authentication database is attached.
+    if (this.ethScalpingOnly) this.telegram.refreshDelivery();
     this.ops.start();
     if (!this.ethScalpingOnly) {
       // positions already open at a restart have no record yet: take it from the bars closed at their entry, once the series are loaded

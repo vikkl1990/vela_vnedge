@@ -1,0 +1,213 @@
+.eth-ribbon,
+.eth-tools,
+.eth-audit > div,
+.decision-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.eth-ribbon,
+.decision-path {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 14px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  justify-content: space-between;
+}
+.eth-ribbon b:not(.loss) {
+  color: var(--text);
+}
+.eth-ribbon span:last-child b,
+.eth-tools a[aria-current] {
+  color: var(--station-ink);
+}
+.eth-tools {
+  gap: 5px;
+}
+.eth-tools a {
+  padding: 10px 13px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.eth-tools a:hover,
+.eth-tools a[aria-current] {
+  background: var(--surface-2);
+}
+.eth-audit {
+  display: grid;
+  gap: 0;
+  margin-bottom: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.eth-audit > div {
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.eth-audit span {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.eth-audit b {
+  font-size: 13px;
+}
+.eth-audit small {
+  color: var(--muted);
+}
+.eth-station .eth-report-scanner,
+.eth-station .field-inline,
+.eth-station .toolbar-main {
+  min-width: 0;
+  max-width: 100%;
+}
+.eth-station .eth-report-scanner {
+  width: clamp(11rem, 23vw, 24rem);
+  flex: 1 1 auto;
+}
+.eth-station .field-inline:has(.eth-report-scanner) {
+  flex: 0 1 auto;
+}
+.agent-grid.decision-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.agent-grid.portfolio-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.agent-grid:is(.decision-grid, .portfolio-grid) .agent-role {
+  grid-column: auto;
+}
+.decision-path {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+@container (max-width:650px) {
+  .agent-grid.decision-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .agent-grid.decision-grid .agent-role:nth-child(2) {
+    grid-row: 1;
+    grid-column: 1/-1;
+  }
+  .agent-grid.decision-grid .agent-role {
+    min-height: auto;
+    padding: 10px;
+  }
+}
+@media (max-width: 760px) {
+  .eth-station .field-inline:has(.eth-report-scanner) {
+    width: 100%;
+  }
+  .eth-station .eth-report-scanner {
+    width: 0;
+  }
+  .eth-ribbon {
+    gap: 6px 12px;
+    padding: 9px 10px;
+  }
+  .eth-tools a {
+    padding: 10px 8px;
+  }
+  .eth-run-table .table,
+  .eth-run-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .eth-run-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .eth-run-table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .eth-run-table .table td {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    padding: 5px;
+    border: none;
+  }
+  .eth-run-table td:first-child,
+  .eth-run-table td:last-child {
+    grid-column: 1/-1;
+  }
+  .eth-run-table td::before {
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .eth-run-table td:nth-child(2)::before {
+    content: 'Completed';
+  }
+  .eth-run-table td:nth-child(3)::before {
+    content: 'Failed';
+  }
+  .eth-run-table td:nth-child(4)::before {
+    content: 'Skipped';
+  }
+  .eth-run-table td:nth-child(5)::before {
+    content: 'Last failure';
+  }
+}
+
+.eth-study-filters,
+.eth-study {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+  margin-block: 14px;
+}
+.eth-study-filters label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.eth-study-filters select {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.eth-study article {
+  min-width: 0;
+  padding: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.eth-study article :is(header, div) {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.eth-study article div {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.eth-study header a {
+  font-weight: 600;
+  color: var(--station-ink);
+}
+.eth-study article small {
+  display: block;
+  color: var(--muted);
+  margin-top: 5px;
+  line-height: 1.55;
+}

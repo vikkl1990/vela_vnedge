@@ -41,7 +41,14 @@ export function BookProvider({ children }: { children: ReactNode }) {
   if (scope !== remembered) setRemembered(scope)
   useEffect(() => {
     const pinned = rememberScopeLocation(location.pathname, location.search, location.hash, scope)
-    if (pinned) navigate(pinned, { replace: true })
+    // A child redirect may have already navigated in this same commit.
+    if (
+      pinned &&
+      window.location.pathname === location.pathname &&
+      window.location.search === location.search &&
+      window.location.hash === location.hash
+    )
+      navigate(pinned, { replace: true })
   }, [navigate, location.pathname, location.search, location.hash, scope])
   const [mlLens, setLens] = useState<boolean>(readLens)
   useEffect(() => {

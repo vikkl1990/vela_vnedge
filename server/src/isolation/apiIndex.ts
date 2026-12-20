@@ -29,7 +29,11 @@ const model = await createReadModel(dataDir, client, bootstrap);
 const { attachEthAgents } = await import('./ethAgents.ts');
 const { EXTENSIONS } = await import('../api/extensions.ts');
 const agents = attachEthAgents(model.app, client);
-if (agents) EXTENSIONS.push(agents.register);
+if (agents) {
+  EXTENSIONS.push(agents.register);
+  const { calibrationRoutes } = await import('./ethCalibration.ts');
+  EXTENSIONS.push(calibrationRoutes);
+}
 if (
   !fs.existsSync(path.join(dataDir, 'auth-migration.json')) ||
   !fs.existsSync(path.join(dataDir, 'auth.db'))
@@ -62,6 +66,14 @@ const api = new ApiServer(model.app, {
     await model.refresh();
   },
 });
+const alertBridge =
+  process.env.VNEDGE_ETH_ALERT_BRIDGE && model.app.ethScalpingOnly
+    ? (await import('./ethAlertBridge.ts')).publishConditions(
+        model.app,
+        client,
+        process.env.VNEDGE_ETH_ALERT_BRIDGE,
+      )
+    : undefined;
 const positionViews = paperPositionViews(model.app);
 const changedPositions = new Map<number, string>();
 const positionTimer = setInterval(() => {
@@ -107,6 +119,7 @@ const stop = (fatal = false) => {
   stopping = true;
   clearInterval(positionTimer);
   agents?.close();
+  alertBridge?.();
   api.close();
   model.close();
   authDb.db.close();

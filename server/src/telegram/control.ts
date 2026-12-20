@@ -113,7 +113,8 @@ export class TelegramControl {
       return null;
     }
   }
-  private refreshDelivery() {
+  /** Restore the verified notification target without starting command polling. */
+  refreshDelivery() {
     if (this.d.manageDelivery !== false) this.d.alerts().configure({ telegram: this.deliveryTarget() });
   }
   status() {

@@ -74,9 +74,11 @@ export function TradeJournal({
   onExportClose,
   fixedSymbol,
   defaultBook,
+  paperOnly = false,
 }: {
   fixedSymbol?: string
   defaultBook?: JournalBook
+  paperOnly?: boolean
   exportOpen?: boolean
   onExportClose?: () => void
 }) {
@@ -88,7 +90,8 @@ export function TradeJournal({
     params.delete('group')
     params.delete('sector')
   }
-  if (defaultBook) params.set('book', shownJournalBook(params, bookScope, defaultBook))
+  if (paperOnly) params.set('book', 'paper')
+  else if (defaultBook) params.set('book', shownJournalBook(params, bookScope, defaultBook))
   else if (bookScope === 'paper' || bookScope === 'shadow') params.set('book', bookScope)
   const zone = fixedSymbol === 'ETHUSD' ? 'IST' : 'UTC'
   const f = journalFilters(params, useNow(60_000), JOURNAL_PAGE_SIZE, zone)
@@ -297,7 +300,7 @@ export function TradeJournal({
       <Tabs
         value={bookId}
         onChange={(b) => update({ book: b })}
-        items={bookItems}
+        items={paperOnly ? bookItems.slice(0, 1) : bookItems}
         label="Journal books"
         idPrefix="journal"
       />
