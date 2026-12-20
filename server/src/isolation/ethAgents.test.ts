@@ -114,6 +114,15 @@ test('read-only ETH agents isolate five frames, current live scan, stale data, o
   const board = () => desk.get('1m', scanner, now);
   assert.equal(board().frames.length, 5);
   assert.equal(board().frames[0].live, 1);
+  const revision = structuredClone(cfg);
+  app.config.get = () => revision;
+  assert.equal(board().frames[0].live, 1);
+  const removed = structuredClone(cfg);
+  removed.scanners[scanner].enabled = false;
+  app.config.get = () => removed;
+  assert.throws(board, /not assigned/);
+  app.config.get = () => cfg;
+  assert.equal(board().frames[0].live, 1);
   assert.equal(board().frames[0].crossed, 1);
   assert.equal(new Set(board().roles.map((r) => r.role)).size, 10);
   assert.throws(() => desk.get('1h', '', now), /timeframe/);
@@ -124,6 +133,9 @@ test('read-only ETH agents isolate five frames, current live scan, stale data, o
   desk.sample(now);
   assert.equal(board().frames[0].live, 0);
   assert.equal(board().changes.find((c) => c.role === 'RISK')?.call, 'Entry blocked');
+  app.config.get = () => revision;
+  assert.equal(board().changes.find((c) => c.role === 'RISK')?.call, 'Entry blocked');
+  app.config.get = () => cfg;
   assert.equal(board().latestFill, null);
   assert.equal(desk.get('5m', '', now).decisions.length, 0);
   s.connected = false;
@@ -248,6 +260,7 @@ test('isolated ETH GET runs without a browser, cannot request a different market
     assert.equal(path, '/api/paper/eth/agents');
     call = (query) => handler({}, new URL('https://local.test/' + query), undefined);
   });
+  assert.equal((call('?tf=1m') as { roles: unknown[] }).roles.length, 10);
   t.mock.timers.tick(1500);
   const report = call('?tf=1m') as { roles: unknown[]; decisions: { id: number }[] };
   assert.equal(report.roles.length, 10);

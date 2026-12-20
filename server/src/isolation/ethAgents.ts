@@ -77,8 +77,6 @@ export class EthAgents {
       return;
     }
     if (cfg !== this.configured) {
-      this.configured = cfg;
-      this.boards.clear();
       this.cells = ETH_SCANNER_PAPER_FRAMES.flatMap((tf) =>
         assignedReaders(cfg, tf).map((scanner) => ({ tf, scanner })),
       );
@@ -173,7 +171,10 @@ export class EthAgents {
         });
       }
     }
+    // Swap only complete observations. Preserve history for surviving
+    // assignments across product refreshes. Removed cells disappear here.
     this.boards = next;
+    this.configured = cfg;
   }
   // A compact health record for the operator, with no raw prints or signal payloads.
   status() {
@@ -194,6 +195,10 @@ export class EthAgents {
     if (!this.app.ethScalpingOnly || !this.app.db.readOnly || !allowed(this.app.config.get()))
       throw refusal(409, 'Isolated ETH Paper required');
     if (!ETH_SCANNER_PAPER_FRAMES.includes(tf)) throw refusal(400, 'Select an ETH timeframe');
+    // A GET can be the first read after the mirror refreshes its config
+    // (including product-only revisions). Rebuild once for all readers
+    // instead of exposing the prior assignments or waiting for the timer.
+    if (this.configured !== this.app.config.get()) this.sample(now);
     const board = this.boards.get(tf + '/' + scanner);
     if (!board && this.boards.size) throw refusal(400, 'Scanner is not assigned on this timeframe');
     if (!board || board.at > now || now - board.at > 5000 || this.configured !== this.app.config.get())
