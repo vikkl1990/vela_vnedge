@@ -101,7 +101,23 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
     ),
   );
   assert.equal(secondary.previousRuntime, cold.currentRuntime);
-  assert.equal(SCANNER_RUNTIME, secondary.currentRuntime);
+  assert.equal(secondary.currentRuntime, 'b7c82ff0197b727b3d697e12066fd4cbe928f3897330ab9fdd7a8bd847c5df4b');
+  const smarttrend = JSON.parse(
+    fs.readFileSync(
+      new URL('../../docs/research/eth-smarttrend-runtime-migration-2026-12-20.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  assert.equal(smarttrend.previousRuntime, secondary.currentRuntime);
+  assert.notEqual(smarttrend.currentRuntime, secondary.currentRuntime);
+  assert.equal(SCANNER_RUNTIME, smarttrend.currentRuntime);
+  assert.deepEqual(smarttrend.serverDependency, secondary.serverDependency);
+  assert.deepEqual(Object.keys(smarttrend.runtimeSources), Object.keys(secondary.runtimeSources));
+  for (const [file, hash] of Object.entries(secondary.runtimeSources)) {
+    if (['pine/ethSecondary.ts', 'scanners/ethPaperSources.ts'].includes(file))
+      assert.notEqual(smarttrend.runtimeSources[file], hash);
+    else assert.equal(smarttrend.runtimeSources[file], hash);
+  }
   assert.deepEqual(secondary.serverDependency, cold.serverDependency);
   assert.deepEqual(Object.keys(secondary.runtimeSources), [
     ...Object.keys(cold.runtimeSources),
@@ -152,7 +168,7 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
     if (name !== 'pine/worker.ts') assert.equal(current.runtimeSources[name], digest);
   assert.deepEqual(current.serverDependency, migration.serverDependency);
   assert.notEqual(migration.previousRuntime, migration.currentRuntime);
-  for (const [file, hash] of Object.entries(secondary.runtimeSources))
+  for (const [file, hash] of Object.entries(smarttrend.runtimeSources))
     assert.equal(
       createHash('sha256')
         .update(fs.readFileSync(new URL(`../src/${file}`, import.meta.url)))

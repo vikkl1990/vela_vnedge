@@ -310,6 +310,7 @@ export interface PendingEntry {
   replacingId?: number;
   /** Native author close already requested; never turn this wait into another exit. */
   awaitingNativeClose?: boolean;
+  continuationExpiresAt?: number;
   reclaim?: {
     state: ReclaimState;
     event: ScanEvent;
@@ -1294,6 +1295,62 @@ export class PaperEngine extends EventEmitter {
       active.qty >= p.qtyOpen
     );
   }
+  private ethFullClosePending(p: Position, at: number): boolean {
+    if (
+      !this.sharedTargets(p) ||
+      !this.partial(p) ||
+      this.cfgRef().runtimeProfile !== 'eth-scalping' ||
+      this.cfgRef().execution.allowProduction ||
+      p.policy?.paper.ethScannerPaper?.executionModel !== 'coordinated-depth-v1'
+    )
+      return false;
+    const exit = this.exitExecution.active(p.id);
+    return (
+      !!exit &&
+      exit.trigger_at <= at &&
+      exit.qty - exit.filled_qty === p.qtyOpen &&
+      ['script_flip', 'script_exit', 'script_tp3', 'sl', 'be'].includes(exit.reason)
+    );
+  }
+  // A confirmed exit and fresh entry can arrive milliseconds apart. Bind them
+  // to the same closed candle and held trade. A working stop alone is insufficient.
+  private ethContinuation(p: Position, ev: ScanEvent, ctx: EntryContext, maxAge: number) {
+    if (
+      p.side !== ev.side ||
+      ev.kind !== 'entry' ||
+      ev.source !== 'alert' ||
+      !ctx.signalId ||
+      ctx.entryOrigin === 'copy' ||
+      !Number.isSafeInteger(ev.barTime) ||
+      ev.barTime < p.entryAt ||
+      !this.ethFullClosePending(p, ctx.at)
+    )
+      return;
+    const span = (TF_SECONDS[ctx.tf] ?? 0) * 1000;
+    const close = ev.barTime + span;
+    const expires = close + Math.min(span, (maxAge || 60) * 1000, PENDING_EXPIRY_MS);
+    if (!span || ev.barTime % span !== 0 || ctx.at < close || ctx.at >= expires) return;
+    const paired = this.db.get(
+      `SELECT s.id FROM signals s JOIN signals x ON x.scanner_id=s.scanner_id
+         AND x.symbol=s.symbol AND x.tf=s.tf AND x.bar_time=s.bar_time
+       WHERE s.id=? AND s.scanner_id=? AND s.symbol=? AND s.tf=? AND s.side=? AND s.bar_time=?
+         AND s.kind='entry' AND s.source='alert' AND s.action='received:awaiting decision'
+         AND s.position_id IS NULL AND s.at BETWEEN ? AND ?
+         AND x.at BETWEEN ? AND s.at AND x.id<s.id AND x.position_id=?
+         AND x.kind='exit' AND x.source='alert' AND x.action='exit-requested' LIMIT 1`,
+      ctx.signalId,
+      p.scannerId,
+      p.symbol,
+      p.tf,
+      p.side,
+      ev.barTime,
+      close,
+      ctx.at,
+      close,
+      p.id,
+    );
+    return paired ? expires : undefined;
+  }
   private mirrored(): boolean {
     return this.fillMode === 'mirrored' || Boolean(this.executionIntent);
   }
@@ -2240,7 +2297,12 @@ export class PaperEngine extends EventEmitter {
     // position closed. A replacement that cannot be admitted leaves the position as it was.
     let replacing: Position | undefined;
     const independentClose = !!existing && this.independentClose(existing);
+    const continuationExpiresAt =
+      existing && cfg.ethScannerPaper?.executionModel && !planned
+        ? this.ethContinuation(existing, ev, ctx, maxAge)
+        : undefined;
     const awaitingNativeClose =
+      continuationExpiresAt !== undefined ||
       independentClose ||
       (!!existing &&
         this.book === 2 &&
@@ -2265,14 +2327,18 @@ export class PaperEngine extends EventEmitter {
         replacing = existing;
       }
     }
-    const refused = (reason: string): EntryDecision => ({
-      action: 'rejected',
-      reason: awaitingNativeClose
-        ? `${independentClose ? 'replacement refused; independent close retained' : 'native re-entry refused; existing close retained'}: ${reason}`
-        : replacing
-          ? `reversal refused, position kept: ${reason}`
-          : reason,
-    });
+    const refused = (reason: string): EntryDecision => {
+      if (!replacing) return { action: 'rejected', reason };
+      // An ETH script exit is delivered independently of the next entry.
+      // Report a working close accurately without changing reversal admission.
+      const prefix =
+        independentClose || this.ethFullClosePending(replacing, ctx.at)
+          ? 'replacement refused; independent close retained'
+          : awaitingNativeClose
+            ? 'native re-entry refused; existing close retained'
+            : 'reversal refused, position kept';
+      return { action: 'rejected', reason: `${prefix}: ${reason}` };
+    };
     let closed: Position | undefined;
     if (this.findPending(ctx.scannerId, ctx.symbol, ctx.tf))
       return { action: 'ignored', reason: 'entry already pending' };
@@ -2706,6 +2772,7 @@ export class PaperEngine extends EventEmitter {
         sizeScale: ctx.sizeScale,
         ...(deferReversal ? { replacingId: replacing!.id } : {}),
         ...(awaitingNativeClose ? { awaitingNativeClose: true } : {}),
+        ...(continuationExpiresAt !== undefined ? { continuationExpiresAt } : {}),
       };
       this.pending.set(id, pe);
       this.db.run(
@@ -3804,6 +3871,8 @@ export class PaperEngine extends EventEmitter {
       return cancel('copy pilot disabled');
     // expiry belongs in the fill path, not only in housekeeping: a print can arrive past the
     // deadline before the next housekeeping tick and would otherwise still be filled
+    if (pe.continuationExpiresAt !== undefined && receivedAt >= pe.continuationExpiresAt)
+      return cancel('ETH follow-up signal expired');
     if (receivedAt > pe.dueAt + PENDING_EXPIRY_MS)
       return cancel(`no fill within ${PENDING_EXPIRY_MS / 1000}s of the latency window`);
     // The author has issued an independent close. Do not cancel the fresh entry merely
@@ -4195,6 +4264,10 @@ export class PaperEngine extends EventEmitter {
       if (pe.reclaim) {
         if (now >= pe.reclaim.state.at + pe.reclaim.state.options.setupMinutes * 60_000 + 30_000)
           this.cancelPending(pe.id, 'reclaim setup expired');
+        continue;
+      }
+      if (pe.continuationExpiresAt !== undefined && now >= pe.continuationExpiresAt) {
+        this.cancelPending(pe.id, 'ETH follow-up signal expired');
         continue;
       }
       if (pe.limit ? now >= pe.limit.expiresAt : now > pe.dueAt + PENDING_EXPIRY_MS) {

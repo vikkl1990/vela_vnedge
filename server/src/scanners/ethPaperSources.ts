@@ -5,6 +5,7 @@ import type { LoadedScanner } from './registry.ts';
 // Only the ETH Paper composition root opts in. The original publication and
 // all other profiles retain their bytes. Fingerprints include the actual Pine.
 const pins = new Map([
+  ['smarttrend-pro', '6c1a715557a4b97e88e531d49895dd1b3c696107477ef18521eca2a74fe31b0b'],
   ['adaptive-squeeze-momentum-pro', 'e93b5e69d76aed86b905cdd1db29792c760bfc15464bb3ba33a591a56418d448'],
   ['phantom-trend-cloud', '82d7e63e5be099b5f3b8974c0e0b61791c8edbf0ef9fcf823a33c58330fcf113'],
   [
@@ -43,7 +44,18 @@ export function ethPaperSource(id: string, source: string) {
   };
   const before = (key: string, extra: string) => change(key, extra + key);
   const after = (key: string, extra: string) => change(key, key + extra);
-  if (id === 'adaptive-squeeze-momentum-pro') {
+  if (id === 'smarttrend-pro') {
+    // Only the two confirmed entry alerts create a fresh plan. Pullback
+    // shapes and later candles must never inherit an earlier trade's levels.
+    for (const icon of ['🟢', '🔴']) {
+      const text = `string textMsg = "${icon} " + strength + " | " + tickerStr + " | TF: " + tfStr + " | Price: " + priceStr + " | Score: " + scoreStr + "/100"`;
+      after(
+        text,
+        '\n    if syminfo.ticker == "ETHUSD" and positionActive and barsSinceSignal == 0 and entryPrice == close and not na(slPrice) and not na(tp1Price) and not na(tp2Price) and not na(tp3Price)\n' +
+          '        textMsg := textMsg + " | SL: " + str.tostring(slPrice, format.mintick) + " | TP1: " + str.tostring(tp1Price, format.mintick) + " | TP2: " + str.tostring(tp2Price, format.mintick) + " | TP3: " + str.tostring(tp3Price, format.mintick)',
+      );
+    }
+  } else if (id === 'adaptive-squeeze-momentum-pro') {
     before('if sqzJustReleased and barstate.isconfirmed and isWarmedUp', plan);
     change(
       'alert(webhookInput ? sqzMsgJson : sqzMsgPlain,',
@@ -103,7 +115,11 @@ export function installEthPaperSources(scanners: LoadedScanner[]) {
         scanner.patched = patched;
         scanner.patches = [
           ...scanner.patches,
-          scanner.id.startsWith('strat-trap-') ? 'eth-strat-paper-v2' : 'eth-structural-plan-v1',
+          scanner.id === 'smarttrend-pro'
+            ? 'eth-smarttrend-entry-levels-v1'
+            : scanner.id.startsWith('strat-trap-')
+              ? 'eth-strat-paper-v2'
+              : 'eth-structural-plan-v1',
         ];
       }
     } catch (e) {

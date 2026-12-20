@@ -626,7 +626,14 @@ function sharedFixture(t: TestContext) {
   f.cfg.runtimeProfile = 'eth-scalping';
   f.cfg.symbols = [cell.symbol];
   f.cfg.paper.latencyMs = 100;
-  const submit = (scannerId: string, side: 'long' | 'short', at = T, tf = '1m', engine = f.paper) => {
+  const submit = (
+    scannerId: string,
+    side: 'long' | 'short',
+    at = T,
+    tf = '1m',
+    engine = f.paper,
+    close = T,
+  ) => {
     f.cfg.scanners[scannerId] = { ...f.cfg.scanners.scanner, timeframes: [tf] };
     return engine.onEntry(
       {
@@ -634,7 +641,7 @@ function sharedFixture(t: TestContext) {
         side,
         sl: side === 'long' ? 99.8 : 100.2,
         tp: side === 'long' ? [101, 102, 103] : [99, 98, 97],
-        barTime: T - Number.parseInt(tf) * 60000,
+        barTime: close - Number.parseInt(tf) * 60000,
       },
       {
         scannerId,
@@ -911,3 +918,187 @@ test('ETH reversal reserves one wallet, keeps the old margin and needs fresh dep
   assert.ok(depth.exchangeAt >= reportAt);
   assert.equal(f.paper.pendingEntries().length, 0);
 });
+
+test('ETH keeps an explicit flip exit working when a different frame blocks the replacement', async (t) => {
+  const f = sharedFixture(t);
+  f.cfg.paper.allowReversal = true;
+  f.cfg.paper.reversalMinR = 0;
+  await f.prepare();
+  assert.equal(f.submit('squeeze', 'long', T, '5m').action, 'pending');
+  assert.equal(f.submit('matrix', 'long').action, 'pending');
+  f.advance(300);
+  await f.prepare();
+  f.paper.onBar(cell.symbol, { time: T, high: 100, low: 100, close: 100 }, T + 300);
+  const first = f.paper.findOpen('matrix', cell.symbol, '1m')!;
+  const other = f.paper.findOpen('squeeze', cell.symbol, '5m')!;
+  assert.equal(f.paper.ethPortfolio().openMargin, 100);
+  // A contrary entry alone must never request an exit.
+  assert.match(f.submit('matrix', 'short', T + 300).reason!, /position kept: ETH portfolio conflict/);
+  assert.equal(f.paper.pendingExits().length, 0);
+  f.advance(20);
+  f.paper.onScriptExit('matrix', cell.symbol, '1m', 'flip', 101, T + 320, 'both', 'long');
+  const before = f.paper.pendingExits();
+  assert.equal(before.length, 1);
+  assert.equal(before[0].reason, 'script_flip');
+  const denied = f.submit('matrix', 'short', T + 320);
+  assert.equal(denied.action, 'rejected');
+  assert.match(denied.reason!, /independent close retained: ETH portfolio conflict/);
+  assert.deepEqual(f.paper.pendingExits(), before);
+  assert.equal(f.paper.pendingEntries().length, 0);
+  assert.equal(f.paper.ethPortfolio().openMargin, 100);
+  const settle = (at: number, size: number) =>
+    f.paper.settleExits(
+      cell.symbol,
+      {
+        exchangeAt: at,
+        receivedAt: at,
+        bids: [{ price: 100.2, size }],
+        asks: [{ price: 100.3, size }],
+      },
+      at,
+    );
+  assert.equal(settle(T + 419, 1000), 0);
+  assert.equal(settle(T + 430, 70), 1);
+  assert.equal(first.qtyOpen, first.qty - 70);
+  f.advance(110);
+  assert.match(f.submit('matrix', 'short', T + 430).reason!, /independent close retained/);
+  assert.equal(settle(T + 550, 1000), 1);
+  assert.equal(first.status, 'closed');
+  assert.equal(first.exitReason, 'script_flip');
+  assert.equal(other.status, 'open');
+  assert.equal(f.paper.pendingEntries().length, 0);
+  assert.equal(f.paper.pendingExits().length, 0);
+  assert.equal(f.paper.ethPortfolio().openMargin, 50);
+  assert.equal(f.paper.openPositions().length, 1);
+});
+
+async function pairedAlert(t: TestContext, tf = '1m') {
+  const f = sharedFixture(t);
+  const span = Number.parseInt(tf) * 60_000;
+  const bar = (at: number) => f.paper.onBar(cell.symbol, { time: at, high: 100, low: 100, close: 100 }, at);
+  await f.prepare();
+  assert.equal(f.submit('scanner', 'long', T, tf).action, 'pending');
+  f.advance(300);
+  await f.prepare();
+  bar(T + 300);
+  const p = f.paper.openPositions()[0];
+  const at = T + 2 * span + 500;
+  f.advance(at - T - 300);
+  await f.prepare();
+  const barTime = at - span - 500;
+  const next = (sl: number | undefined = 99.8) =>
+    f.paper.onEntry(
+      { ...f.event, barTime, sl },
+      {
+        ...cell,
+        scannerName: 'Scanner',
+        tf,
+        at,
+        exitMode: 'both',
+        market: { tickSize: 0.01, contractValue: 0.01 },
+        refPrice: 100,
+        atr: 0.1,
+        signalId: 12,
+      },
+    );
+  f.db.run(
+    `INSERT INTO signals(id,at,bar_time,scanner_id,scanner_name,symbol,tf,kind,side,label,message,source,action)
+     VALUES(12,?,?,'scanner','Scanner','ETHUSD',?,'entry','long','long','','alert','received:awaiting decision')`,
+    at,
+    barTime,
+    tf,
+  );
+  assert.equal(next().action, 'ignored');
+  f.paper.onScriptExit('scanner', cell.symbol, tf, 'sl', 99.8, at, 'both', 'long');
+  assert.equal(f.paper.pendingExits().length, 1);
+  assert.equal(next().action, 'ignored');
+  f.db.run(
+    `INSERT INTO signals(id,at,bar_time,scanner_id,scanner_name,symbol,tf,kind,side,label,message,source,action,position_id)
+     VALUES(11,?,?,'scanner','Scanner','ETHUSD',?,'exit',NULL,'sl','','alert','exit-requested',?)`,
+    at,
+    barTime,
+    tf,
+    p.id,
+  );
+  const settle = (time: number, size: number) =>
+    f.paper.settleExits(
+      cell.symbol,
+      {
+        receivedAt: time,
+        exchangeAt: time,
+        bids: [{ price: 99.99, size }],
+        asks: [{ price: 100, size }],
+      },
+      time,
+    );
+  return { ...f, bar, next, at, p, settle };
+}
+
+for (const tf of ['1m', '3m', '5m', '15m', '30m']) {
+  test('ETH ' + tf + ' same-side alert waits for full settlement and new depth', async (t) => {
+    const f = await pairedAlert(t, tf);
+    const { at, p } = f;
+    assert.equal(f.next(101).action, 'rejected');
+    assert.equal(f.paper.pendingEntries().length, 0);
+    assert.throws(
+      () =>
+        f.paper.commitDecision(() => {
+          assert.equal(f.next().action, 'pending');
+          throw Error('abort paired alert');
+        }),
+      /abort paired alert/,
+    );
+    assert.equal(f.paper.pendingEntries().length, 0);
+    assert.equal(f.paper.pendingExits().length, 1);
+    const d = f.next();
+    assert.equal(d.action, 'pending', d.reason);
+    assert.match(f.next().reason!, /already pending/);
+    assert.equal(f.paper.ethPortfolio().openMargin, 50);
+    assert.equal(f.paper.pendingEntries().length, 1);
+    f.advance(300);
+    await f.prepare();
+    assert.equal(f.settle(at + 300, 50), 1);
+    f.bar(at + 300);
+    assert.equal(f.paper.openPositions()[0].id, p.id);
+    assert.equal(f.paper.openPositions()[0].qtyOpen, p.qty - 50);
+    assert.equal(f.paper.pendingEntries().length, 1);
+    assert.match(f.submit('other', 'short', at + 300, '1m', f.paper, at - 500).reason!, /conflict/);
+    f.advance(200);
+    assert.equal(f.settle(at + 500, 1000), 1);
+    f.bar(at + 500);
+    assert.equal(f.paper.openPositions().length, 0);
+    assert.equal(f.paper.pendingEntries().length, 1);
+    f.advance(300);
+    await f.prepare();
+    f.bar(at + 800);
+    assert.equal(f.paper.pendingEntries().length, 0);
+    assert.equal(f.paper.openPositions().length, 1);
+    const entry = f.paper.openPositions()[0];
+    assert.equal(entry.id, d.pendingId);
+    assert.equal(entry.side, 'long');
+    assert.equal(entry.signalId, 12);
+    assert.equal(entry.tf, tf);
+    const depth = JSON.parse(
+      f.db.get<{ depth: string }>('SELECT depth FROM entry_fill_evidence WHERE position_id=?', entry.id)!
+        .depth,
+    );
+    assert.equal(depth.readyAt, at + 500);
+    assert.ok(depth.exchangeAt > at + 500);
+  });
+}
+
+for (const path of ['bar', 'housekeeping']) {
+  test('ETH expires a paired entry without disturbing the old stop via ' + path, async (t) => {
+    const f = await pairedAlert(t);
+    f.cfg.paper.maxSignalAgeSec = 10;
+    assert.equal(f.next().action, 'pending');
+    f.advance(9500);
+    await f.prepare();
+    if (path === 'bar') f.bar(f.at + 9500);
+    else f.paper.housekeeping(f.at + 9500);
+    assert.equal(f.paper.pendingEntries().length, 0);
+    assert.equal(f.paper.openPositions()[0].id, f.p.id);
+    assert.equal(f.paper.pendingExits().length, 1);
+    assert.equal(f.paper.ethPortfolio().openMargin, 50);
+  });
+}

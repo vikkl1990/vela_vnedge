@@ -75,7 +75,7 @@ const plans = new Map<string, Plan>([
   [
     'smarttrend-pro',
     {
-      source: '6c1a715557a4b97e88e531d49895dd1b3c696107477ef18521eca2a74fe31b0b',
+      source: '1dec2f17dbd7df807a70a10e332ccdfe6bd831ba27c8316c7552062072aca547',
       compiled: 'd957da216845d19215519e8f24cf088528dc4799ee47645254715ac664f3c9df',
       params: { p385: 'trend', p393: 'trend', p401: 'trend', p409: 'trend', p417: 'trend' },
     },

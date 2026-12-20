@@ -12,7 +12,7 @@ const registry = new ScannerRegistry();
 const strat = 'strat-trap-vwap-engine-author-native';
 const squeeze = 'adaptive-squeeze-momentum-pro';
 const phantom = 'phantom-trend-cloud';
-const ids = [squeeze, phantom, strat];
+const ids = [squeeze, phantom, strat, 'smarttrend-pro'];
 
 function job(scannerId: string): WorkerJob {
   let seed = 77;
@@ -285,4 +285,42 @@ test('STRAT Both tries a qualified pattern once after a failed trap, blocks dupl
   const trap = await read(1, {}, 216);
   assert.equal(trap.filter((a) => a.entry).length, 1);
   assert.equal(trap.find(trigger).ethReason, 'trap_priority');
+});
+
+test('SmartTrend publishes the same-bar risk plots only on confirmed ETH entry alerts', async (t) => {
+  t.mock.method(DeltaRest.prototype, 'candles', async () => []);
+  const id = 'smarttrend-pro';
+  const j = job(id);
+  j.tf = '15m';
+  j.bars = j.bars.map((b, i) => ({ ...b, time: 1797354000000 + i * 900000 }));
+  const patched = ethPaperSource(id, j.source)!;
+  const run = async (source: string, symbol = 'ETHUSD') => {
+    const r = await runJob({ ...j, symbol, source });
+    assert.ok(r.ok, r.error);
+    const events = readPrefix(r, j.bars, id, {}, Infinity, source);
+    return { events, plots: r.plots };
+  };
+  const a = await run(j.source),
+    b = await run(patched);
+  assert.deepEqual(a.plots, b.plots);
+  const alerts = b.events.filter((e) => e.kind === 'entry' && e.source === 'alert');
+  assert.deepEqual(new Set(alerts.map((e) => e.side)), new Set(['long', 'short']));
+  assert.equal(b.events.length, a.events.length);
+  for (const [i, e] of b.events.entries()) {
+    const orig = a.events[i];
+    if (e.kind !== 'entry' || e.source !== 'alert') {
+      assert.deepEqual(e, orig);
+      continue;
+    }
+    assert.equal(orig.sl, undefined);
+    assert.equal(e.message.split(' | SL:')[0], orig.message);
+    assert.deepEqual({ ...e, message: orig.message, sl: orig.sl, tp: orig.tp }, orig);
+    const levels = [e.sl, ...e.tp];
+    assert.equal(levels.length, 4);
+    for (const [k, title] of ['Stop Loss', 'TP1', 'TP2', 'TP3'].entries()) {
+      const v = a.plots.find((p) => p.title === title)?.data.find((d) => d.time === e.barTime)?.value;
+      assert.ok(v != null && Math.abs(levels[k]! - v) <= 0.005001, title + ' ' + e.barTime);
+    }
+  }
+  assert.deepEqual((await run(patched, 'BTCUSD')).events, (await run(j.source, 'BTCUSD')).events);
 });
