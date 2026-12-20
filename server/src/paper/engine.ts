@@ -795,7 +795,11 @@ export class PaperEngine extends EventEmitter {
         side,
       };
       if (signal?.at === ctx.at && signal.wait && released(key, 'entry'))
-        return signal.chief.opposed ? 'agent: opposing scanner consensus' : 'agent: adverse flow and depth';
+        return signal.chief.opposed
+          ? 'agent: opposing scanner consensus'
+          : signal.sniper
+            ? 'agent: adverse flow and depth'
+            : 'agent: weak results in similar indicator conditions';
     } catch (error) {
       log.warn('ETH agent observation skipped', String(error));
     }

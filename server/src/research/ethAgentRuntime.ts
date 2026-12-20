@@ -3,12 +3,15 @@ import type { Db } from '../db.ts';
 import type { EntryContext } from '../paper/engine.ts';
 import type { WsTrade } from '../delta/ws.ts';
 import { IntrabarFlow } from '../orderflow/intrabar.ts';
+import { IndicatorTape, type Observation } from './ethIndicators.ts';
+import { compareHistory, loadMemory, loadWarmup } from './ethIndicatorHistory.ts';
 import { logger } from '../log.ts';
 import {
   AGENT_VERSION,
   confirmed,
   evaluate,
   frameAt,
+  flowAtDecision,
   insideStop,
   released,
   voteFor,
@@ -19,7 +22,7 @@ import {
 } from './ethAgentPolicy.ts';
 
 const log = logger.scoped('eth-agent-review');
-type Inputs = Pick<App, 'ethScalpingOnly' | 'paper' | 'config' | 'feed' | 'depthRecorder' | 'db'>;
+type Inputs = Pick<App, 'ethScalpingOnly' | 'paper' | 'config' | 'feed' | 'depthRecorder' | 'db' | 'candles'>;
 export function initCalls(db: Db) {
   db.db.exec(`CREATE TABLE IF NOT EXISTS eth_agent_calls(
    signal_id INTEGER NOT NULL,leg TEXT NOT NULL,version TEXT NOT NULL,scanner TEXT NOT NULL,
@@ -30,7 +33,7 @@ export function initCalls(db: Db) {
    CREATE INDEX IF NOT EXISTS eth_agent_recent ON eth_agent_calls(leg,recorded);`);
 }
 
-export function startAgentReview(app: Inputs) {
+export function startAgentReview(app: Inputs, dataDir?: string) {
   const { paper, db } = app;
   const enabled = () => {
     const c = app.config.get();
@@ -58,6 +61,20 @@ export function startAgentReview(app: Inputs) {
   };
   const flow = new IntrabarFlow();
   const since = Date.now();
+  const memory = loadMemory(dataDir, since);
+  const tape = new IndicatorTape();
+  for (const o of loadWarmup(dataDir, since)) tape.push(o);
+  const onClose = (o: Observation) => {
+    if (o.symbol !== 'ETHUSD' || o.receivedAt > Date.now()) return;
+    try {
+      tape.push(o, () =>
+        app.candles.get('ETHUSD', o.tf, { closedOnly: true, to: o.bar.time - 1, limit: 39 }),
+      );
+    } catch (error) {
+      log.warn('ETH indicator sample skipped', String(error));
+    }
+  };
+  let lastReceipt = 0;
   flow.observeSymbols(['ETHUSD'], since);
   flow.connection(!!app.feed.connected, since);
   let current: MarketFrame | undefined;
@@ -78,6 +95,7 @@ export function startAgentReview(app: Inputs) {
     }
     if (kind === 'trade' && app.feed.connected) {
       flow.connection(true, at);
+      lastReceipt = Math.max(lastReceipt, at);
       flow.onTrade(value as WsTrade, at);
     }
   });
@@ -151,10 +169,15 @@ export function startAgentReview(app: Inputs) {
     const vote = voteFor(signal, c.at);
     if (!vote) return;
     const s = { scanner: vote.scanner, tf: vote.tf, side, policy: c.policy.id, source: c.policy.sourceHash };
-    const review = evaluate(s, peers(c.at), c.at, current);
+    // A print received after the decision clock must not contribute to this entry.
+    const frame =
+      lastReceipt < c.at ? flowAtDecision(c.at, current, flow.snapshot('ETHUSD', c.at)) : undefined;
+    const indicators = compareHistory(tape.setup(s.tf, side, c.at), side, c.at, memory);
+    const review = evaluate(s, peers(c.at), c.at, frame, 0, { indicators });
     record(c.signalId, s, vote.close, review);
     return review;
   }
+  app.candles?.on('closed', onClose);
   paper.agentEntry = entry;
   function tick() {
     const now = Date.now();
@@ -217,7 +240,10 @@ export function startAgentReview(app: Inputs) {
       )
         continue;
       recent ??= peers(now);
-      const review = evaluate(s, recent, now, frame, p.entryAt);
+      const review = evaluate(s, recent, now, frame, p.entryAt, {
+        entryPrice: p.entryPrice,
+        minute: tape.frame('1m', now),
+      });
       const first = previous.get(p.id);
       if (!first || !confirmed(first, review)) {
         if (review.exit) previous.set(p.id, review);
@@ -269,6 +295,7 @@ export function startAgentReview(app: Inputs) {
     clearTimeout(timer);
     detach();
     app.feed.off('status', status);
+    app.candles?.off('closed', onClose);
     if (paper.agentEntry === entry) paper.agentEntry = undefined;
   };
 }

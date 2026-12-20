@@ -8,6 +8,8 @@ import { createInterface } from "node:readline";
 import { join } from "node:path";
 import {
   AGENT_VERSION,
+  comparisons,
+  flowAtDecision,
   voteFor,
   frameAt,
   evaluate,
@@ -20,16 +22,42 @@ import { loadControls } from "./eth-exit-controls.mjs";
 import { identity } from "./eth-momentum-tape.mjs";
 import { firstAction, makeJob, advance } from "./eth-timeframe.mjs";
 
-const arms = [
-  "chief",
-  "whale",
-  "rug",
-  "shill",
-  "sniper",
-  "entry",
-  "exit",
-  "combined",
-];
+import {
+  compareHistory,
+  features,
+  memoryFormat,
+  loadMemory,
+} from "../server/src/research/ethIndicatorHistory.ts";
+import { IndicatorTape } from "../server/src/research/ethIndicators.ts";
+const arms = comparisons;
+function skippedBy(arm, entry) {
+  if (!entry) return false;
+  const view = entry.indicators;
+  switch (arm) {
+    case "history":
+      return entry.weakHistory;
+    case "indicators":
+      return view?.setup === "wait";
+    case "continuation":
+    case "reversal":
+      return !!view && view.setup !== arm;
+    case "entry":
+      return entry.chief.opposed || entry.sniper;
+    case "exit":
+      return false;
+    case "chief":
+      return entry.chief.opposed;
+    case "sniper":
+      return entry.sniper;
+    case "whale":
+    case "rug":
+      return entry.context?.[arm];
+    case "shill":
+      return entry.context?.whale && entry.context.shill;
+    case "combined":
+      return entry.wait;
+  }
+}
 export function score(cells, arm) {
   assert(arms.includes(arm));
   const pairs = [],
@@ -39,22 +67,13 @@ export function score(cells, arm) {
     earlyRed = 0,
     green = 0,
     available = 0;
+  const technical = ["indicators", "continuation", "reversal"].includes(arm);
   for (const c of cells) {
-    const skip =
-      arm === "exit"
-        ? false
-        : arm === "chief"
-          ? c.entry?.chief.opposed
-          : arm === "sniper"
-            ? c.entry?.sniper
-            : arm === "whale" || arm === "rug"
-              ? c.entry?.context?.[arm]
-              : arm === "shill"
-                ? c.entry?.context?.whale && c.entry.context.shill
-                : c.entry?.wait;
+    const view = c.entry?.indicators;
+    const skip = skippedBy(arm, c.entry);
     const exit = !skip && (arm === "exit" || arm === "combined") && c.cue;
     const fail = !c.verified
-      ? c.error
+      ? c.error || "Control unavailable"
       : !c.entry
         ? "No matching decision clock"
         : exit && (!c.base || !c.stress || c.base.error || c.stress.error)
@@ -65,7 +84,16 @@ export function score(cells, arm) {
       continue;
     }
     // An unavailable market reading leaves the native trade unchanged.
-    if (c.entry.context) available++;
+    if (
+      arm === "history"
+        ? view?.history
+        : technical
+          ? view
+          : arm === "combined"
+            ? view?.history && c.entry.context
+            : c.entry.context
+    )
+      available++;
     const actual = c.actual;
     const candidate = skip ? 0 : exit ? (c.base.net ?? actual) : actual;
     const stress = skip ? 0 : exit ? (c.stress.net ?? actual) : actual;
@@ -91,7 +119,7 @@ export function score(cells, arm) {
   const r = assessRetreat(pairs, cells.length, false);
   assert(!r.reviewReady && r.paperAction === "keep-current");
   if (arm !== "chief" && cells.length && available / cells.length < 0.9)
-    r.blockers.push("Less than 90% with entry market coverage");
+    r.blockers.push("Less than 90% with required entry readings");
   return {
     arm,
     total: cells.length,
@@ -226,7 +254,7 @@ async function* each(path) {
   }))
     yield JSON.parse(line);
 }
-export async function study(dir, cut) {
+export async function study(dir, cut, priorDir) {
   const read = (f) => readFileSync(join(dir, f + ".gz"));
   const parse = (f) => JSON.parse(gunzipSync(read(f)));
   const bytes = read("controls"),
@@ -281,6 +309,30 @@ export async function study(dir, cut) {
     item.until = firstAction(item);
   }
   targets.sort((a, b) => a.at - b.at);
+  const candles = gunzipSync(read("candles"))
+    .toString()
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const x = JSON.parse(line);
+      assert(
+        x.symbol === "ETHUSD" &&
+          x.kind === "candle_closed" &&
+          x.source === "execution-candles" &&
+          x.receivedAt === x.payload.receivedAt &&
+          x.payload.symbol === x.symbol,
+      );
+      return x.payload;
+    })
+    .sort((a, b) => a.receivedAt - b.receivedAt);
+  const chart = new IndicatorTape();
+  let ci = 0;
+  function readBars(at) {
+    while (ci < candles.length && candles[ci].receivedAt < at)
+      chart.push(candles[ci++]);
+  }
+  const memory = priorDir ? loadMemory(priorDir, cut) : [];
+  if (priorDir) assert(memory.length > 0, "Missing frozen indicator sample");
   const tape = each(join(dir, "flow.gz"));
   let next = await tape.next();
   const flow = new IntrabarFlow();
@@ -301,11 +353,45 @@ export async function study(dir, cut) {
     while (votes[vi]?.at < at) peers.push(votes[vi++]);
     while (peers.length && peers[0].at < at - 90000) peers.shift();
   }
-  function enroll(at) {
+  let flowReceipt = 0;
+  async function readFlow(at) {
+    while (!next.done && next.value.receivedAt <= at) {
+      const r = next.value;
+      assert(
+        r.kind === "trade" &&
+          r.source === "maker-execution-depth" &&
+          r.payload.symbol === "ETHUSD" &&
+          r.receivedAt === r.payload.receivedAt,
+      );
+      assert(flowReceipt <= r.receivedAt);
+      flowReceipt = r.receivedAt;
+      flow.onTrade(r.payload, r.receivedAt);
+      prints++;
+      next = await tape.next();
+    }
+  }
+  async function enroll(at) {
     while (targets[ti]?.at < at) {
       const t = targets[ti++];
       advanceVotes(t.at);
-      t.c.entry = evaluate(t.c, peers, t.at, market);
+      readBars(t.at);
+      await readFlow(t.at - 1);
+      const refreshed = flowAtDecision(
+        t.at,
+        market,
+        flow.snapshot("ETHUSD", t.at),
+      );
+      const raw = chart.setup(t.c.tf, t.c.side, t.at);
+      const indicators = compareHistory(raw, t.c.side, t.at, memory);
+      t.c.entry = evaluate(t.c, peers, t.at, refreshed, 0, { indicators });
+      if (raw && t.c.exitAt < cut && t.c.reason !== "manual" && t.c.risk > 0)
+        memory.push({
+          tf: t.c.tf,
+          at: t.at,
+          closed: t.c.exitAt,
+          r: t.c.actual / t.c.risk,
+          values: features(raw, t.c.side),
+        });
     }
   }
   for await (const e of each(join(dir, "events.gz"))) {
@@ -315,7 +401,7 @@ export async function study(dir, cut) {
           e.controls === identity(bytes) &&
           inputs.start < e.first - 90000 &&
           inputs.through >= e.through &&
-          e.first < cut &&
+          (priorDir ? cut <= e.first : e.first < cut) &&
           cut < e.through,
       );
       through = e.through;
@@ -331,21 +417,13 @@ export async function study(dir, cut) {
     }
     if (e.kind === "trade") continue;
     assert(e.kind === "book" || e.kind === "gap");
-    enroll(last + 1);
-    while (!next.done && next.value.receivedAt <= last) {
-      const r = next.value;
-      assert(
-        r.kind === "trade" &&
-          r.source === "maker-execution-depth" &&
-          r.payload.symbol === "ETHUSD" &&
-          r.receivedAt === r.payload.receivedAt,
-      );
-      flow.onTrade(r.payload, r.receivedAt);
-      prints++;
-      next = await tape.next();
-    }
+    await enroll(last + 1);
+    readBars(last);
+    await readFlow(last);
     if (e.kind === "gap") {
       market = undefined;
+      advanceVotes(last);
+      peers.length = 0;
       flow.connection(false, last);
       flow.connection(true, last);
       for (const i of active) i.previous = undefined;
@@ -370,7 +448,10 @@ export async function study(dir, cut) {
           i.previous = undefined;
           continue;
         }
-        const a = evaluate(i.cell, peers, last, f, i.p.entryAt);
+        const a = evaluate(i.cell, peers, last, f, i.p.entryAt, {
+          minute: chart.frame("1m", last),
+          entryPrice: i.p.entryPrice,
+        });
         if (confirmed(i.previous, a)) {
           const stop =
             i.stops.findLast((x) => x.active_at <= last)?.stop ??
@@ -406,11 +487,12 @@ export async function study(dir, cut) {
     stats,
     prints,
     votes: votes.length,
+    memory: { version: memoryFormat, through: cut, rows: memory },
     cells,
   };
 }
 
 if (import.meta.main) {
-  const [, , dir, cut] = process.argv;
-  console.log(JSON.stringify(await study(dir, Number(cut))));
+  const [, , dir, cut, priorDir] = process.argv;
+  console.log(JSON.stringify(await study(dir, Number(cut), priorDir)));
 }

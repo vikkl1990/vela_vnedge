@@ -26,7 +26,37 @@ export type AgentFill = {
   source: string;
   waived: boolean | null;
 };
+export type IndicatorFrame = {
+  tf: string;
+  closedAt: number;
+  receivedAt: number;
+  close: number;
+  ema8: number;
+  ema21: number;
+  vwap: number;
+  rsi: number;
+  previousRsi: number;
+  relativeVolume: number;
+  seeded: boolean;
+};
+export type TradeIndicators = {
+  history?: {
+    count: number;
+    wins: number;
+    days: number;
+    meanR: number;
+    weak: boolean;
+    through: number;
+  };
+  signal: IndicatorFrame;
+  context: IndicatorFrame;
+  setup: "continuation" | "reversal" | "wait";
+  reason: string;
+};
 export type AgentCall = {
+  indicators?: TradeIndicators | null;
+  weakHistory?: boolean;
+  exitReason?: "protect" | "failure";
   at: number;
   opposed: boolean;
   against: number;

@@ -1,7 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import type { AgentBoard, AgentDecision, AgentReading, AgentRole } from '../../../shared/ethAgents'
+import type {
+  AgentBoard,
+  AgentDecision,
+  AgentReading,
+  AgentRole,
+  TradeIndicators,
+} from '../../../shared/ethAgents'
 import { useConfig, usePositions } from '../api/queries'
 import { api } from '../api/client'
 import { Time } from '../components/kit'
@@ -44,16 +50,73 @@ function traceLink(d: AgentDecision) {
 }
 
 const armNames: Record<string, string> = {
-  combined: 'All agents',
+  combined: 'Agents + indicator history',
+  history: 'Similar past trades',
+  indicators: 'Strict setups only',
+  continuation: 'Trend continuation only',
+  reversal: 'VWAP reversal only',
   entry: 'CHIEF + SNIPER',
   chief: 'CHIEF',
   sniper: 'SNIPER',
-  exit: 'EXIT',
+  exit: 'Profit protection only',
   whale: 'Flow only',
   rug: 'Depth withdrawal only',
   shill: 'Book and flow agreement',
 }
 
+function Indicators({ value: i }: { value: TradeIndicators | null }) {
+  if (!i) return <div>Indicators · Missing closed bars for this decision</div>
+  const h = i.history
+  return (
+    <div className="agent-indicators">
+      <div className="agent-caption">
+        <b>
+          {i.setup === 'wait'
+            ? 'No technical trigger'
+            : i.setup === 'continuation'
+              ? 'Continuation'
+              : 'Reversal'}{' '}
+          · {i.reason}
+        </b>
+        <small>Closed bars{i.signal.seeded || i.context.seeded ? ' · warming up' : ''}</small>
+      </div>
+      <div className="agent-pair">
+        {[i.signal, i.context].map((f, idx) => (
+          <div key={f.tf}>
+            <div className="agent-caption">
+              <strong>
+                {f.tf} {idx ? 'context' : 'signal'} · <Time t={f.closedAt} />
+              </strong>
+              <span>
+                {f.ema8 > f.ema21 ? 'EMA 8 above 21' : f.ema8 < f.ema21 ? 'EMA 8 below 21' : 'Flat EMAs'}
+              </span>
+            </div>
+            <div>
+              EMA 8 / 21 · {fmtRecordedPrice(f.ema8)} / {fmtRecordedPrice(f.ema21)}
+            </div>
+            <div>
+              Close {fmtRecordedPrice(f.close)} · VWAP {fmtRecordedPrice(f.vwap)}
+            </div>
+            <div>
+              RSI {f.previousRsi.toFixed(1)} → {f.rsi.toFixed(1)} · Volume {f.relativeVolume.toFixed(2)}×
+            </div>
+          </div>
+        ))}
+      </div>
+      <small>
+        {h ? (
+          <>
+            {h.wins} wins in {h.count} similar {i.signal.tf} trades · {h.days} UTC days · mean{' '}
+            {h.meanR > 0 ? '+' : ''}
+            {h.meanR.toFixed(2)}R after fees · {h.weak ? 'Weak history' : 'No strong negative reading'}
+          </>
+        ) : (
+          'Fewer than 24 comparable periods · no history vote'
+        )}
+      </small>
+    </div>
+  )
+}
 function Call({ d }: { d: AgentDecision }) {
   const v = d.review
   if (!v) return null
@@ -61,7 +124,8 @@ function Call({ d }: { d: AgentDecision }) {
     <div className="agent-call">
       <div className="agent-caption">
         <strong>
-          Before entry · #{d.id} · {v.opposed || v.sniper ? 'Wait for a new signal' : 'Keep scanner decision'}
+          Before entry · #{d.id} ·{' '}
+          {v.opposed || v.sniper || v.weakHistory ? 'Wait for a new signal' : 'Keep scanner decision'}
         </strong>
         <small>
           {v.eligible ? 'Released for Paper' : 'Observation only'} · <Time t={v.at} />
@@ -84,9 +148,12 @@ function Call({ d }: { d: AgentDecision }) {
             ' · supporting depth change ' +
             fmtFractionPct(v.drop === null ? null : -v.drop)}
       </div>
+      {v.indicators !== undefined && <Indicators value={v.indicators} />}
       {v.exitAt && (
         <div>
-          EXIT · Two adverse books confirmed · <Time t={v.exitAt} /> · check fills for the actual exit
+          EXIT ·{' '}
+          {v.exitReason === 'protect' ? 'Profit protection confirmed twice' : 'Two adverse books confirmed'} ·{' '}
+          <Time t={v.exitAt} /> · check fills for the actual exit
         </div>
       )}
     </div>
@@ -99,17 +166,28 @@ function Comparison({ board }: { board: AgentBoard }) {
   const study = board.study
   const row = study?.[period].find((r) => r.arm === arm)
   if (!study || !row) return null
+  const retained = row.paired - row.skipped
+  const inputs =
+    arm === 'combined'
+      ? 'full market and history inputs'
+      : arm === 'history'
+        ? 'similar trade history'
+        : ['continuation', 'indicators', 'reversal'].includes(arm)
+          ? 'closed-bar indicators'
+          : 'entry market evidence'
   const stats = [
     ['Scanner net', fmtPnlUsd(row.actual)],
     ['Agent test', fmtPnlUsd(row.candidate)],
     ['Change', fmtPnlUsd(row.candidate - row.actual)],
     ['Stressed change', fmtPnlUsd(row.stressDelta)],
+    ['Trades retained', retained + ' / ' + row.paired],
+    ['Net per retained trade', retained ? fmtPnlUsd(row.candidate / retained) : '—'],
   ]
   return (
     <section className="panel agent-controls agent-compare" aria-label="Agent comparison">
       <div className="agent-caption">
         <h2>Scanner vs agents</h2>
-        <small>Historical test · Execution unchanged · {board.tf}</small>
+        <small>Exploratory replay · Execution unchanged · {board.tf}</small>
       </div>
       <div className="agent-caption">
         <label>
@@ -152,8 +230,8 @@ function Comparison({ board }: { board: AgentBoard }) {
             {row.green} losing stops turned positive · {row.cut} winners reduced ({row.lost} lost)
           </p>
           <small>
-            Net after fees · {row.available}/{row.paired} had entry market evidence. Missing market inputs
-            leave that check inactive. Stress adds 3s and 5 bps to alternative exits. No replacement trades.
+            Net after fees · {row.available}/{row.paired} had {inputs}. Missing inputs leave that check
+            inactive. Stress adds 3s and 5 bps to alternative exits. No replacement trades.
           </small>
         </>
       )}

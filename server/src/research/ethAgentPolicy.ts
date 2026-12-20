@@ -1,7 +1,25 @@
 import type { ExitBook } from '../paper/exitExecution.ts';
 import type { IntrabarFlowSnapshot } from '../orderflow/intrabar.ts';
 
-export const AGENT_VERSION = 'eth-pressure-v1';
+import type { TradeIndicators, IndicatorFrame } from '../../../shared/ethAgents.ts';
+import { exitSignal } from './ethIndicators.ts';
+
+export const PREVIOUS_VERSION = 'eth-pressure-v1';
+export const AGENT_VERSION = 'eth-indicators-v2';
+export const comparisons = [
+  'chief',
+  'whale',
+  'rug',
+  'shill',
+  'sniper',
+  'entry',
+  'exit',
+  'combined',
+  'indicators',
+  'continuation',
+  'reversal',
+  'history',
+] as const;
 export const spans: Readonly<Record<string, number>> = Object.freeze({
   '1m': 60000,
   '3m': 180000,
@@ -189,6 +207,27 @@ export function frameAt(
   };
 }
 
+// Refresh only the trade window at admission. A new print cannot refresh an old book.
+export function flowAtDecision(at: number, book: MarketFrame | undefined, f: IntrabarFlowSnapshot) {
+  if (!book || book.at > at || book.exchange > at || at - book.exchange > 1000 || at !== f.at) return;
+  const w = f.windows.s15;
+  const ok =
+    f.covered &&
+    f.lastTradeAt != null &&
+    f.lastTradeAt <= at &&
+    at - f.lastTradeAt <= 2000 &&
+    w.trades >= 3 &&
+    w.imbalance != null &&
+    Number.isFinite(w.imbalance) &&
+    Math.abs(w.imbalance) <= 1;
+  return {
+    ...book,
+    flow: ok ? w.imbalance : null,
+    prints: w.trades,
+    lastTrade: ok ? f.lastTradeAt : null,
+    flowAt: at,
+  };
+}
 export function pressure(side: Side, m: MarketFrame | undefined, at: number) {
   if (
     !m ||
@@ -220,19 +259,47 @@ export function evaluate(
   at: number,
   market?: MarketFrame,
   entered = 0,
+  inputs?: { indicators?: TradeIndicators | null; minute?: IndicatorFrame; entryPrice?: number },
 ) {
   const chief = coalition(subject, peers, at, entered);
   const context = pressure(subject.side, market, at);
   const sniper = context?.adverse === true;
+  const exitReason =
+    entered > 0 &&
+    inputs?.entryPrice &&
+    market &&
+    market.exchange >= entered &&
+    context &&
+    context.whale &&
+    inputs.minute &&
+    inputs.minute.receivedAt < at &&
+    inputs.minute.closedAt === Math.floor(at / 60000) * 60000
+      ? exitSignal(
+          subject.side,
+          entered,
+          inputs.entryPrice,
+          inputs.minute,
+          subject.side === 'long' ? market.bid : market.ask,
+          context.adverse,
+          context.whale,
+        )
+      : undefined;
+  const weakHistory = inputs?.indicators?.setup === 'wait' && inputs.indicators.history?.weak === true;
   return {
+    weakHistory,
+    indicators: inputs?.indicators,
+    minute: inputs?.minute,
+    exitReason,
     version: AGENT_VERSION,
     at,
     chief,
     context,
     market: context ? market : undefined,
     sniper,
-    wait: chief.opposed || sniper,
-    exit: entered > 0 && chief.opposed && sniper && market!.exchange >= entered,
+    wait: chief.opposed || sniper || weakHistory,
+    exit: inputs
+      ? exitReason === 'protect'
+      : entered > 0 && chief.opposed && sniper && market!.exchange >= entered,
   };
 }
 export type Evaluation = ReturnType<typeof evaluate>;
@@ -242,6 +309,7 @@ export function confirmed(previous: Evaluation | undefined, next: Evaluation) {
   return !!(
     previous?.exit &&
     next.exit &&
+    previous.exitReason === next.exitReason &&
     previous.market &&
     next.market &&
     next.at - previous.at >= 1000 &&

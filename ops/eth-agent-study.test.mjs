@@ -108,3 +108,70 @@ test("boundary trades, per-side rules and historical dashboard snapshots stay se
     fs.rmSync(d, { force: true, recursive: true });
   }
 });
+
+test("strict setups, history and flow stay independent, missing history has no veto", () => {
+  const veto = {
+    ...s,
+    entry: {
+      chief: { opposed: false },
+      sniper: false,
+      wait: true,
+      weakHistory: true,
+      indicators: { setup: "wait", history: { weak: true } },
+      context: {},
+    },
+  };
+  const accepted = {
+    ...second,
+    entry: {
+      chief: { opposed: false },
+      sniper: false,
+      wait: false,
+      weakHistory: false,
+      indicators: { setup: "reversal" },
+      context: null,
+    },
+  };
+  const rows = [veto, accepted];
+  assert.equal(score(rows, "entry").skipped, 0);
+  assert.equal(score(rows, "combined").candidate, 4);
+  assert.equal(score(rows, "history").available, 1);
+  assert.equal(score(rows, "history").skipped, 1);
+  assert.equal(score(rows, "reversal").skipped, 1);
+  assert.equal(score(rows, "continuation").skipped, 2);
+  assert.equal(score([{ ...s, verified: false }], "history").paired, 0);
+  assert.equal(score([s], "indicators").candidate, -2);
+});
+
+test("startup export rejects a missing interval and preserves actual receipt times", async () => {
+  const { warmup } = await import("./eth-agent-artifacts.mjs");
+  const { gzipSync } = await import("node:zlib");
+  const rows = [];
+  for (const tf of ["1m", "3m", "5m", "15m", "30m"]) {
+    const ms = parseInt(tf) * 60000;
+    for (let i = 40; i > 0; i--) {
+      const time = t - i * ms,
+        receivedAt = time + ms + 50;
+      rows.push({
+        symbol: "ETHUSD",
+        kind: "candle_closed",
+        source: "execution-candles",
+        receivedAt,
+        payload: {
+          tf,
+          symbol: "ETHUSD",
+          historical: false,
+          receivedAt,
+          bar: { time, open: 10, close: 11, high: 11, low: 9, volume: 10 },
+        },
+      });
+    }
+  }
+  const dump = () => gzipSync(rows.map((r) => JSON.stringify(r)).join("\n"));
+  const result = warmup(dump(), t + 100);
+  assert.equal(result.length, 200);
+  assert.equal(result.at(-1).receivedAt, t + 50);
+  assert.throws(() => warmup(dump(), t));
+  rows[15].payload.historical = true;
+  assert.throws(() => warmup(dump(), t + 100));
+});

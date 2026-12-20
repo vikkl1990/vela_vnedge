@@ -1,6 +1,6 @@
 import type { AgentDecision, AgentStudy, AgentComparison } from '../../../shared/ethAgents.ts';
 import type { Db } from '../db.ts';
-import { AGENT_VERSION, type Evaluation } from '../research/ethAgentPolicy.ts';
+import { AGENT_VERSION, PREVIOUS_VERSION, comparisons, type Evaluation } from '../research/ethAgentPolicy.ts';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -22,18 +22,21 @@ export function attachCalls(db: Db, decisions: AgentDecision[], now: number) {
     recorded: number;
     eligible: number;
     snapshot: string;
+    version: string;
+    exitReason: string | null;
     exitAt: number | null;
   }>(
-    `SELECT c.signal_id id,c.tf,c.scanner,c.side,c.at,c.recorded,c.eligible,c.snapshot,
+    `SELECT c.signal_id id,c.tf,c.scanner,c.side,c.at,c.recorded,c.eligible,c.snapshot,c.version, CASE WHEN json_valid(x.snapshot) THEN json_extract(x.snapshot,'$.review.exitReason') END exitReason,
     CASE WHEN x.recorded<=? AND x.at>=p.entry_at AND x.at<=x.recorded AND (p.exit_at IS NULL OR x.at<p.exit_at)
       AND x.entry_at=p.entry_at AND x.position_id=p.id AND x.policy=p.policy_id AND x.source=c.source THEN x.at END exitAt
     FROM eth_agent_calls c JOIN signals s ON s.id=c.signal_id
     LEFT JOIN positions p ON p.id=s.position_id AND p.signal_id=c.signal_id AND p.bt=0 AND p.symbol='ETHUSD'
     LEFT JOIN eth_agent_calls x ON x.signal_id=c.signal_id AND x.version=c.version AND x.leg='exit'
-    WHERE c.leg='entry' AND c.version=? AND c.signal_id IN (${decisions.map(() => '?').join(',')})
+    WHERE c.leg='entry' AND c.version in (?,?) AND c.signal_id IN (${decisions.map(() => '?').join(',')})
     AND (p.id IS NULL OR (p.policy_id=c.policy AND p.entry_at>=c.recorded AND p.policy_adopted_at IS NULL))`,
     now,
     AGENT_VERSION,
+    PREVIOUS_VERSION,
     ...byId.keys(),
   );
   for (const r of rows) {
@@ -51,7 +54,7 @@ export function attachCalls(db: Db, decisions: AgentDecision[], now: number) {
     try {
       const { review: v }: { review: Evaluation } = JSON.parse(r.snapshot);
       if (
-        v.version !== AGENT_VERSION ||
+        v.version !== r.version ||
         v.at !== r.at ||
         !Array.isArray(v.chief.frames) ||
         !Array.isArray(v.chief.signals) ||
@@ -59,7 +62,31 @@ export function attachCalls(db: Db, decisions: AgentDecision[], now: number) {
         !v.chief.signals.every(Number.isSafeInteger)
       )
         continue;
+      if (r.version === PREVIOUS_VERSION && d.review?.indicators !== undefined) continue;
+      const i = v.indicators;
+      if (
+        i &&
+        (!i.signal ||
+          !i.context ||
+          i.signal.tf !== d.tf ||
+          !['continuation', 'reversal', 'wait'].includes(i.setup) ||
+          typeof i.reason !== 'string' ||
+          [i.signal, i.context].some(
+            (f) =>
+              ![f.rsi, f.vwap, f.ema8, f.ema21, f.relativeVolume, f.closedAt, f.receivedAt].every(
+                Number.isFinite,
+              ) ||
+              f.receivedAt >= v.at ||
+              f.closedAt > f.receivedAt,
+          ) ||
+          (i.history && (!Number.isFinite(i.history.meanR) || i.history.through >= v.at)))
+      )
+        continue;
       d.review = {
+        ...(r.version === AGENT_VERSION
+          ? { indicators: i ?? null, weakHistory: v.weakHistory === true }
+          : {}),
+        ...(r.exitAt && r.exitReason === 'protect' ? { exitReason: 'protect' as const } : {}),
         at: v.at,
         opposed: v.chief.opposed,
         against: v.chief.against,
@@ -79,7 +106,7 @@ export function attachCalls(db: Db, decisions: AgentDecision[], now: number) {
   }
 }
 
-const arms = ['chief', 'whale', 'rug', 'shill', 'sniper', 'entry', 'exit', 'combined'];
+const arms = comparisons;
 function comparison(rows: AgentComparison[]) {
   assert(Array.isArray(rows) && rows.length === arms.length);
   return rows.map((r, i) => {

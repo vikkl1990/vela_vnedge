@@ -28,6 +28,27 @@
 .agent-controls.agent-compare .agent-caption {
   margin: 0;
 }
+.agent-indicators,
+.agent-pair,
+.agent-pair > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.agent-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+}
+.agent-pair > div {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+  font-variant-numeric: tabular-nums;
+  gap: 2px;
+}
+.agent-pair span {
+  color: var(--station-ink);
+}
 .agent-scores {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));

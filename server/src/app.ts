@@ -852,7 +852,7 @@ export class App {
     this.executionLoopsStarted = true;
     if (this.ethScalpingOnly) {
       try {
-        this.stopAgentReview = startAgentReview(this);
+        this.stopAgentReview = startAgentReview(this, DATA_DIR);
       } catch {
         log.warn('ETH agent review unavailable');
       }

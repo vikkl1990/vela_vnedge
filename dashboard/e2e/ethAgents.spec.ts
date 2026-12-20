@@ -27,6 +27,17 @@ test('Paper agents separate observations, rejections and fills on every layout w
       at = Date.now()
     const roles = ['SCOUT', 'SIGNAL', 'WHALE', 'RUG', 'SHILL', 'SNIPER', 'RISK', 'CHIEF', 'EXIT', 'JOURNAL']
     const fill = { id: 913, at, reason: 'entry', price: 1552.05, qty: 17, source: 'depth', fee: 0.1556 }
+    const frame = {
+      tf,
+      closedAt: at - 1000,
+      close: 1550,
+      ema8: 1554,
+      ema21: 1557,
+      rsi: 48.7,
+      previousRsi: 51.2,
+      relativeVolume: 1.2,
+      vwap: 1554.5,
+    }
     const trial = {
       arm: 'combined',
       total: 8,
@@ -71,6 +82,13 @@ test('Paper agents separate observations, rejections and fills on every layout w
             id: 28,
             review: {
               at,
+              indicators: {
+                signal: frame,
+                context: { ...frame, tf: '15m' },
+                setup: 'wait',
+                reason: 'Weak participation',
+                history: { count: 24, days: 3, wins: 7, meanR: -0.28, weak: true },
+              },
               opposed: true,
               against: 2,
               support: 1,
@@ -124,6 +142,9 @@ test('Paper agents separate observations, rejections and fills on every layout w
   await expect(decision).toContainText('No order · #28 blocked')
   await expect(decision).not.toContainText('913')
   await expect(decision).toContainText('Observation only')
+  await expect(decision).toContainText('7 wins in 24 similar 1m trades')
+  await expect(decision).toContainText('RSI 51.2 → 48.7')
+  await expect(decision).toContainText('15m context')
   await expect(decision).toContainText('Wait for a new signal')
   const study = desk.getByRole('region', { name: 'Agent comparison' })
   await expect(study).toContainText('No matched closed trades')
@@ -131,6 +152,8 @@ test('Paper agents separate observations, rejections and fills on every layout w
   await expect(study).toContainText('8/8 paired')
   await study.getByLabel('Agent test').selectOption('chief')
   await expect(study).toContainText('3 entries skipped')
+  await expect(study).toContainText('5 / 8')
+  await expect(study).toContainText('Net per retained trade')
   await expect(page.getByRole('group', { name: 'Scalping timeframe' })).toHaveCount(0)
   await desk.getByRole('button', { name: 'With fills' }).click()
   await desk.locator('summary').click()
