@@ -187,6 +187,7 @@ export type EthBurst = NonNullable<ReturnType<typeof ethBurstBudget>> & {
 // Up to 31 full jobs share twelve slots on the five-frame close. Keep
 // room for a fourth on a fast lane without recycling every warm thread.
 const ETH_BURST_RUNS = 4;
+const ETH_PRE_CLOSE_RUNS = 5;
 const ETH_LONG_JOB_MS = 2000;
 // Shared closes have arrived up to 320 ms apart. Reserve only missing frames' slots.
 const ETH_FRAME_GRACE_MS = 400;
@@ -317,11 +318,17 @@ export class PinePool {
   // the worker's exact source/input check and run against its final window.
   private prepareBurst(now: number, burst: EthBurst) {
     const due = Math.floor(now / 900000) * 900000 + 900000;
+    // In the last five minutes, five 1m closes plus one 3m and one 5m
+    // normally require 35 full runs. Budget five runs per base worker.
+    // Recycle nearly spent base workers during the last idle period
+    // before those runs, so the real jobs warm the replacements.
+    const early = !!burst.prepared && this.collectedClose === due - 360000;
+    const next = early ? due - 300000 : due;
     if (
       this.stopped ||
-      this.collectedClose !== due - 60000 ||
-      due - now < 16000 ||
-      due - now > 44000 ||
+      this.collectedClose !== next - 60000 ||
+      next - now < 16000 ||
+      next - now > 44000 ||
       now < this.warmingUntil ||
       this.live.length ||
       this.reading.size ||
@@ -339,8 +346,12 @@ export class PinePool {
       // worker that has only forwarded prepared results is still cold.
       .filter(
         (w) =>
-          this.warmedFor.get(w.index) !== due &&
-          (w.runs === (w.preparedRuns ?? 0) || w.runs + ETH_BURST_RUNS > this.maxRuns),
+          this.warmedFor.get(w.index) !== next &&
+          (early
+            ? w.index < burst.base &&
+              w.runs > 0 &&
+              w.runs + ETH_PRE_CLOSE_RUNS + ETH_BURST_RUNS > this.maxRuns
+            : w.runs === (w.preparedRuns ?? 0) || w.runs + ETH_BURST_RUNS > this.maxRuns),
       )
       .sort((a, b) => b.runs - a.runs)[0];
     if (!candidate) return;
@@ -361,12 +372,12 @@ export class PinePool {
     for (let i = 0; i < hot.length && warm.size < 4; i++) warm.add(hot[(i + candidate.index) % hot.length]);
     if (!warm.size) return;
     candidate.nextWarmup = [...warm];
-    this.warmedFor.set(candidate.index, due);
+    this.warmedFor.set(candidate.index, next);
     this.warmingUntil = now + 1000;
     this.recycled++;
     this.recycleTimes.push(now);
     if (this.recycleTimes.length > 1000) this.recycleTimes.shift();
-    log.info('ETH idle compile', { due, slot: candidate.index, programs: warm.size });
+    log.info('ETH idle compile', { due, early, slot: candidate.index, programs: warm.size });
     this.retire(candidate, 'recycled');
   }
   // Timings are advisory only, including on the first large close after boot.

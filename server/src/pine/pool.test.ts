@@ -1541,3 +1541,61 @@ test('ordinary ETH minutes keep verified helper results off the full workers', a
   assert.equal(pool.stats.preparedHits, 1);
   assert.equal(workers.flatMap((w) => w.jobs).length, 0);
 });
+
+test('ETH rotates spent base workers before the last five minutes, keeping headroom and spare lanes intact', async (t) => {
+  const at = 1800000000000 - 360000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const workers: FakeWorker[] = [];
+  const pool = new PinePool(
+    12,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    12,
+    { ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!, programs: () => [], prepared: async () => null },
+  );
+  t.after(() => pool.stop());
+  pool.rssReader = () => 1;
+  workers.forEach((w) => w.ready());
+  const submit = (i: number) =>
+    pool.run(
+      { ...job, scannerId: 'reader-' + i, symbol: 'ETHUSD', source: 'source-' + i },
+      { priority: 'live', ethClose: { at, exposed: false } },
+    );
+  const finish = (w: FakeWorker) => w.emit('message', { id: w.jobs.at(-1)!.id, ok: true, ms: 100 });
+  t.mock.timers.tick(1000);
+  for (let round = 0; round < 3; round++) {
+    const tasks = Array.from({ length: 8 }, (_, i) => submit(i));
+    await new Promise((r) => setImmediate(r));
+    if (round === 0) t.mock.timers.tick(500);
+    for (const w of workers.slice(0, 8)) finish(w);
+    await Promise.all(tasks);
+  }
+  assert.ok(workers.slice(0, 8).every((w) => w.jobs.length === 3));
+  t.mock.timers.tick(18000);
+  assert.equal(pool.recycled, 0, 'three runs still leave room for ordinary minutes and the shared close');
+  const busy = submit(0);
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(2000);
+  assert.equal(pool.recycled, 0, 'no idle compilation during execution');
+  const index = workers.findIndex((w) => w.jobs.length === 4);
+  assert.ok(index >= 0 && index < 8);
+  finish(workers[index]);
+  await busy;
+  pool.rssReader = () => pool.memoryGuardBytes;
+  t.mock.timers.tick(2000);
+  assert.equal(pool.recycled, 0);
+  pool.rssReader = () => 1;
+  t.mock.timers.tick(2000);
+  assert.equal(pool.recycled, 1);
+  assert.equal(workers[index].terminated, 1);
+  workers[index].emit('exit', 0);
+  workers[12].ready();
+  t.mock.timers.tick(24000);
+  assert.equal(pool.recycled, 1);
+  assert.equal(pool.stats.completed, 25);
+  assert.ok(workers.slice(8).every((w) => !w.jobs.length && !w.terminated));
+});
