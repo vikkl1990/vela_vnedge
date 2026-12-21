@@ -43,6 +43,7 @@ export class DepthRecorder {
     return () => this.observers.delete(observer);
   }
   private checkpointAt = new Map<string, number>();
+  private tapeRequested = new Set<string>();
   constructor(
     db: Db,
     symbols = ['BTCUSD', 'ETHUSD', 'SOLUSD'],
@@ -66,6 +67,11 @@ export class DepthRecorder {
   requestCheckpoint(symbol: string) {
     this.checkpointAt.delete(symbol);
   }
+  /** Schedule a replay start in the local diagnostic ring. Never touch the
+   * live subscription or publish another execution observation. */
+  requestTapeSnapshot(symbol: string) {
+    if (this.raw && this.symbols.includes(symbol)) this.tapeRequested.add(symbol);
+  }
   private record(symbol: string, kind: string, value: unknown, now: number) {
     // Research capture must never throw into the price/execution feed.
     try {
@@ -74,6 +80,9 @@ export class DepthRecorder {
     } catch {
       this.failures++;
     }
+    this.enqueue(symbol, kind, value, now);
+  }
+  private enqueue(symbol: string, kind: string, value: unknown, now: number) {
     if (!this.raw) return;
     const payload = JSON.stringify(value),
       bytes = Buffer.byteLength(payload);
@@ -88,6 +97,7 @@ export class DepthRecorder {
     for (const s of this.symbols)
       if (!wanted.has(s)) {
         this.books.delete(s);
+        this.tapeRequested.delete(s);
         this.lastRetry.delete(s);
       }
     this.symbols.splice(0, this.symbols.length, ...wanted);
@@ -193,6 +203,25 @@ export class DepthRecorder {
     book.sorted = undefined;
     this.books.set(symbol, book);
     this.record(symbol, m.action, m, now);
+    // The next validated update has the original exchange clock and checksum.
+    // A real snapshot already gives the tape a restart point.
+    if (this.tapeRequested.delete(symbol) && m.action === 'update') {
+      this.enqueue(
+        symbol,
+        'snapshot',
+        {
+          sy: symbol,
+          action: 'snapshot',
+          seq: book.seq,
+          ts: m.ts,
+          cs: m.cs,
+          a: asks.map(([, v]) => v),
+          b: bids.map(([, v]) => v),
+          diagnosticCheckpoint: true,
+        },
+        now,
+      );
+    }
     if (this.capture && (m.action === 'snapshot' || now - (this.checkpointAt.get(symbol) ?? 0) >= 60000)) {
       // A checkpoint is the verified book AFTER this event; never assign it an earlier receipt time.
       try {

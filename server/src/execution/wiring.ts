@@ -130,6 +130,38 @@ export function deferLoop(
   };
 }
 
+/** Keep a healthy ETH Paper subscription continuous across diagnostic retention.
+ * A missing or stale stream still gets the original resubscription recovery. */
+export function refreshDiagnosticDepth(
+  app: Pick<App, 'config' | 'ethScalpingOnly' | 'paper' | 'depthRecorder' | 'feed'>,
+  now = Date.now(),
+) {
+  const depth = app.depthRecorder;
+  const c = app.config.get();
+  const ethPaper =
+    app.ethScalpingOnly &&
+    c.runtimeProfile === 'eth-scalping' &&
+    c.execution.mode === 'paper' &&
+    c.execution.allowProduction === false &&
+    c.symbols.length === 1 &&
+    c.symbols[0] === 'ETHUSD' &&
+    app.paper.book === 0;
+  const refresh = depth.symbols.filter((symbol) => {
+    if (ethPaper && symbol === 'ETHUSD') {
+      const top = depth.bookAt(symbol, now, 1000, 1);
+      if (top?.bids.length && top.asks.length) {
+        depth.requestTapeSnapshot(symbol);
+        return false;
+      }
+    }
+    return true;
+  });
+  if (refresh.length) {
+    app.feed.unsubscribe('ob_updates', refresh);
+    app.feed.subscribe('ob_updates', refresh);
+  }
+}
+
 /** Attach feed listeners in the constructor. Periodic work starts only from {@link App.start}. */
 export function wireRealtime(app: App): void {
   // The incubator's shadow book gets exactly the same market data as the live book, so its evidence
@@ -306,9 +338,7 @@ export function wireRealtime(app: App): void {
         .finally(() => {
           staging = false;
         });
-      // Periodic snapshots keep the bounded diagnostic ring replayable after pruning.
-      app.feed.unsubscribe('ob_updates', depth.symbols);
-      app.feed.subscribe('ob_updates', depth.symbols);
+      refreshDiagnosticDepth(app);
     },
     600_000,
   );
