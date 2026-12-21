@@ -202,6 +202,18 @@ const quote = {
 };
 test('margin demand is indicative only and rejects stale, crossed, duplicate and invalid orders', () => {
   assert.equal(request(sig, quote, []).margin, 51);
+  assert.equal(
+    request(
+      { ...sig, action: 'rejected:risk or available margin cannot fund the $50 scanner minimum' },
+      quote,
+      [],
+    ).margin,
+    51,
+  );
+  assert.equal(
+    request({ ...sig, action: 'rejected:scanner entry did not publish a stop' }, quote, []),
+    undefined,
+  );
   assert.equal(request(sig, quote, [{ ...order, left: 17 }]), undefined);
   for (const edit of [{ exchange_at: base - 1100 }, { ask: 1480 }, { quote_at: base + 50 }, { stop: 1501 }]) {
     assert.equal(request(sig, { ...quote, ...edit }, []), undefined);

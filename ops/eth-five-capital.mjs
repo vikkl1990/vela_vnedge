@@ -28,6 +28,13 @@ export function allocate(pool, requests) {
   return picks;
 }
 
+export function capitalRejection(action) {
+  return (
+    typeof action === 'string' &&
+    /^rejected:(?:margin\b|risk or available margin cannot fund the \$[\d.]+ scanner minimum$)/.test(action)
+  );
+}
+
 export function request(s, d, held) {
   if (
     !d ||
@@ -36,7 +43,7 @@ export function request(s, d, held) {
     !['long', 'short'].includes(s.side) ||
     s.symbol !== 'ETHUSD' ||
     s.scanner_id.includes('machine-learning-rsi') ||
-    !s.action.startsWith('rejected:margin') ||
+    !capitalRejection(s.action) ||
     !(d.ask > d.bid && d.bid > 0 && d.stop > 0) ||
     ![d.exchange_at, d.quote_at].every((t) => Number.isSafeInteger(t) && t <= d.at && d.at - t <= 1000)
   )
