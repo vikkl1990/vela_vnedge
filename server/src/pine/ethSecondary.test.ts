@@ -12,7 +12,7 @@ const registry = new ScannerRegistry();
 installEthPaperSources(registry.all());
 const at = 1797350400000;
 const bars = Array.from({ length: 1000 }, (_, i) => {
-  const x = 1500 + Math.round(20 * Math.sin(i / 8) + (i % 13));
+  const x = i % 32 < 6 ? 1500.15 : 1500 + Math.round(20 * Math.sin(i / 8) + (i % 13)) + (i % 5) / 20;
   return {
     time: at - (1000 - i) * 60000,
     open: x,
@@ -86,6 +86,11 @@ test('every pinned secondary parameter matches PineTS on every bar, including wa
     'smarttrend-pro',
     'liquidity-pools-pro',
     'amd-po3-with-live-edge-stats',
+    'adaptive-ichimoku-nexus',
+    'meridian-flow',
+    'mirage-liquidity-sweep-pro',
+    'smart-breakout-targets',
+    'stealthtrail-supertrend-ml-pro',
   ]) {
     const j = job(id);
     const program = new Indicator(j.source);
@@ -102,5 +107,20 @@ test('every pinned secondary parameter matches PineTS on every bar, including wa
       count++;
     }
   }
-  assert.equal(count, 25);
+  assert.equal(count, 34);
+});
+
+test('an input override cannot silently inherit pinned HTF lengths', () => {
+  for (const id of [
+    'adaptive-ichimoku-nexus',
+    'meridian-flow',
+    'mirage-liquidity-sweep-pro',
+    'smart-breakout-targets',
+  ]) {
+    const j = job(id),
+      program = new Indicator(j.source);
+    for (const key of ['htfEmaLenInput', 'HTF EMA Length', 'htfMaLenInput', 'HTF MA Length']) {
+      assert.equal(quarterProgram({ ...j, inputs: { [key]: 75 } }, program), program);
+    }
+  }
 });

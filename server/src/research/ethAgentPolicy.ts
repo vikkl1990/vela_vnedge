@@ -228,6 +228,22 @@ export function flowAtDecision(at: number, book: MarketFrame | undefined, f: Int
     flowAt: at,
   };
 }
+// Preserve the original scheduled reading when complete. Only repair a
+// missing observation with a genuinely newer, independently validated book.
+// Reading a book must never advance the exit timer or create a second vote.
+export function decisionFrame(
+  at: number,
+  current: MarketFrame | undefined,
+  flow: IntrabarFlowSnapshot,
+  read: () => ExitBook | null,
+) {
+  const retained = flowAtDecision(at, current, flow);
+  if (retained && retained.bidDrop != null && retained.askDrop != null) return retained;
+  if (!current || flow.at !== at || at - current.at < 500 || at - current.at > 2000) return retained;
+  const live = read();
+  if (!live || live.receivedAt >= at) return retained;
+  return flowAtDecision(at, frameAt(at, live, flow, current), flow) ?? retained;
+}
 export function pressure(side: Side, m: MarketFrame | undefined, at: number) {
   if (
     !m ||

@@ -241,9 +241,22 @@ export class DepthRecorder {
     return { receivedAt: b.at, exchangeAt: b.exchangeAt, bids: top(b.order.bids), asks: top(b.order.asks) };
   }
   /** Causal, detached research view. No book is backdated across a gap or an observation. */
-  bookAt(symbol: string, now: number, maxAgeMs = 1000) {
+  bookAt(symbol: string, now: number, maxAgeMs = 1000, limit?: number) {
     const b = this.freshBook(symbol, now, maxAgeMs);
     if (!b) return null;
+    // The ETH observer consumes ten levels. Never populate the execution cache with a truncated book.
+    if (limit !== undefined) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || !b.order) return null;
+      const top = (side: NonNullable<Book['order']>['bids']) =>
+        side.slice(0, limit).map(([price, v]) => ({ price, size: Number(v[1]) }));
+      return {
+        receivedAt: b.at,
+        exchangeAt: b.exchangeAt,
+        seq: b.seq,
+        bids: top(b.order.bids),
+        asks: top(b.order.asks),
+      };
+    }
     b.sorted ??= {
       asks: b.order!.asks.map(([price, v]) => ({ price, size: Number(v[1]) })),
       bids: b.order!.bids.map(([price, v]) => ({ price, size: Number(v[1]) })),

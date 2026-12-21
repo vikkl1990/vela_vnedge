@@ -10,6 +10,11 @@ import type { WorkerJob } from './worker.ts';
 type Expression =
   | 'ohlc'
   | 'previousRange'
+  | 'cloudState'
+  | 'current20'
+  | 'current50'
+  | 'previousClose'
+  | 'sma50'
   | 'ema21'
   | 'ema50'
   | 'emaPair'
@@ -18,8 +23,54 @@ type Expression =
   | 'trend'
   | 'pivotHigh'
   | 'pivotLow';
-type Plan = { source: string; compiled: string; params: Record<string, Expression> };
+type Plan = { defaultsOnly?: boolean; source: string; compiled: string; params: Record<string, Expression> };
 const plans = new Map<string, Plan>([
+  [
+    'adaptive-ichimoku-nexus',
+    {
+      defaultsOnly: true,
+      source: '9c557451fa21297c9a88060bf75dd7ac635d1eed5cf53d85332e263bec7aca0b',
+      compiled: '17f663f29b08d56fa4d97302edd1e49749d40ddd7cc6e5a2057d21792aa6a1ea',
+      params: { p617: 'cloudState', p625: 'cloudState', p633: 'cloudState' },
+    },
+  ],
+  // For input-driven lengths the default is part of the pinned source.
+  // An override, even by display title, must go through the ordinary program.
+  [
+    'meridian-flow',
+    {
+      defaultsOnly: true,
+      source: 'ed9dd23b34083d311bc86abe85f4fc6da46b74fe88b75ad1f6248af1c619bbca',
+      compiled: 'a683c8913d05a2f5b003af9e7f6762cfc07d5e9e284179095aa8a29935193c5f',
+      params: { p368: 'ema50' },
+    },
+  ],
+  [
+    'mirage-liquidity-sweep-pro',
+    {
+      defaultsOnly: true,
+      source: 'b2c91098b85d1e7fac93b9ddb2b830212362161a79098a26d5dcd6ea5d99ecd6',
+      compiled: '9f5271ff9ab0d364171766cdc4e9057544f3a147dbf18c41ffc5641ad0c58db0',
+      params: { p353: 'closeEma' },
+    },
+  ],
+  [
+    'smart-breakout-targets',
+    {
+      defaultsOnly: true,
+      source: '69e7f4b20db80ba49aa69e1fde291b610912d5008fb08c9be849e015af240768',
+      compiled: 'bc36f4a9377385dd9b0f13008040f5388fd084df93037f460c21694d703b1a7f',
+      params: { p249: 'sma50', p256: 'previousClose' },
+    },
+  ],
+  [
+    'stealthtrail-supertrend-ml-pro',
+    {
+      source: 'b8365f4dcab8cbe2435a941c4dc27e1da1a460c9e8118ee5f1fc29ce42674aa6',
+      compiled: '94fa5a43d2f171cfd58861a76a97bd63581792edda974f767398d288c28a65f4',
+      params: { p595: 'current20', p601: 'current50' },
+    },
+  ],
   [
     'strat-trap-vwap-engine-author-native',
     {
@@ -107,8 +158,22 @@ type Context = {
   param(value: unknown, index: undefined, name: string): unknown;
   pine: {
     request: { param: Context['param'] };
-    ta: { param: Context['param']; ema: Calculation; pivothigh: Calculation; pivotlow: Calculation };
-    math: { __gt(a: unknown, b: unknown): boolean };
+    ta: {
+      param: Context['param'];
+      ema: Calculation;
+      sma: Calculation;
+      highest: Calculation;
+      lowest: Calculation;
+      pivothigh: Calculation;
+      pivotlow: Calculation;
+    };
+    math: {
+      __gt(a: unknown, b: unknown): boolean;
+      __lt(a: unknown, b: unknown): boolean;
+      avg(a: unknown, b: unknown): number;
+      max(a: unknown, b: unknown): number;
+      min(a: unknown, b: unknown): number;
+    };
   };
 };
 type Calculation = (a: unknown, b: unknown, key: string) => unknown;
@@ -133,6 +198,56 @@ function secondary(id: string, expr: Expression) {
       case 'previousRange':
         result = [previous(high), previous(low)];
         break;
+      case 'cloudState': {
+        // mtfCalcState uses the fixed Donchian periods even in adaptive mode.
+        const midpoint = (n: number) => {
+          const bound = (kind: 'highest' | 'lowest', series: unknown) => {
+            const key = kind + n;
+            const v = ta[kind](
+              ta.param(series, undefined, key + 'src'),
+              ta.param(n, undefined, key + 'len'),
+              key,
+            );
+            return Number.isFinite(v) ? v : c.get(series, 0);
+          };
+          return math.avg(bound('highest', high), bound('lowest', low));
+        };
+        const t = midpoint(9),
+          k = midpoint(26),
+          a = math.avg(t, k),
+          b = midpoint(52),
+          price = c.get(close, 0);
+        const state =
+          math.__gt(price, math.max(a, b)) && math.__gt(t, k)
+            ? 1
+            : math.__lt(price, math.min(a, b)) && math.__lt(t, k)
+              ? -1
+              : 0;
+        result = previous(c.param(state, undefined, 'state'));
+        break;
+      }
+      case 'previousClose':
+        result = previous(close);
+        break;
+      case 'sma50':
+        result = previous(
+          c.param(
+            ta.sma(ta.param(close, undefined, 'source50'), ta.param(50, undefined, 'length50'), 'sma50'),
+            undefined,
+            'val50',
+          ),
+        );
+        break;
+      case 'current20':
+      case 'current50': {
+        const length = expr === 'current20' ? 20 : 50;
+        result = ta.ema(
+          ta.param(close, undefined, 'source' + length),
+          ta.param(length, undefined, 'length' + length),
+          'ema' + length,
+        );
+        break;
+      }
       case 'ema21':
         result = ema(21);
         break;
@@ -198,7 +313,12 @@ export function quarterProgram(job: WorkerJob, program: Indicator | string) {
   )
     return program;
   const plan = plans.get(job.scannerId);
-  if (!plan || createHash('sha256').update(job.source).digest('hex') !== plan.source) return program;
+  if (
+    !plan ||
+    (plan.defaultsOnly && Object.keys(job.inputs ?? {}).length > 0) ||
+    createHash('sha256').update(job.source).digest('hex') !== plan.source
+  )
+    return program;
   const view: Indicator = Object.create(program);
   view.prepare = (opts: Parameters<Indicator['prepare']>[0]) => {
     const full = program.prepare(opts);

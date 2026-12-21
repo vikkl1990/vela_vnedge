@@ -171,6 +171,10 @@ test('displayed depth is bounded, detached and cannot span an invalid book', asy
   assert.equal(display.asks.length, 20);
   assert.deepEqual(display.bids[0], { price: 90, size: 1 });
   display.bids[0].size = 99;
+  const observed = recorder.bookAt('ETHUSD', at, 1000, 10)!;
+  assert.equal(observed.bids.length, 10);
+  observed.bids[0].size = 999;
+  assert.equal(recorder.bookAt('ETHUSD', at, 1000, 0), null);
   assert.equal(recorder.bookAt('ETHUSD', at)?.bids.length, 25);
   assert.equal(recorder.bookAt('ETHUSD', at)?.bids[0].size, 1);
   assert.equal(recorder.bookAt('ETHUSD', at + 1001), null);

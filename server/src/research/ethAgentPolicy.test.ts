@@ -14,6 +14,7 @@ import {
   coalition,
   confirmed,
   evaluate,
+  decisionFrame,
   frameAt,
   pressure,
   released,
@@ -228,4 +229,56 @@ test('live journal matches entry clock and identity, rolls back with the book an
     JSON.stringify({ version: AGENT_VERSION, promotionEligible: true }),
   );
   assert.equal(loadAgentStudies(dir).size, 0);
+});
+
+test('entry refresh uses two independent books and preserves the existing freshness and flow gates', () => {
+  const t = now + 970;
+  const result = decisionFrame(t, frame, flow(t), () => book(t, 4));
+  assert.equal(result?.at, t);
+  assert.equal(result?.seq, 4);
+  assert(pressure('long', result, t));
+  assert.equal(frame?.seq, 3);
+  const earlier = now + 500;
+  assert.equal(
+    decisionFrame(earlier, frame, flow(earlier), () => {
+      throw Error('already complete');
+    })?.seq,
+    3,
+  );
+  for (const input of [
+    null,
+    book(t, 3),
+    book(t - 1200, 4),
+    book(t + 41, 4),
+    { ...book(t, 4), receivedAt: t },
+    { ...book(t, 4), bids: [] },
+  ])
+    assert.equal(
+      pressure(
+        'long',
+        decisionFrame(t, frame, flow(t), () => input),
+        t,
+      ),
+      null,
+    );
+  assert.equal(
+    decisionFrame(t, undefined, flow(t), () => book(t, 4)),
+    undefined,
+  );
+  assert.equal(
+    decisionFrame(t, frame, flow(now), () => book(t, 4)),
+    undefined,
+  );
+  assert.equal(
+    decisionFrame(t + 2000, frame, flow(t + 2000), () => book(t + 2000, 4)),
+    undefined,
+  );
+  assert.equal(
+    pressure(
+      'long',
+      decisionFrame(t, frame, { ...flow(t), covered: false }, () => book(t, 4)),
+      t,
+    ),
+    null,
+  );
 });

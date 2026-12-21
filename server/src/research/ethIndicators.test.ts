@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { IntrabarFlowSnapshot } from '../orderflow/intrabar.ts';
+import { closeJournal } from './ethCloseJournal.ts';
 import { IndicatorTape, exitSignal } from './ethIndicators.ts';
 import { compareHistory, features, loadMemory, loadWarmup, memoryFormat } from './ethIndicatorHistory.ts';
 import { confirmed, evaluate, flowAtDecision, pressure, released } from './ethAgentPolicy.ts';
@@ -207,4 +208,44 @@ test('memory and startup close files are bounded, versioned and cannot import fu
     save('history', { ...fixture, ...change });
     assert.deepEqual(loadMemory(dir, now), []);
   }
+});
+
+test('restart restores only contiguous live closes, including slower frames, without promoting seeds', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'eth-closes-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const errors: unknown[] = [];
+  const open = (at = now) => closeJournal(dir, at, [], (err) => errors.push(err));
+  const first = open();
+  for (const tf of ['1m', '3m', '5m', '15m', '30m']) {
+    for (let i = 0; i < 40; i++) {
+      const o = event(tf, i);
+      first.append(o);
+      o.bar.close = 101;
+      first.append(event(tf, i, 102));
+    }
+    first.append({ ...event(tf, 40), historical: true });
+  }
+  await first.flush();
+  const fresh = open();
+  assert.equal(errors.length, 0);
+  assert.equal(fresh.initial.length, 200);
+  const tape = new IndicatorTape();
+  for (const x of fresh.initial) assert(tape.push(x));
+  for (const tf of ['1m', '3m', '5m', '15m', '30m']) {
+    assert.deepEqual(tape.frame(tf, now), flat().frame(tf, now));
+    assert.equal(tape.frame(tf, now)?.seeded, false);
+  }
+  assert.equal(open(start).initial.length, 0);
+  assert.equal(open(now + 86400000).initial.length, 0);
+  fresh.append(event('1m', 41));
+  await fresh.flush();
+  const resumed = new IndicatorTape();
+  for (const x of open(now + 120000).initial) resumed.push(x);
+  assert.equal(resumed.frame('1m', now + 120000), undefined);
+  writeFileSync(
+    join(dir, 'eth-agent-closed-v1.json'),
+    '{"version":"execution-candles/closed-v1","rows":[],"digest":"bad"}',
+  );
+  assert.equal(open().initial.length, 0);
+  assert.equal(errors.length, 2);
 });

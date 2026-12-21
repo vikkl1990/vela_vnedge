@@ -4,6 +4,8 @@ import type { EntryContext } from '../paper/engine.ts';
 import type { WsTrade } from '../delta/ws.ts';
 import { IntrabarFlow } from '../orderflow/intrabar.ts';
 import { IndicatorTape, type Observation } from './ethIndicators.ts';
+import { capitalReceipt } from './ethCapital.ts';
+import { closeJournal } from './ethCloseJournal.ts';
 import { compareHistory, loadMemory, loadWarmup } from './ethIndicatorHistory.ts';
 import { logger } from '../log.ts';
 import {
@@ -11,7 +13,7 @@ import {
   confirmed,
   evaluate,
   frameAt,
-  flowAtDecision,
+  decisionFrame,
   insideStop,
   released,
   voteFor,
@@ -63,13 +65,19 @@ export function startAgentReview(app: Inputs, dataDir?: string) {
   const since = Date.now();
   const memory = loadMemory(dataDir, since);
   const tape = new IndicatorTape();
-  for (const o of loadWarmup(dataDir, since)) tape.push(o);
+  const journal = closeJournal(dataDir, since, loadWarmup(dataDir, since), (e) =>
+    log.warn('ETH closed bar checkpoint skipped', String(e)),
+  );
+  for (const o of journal.initial) tape.push(o);
   const onClose = (o: Observation) => {
     if (o.symbol !== 'ETHUSD' || o.receivedAt > Date.now()) return;
     try {
-      tape.push(o, () =>
-        app.candles.get('ETHUSD', o.tf, { closedOnly: true, to: o.bar.time - 1, limit: 39 }),
-      );
+      if (
+        tape.push(o, () =>
+          app.candles.get('ETHUSD', o.tf, { closedOnly: true, to: o.bar.time - 1, limit: 39 }),
+        )
+      )
+        journal.append(o);
     } catch (error) {
       log.warn('ETH indicator sample skipped', String(error));
     }
@@ -124,6 +132,16 @@ export function startAgentReview(app: Inputs, dataDir?: string) {
     first?: Evaluation,
   ) => {
     const leg = position ? 'exit' : 'entry';
+    let capital;
+    if (!position) {
+      try {
+        const c = app.config.get().ethScannerPaper;
+        if (c?.independentSides)
+          capital = capitalReceipt(paper, { scannerId: s.scanner, tf: s.tf, side: s.side }, c.minMarginUsd);
+      } catch (e) {
+        log.warn('ETH allocation snapshot skipped', String(e));
+      }
+    }
     db.run(
       `INSERT INTO eth_agent_calls(signal_id,leg,version,scanner,tf,side,policy,source,at,recorded,bar_close,position_id,entry_at,eligible,snapshot)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -141,7 +159,7 @@ export function startAgentReview(app: Inputs, dataDir?: string) {
       position?.id ?? null,
       position?.entryAt ?? null,
       Number(released(s, leg)),
-      JSON.stringify({ review, first }),
+      JSON.stringify({ review, first, capital }),
     );
   };
   function entry(c: EntryContext, side: Subject['side']) {
@@ -171,7 +189,11 @@ export function startAgentReview(app: Inputs, dataDir?: string) {
     const s = { scanner: vote.scanner, tf: vote.tf, side, policy: c.policy.id, source: c.policy.sourceHash };
     // A print received after the decision clock must not contribute to this entry.
     const frame =
-      lastReceipt < c.at ? flowAtDecision(c.at, current, flow.snapshot('ETHUSD', c.at)) : undefined;
+      lastReceipt < c.at
+        ? decisionFrame(c.at, current, flow.snapshot('ETHUSD', c.at), () =>
+            app.depthRecorder.bookAt('ETHUSD', c.at, 1000, 10),
+          )
+        : undefined;
     const indicators = compareHistory(tape.setup(s.tf, side, c.at), side, c.at, memory);
     const review = evaluate(s, peers(c.at), c.at, frame, 0, { indicators });
     record(c.signalId, s, vote.close, review);
@@ -187,7 +209,7 @@ export function startAgentReview(app: Inputs, dataDir?: string) {
     }
     flow.connection(true, now);
     flow.pulse(now);
-    const book = app.depthRecorder.bookAt('ETHUSD', now, 1000);
+    const book = app.depthRecorder.bookAt('ETHUSD', now, 1000, 10);
     const frame = frameAt(now, book, flow.snapshot('ETHUSD', now), current);
     if (!frame) {
       previous.clear();
