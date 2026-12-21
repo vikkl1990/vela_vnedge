@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>ETH Paper · Experiment review</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0b111a;
+        color: #eff5ff;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        width: min(1230px, 95%);
+        margin: 2rem auto 5rem;
+      }
+      header,
+      nav,
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0.35rem 0;
+      }
+      p,
+      small,
+      th,
+      label,
+      summary {
+        color: #adc1d9;
+      }
+      small,
+      label {
+        font-size: 13px;
+      }
+      h1 {
+        font-size: clamp(25px, 4vw, 40px);
+        letter-spacing: -0.04em;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      section {
+        margin: 1.5rem 0;
+      }
+      .badge {
+        padding: 5px 10px;
+        background: #20364b;
+        color: #a9d5ff;
+        border-radius: 6px;
+        font-weight: 650;
+      }
+      nav {
+        justify-content: flex-start;
+        margin-top: 20px;
+      }
+      button,
+      select,
+      input {
+        padding: 9px 12px;
+        font: inherit;
+        font-size: 15px;
+        color: #edf4fe;
+        background: #172639;
+        border: 1px solid #3c536f;
+        border-radius: 7px;
+        max-width: 100%;
+      }
+      button,
+      select,
+      summary {
+        cursor: pointer;
+      }
+      button:hover {
+        background: #27425f;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible {
+        outline: 2px solid #70d4f6;
+      }
+      label {
+        display: grid;
+        gap: 4px;
+      }
+      button {
+        align-self: end;
+      }
+      nav div {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+        align-self: end;
+      }
+      .cards {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(4, 1fr);
+        margin: 18px 0;
+      }
+      article,
+      .table {
+        border: 1px solid #28394f;
+        border-radius: 10px;
+        background: #111e2d;
+      }
+      article {
+        padding: 17px;
+      }
+      article b {
+        display: block;
+        font-size: clamp(20px, 2.8vw, 30px);
+        letter-spacing: -0.03em;
+        margin: 4px 0;
+      }
+      .table {
+        overflow: auto;
+        margin-top: 12px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+      }
+      th,
+      td {
+        text-align: right;
+        padding: 12px 10px;
+        border-bottom: 1px solid #243447;
+        white-space: nowrap;
+      }
+      th {
+        background: #172639;
+        font-size: 12px;
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+        padding-left: 16px;
+        white-space: normal;
+        min-width: 180px;
+      }
+      tr:hover {
+        background: #1b2f45;
+      }
+      .pos {
+        color: #61e6ba;
+      }
+      .neg {
+        color: #ff9a9d;
+      }
+      .dim {
+        color: #8fa5c0;
+      }
+      details {
+        padding: 12px 0;
+      }
+      details p {
+        max-width: 970px;
+        margin-top: 10px;
+      }
+      a {
+        color: #8ccfff;
+      }
+      @media (max-width: 840px) {
+        .cards {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .table {
+          border: 0;
+          background: none;
+        }
+        table,
+        tbody,
+        tr,
+        td {
+          display: block;
+        }
+        thead {
+          display: none;
+        }
+        tr {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          margin: 10px 0;
+          background: #111e2d;
+          padding: 12px;
+          border-radius: 8px;
+        }
+        td:first-child {
+          grid-column: 1/-1;
+          font-weight: 600;
+          padding-left: 5px;
+        }
+        td {
+          text-align: left;
+          padding: 6px 5px;
+          border: 0;
+          white-space: normal;
+        }
+        td:not(:first-child)::before {
+          display: block;
+          content: attr(data-key);
+          color: #adc1d9;
+          font-size: 12px;
+        }
+        article {
+          padding: 10px;
+        }
+        main {
+          margin-top: 18px;
+        }
+        nav {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+        }
+        label {
+          min-width: 0;
+        }
+        nav div,
+        nav label:first-child {
+          grid-column: 1/-1;
+        }
+        select,
+        input {
+          width: 100%;
+          min-width: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <span class="badge">ETHUSD · PAPER</span>
+          <h1>Scanner performance</h1>
+          <p id="dates"></p>
+        </div>
+        <span class="badge">Historical test · Execution unchanged</span>
+      </header>
+      <nav>
+        <label
+          >Experiment<select id="variant">
+            <option value="combined">All changes together</option>
+            <option value="entry">Earlier entry</option>
+            <option value="partial">Dynamic partials</option>
+            <option value="retreat">Retreat only</option>
+            <option value="managed">Partials + retreat</option>
+            <option value="fixed">Without higher timeframe</option>
+            <option value="runner">Keep half on retreat</option>
+          </select></label
+        >
+        <label
+          >Timeframe<select id="tf">
+            <option>All</option>
+            <option>1m</option>
+            <option>3m</option>
+            <option>5m</option>
+            <option>15m</option>
+            <option>30m</option>
+          </select></label
+        >
+        <label>Scanner<input id="name" type="search" placeholder="Search by name" /></label>
+        <div><button id="focusStrat">STRAT Trap 1m</button><button id="reset">Reset</button></div>
+      </nav>
+      <div aria-live="polite">
+        <div class="cards" id="cards"></div>
+        <p id="status"></p>
+        <p id="counts"></p>
+      </div>
+      <section>
+        <div class="top">
+          <h2>Net results after fees</h2>
+          <small>Matched positions only · Positive net counts as a win</small>
+        </div>
+        <div id="results" class="table"></div>
+      </section>
+      <section>
+        <h2>Signal delivery and fills</h2>
+        <p>All scheduled checks in the window. A completed check may produce no entry signal.</p>
+        <div id="fire" class="table"></div>
+      </section>
+      <details>
+        <summary>How to read this report</summary>
+        <p>
+          The scanner column shows the actual Paper result for the exact trades with both a base and a
+          stressed replay. Stress adds three seconds and five basis points of adverse movement to new
+          execution decisions. A missing comparison stays blank. Results from different experiments can have
+          different coverage.
+        </p>
+        <p>
+          New entries remain independent by scanner, timeframe and side. Higher frames change exits only. The
+          entry test holds quantity fixed and tries earlier post-arrival books within the original quote
+          budget. The partial test requires trade-through volume. Retreat uses a subsequent executable book.
+          The runner version keeps part of the position for the scanner exit.
+        </p>
+        <p>
+          Open positions and unverified paths do not count as wins or losses in the paired test. The total
+          recorded result includes all closed trades, even if replay data is incomplete. No extra entries or
+          margin reuse are simulated.
+        </p>
+      </details>
+      <p>
+        <a href="scanner-timeframes.csv">All scanner results</a> ·
+        <a href="side-policy.csv">By side and policy</a> · <a href="trades.csv">Positions</a> ·
+        <a href="common.csv">Common sample</a>
+      </p>
+    </main>
+    <script type="application/json" id="data">
+      __SNAPSHOT__
+    </script>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        data = JSON.parse($('data').textContent);
+      const stamp = (t) =>
+        new Date(t).toLocaleString('en-GB', {
+          timeZone: 'Asia/Kolkata',
+          dateStyle: 'medium',
+          timeStyle: 'medium',
+        });
+      $('dates').textContent = stamp(data.start) + ' – ' + stamp(data.cutoff) + ' IST';
+      const pct = (w, n) => (n ? ((100 * w) / n).toFixed(1) + '%' : '—');
+      const usd = (x) => (x == null ? '—' : (x < 0 ? '−$' : '$') + Math.abs(x).toFixed(2));
+      const money = (v) => ({ text: usd(v), cls: v == null ? 'dim' : v < 0 ? 'neg' : 'pos' });
+      const title = (r) =>
+        r.scanner
+          .replace(/-author-native$/, '')
+          .replaceAll('-', ' ')
+          .replace(/\b\w/g, (s) => s.toUpperCase())
+          .replace('Strat Trap Vwap', 'STRAT Trap VWAP') +
+        ' · ' +
+        r.tf;
+      function el(tag, text, cls) {
+        const e = document.createElement(tag);
+        if (text != null) e.textContent = text;
+        if (cls) e.className = cls;
+        return e;
+      }
+      function table(id, headers, rows) {
+        const t = el('table'),
+          head = t.createTHead().insertRow(),
+          body = t.createTBody();
+        headers.forEach((h) => head.append(el('th', h)));
+        rows.forEach((row) => {
+          const tr = body.insertRow();
+          row.forEach((v, i) => {
+            const cell = el('td', v?.text ?? v, v?.cls);
+            cell.dataset.key = headers[i];
+            tr.append(cell);
+          });
+        });
+        $(id).replaceChildren(rows.length ? t : el('p', 'No matching scanners'));
+      }
+      function draw() {
+        const key = $('variant').value,
+          tf = $('tf').value,
+          query = $('name').value.trim().toLowerCase().replaceAll('-', ' ');
+        const rows = data.rows
+          .filter((r) => (tf === 'All' || tf === r.tf) && title(r).toLowerCase().includes(query))
+          .map((r) => ({ ...r, ...r.tests[key] }));
+        rows.sort(
+          (a, b) => b.closed - a.closed || b.signals - a.signals || a.scanner.localeCompare(b.scanner),
+        );
+        const sum = (k) => rows.reduce((n, x) => n + (x[k] ?? 0), 0),
+          m = sum('matched'),
+          closed = sum('closed');
+        const card = (label, v, hint) => {
+          const a = el('article');
+          a.append(el('small', label), el('b', v.text, v.cls), el('small', hint));
+          return a;
+        };
+        const result = (label, prefix) =>
+          card(
+            label,
+            money(m ? sum(prefix + 'Net') : null),
+            sum(prefix + 'Wins') + ' / ' + m + ' wins · ' + pct(sum(prefix + 'Wins'), m),
+          );
+        $('cards').replaceChildren(
+          card(
+            'All recorded closes',
+            money(closed ? sum('allNet') : null),
+            sum('allWins') + ' / ' + closed + ' wins · ' + pct(sum('allWins'), closed),
+          ),
+          result('Matched scanner', 'original'),
+          result('Experiment', 'test'),
+          result('Stress', 'stress'),
+        );
+        $('status').textContent = m
+          ? m +
+            ' matched · ' +
+            (closed - m) +
+            ' excluded · ' +
+            sum('stopsAvoided') +
+            ' stops avoided · ' +
+            sum('winnersCut') +
+            ' winners reduced · ' +
+            sum('winnersLost') +
+            ' winners lost'
+          : 'No matched closed positions';
+        $('counts').textContent =
+          sum('delivered') +
+          ' of ' +
+          sum('expected') +
+          ' checks delivered · ' +
+          sum('signals') +
+          ' signals · ' +
+          sum('opened') +
+          ' opens · ' +
+          sum('capacity') +
+          ' capacity rejects';
+        table(
+          'results',
+          [
+            'Scanner',
+            'Matched / closed',
+            'Scanner WR',
+            'Test WR',
+            'Scanner net',
+            'Test net',
+            'Stress net',
+            'Stops avoided',
+            'Winners cut',
+          ],
+          rows
+            .filter((r) => r.closed)
+            .map((r) => [
+              title(r),
+              r.matched + ' / ' + r.closed,
+              pct(r.originalWins, r.matched),
+              pct(r.testWins, r.matched),
+              money(r.originalNet),
+              money(r.testNet),
+              money(r.stressNet),
+              r.matched ? r.stopsAvoided : '—',
+              r.matched ? r.winnersCut : '—',
+            ]),
+        );
+        table(
+          'fire',
+          [
+            'Scanner',
+            'Delivered / due',
+            'Long',
+            'Short',
+            'Opened',
+            'Capacity',
+            'Occupied',
+            'Other',
+            'Still open',
+          ],
+          rows.map((r) => [
+            title(r),
+            r.delivered + ' / ' + r.expected,
+            r.longs,
+            r.shorts,
+            r.opened,
+            r.capacity,
+            r.occupied,
+            r.other,
+            r.open,
+          ]),
+        );
+      }
+      for (const id of ['variant', 'tf', 'name']) $(id).oninput = draw;
+      $('focusStrat').onclick = () => {
+        $('tf').value = '1m';
+        $('name').value = 'STRAT Trap';
+        draw();
+      };
+      $('reset').onclick = () => {
+        $('variant').value = 'combined';
+        $('tf').value = 'All';
+        $('name').value = '';
+        draw();
+      };
+      draw();
+    </script>
+  </body>
+</html>

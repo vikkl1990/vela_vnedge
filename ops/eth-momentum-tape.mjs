@@ -12,9 +12,11 @@ import { isExecutableTrade } from '../server/src/execution/tradeFreshness.ts';
 import { reserveDepth } from './eth-exit-study.mjs';
 
 export const identity = (bytes) => createHash('sha256').update(bytes).digest('hex');
-export async function* observations(bytes, source) {
+export async function* observations(bytes, source, fromWindow = false) {
   const data = JSON.parse(gunzipSync(bytes));
-  const first = Math.min(...data.positions.map((p) => p.entry_at));
+  const earliest = Math.min(...data.positions.map((p) => p.entry_at));
+  const first = fromWindow ? data.start : earliest;
+  assert(Number.isSafeInteger(first) && first > 0 && first <= earliest);
   const through = Math.max(...data.positions.map((p) => p.exit_at ?? 0));
   const reserved = reserveDepth(data);
   const times = new Set(
@@ -163,7 +165,7 @@ if (import.meta.main) {
     src = createReadStream(tape),
     unzip = createGunzip();
   src.on('error', (e) => unzip.destroy(e));
-  for await (const row of observations(bytes, src.pipe(unzip))) {
+  for await (const row of observations(bytes, src.pipe(unzip), process.argv.includes('--from-window'))) {
     if (!process.stdout.write(JSON.stringify(row) + '\n')) await once(process.stdout, 'drain');
   }
 }
