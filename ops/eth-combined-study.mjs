@@ -15,6 +15,7 @@ import { priceExit } from '../server/src/paper/exitExecution.ts';
 import { depthBookKey } from '../server/src/paper/depthLiquidity.ts';
 import { loadControls, sign, near, fresh, applyFunding } from './eth-exit-controls.mjs';
 import { attachPlans, fiveRules, planFor, protect as protectPeak } from './eth-five.mjs';
+import { exitRules, bindArrivals, giveback } from './eth-runner.mjs';
 import { projected, settle } from './eth-exit-study.mjs';
 import { identity } from './eth-momentum-tape.mjs';
 import { createRun, eligible, onPrint, settleOriginal, stressMs } from './eth-momentum.mjs';
@@ -111,7 +112,9 @@ export function start(s, strategy, stressed) {
         strategy,
       )
     : undefined;
-  const protect = !!five?.arm || !!confirmation || unified || ['retreat', 'managed'].includes(strategy);
+  const fullRunner = Object.hasOwn(exitRules, strategy);
+  const protect =
+    fullRunner || !!five?.arm || !!confirmation || unified || ['retreat', 'managed'].includes(strategy);
   const run = partial ? createRun(p, 'all', stressed) : { x: fresh(p), events: [], stressed };
   const plan =
     five ??
@@ -125,6 +128,7 @@ export function start(s, strategy, stressed) {
     strategy,
     confirmation,
     five,
+    fullRunner,
     partial,
     protect,
     probe,
@@ -221,7 +225,7 @@ export function observe(s, r, e, usage, prints) {
   if (e.at < p.entryAt) return beforeEntry(s, r, e, usage);
   x.sl = s.stop;
   if (r.guard) {
-    if (r.five && r.guard.position.sl !== s.stop) {
+    if ((r.five || r.fullRunner) && r.guard.position.sl !== s.stop) {
       r.error = 'Stop amended while protecting runner';
       return;
     }
@@ -230,6 +234,15 @@ export function observe(s, r, e, usage, prints) {
       settle(r.guard, { item, x }, e.book, e.at, usage, r.stressed);
       const receipt = r.guard[clock];
       r.error = r.guard.error;
+      // Check the actual book before synthetic stress slippage. An already
+      // crossed native stop cannot be replaced by an experimental exit.
+      if (r.fullRunner && receipt) {
+        const actual = priceExit(e.book, p.side, p.qty, e.at, 1000, receipt.used);
+        if (actual.qty !== p.qty || actual.error || sign(p) * (actual.price - s.stop) <= 0) {
+          r.error = 'Native stop conflict at runner fill';
+          return;
+        }
+      }
       if (r.five && receipt && sign(p) * (receipt.price - s.stop) <= 0) {
         r.error = 'Native stop conflict at protective fill';
         return;
@@ -261,9 +274,25 @@ export function observe(s, r, e, usage, prints) {
   if (e.kind !== 'book' || !r.protect || e.book.exchangeAt < p.entryAt) return;
   const { used } = available(e, r, p.side, usage);
   const q = priceExit(e.book, p.side, x.qtyOpen, e.at, 1000, used);
-  if (q.error || q.qty !== x.qtyOpen || sign(p) * (q.price - s.stop) <= 0) return;
+  if (q.error || q.qty !== x.qtyOpen || sign(p) * (q.price - s.stop) <= 0) {
+    if (r.fullRunner) r.state.previous = null;
+    return;
+  }
   const ready = e.at + cfg.latencyMs + (r.stressed ? stressMs : 0);
   const mark = projected(x, q.price, ready, cfg) / x.riskAmount;
+  if (r.fullRunner) {
+    r.triggerEvidence = giveback(r.state, strategy, {
+      side: p.side,
+      at: e.at,
+      exchange: e.book.exchangeAt,
+      netR: mark,
+      price: q.price,
+      stop: s.stop,
+      bid: Math.max(...e.book.bids.map((l) => l.price)),
+      ask: Math.min(...e.book.asks.map((l) => l.price)),
+    });
+    if (!r.triggerEvidence) return;
+  }
   if (r.confirmation) {
     // priceExit already validated the quotes. Do not depend on level ordering.
     const bid = e.book.bids.reduce((a, b) => (a.price > b.price ? a : b));
@@ -285,7 +314,7 @@ export function observe(s, r, e, usage, prints) {
   }
   const triggered = r.five
     ? protectPeak(r.state, r.five, { exchange: e.book.exchangeAt, netR: mark, qty: x.qtyOpen, stop: s.stop })
-    : r.confirmation || retreat(r.state, r.plan, e.book.exchangeAt, mark);
+    : r.fullRunner || r.confirmation || retreat(r.state, r.plan, e.book.exchangeAt, mark);
   if (triggered) {
     const position = structuredClone(x);
     if (r.five) {
@@ -360,18 +389,20 @@ function samplePath(s, e) {
   if (p.tp[0] && sign(p) * (q.price - p.tp[0]) >= 0) path.beyondFirst = true;
 }
 export async function replay(bytes, candles, stream, mode = 'combined') {
-  assert(['combined', 'confirmation', 'archive', 'entries', 'five'].includes(mode));
+  assert(['combined', 'confirmation', 'archive', 'entries', 'five', 'runners'].includes(mode));
   const archive = mode === 'archive';
   const rules =
-    mode === 'five'
-      ? fiveRules
-      : mode === 'entries'
-        ? [...trialKeys, 'earned-turn', 'earned-flow']
-        : archive
-          ? confirmationRules
-          : mode === 'confirmation'
-            ? ['combined', 'retreat', ...confirmationRules]
-            : strategies;
+    mode === 'runners'
+      ? Object.keys(exitRules)
+      : mode === 'five'
+        ? fiveRules
+        : mode === 'entries'
+          ? [...trialKeys, 'earned-turn', 'earned-flow']
+          : archive
+            ? confirmationRules
+            : mode === 'confirmation'
+              ? ['combined', 'retreat', ...confirmationRules]
+              : strategies;
   const data = JSON.parse(gunzipSync(bytes)),
     controls = loadControls(data);
   assert(controls.length && controls.length === data.positions.length);
@@ -382,6 +413,7 @@ export async function replay(bytes, candles, stream, mode = 'combined') {
     .map((i) => (archive ? control(i, { ready: i.p.entryAt }) : prepare(i, data, candles)))
     .sort((a, b) => a.pending.ready - b.pending.ready || a.item.p.id - b.item.p.id);
   if (mode === 'five') attachPlans(data, queue);
+  if (mode === 'runners') bindArrivals(data, queue);
   const first = data.start ?? controls[0].p.entryAt,
     through = Math.max(...controls.map((i) => i.p.exitAt ?? 0));
   const active = new Set(),
@@ -464,7 +496,7 @@ export async function replay(bytes, candles, stream, mode = 'combined') {
   const schedule = coverage(data);
   assert(schedule.reduce((a, b) => a + b.signals, 0) === data.signals.length, 'Scanner assignment changed');
   return {
-    ...(mode === 'five' ? { mode, controls: identity(bytes) } : {}),
+    ...(mode === 'five' || mode === 'runners' ? { mode, controls: identity(bytes) } : {}),
     start: data.start,
     cutoff: data.cutoff,
     stats,
