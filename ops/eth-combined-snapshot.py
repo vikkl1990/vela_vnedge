@@ -8,11 +8,15 @@ import time
 
 root = Path(sys.argv[1]).resolve()
 pulse = sys.argv[2:] == ['--pulse']
+five = len(sys.argv) == 5 and sys.argv[-1] == '--five'
+live = len(sys.argv) == 4 and sys.argv[-1] == '--live'
 if pulse:
     end = int(time.time()*1000)
     start = end - 3600000
+elif live:
+    start, end = int(sys.argv[2]), int(time.time()*1000)
 else:
-    start, end = map(int, sys.argv[2:])
+    start, end = map(int, sys.argv[2:4] if five else sys.argv[2:])
 if (sys.stdout.isatty() and not pulse) or not 0 < start < end <= time.time()*1000:
     raise ValueError("Expected a bounded historical window and redirected output")
 config = json.loads((root/'config.json').read_bytes())
@@ -29,7 +33,12 @@ def rows(sql, *args):
     return [dict(r) for r in db.execute(sql, args)]
 
 
+if live:
+    db.execute('SELECT id FROM positions LIMIT 1').fetchone()
+    end = int(time.time()*1000)+1
 data = dict(start=start, cutoff=end)
+if live:
+    data['live'] = True
 data['assigned'] = sorted([s, p['tf']] for s, v in config['scanners'].items()
                           if v['enabled'] for p in v.get('pairs', []) if p['symbol'] == 'ETHUSD')
 data['runs'] = rows("""SELECT scanner_id,tf,bar_closed_at,queue_ms,delivered_at,ok FROM scanner_run_timing
@@ -48,10 +57,23 @@ if pulse:
     sys.exit(0)
 scope = f"bt=0 AND symbol='ETHUSD' AND entry_at>={start} AND entry_at<{end}"
 closed = scope + f" AND status='closed' AND exit_at<{end}"
+if live:
+    closed = scope + " AND status IN ('closed','open')"
 ids = f"(SELECT id FROM positions WHERE {closed})"
 data['positions'] = rows("SELECT * FROM positions WHERE " + closed + " ORDER BY entry_at,id")
 data['unfinished'] = rows("SELECT id,scanner_id,tf,side,entry_at FROM positions WHERE " + scope +
                           " AND status IN ('open','closed') AND (exit_at IS NULL OR exit_at>=?)", end)
+if five:
+    # Rebuild exposure from timestamped fills, including carried and still-open positions.
+    # No current marks, final outcomes or balances are passed to the decision planner.
+    data['inventory'] = rows("""SELECT p.id,p.scanner_id,p.tf,p.side,p.contract_value,
+     json_extract(p.fills,'$.marginLeverage') lev,p.policy_id,o.id order_id,o.at,o.price,o.qty,o.reason
+     FROM positions p JOIN orders o ON o.position_id=p.id WHERE p.bt=0 AND o.bt=0 AND
+     p.symbol='ETHUSD' AND o.symbol='ETHUSD' AND p.entry_at<? AND (p.exit_at IS NULL OR p.exit_at>=?)
+     AND o.qty>0 AND o.at<? ORDER BY o.at,o.id""", end, start, end)
+    data['strat'] = rows("""SELECT id,message FROM signals WHERE symbol='ETHUSD'
+     AND scanner_id='strat-trap-vwap-engine-author-native' AND tf='1m' AND kind='entry'
+     AND action='opened' AND at>=? AND at<?""", start, end)
 for table in ('evidence_flags', 'execution_accounting', 'entry_execution',
               'paper_stop_amendments', 'paper_execution_positions', 'orders'):
     data[table] = rows("SELECT * FROM " + table + " WHERE position_id IN " + ids)

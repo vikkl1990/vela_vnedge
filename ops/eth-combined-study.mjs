@@ -14,6 +14,7 @@ import { fillExit } from '../server/src/paper/logic.ts';
 import { priceExit } from '../server/src/paper/exitExecution.ts';
 import { depthBookKey } from '../server/src/paper/depthLiquidity.ts';
 import { loadControls, sign, near, fresh, applyFunding } from './eth-exit-controls.mjs';
+import { attachPlans, fiveRules, planFor, protect as protectPeak } from './eth-five.mjs';
 import { projected, settle } from './eth-exit-study.mjs';
 import { identity } from './eth-momentum-tape.mjs';
 import { createRun, eligible, onPrint, settleOriginal, stressMs } from './eth-momentum.mjs';
@@ -80,7 +81,9 @@ function control(item, pending) {
 
 export function start(s, strategy, stressed) {
   const { p, cell } = s.item;
-  const probe = isEntryTrial(strategy)
+  const five = fiveRules.includes(strategy) ? planFor(cell, strategy) : null;
+  const trial = five?.probe ?? strategy;
+  const probe = isEntryTrial(trial)
     ? new EntryProbe(
         {
           ...s.pending,
@@ -88,11 +91,12 @@ export function start(s, strategy, stressed) {
           scanner: cell.scanner,
           side: p.side,
         },
-        strategy,
+        trial,
       )
     : undefined;
   const unified = ['fixed', 'runner', 'combined'].includes(strategy);
-  const partial = (unified || ['partial', 'managed'].includes(strategy)) && cell.partialEligible;
+  const partial =
+    !!five?.legs || ((unified || ['partial', 'managed'].includes(strategy)) && cell.partialEligible);
   const confirmation = isConfirmation(strategy)
     ? new ExitConfirmation(
         {
@@ -107,11 +111,11 @@ export function start(s, strategy, stressed) {
         strategy,
       )
     : undefined;
-  const protect = !!confirmation || unified || ['retreat', 'managed'].includes(strategy);
+  const protect = !!five?.arm || !!confirmation || unified || ['retreat', 'managed'].includes(strategy);
   const run = partial ? createRun(p, 'all', stressed) : { x: fresh(p), events: [], stressed };
-  const plan = confirmation
-    ? undefined
-    : management(p.qty, strategy === 'fixed' ? 'neutral' : cell.context.direction);
+  const plan =
+    five ??
+    (confirmation ? undefined : management(p.qty, strategy === 'fixed' ? 'neutral' : cell.context.direction));
   if (partial) {
     run.remaining = plan.legs.slice(0, 2);
     run.runner = plan.legs[2];
@@ -120,6 +124,7 @@ export function start(s, strategy, stressed) {
   return Object.assign(run, {
     strategy,
     confirmation,
+    five,
     partial,
     protect,
     probe,
@@ -216,11 +221,19 @@ export function observe(s, r, e, usage, prints) {
   if (e.at < p.entryAt) return beforeEntry(s, r, e, usage);
   x.sl = s.stop;
   if (r.guard) {
+    if (r.five && r.guard.position.sl !== s.stop) {
+      r.error = 'Stop amended while protecting runner';
+      return;
+    }
     if (e.kind === 'book') {
       available(e, r, p.side, usage);
       settle(r.guard, { item, x }, e.book, e.at, usage, r.stressed);
       const receipt = r.guard[clock];
       r.error = r.guard.error;
+      if (r.five && receipt && sign(p) * (receipt.price - s.stop) <= 0) {
+        r.error = 'Native stop conflict at protective fill';
+        return;
+      }
       if (receipt && receipt.qty < x.qtyOpen) {
         // Exploratory alternative. Bank a clip and leave the remaining
         // contracts with their original scanner protection. Never add size.
@@ -270,9 +283,24 @@ export function observe(s, r, e, usage, prints) {
     });
     if (!r.triggerEvidence) return;
   }
-  if (r.confirmation || retreat(r.state, r.plan, e.book.exchangeAt, mark)) {
+  const triggered = r.five
+    ? protectPeak(r.state, r.five, { exchange: e.book.exchangeAt, netR: mark, qty: x.qtyOpen, stop: s.stop })
+    : r.confirmation || retreat(r.state, r.plan, e.book.exchangeAt, mark);
+  if (triggered) {
     const position = structuredClone(x);
-    if (strategy === 'runner' && position.qtyOpen > 1) position.qtyOpen = Math.ceil(position.qtyOpen / 2);
+    if (r.five) {
+      r.triggerEvidence = {
+        at: e.at,
+        exchange: e.book.exchangeAt,
+        peak: r.state.peak,
+        netR: mark,
+        stop: s.stop,
+        qty: x.qtyOpen,
+      };
+      // After a partial, only the original runner remains guaranteed to the scanner.
+      position.qtyOpen = Math.min(position.qtyOpen - 1, Math.ceil(position.qtyOpen / 2));
+    } else if (strategy === 'runner' && position.qtyOpen > 1)
+      position.qtyOpen = Math.ceil(position.qtyOpen / 2);
     r.guard = { key: strategy, trigger: e.at, position };
   }
 }
@@ -300,6 +328,7 @@ function finish(s) {
     if (!changed) assert(near(value, cell.actual), 'Unchanged path differs from ledger');
     results[r.clock] = {
       value,
+      ...(r.five ? { plan: r.five, exits: r.events.slice(clips) } : {}),
       changed,
       clips,
       early: r.early,
@@ -331,16 +360,18 @@ function samplePath(s, e) {
   if (p.tp[0] && sign(p) * (q.price - p.tp[0]) >= 0) path.beyondFirst = true;
 }
 export async function replay(bytes, candles, stream, mode = 'combined') {
-  assert(['combined', 'confirmation', 'archive', 'entries'].includes(mode));
+  assert(['combined', 'confirmation', 'archive', 'entries', 'five'].includes(mode));
   const archive = mode === 'archive';
   const rules =
-    mode === 'entries'
-      ? [...trialKeys, 'earned-turn', 'earned-flow']
-      : archive
-        ? confirmationRules
-        : mode === 'confirmation'
-          ? ['combined', 'retreat', ...confirmationRules]
-          : strategies;
+    mode === 'five'
+      ? fiveRules
+      : mode === 'entries'
+        ? [...trialKeys, 'earned-turn', 'earned-flow']
+        : archive
+          ? confirmationRules
+          : mode === 'confirmation'
+            ? ['combined', 'retreat', ...confirmationRules]
+            : strategies;
   const data = JSON.parse(gunzipSync(bytes)),
     controls = loadControls(data);
   assert(controls.length && controls.length === data.positions.length);
@@ -350,6 +381,7 @@ export async function replay(bytes, candles, stream, mode = 'combined') {
   const queue = items
     .map((i) => (archive ? control(i, { ready: i.p.entryAt }) : prepare(i, data, candles)))
     .sort((a, b) => a.pending.ready - b.pending.ready || a.item.p.id - b.item.p.id);
+  if (mode === 'five') attachPlans(data, queue);
   const first = data.start ?? controls[0].p.entryAt,
     through = Math.max(...controls.map((i) => i.p.exitAt ?? 0));
   const active = new Set(),
@@ -379,7 +411,7 @@ export async function replay(bytes, candles, stream, mode = 'combined') {
     if (e.kind === 'book') observed.books++;
     while (queue[index]?.pending.ready <= e.at) {
       const s = queue[index++];
-      if (mode === 'entries') {
+      if (mode === 'entries' || mode === 'five') {
         s.item.cell.path = { books: 0, bestNet: null, worstNet: null, beyondFirst: false };
         s.native = fresh(s.item.p);
       }
@@ -432,6 +464,7 @@ export async function replay(bytes, candles, stream, mode = 'combined') {
   const schedule = coverage(data);
   assert(schedule.reduce((a, b) => a + b.signals, 0) === data.signals.length, 'Scanner assignment changed');
   return {
+    ...(mode === 'five' ? { mode, controls: identity(bytes) } : {}),
     start: data.start,
     cutoff: data.cutoff,
     stats,
