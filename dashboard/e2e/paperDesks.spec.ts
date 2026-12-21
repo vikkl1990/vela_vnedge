@@ -127,6 +127,49 @@ test('Separate Paper desks switch timeframe, show only checked receipts and expi
       }),
     ).toBe(true)
   }
+  const nav = page.getByRole('navigation', { name: 'Trading desks' })
+  const workspace = nav.getByRole('link', { name: 'Workspace', exact: true })
+  const eth = nav.getByRole('link', { name: 'ETH Paper' })
+  const sol = nav.getByRole('link', { name: 'Solana Paper' })
+  const origin = '/eth-scalping?tf=5m'
+  async function linksFit() {
+    const bounds = await nav.getByRole('link').evaluateAll((items) =>
+      items.map((el) => {
+        const r = el.getBoundingClientRect()
+        return [r.left, r.right, r.top, innerWidth]
+      }),
+    )
+    expect(bounds).toHaveLength(3)
+    for (const [i, [left, right, top, width]] of bounds.entries()) {
+      expect(top).toBe(bounds[0][2])
+      expect(left).toBeGreaterThanOrEqual(i ? bounds[i - 1][1] : 0)
+      expect(right).toBeLessThanOrEqual(width)
+    }
+  }
+  await page.goto(origin)
+  await expect(workspace).toHaveAttribute('aria-current', 'page')
+  await expect(eth).toBeInViewport()
+  await expect(sol).toBeInViewport()
+  await linksFit()
+  await expect(page.getByRole('button', { name: 'Pause entries' })).toBeVisible()
+  await expect(eth).toHaveAttribute('href', '/desks/eth?tf=5m')
+  await expect(sol).toHaveAttribute('href', '/desks/solana')
+  await sol.click()
+  await expect(sol).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('heading', { name: 'Solana spot' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Pause entries' })).toHaveCount(0)
+  await expect(page).toHaveTitle(/Solana Paper/)
+  await linksFit()
+  await eth.click()
+  await expect(eth).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByText('Signal decisions · 5m')).toBeVisible()
+  await expect(page).toHaveTitle(/ETH Paper/)
+  await workspace.click()
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/eth-scalping' && url.searchParams.get('tf') === '5m',
+  )
+  await eth.click()
+  await expect(page.getByText('Signal decisions · 5m')).toBeVisible()
   await page.goto('/desks/eth')
   await expect(page.getByText('CHIEF reading 1m')).toBeVisible()
   await page.getByLabel('Study timeframe and scanner').selectOption(scanner + ' / 1m')
@@ -150,13 +193,21 @@ test('Separate Paper desks switch timeframe, show only checked receipts and expi
     await expect(page.getByText('Signal decisions · ' + tf)).toBeVisible()
     await expect(page.getByText(tf + ' · Observing', { exact: true })).toBeVisible()
   }
+  await page.setViewportSize({ width: 320, height: 720 })
+  await linksFit()
+  await fits()
   await page.setViewportSize({ width: 768, height: 1024 })
+  await linksFit()
   await fits()
   await page.getByRole('link', { name: 'Solana Paper' }).click()
   await expect(page.getByText('Solana spot')).toBeVisible()
   await expect(page.locator('.pd-node')).toHaveCount(0)
   await expect(page.getByText(/891|Open margin|Pause entries/)).toHaveCount(0)
   await fits()
+  await expect(eth).toHaveAttribute('href', '/desks/eth?tf=30m')
+  await eth.click()
+  await expect(page.getByText('Signal decisions · 30m')).toBeVisible()
+  await sol.click()
   mixed = true
   await page.reload()
   await expect(page.getByText(/Latest observations unavailable/)).toBeVisible()

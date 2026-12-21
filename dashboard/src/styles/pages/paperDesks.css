@@ -46,52 +46,19 @@
 .pd-root a:hover {
   text-decoration: underline;
 }
-.pd-root > header,
 .pd-title,
 .pd-links,
 .pd-controls,
-.pd-pool,
-.pd-root nav {
+.pd-pool {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
-.pd-root > header {
-  border-bottom: 1px solid var(--border-strong);
-  padding-bottom: 15px;
-  flex-direction: row-reverse;
-}
-.pd-root > header .pd-title {
-  flex: 1;
-  min-width: min(100%, 250px);
-}
-.pd-root > header .pd-brand {
-  letter-spacing: 0.09em;
-  color: var(--text);
-  font-weight: 750;
-}
-.pd-brand small {
-  display: inline;
-  color: var(--pd-ink);
-}
 .pd-title,
 .pd-pool {
   justify-content: space-between;
 }
-.pd-root nav {
-  border: 1px solid var(--border-strong);
-  gap: 2px;
-  background: var(--surface);
-  border-radius: 11px;
-  padding: 4px;
-}
-.pd-root nav a {
-  padding: 7px 14px;
-  color: var(--muted);
-  border-radius: 8px;
-}
-.pd-root nav a[aria-current='page'],
 .pd-frames button[aria-pressed='true'] {
   background: var(--pd-tint);
   color: var(--pd-ink);
@@ -165,6 +132,9 @@
 .pd-frames button[aria-pressed='true'],
 .pd-root button:hover {
   border-color: var(--pd-ink);
+}
+.pd-agent-panel {
+  container-type: inline-size;
 }
 .pd-orbit {
   position: relative;
@@ -328,13 +298,6 @@
   .pd-columns {
     grid-template-columns: minmax(0, 1fr);
   }
-  .pd-root > header {
-    flex-direction: column-reverse;
-    align-items: stretch;
-  }
-  .pd-root nav {
-    align-self: flex-start;
-  }
 }
 @media (max-width: 580px) {
   .pd-stats {
@@ -368,6 +331,37 @@
   }
   .pd-root {
     gap: 12px;
+  }
+}
+/* In narrow panels the ten controls no longer fit around the circle. */
+@container (max-width: 310px) {
+  .pd-orbit {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    aspect-ratio: auto;
+    background: none;
+  }
+  .pd-orbit svg {
+    display: none;
+  }
+  .pd-hub,
+  .pd-node {
+    position: static;
+    transform: none;
+  }
+  .pd-node {
+    min-height: 42px;
+    font-size: 12px;
+  }
+  .pd-hub {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    margin-bottom: 4px;
   }
 }
 .pd-trials {

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import type { AgentBoard } from '../../../shared/ethAgents'
 import type { DeskStudy, Ranked, SolanaView, SpotTrialView } from '../../../shared/paperDesks'
 import { api } from '../api/client'
@@ -45,7 +46,7 @@ function Wheel({ data }: { data: AgentBoard }) {
   const [role, set] = useState('CHIEF')
   const current = data.roles.find((r) => r.role === role) ?? data.roles[0]
   return (
-    <section className="pd-panel">
+    <section className="pd-panel pd-agent-panel">
       <div className="pd-title">
         <h2>Agent desk</h2>
         <span>{data.tf} · Observing</span>
@@ -245,7 +246,10 @@ function Decision({ r }: { r: Ranked }) {
   )
 }
 function Eth() {
-  const [tf, setTf] = useState('1m')
+  const [params, setParams] = useSearchParams()
+  const { state } = useLocation()
+  const selected = params.get('tf') || ''
+  const tf = ETH_SCALPING_FRAMES.includes(selected) ? selected : '1m'
   const [side, setSide] = useState('both')
   const [mode, setMode] = useState('recent')
   const now = useNow(1000)
@@ -321,10 +325,15 @@ function Eth() {
         ]}
       />
       <div className="pd-frames" aria-label="ETH timeframe">
-        {['1m', '3m', '5m', '15m', '30m'].map((f) => {
+        {ETH_SCALPING_FRAMES.map((f) => {
           const x = a?.frames.find((r) => r.tf === f)
           return (
-            <button key={f} type="button" aria-pressed={tf === f} onClick={() => setTf(f)}>
+            <button
+              key={f}
+              type="button"
+              aria-pressed={tf === f}
+              onClick={() => setParams({ tf: f }, { replace: true, state })}
+            >
               <strong>{f}</strong>
               <small>{x ? x.live + '/' + x.assigned + ' live' : 'Checking'}</small>
             </button>
@@ -646,25 +655,8 @@ function Solana() {
   )
 }
 export default function PaperDesks({ solana }: { solana: boolean }) {
-  return (
-    <main className={'pd-root ' + (solana ? 'pd-sol' : 'pd-eth')}>
-      <header>
-        <div className="pd-title">
-          <Link to="/eth-scalping" className="pd-brand">
-            VN EDGE <small> / PAPER</small>
-          </Link>
-          <Link to="/eth-scalping">ETH workspace ↗</Link>
-        </div>
-        <nav aria-label="Trading desks">
-          <Link aria-current={solana ? undefined : 'page'} to="/desks/eth">
-            ETH Paper
-          </Link>
-          <Link aria-current={solana ? 'page' : undefined} to="/desks/solana">
-            Solana Paper
-          </Link>
-        </nav>
-      </header>
-      {solana ? <Solana /> : <Eth />}
-    </main>
-  )
+  useEffect(() => {
+    document.title = (solana ? 'Solana Paper' : 'ETH Paper') + ' · VN EDGE'
+  }, [solana])
+  return <main className={'pd-root ' + (solana ? 'pd-sol' : 'pd-eth')}>{solana ? <Solana /> : <Eth />}</main>
 }

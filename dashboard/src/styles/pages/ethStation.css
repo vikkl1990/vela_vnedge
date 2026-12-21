@@ -1267,3 +1267,64 @@
     width: 100%;
   }
 }
+
+/* Keep the switcher centered when workspace-only controls are absent. */
+@media (min-width: 1111px) {
+  .eth-only-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .eth-only-actions {
+    justify-content: flex-end;
+  }
+}
+.paper-desk-nav {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+}
+.paper-desk-nav a {
+  display: grid;
+  place-items: center;
+  padding: 7px 14px;
+  min-height: 32px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-weight: 650;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.paper-desk-nav a:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.paper-desk-nav a[aria-current] {
+  color: var(--station-ink);
+  background: color-mix(in srgb, var(--station-ink) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--station-ink) 23%, transparent);
+}
+.paper-desk-nav a:focus-visible {
+  outline: 2px solid var(--station-ink);
+  outline-offset: 1px;
+}
+@media (max-width: 1110px) {
+  .eth-only-toolbar .paper-desk-nav {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .paper-desk-nav a {
+    flex: 1 1 auto;
+    min-height: 38px;
+    padding: 6px;
+  }
+}
+@media (max-width: 400px) {
+  .paper-desk-nav a {
+    font-size: 12px;
+    padding: 5px 2px;
+  }
+}

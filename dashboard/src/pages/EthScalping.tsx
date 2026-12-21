@@ -36,7 +36,6 @@ import { EthSignalsPage } from './EthSignalsPage'
 import { EthDesk } from './EthDesk'
 import { EthJournal, EthOperations, EthResearch } from './EthScalpingViews'
 import '../styles/pages/ethScalping.css'
-import '../styles/pages/ethStation.css'
 
 const LiveTerminal = lazy(() => import('../terminal/LiveTerminal'))
 const EthAgents = lazy(() => import('./EthAgents'))

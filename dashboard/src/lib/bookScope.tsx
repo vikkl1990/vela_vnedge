@@ -48,8 +48,8 @@ export function BookProvider({ children }: { children: ReactNode }) {
       window.location.search === location.search &&
       window.location.hash === location.hash
     )
-      navigate(pinned, { replace: true })
-  }, [navigate, location.pathname, location.search, location.hash, scope])
+      navigate(pinned, { replace: true, state: location.state })
+  }, [navigate, location.pathname, location.search, location.hash, location.state, scope])
   const [mlLens, setLens] = useState<boolean>(readLens)
   useEffect(() => {
     try {
