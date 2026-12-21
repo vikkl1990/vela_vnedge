@@ -96,7 +96,7 @@ export function checkFill(item, r, key, clock, event, spent) {
   );
 }
 
-async function verify(data, run, events) {
+export async function verify(data, run, events) {
   const controls = loadControls(data),
     byId = new Map(run.cells.map((c) => [c.id, c]));
   assert(controls.length === byId.size && byId.size === run.cells.length);
@@ -137,8 +137,10 @@ async function verify(data, run, events) {
         const r = c.results[key][clock];
         if (r.error) continue;
         assert(!r.early && !r.runnerTake && !r.clips);
-        if (r.retreat) pending.push({ item, r, key, clock });
-        else
+        if (r.retreat) {
+          if (run.mode === 'firstFrame') assert(r.retreat.at < c.watchUntil);
+          pending.push({ item, r, key, clock });
+        } else
           assert(
             near(c.actual, r.value) &&
               near(c.fees, r.fees) &&
@@ -175,8 +177,8 @@ async function verify(data, run, events) {
   return pending.length;
 }
 
-export function outcome(c, variant) {
-  const [source, mode, key] = variants[variant];
+export function outcome(c, variant, rule = variants[variant]) {
+  const [source, mode, key] = rule;
   const v = source ? c[source] : null;
   const exit = key ? c.results[key] : null;
   const error =
@@ -200,8 +202,8 @@ export function outcome(c, variant) {
   return { c, skip, base, stress, big: c.actual >= c.risk, win: c.actual > 0, sl: c.reason === 'sl' };
 }
 
-export function metrics(cells, variant, screen = false) {
-  const xs = cells.map((c) => outcome(c, variant)).filter((x) => !x.error);
+export function metrics(cells, variant, screen = false, rule = variants[variant]) {
+  const xs = cells.map((c) => outcome(c, variant, rule)).filter((x) => !x.error);
   const filled = xs.filter((x) => !x.skip);
   const total = (f) => (xs.length ? sum(xs, f) : null);
   const orig = count(xs, (x) => x.win),

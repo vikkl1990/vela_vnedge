@@ -389,20 +389,20 @@ function samplePath(s, e) {
   if (p.tp[0] && sign(p) * (q.price - p.tp[0]) >= 0) path.beyondFirst = true;
 }
 export async function replay(bytes, candles, stream, mode = 'combined') {
-  assert(['combined', 'confirmation', 'archive', 'entries', 'five', 'runners'].includes(mode));
+  assert(['combined', 'confirmation', 'archive', 'entries', 'five', 'runners', 'firstFrame'].includes(mode));
   const archive = mode === 'archive';
-  const rules =
-    mode === 'runners'
-      ? Object.keys(exitRules)
-      : mode === 'five'
-        ? fiveRules
-        : mode === 'entries'
-          ? [...trialKeys, 'earned-turn', 'earned-flow']
-          : archive
-            ? confirmationRules
-            : mode === 'confirmation'
-              ? ['combined', 'retreat', ...confirmationRules]
-              : strategies;
+  const runners = mode === 'runners' || mode === 'firstFrame';
+  const rules = runners
+    ? Object.keys(exitRules)
+    : mode === 'five'
+      ? fiveRules
+      : mode === 'entries'
+        ? [...trialKeys, 'earned-turn', 'earned-flow']
+        : archive
+          ? confirmationRules
+          : mode === 'confirmation'
+            ? ['combined', 'retreat', ...confirmationRules]
+            : strategies;
   const data = JSON.parse(gunzipSync(bytes)),
     controls = loadControls(data);
   assert(controls.length && controls.length === data.positions.length);
@@ -413,7 +413,16 @@ export async function replay(bytes, candles, stream, mode = 'combined') {
     .map((i) => (archive ? control(i, { ready: i.p.entryAt }) : prepare(i, data, candles)))
     .sort((a, b) => a.pending.ready - b.pending.ready || a.item.p.id - b.item.p.id);
   if (mode === 'five') attachPlans(data, queue);
-  if (mode === 'runners') bindArrivals(data, queue);
+  if (runners) bindArrivals(data, queue);
+  // Separate experiment with a fixed horizon known at entry. Any exit request
+  // still awaiting depth at expiry remains unverified. The original audited
+  // fills settle the rest of the trade, without estimating a price at expiry.
+  if (mode === 'firstFrame')
+    for (const s of queue) {
+      const { p, cell } = s.item;
+      cell.watchUntil = p.entryAt + frameMs(p.tf);
+      s.until = Math.min(s.until, cell.watchUntil);
+    }
   const first = data.start ?? controls[0].p.entryAt,
     through = Math.max(...controls.map((i) => i.p.exitAt ?? 0));
   const active = new Set(),
@@ -496,7 +505,7 @@ export async function replay(bytes, candles, stream, mode = 'combined') {
   const schedule = coverage(data);
   assert(schedule.reduce((a, b) => a + b.signals, 0) === data.signals.length, 'Scanner assignment changed');
   return {
-    ...(mode === 'five' || mode === 'runners' ? { mode, controls: identity(bytes) } : {}),
+    ...(mode === 'five' || runners ? { mode, controls: identity(bytes) } : {}),
     start: data.start,
     cutoff: data.cutoff,
     stats,
