@@ -34,7 +34,11 @@ data['assigned'] = sorted([s, p['tf']] for s, v in config['scanners'].items()
                           if v['enabled'] for p in v.get('pairs', []) if p['symbol'] == 'ETHUSD')
 data['runs'] = rows("""SELECT scanner_id,tf,bar_closed_at,queue_ms,delivered_at,ok FROM scanner_run_timing
  WHERE bar_closed_at>=? AND bar_closed_at<? AND symbol='ETHUSD' ORDER BY bar_closed_at,id""", start, end)
-data['signals'] = rows("""SELECT id,position_id,scanner_id,symbol,tf,side,kind,at,bar_time,action,price,sl
+data['signals'] = rows("""SELECT id,position_id,scanner_id,symbol,tf,side,kind,at,bar_time,action,price,sl,
+ CASE WHEN scanner_id='strat-trap-vwap-engine-author-native' AND json_valid(message)
+ THEN json_object('version',json_extract(message,'$.v'),'event',json_extract(message,'$.action'),
+ 'pattern',json_extract(message,'$.pattern'),'origin',json_extract(message,'$.setupTime'),
+ 'fallback',json_extract(message,'$.fallback')) END AS setup
  FROM signals WHERE symbol='ETHUSD' AND kind='entry' AND at>=? AND at<? ORDER BY at,id""", start, end)
 if pulse:
     data['open'] = rows("""SELECT scanner_id,tf,side FROM positions WHERE bt=0 AND

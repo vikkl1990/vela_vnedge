@@ -9,6 +9,7 @@ import {
   confirmationRules,
   isConfirmation,
 } from '../server/src/research/ethExitConfirmation.ts';
+import { EntryProbe, isEntryTrial, trialKeys } from '../server/src/research/ethEntryTrials.ts';
 import { fillExit } from '../server/src/paper/logic.ts';
 import { priceExit } from '../server/src/paper/exitExecution.ts';
 import { depthBookKey } from '../server/src/paper/depthLiquidity.ts';
@@ -51,7 +52,7 @@ function prepare(item, data, candles) {
       d.at <= depth.readyAt &&
       signal.bar_time + frameMs(p.tf) <= d.at,
   );
-  const pending = { ...d, targets: JSON.parse(d.targets), ready: depth.readyAt };
+  const pending = { ...d, signal: signal.price, targets: JSON.parse(d.targets), ready: depth.readyAt };
   cell.context = contextAt(candles, p.tf, p.side, d.at);
   cell.closeAt = signal.bar_time + frameMs(p.tf);
   cell.ready = depth.readyAt;
@@ -79,6 +80,17 @@ function control(item, pending) {
 
 export function start(s, strategy, stressed) {
   const { p, cell } = s.item;
+  const probe = isEntryTrial(strategy)
+    ? new EntryProbe(
+        {
+          ...s.pending,
+          ready: s.pending.ready + (stressed ? stressMs : 0),
+          scanner: cell.scanner,
+          side: p.side,
+        },
+        strategy,
+      )
+    : undefined;
   const unified = ['fixed', 'runner', 'combined'].includes(strategy);
   const partial = (unified || ['partial', 'managed'].includes(strategy)) && cell.partialEligible;
   const confirmation = isConfirmation(strategy)
@@ -110,7 +122,8 @@ export function start(s, strategy, stressed) {
     confirmation,
     partial,
     protect,
-    fast: strategy === 'entry' || unified,
+    probe,
+    fast: !!probe || strategy === 'entry' || unified,
     plan,
     clock: stressed ? 'stress' : 'base',
     state: {},
@@ -125,6 +138,7 @@ function advance(s, at) {
   while (p.fills[s.cursor]?.at <= at) {
     const f = p.fills[s.cursor++];
     assert(f.reason === 'funding');
+    if (s.native) applyFunding(s.native, f, p.qty);
     for (const r of runs) if (!r.exit) applyFunding(r.x, f, p.qty);
   }
   while (stops[s.amend]?.active_at <= at) s.stop = stops[s.amend++].stop;
@@ -164,9 +178,28 @@ function beforeEntry(s, r, e, usage) {
     }
     return;
   }
+  if (e.kind === 'gap' && r.probe) r.probe.reset();
   if (e.kind !== 'book') return;
   const { bucket, used } = available(e, r, dir > 0 ? 'short' : 'long', usage);
   const fill = early(s.item, s.pending, e, used, r.stressed);
+  if (r.probe) {
+    const b = e.book;
+    const bid = b.bids.reduce((a, v) => (v.price > a.price ? v : a)),
+      ask = b.asks.reduce((a, v) => (v.price < a.price ? v : a));
+    const take = r.probe.sample(
+      {
+        at: e.at,
+        received: b.receivedAt,
+        exchange: b.exchangeAt,
+        bid: bid.price,
+        ask: ask.price,
+        bidSize: bid.size,
+        askSize: ask.size,
+      },
+      fill?.px,
+    );
+    if (!take) return;
+  }
   if (!fill) return;
   usage.set(bucket, used + p.qty);
   install(r, fill);
@@ -281,14 +314,33 @@ function finish(s) {
   }
 }
 
+// Descriptive readings on the native path. Never passed to an entry probe.
+function samplePath(s, e) {
+  const { p, cell, cfg } = s.item;
+  if (e.kind !== 'book' || e.book.exchangeAt < p.entryAt) return;
+  const q = priceExit(e.book, p.side, p.qty, e.at, 1000, p.side === 'long' ? e.bidUsed : e.askUsed);
+  if (q.qty !== p.qty || q.error) return;
+  const path = cell.path;
+  const net = projected(s.native, q.price, e.at + cfg.latencyMs, cfg);
+  path.books++;
+  if (path.bestNet == null || net > path.bestNet) {
+    path.bestNet = net;
+    path.bestAt = e.at;
+  }
+  if (path.worstNet == null || net < path.worstNet) path.worstNet = net;
+  if (p.tp[0] && sign(p) * (q.price - p.tp[0]) >= 0) path.beyondFirst = true;
+}
 export async function replay(bytes, candles, stream, mode = 'combined') {
-  assert(['combined', 'confirmation', 'archive'].includes(mode));
+  assert(['combined', 'confirmation', 'archive', 'entries'].includes(mode));
   const archive = mode === 'archive';
-  const rules = archive
-    ? confirmationRules
-    : mode === 'confirmation'
-      ? ['combined', 'retreat', ...confirmationRules]
-      : strategies;
+  const rules =
+    mode === 'entries'
+      ? [...trialKeys, 'earned-turn', 'earned-flow']
+      : archive
+        ? confirmationRules
+        : mode === 'confirmation'
+          ? ['combined', 'retreat', ...confirmationRules]
+          : strategies;
   const data = JSON.parse(gunzipSync(bytes)),
     controls = loadControls(data);
   assert(controls.length && controls.length === data.positions.length);
@@ -327,6 +379,10 @@ export async function replay(bytes, candles, stream, mode = 'combined') {
     if (e.kind === 'book') observed.books++;
     while (queue[index]?.pending.ready <= e.at) {
       const s = queue[index++];
+      if (mode === 'entries') {
+        s.item.cell.path = { books: 0, bestNet: null, worstNet: null, beyondFirst: false };
+        s.native = fresh(s.item.p);
+      }
       s.runs = rules.flatMap((k) => [start(s, k, false), start(s, k, true)]);
       active.add(s);
     }
@@ -347,6 +403,7 @@ export async function replay(bytes, candles, stream, mode = 'combined') {
         )
           s.last = e.at;
         advance(s, e.at);
+        if (s.native) samplePath(s, e);
       }
       for (const r of s.runs) observe(s, r, e, usage, prints);
     }

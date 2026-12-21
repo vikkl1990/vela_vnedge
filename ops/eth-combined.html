@@ -285,6 +285,33 @@
         <p id="status"></p>
         <p id="counts"></p>
       </div>
+      <section id="stopsPanel" hidden>
+        <div class="top">
+          <h2>Stop losses</h2>
+          <label
+            >Side
+            <select id="stopSide">
+              <option>Both</option>
+              <option>long</option>
+              <option>short</option>
+            </select></label
+          >
+        </div>
+        <p id="stopTotals"></p>
+        <p id="stopRoom"></p>
+        <details>
+          <summary>Inspect the stopped trades</summary>
+          <p>
+            Actual fills on the common sample across every experiment. The best R is the highest net value
+            observed in order book samples before the first exit action. It was never a guaranteed fill.
+          </p>
+          <div id="stops" class="table"></div>
+        </details>
+        <p>
+          <a href="trials.csv">Release decisions</a> · <a href="scenarios.csv">All simulations</a>
+          <span id="stopLink">· <a href="stops.csv">Stop details</a></span>
+        </p>
+      </section>
       <section>
         <div class="top">
           <h2>Net results after fees</h2>
@@ -377,6 +404,52 @@
         });
         $(id).replaceChildren(rows.length ? t : el('p', 'No matching scanners'));
       }
+      function showStops(rows) {
+        $('stopsPanel').hidden = false;
+        $('stopLink').hidden = !data.stopped.length;
+        const side = $('stopSide').value;
+        const losses = data.stopped
+          .filter(
+            (t) =>
+              (side === 'Both' || t.side === side) &&
+              rows.some((r) => r.scanner === t.scanner && r.tf === t.tf),
+          )
+          .sort((a, b) => a.net - b.net);
+        const sum = (k) => losses.reduce((n, t) => n + t[k], 0);
+        $('stopTotals').textContent = losses.length
+          ? [
+              losses.length + ' matched stops',
+              usd(sum('gross')) + ' before fees',
+              usd(sum('fees')) + ' fees',
+              usd(sum('net')) + ' net',
+              losses.filter((t) => t.best > 0).length + ' went green',
+              losses.filter((t) => t.best >= 0.25).length + ' reached +0.25R',
+            ].join(' · ')
+          : 'No matched stops for this selection';
+        $('stopRoom').textContent = losses.length
+          ? sum('feeFlip') +
+            ' positive gross results turned negative after fees. For ' +
+            sum('thin') +
+            ' trades, even a full exit at TP1 would have earned less than the entry fee.'
+          : '';
+        $('stops').closest('details').hidden = !losses.length;
+        table(
+          'stops',
+          ['Scanner', 'Trade', 'Side', 'Entry', 'Stop', 'Exit', 'Time held', 'Best R', 'Fees', 'Net'],
+          losses.map((t) => [
+            title(t) + (t.pattern ? ' · ' + t.pattern : ''),
+            t.id,
+            t.side,
+            t.fill,
+            t.stop,
+            t.exit,
+            (t.held / 1000).toFixed(1) + ' s',
+            t.best == null ? '—' : t.best.toFixed(2),
+            usd(t.fees),
+            money(t.net),
+          ]),
+        );
+      }
       function draw() {
         const key = $('variant').value,
           tf = $('tf').value,
@@ -384,6 +457,7 @@
         const rows = data.rows
           .filter((r) => (tf === 'All' || tf === r.tf) && title(r).toLowerCase().includes(query))
           .map((r) => ({ ...r, ...r.tests[key] }));
+        if (data.stopped) showStops(rows);
         rows.sort(
           (a, b) => b.closed - a.closed || b.signals - a.signals || a.scanner.localeCompare(b.scanner),
         );
@@ -489,7 +563,7 @@
           ]),
         );
       }
-      for (const id of ['variant', 'tf', 'name']) $(id).oninput = draw;
+      for (const id of ['variant', 'tf', 'name', 'stopSide']) $(id).oninput = draw;
       $('focusStrat').onclick = () => {
         $('tf').value = '1m';
         $('name').value = 'STRAT Trap';
@@ -498,6 +572,7 @@
       $('reset').onclick = () => {
         $('variant').value = data.primary ?? 'combined';
         $('tf').value = 'All';
+        $('stopSide').value = 'Both';
         $('name').value = '';
         draw();
       };
