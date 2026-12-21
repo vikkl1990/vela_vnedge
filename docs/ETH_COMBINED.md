@@ -47,3 +47,36 @@ The snapshot requires a locked ETH-only Paper profile. The control importer reco
 Open `Review.html` locally. The report contains aggregate numbers and runs without network access. The scanner table includes untraded assignments. `side-policy.csv` and `calibration.csv` provide identity-specific results. `comparisons.csv` uses each rule's paired cohort. Use `common.csv` when comparing multiple alternatives on identical trades. `trades.csv` lists exclusions and the combined alternative by position. The actual closed comparison only includes trades entered and closed in the window. Eight-hour funding boundaries, cash fees and fee waivers follow the original model. Drawdown here uses cumulative closed-trade net at final exit times.
 
 Tests preserve the original funded orders, scanner levels, observed stop amendments and native terminal receipts. They estimate the direct effect on those trades. A changed portfolio would also change future reservations, re-entry opportunities, triggers and equity. The analysis gives no credit for that. Stress adds three seconds and five basis points to new execution decisions, with additional trade-through distance for resting clips. It leaves the original control fills as recorded. Different paths can end at different times relative to a tape interruption. A gap longer than three seconds or a recorded depth interruption before the required action excludes the comparison. Missing data never counts as a win or a zero-dollar trade.
+
+## Reversal confirmation study
+
+The optional confirmation mode reuses the original controls, cash accounting, paper latency, shared depth, strategy stops and native terminal instructions. It changes only the simulated exit. No settings, live routing, position admission or signal cadence are connected to these experiments.
+
+```sh
+node ops/eth-combined-study.mjs "$run" confirmation > "$run/confirm.json"
+node ops/eth-exit-confirmation-report.mjs "$run/confirm.json" "$run/confirmation"
+node --test server/src/research/ethExitConfirmation.test.ts ops/eth-exit-confirmation.test.mjs
+```
+
+The archive mode accepts previously frozen cohorts from the coordinated depth model. Supply the private control and event files from the same capture. Keep the outputs in separate folders per window and policy generation. The archive contains its actual funded positions only. No directions, entries or capital releases are inferred.
+
+```sh
+node ops/eth-combined-study.mjs "$archive" archive > "$archive/confirm.json"
+node ops/eth-exit-confirmation-report.mjs "$archive/confirm.json" "$archive/confirmation"
+```
+
+### What was tested
+
+Every candidate tracks signed executable net P&L divided by initial stop risk, including accrued funding and the fee due at expected arrival. Initial risk stays fixed. The price confirmation uses the existing retreat profile's minimum peak, remaining net, spread distances, giveback, duration and distinct book counts. A worsening mark and midpoint must start the move. The midpoint must stay adverse. A rebound of more than one spread, a recovery of the target, a changed stop or a break in valid observations interrupts confirmation. The order still requires its own subsequent executable book. Stress adds three seconds and five adverse basis points. A confirmed price can still lose after latency.
+
+| Trial pair | Additional condition |
+| --- | --- |
+| price-turn and flow-turn | Protect below a 1R peak. Stop interfering once TP2 or a 1R peak is observed. |
+| stop-turn and stop-flow | Also require the active stop to cover the original entry price while a fill there would still be negative after fees. |
+| target-turn and target-flow | Require that same stop condition and an executable TP1 touch followed by a drop back inside TP1, including after +1R. |
+| protected-turn and protected-flow | Use the stop condition below +1R and require a failed TP1 above it. |
+| earned-turn and earned-flow | Only consider a failed TP1 when the net peak also reached +1R and the stop condition holds. Leave any move reaching TP2 to the native scanner. |
+
+The flow member of each pair requires adverse signed changes in the best bid and ask queues over the confirmation interval. This is a sampled proxy with a normalized threshold of −0.20. It cannot reconstruct all exchange events. A fresh trade through TP2 between books can veto an experimental exit. No trade print alone can authorize an exit. A matched test requires usable base and stressed paths. A real stop, target or other native instruction always takes priority over an unfilled alternative. Unresolved conflicts are excluded.
+
+The final candidate is exploratory. Prior losses and winner cuts informed its design. All ten variants remain in `trials.csv`. The current independent report also includes the two earlier comparisons. `common.csv` uses the intersection across every variant in that cohort. `big` means the actual winner realized at least 1R net. `bigCut` counts any reduction, including profitable exits. `side-policy.csv` keeps scanner, timeframe, side, source and frozen policy separate. The existing evidence review in `evidence.csv` cannot certify prospective outcomes. An improvement based on one trade cannot authorize a rollout.

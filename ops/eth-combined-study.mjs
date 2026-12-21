@@ -4,6 +4,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, createReadStream } from 'node:fs';
 import { createGunzip, gunzipSync } from 'node:zlib';
 import { createInterface } from 'node:readline';
+import {
+  ExitConfirmation,
+  confirmationRules,
+  isConfirmation,
+} from '../server/src/research/ethExitConfirmation.ts';
 import { fillExit } from '../server/src/paper/logic.ts';
 import { priceExit } from '../server/src/paper/exitExecution.ts';
 import { depthBookKey } from '../server/src/paper/depthLiquidity.ts';
@@ -23,7 +28,7 @@ import {
 } from './eth-combined.mjs';
 
 function prepare(item, data, candles) {
-  const { p, cell, cfg, market } = item;
+  const { p, cell, cfg } = item;
   assert(
     cell.verified &&
       cell.model === 'coordinated-depth-v1' &&
@@ -47,14 +52,25 @@ function prepare(item, data, candles) {
       signal.bar_time + frameMs(p.tf) <= d.at,
   );
   const pending = { ...d, targets: JSON.parse(d.targets), ready: depth.readyAt };
+  cell.context = contextAt(candles, p.tf, p.side, d.at);
+  cell.closeAt = signal.bar_time + frameMs(p.tf);
+  cell.ready = depth.readyAt;
+  return control(item, pending);
+}
+
+function control(item, pending) {
+  const { p, cell, cfg, market } = item;
+  assert(
+    cell.verified &&
+      cell.model === 'coordinated-depth-v1' &&
+      p.status === 'closed' &&
+      p.exitReason !== 'manual',
+  );
   const until = Math.min(
     ...[...market.values()].map((m) => m.trigger),
     ...p.fills.filter((f) => f.reason !== 'entry' && f.reason !== 'funding').map((f) => f.at),
   );
   assert(until >= p.entryAt && near(settleOriginal({ x: fresh(p), events: [] }, item), cell.actual));
-  cell.context = contextAt(candles, p.tf, p.side, d.at);
-  cell.closeAt = signal.bar_time + frameMs(p.tf);
-  cell.ready = depth.readyAt;
   cell.fees = p.fees;
   cell.results = {};
   cell.partialEligible = eligible(p) && !cfg.breakEvenAfterTp1;
@@ -65,9 +81,25 @@ export function start(s, strategy, stressed) {
   const { p, cell } = s.item;
   const unified = ['fixed', 'runner', 'combined'].includes(strategy);
   const partial = (unified || ['partial', 'managed'].includes(strategy)) && cell.partialEligible;
-  const protect = unified || ['retreat', 'managed'].includes(strategy);
+  const confirmation = isConfirmation(strategy)
+    ? new ExitConfirmation(
+        {
+          entry: p.entryPrice,
+          entryAt: p.entryAt,
+          side: p.side,
+          initialStop: p.slOriginal,
+          firstTarget: p.tp[0],
+          secondTarget: p.tp[1],
+          unitsPerRisk: (p.qty * p.contractValue) / p.riskAmount,
+        },
+        strategy,
+      )
+    : undefined;
+  const protect = !!confirmation || unified || ['retreat', 'managed'].includes(strategy);
   const run = partial ? createRun(p, 'all', stressed) : { x: fresh(p), events: [], stressed };
-  const plan = management(p.qty, strategy === 'fixed' ? 'neutral' : cell.context.direction);
+  const plan = confirmation
+    ? undefined
+    : management(p.qty, strategy === 'fixed' ? 'neutral' : cell.context.direction);
   if (partial) {
     run.remaining = plan.legs.slice(0, 2);
     run.runner = plan.legs[2];
@@ -75,6 +107,7 @@ export function start(s, strategy, stressed) {
   }
   return Object.assign(run, {
     strategy,
+    confirmation,
     partial,
     protect,
     fast: strategy === 'entry' || unified,
@@ -166,6 +199,11 @@ export function observe(s, r, e, usage, prints) {
     }
     return;
   }
+  if (e.kind === 'trade' && r.confirmation) {
+    if (e.trade.qty > 0 && e.trade.timeKnown !== false)
+      r.confirmation.observeTrade(e.trade.price, e.trade.timeMs, e.at);
+    return;
+  }
   if (e.kind === 'trade' && r.partial) {
     const id = strategy + '/' + clock;
     const left = prints.get(id) ?? e.trade.qty - e.reserved;
@@ -180,7 +218,26 @@ export function observe(s, r, e, usage, prints) {
   if (q.error || q.qty !== x.qtyOpen || sign(p) * (q.price - s.stop) <= 0) return;
   const ready = e.at + cfg.latencyMs + (r.stressed ? stressMs : 0);
   const mark = projected(x, q.price, ready, cfg) / x.riskAmount;
-  if (retreat(r.state, r.plan, e.book.exchangeAt, mark)) {
+  if (r.confirmation) {
+    // priceExit already validated the quotes. Do not depend on level ordering.
+    const bid = e.book.bids.reduce((a, b) => (a.price > b.price ? a : b));
+    const ask = e.book.asks.reduce((a, b) => (a.price < b.price ? a : b));
+    r.triggerEvidence = r.confirmation.observe({
+      bid: bid.price,
+      ask: ask.price,
+      bidSize: bid.size,
+      askSize: ask.size,
+      at: e.at,
+      receivedAt: e.book.receivedAt,
+      exchangeAt: e.book.exchangeAt,
+      price: q.price,
+      netR: mark,
+      stop: s.stop,
+      stopNetR: projected(x, s.stop, ready, cfg) / x.riskAmount,
+    });
+    if (!r.triggerEvidence) return;
+  }
+  if (r.confirmation || retreat(r.state, r.plan, e.book.exchangeAt, mark)) {
     const position = structuredClone(x);
     if (strategy === 'runner' && position.qtyOpen > 1) position.qtyOpen = Math.ceil(position.qtyOpen / 2);
     r.guard = { key: strategy, trigger: e.at, position };
@@ -214,6 +271,7 @@ function finish(s) {
       clips,
       early: r.early,
       retreat: r.exit,
+      triggerEvidence: r.triggerEvidence,
       runnerTake: r.runnerTake,
       fees: r.x.fees + (r.exit?.fee ?? 0),
       terminal: r.exit?.at ?? r.x.exitAt,
@@ -223,15 +281,25 @@ function finish(s) {
   }
 }
 
-export async function replay(bytes, candles, stream) {
+export async function replay(bytes, candles, stream, mode = 'combined') {
+  assert(['combined', 'confirmation', 'archive'].includes(mode));
+  const archive = mode === 'archive';
+  const rules = archive
+    ? confirmationRules
+    : mode === 'confirmation'
+      ? ['combined', 'retreat', ...confirmationRules]
+      : strategies;
   const data = JSON.parse(gunzipSync(bytes)),
-    items = loadControls(data);
-  assert(items.length && items.length === data.positions.length);
+    controls = loadControls(data);
+  assert(controls.length && controls.length === data.positions.length);
+  // Older one-way policies are a separate falsification set, never a
+  // source of evidence for independent slots or an input to calibration.
+  const items = archive ? controls.filter((i) => i.p.status === 'closed') : controls;
   const queue = items
-    .map((i) => prepare(i, data, candles))
+    .map((i) => (archive ? control(i, { ready: i.p.entryAt }) : prepare(i, data, candles)))
     .sort((a, b) => a.pending.ready - b.pending.ready || a.item.p.id - b.item.p.id);
-  const first = data.start,
-    through = Math.max(...items.map((i) => i.p.exitAt));
+  const first = data.start ?? controls[0].p.entryAt,
+    through = Math.max(...controls.map((i) => i.p.exitAt ?? 0));
   const active = new Set(),
     usage = new Map();
   let last = 0,
@@ -259,7 +327,7 @@ export async function replay(bytes, candles, stream) {
     if (e.kind === 'book') observed.books++;
     while (queue[index]?.pending.ready <= e.at) {
       const s = queue[index++];
-      s.runs = strategies.flatMap((k) => [start(s, k, false), start(s, k, true)]);
+      s.runs = rules.flatMap((k) => [start(s, k, false), start(s, k, true)]);
       active.add(s);
     }
     const prints = new Map();
@@ -292,6 +360,18 @@ export async function replay(bytes, candles, stream) {
     'Incomplete or mismatched replay tape',
   );
   for (const s of active) finish(s);
+  if (archive)
+    return {
+      mode,
+      start: first,
+      cutoff: data.cutoff,
+      stats,
+      promotionEligible: false,
+      assigned: data.assigned,
+      unfinished:
+        data.unfinished ?? controls.filter((i) => i.p.status !== 'closed').map((i) => ({ id: i.p.id })),
+      cells: items.map((i) => i.cell),
+    };
   const schedule = coverage(data);
   assert(schedule.reduce((a, b) => a + b.signals, 0) === data.signals.length, 'Scanner assignment changed');
   return {
@@ -305,16 +385,20 @@ export async function replay(bytes, candles, stream) {
   };
 }
 if (import.meta.main) {
-  const dir = process.argv[2];
+  const dir = process.argv[2],
+    mode = process.argv[3] ?? 'combined';
   const bytes = readFileSync(dir + '/controls.gz');
-  const candles = gunzipSync(readFileSync(dir + '/candles.gz'))
-    .toString()
-    .trim()
-    .split('\n')
-    .map((x) => JSON.parse(x));
+  const candles =
+    mode === 'archive'
+      ? []
+      : gunzipSync(readFileSync(dir + '/candles.gz'))
+          .toString()
+          .trim()
+          .split('\n')
+          .map((x) => JSON.parse(x));
   const input = createReadStream(dir + '/events.gz'),
     gunzip = createGunzip();
   input.on('error', (e) => gunzip.destroy(e));
   const stream = createInterface({ input: input.pipe(gunzip), crlfDelay: Infinity });
-  console.log(JSON.stringify(await replay(bytes, candles, stream)));
+  console.log(JSON.stringify(await replay(bytes, candles, stream, mode)));
 }

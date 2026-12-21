@@ -306,10 +306,12 @@
           different coverage.
         </p>
         <p>
-          New entries remain independent by scanner, timeframe and side. Higher frames change exits only. The
-          entry test holds quantity fixed and tries earlier post-arrival books within the original quote
-          budget. The partial test requires trade-through volume. Retreat uses a subsequent executable book.
-          The runner version keeps part of the position for the scanner exit.
+          <span id="approach"
+            >New entries remain independent by scanner, timeframe and side. Higher frames change exits only.
+            The entry test holds quantity fixed and tries earlier post-arrival books within the original quote
+            budget. The partial test requires trade-through volume. Retreat uses a subsequent executable book.
+            The runner version keeps part of the position for the scanner exit.</span
+          >
         </p>
         <p>
           Open positions and unverified paths do not count as wins or losses in the paired test. The total
@@ -329,6 +331,13 @@
     <script>
       const $ = (id) => document.getElementById(id),
         data = JSON.parse($('data').textContent);
+      if (data.variants) {
+        $('variant').replaceChildren(
+          ...Object.entries(data.variants).map(([id, title]) => new Option(title, id)),
+        );
+        $('variant').value = data.primary;
+        $('approach').textContent = data.approach;
+      }
       const stamp = (t) =>
         new Date(t).toLocaleString('en-GB', {
           timeZone: 'Asia/Kolkata',
@@ -414,6 +423,8 @@
             sum('winnersLost') +
             ' winners lost'
           : 'No matched closed positions';
+        if (m && data.primary)
+          $('status').textContent += ' · ' + sum('bigCut') + ' of ' + sum('big') + ' winners ≥1R reduced';
         $('counts').textContent =
           sum('delivered') +
           ' of ' +
@@ -485,7 +496,7 @@
         draw();
       };
       $('reset').onclick = () => {
-        $('variant').value = 'combined';
+        $('variant').value = data.primary ?? 'combined';
         $('tf').value = 'All';
         $('name').value = '';
         draw();

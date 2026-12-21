@@ -154,7 +154,7 @@ export function calibrate(group, cut) {
   return { pick, rows };
 }
 
-function csv(path, rows) {
+export function csv(path, rows) {
   if (!rows.length) return;
   const keys = Object.keys(rows[0]);
   const field = (v) =>
@@ -266,8 +266,12 @@ export function report(data, dir, cut) {
   csv(dir + '/calibration.csv', cal);
   csv(dir + '/trades.csv', trades);
   csv(dir + '/comparisons.csv', totals);
+  writeReview(dir, { start, cutoff, rows: dashboard });
+  return { pairs, cal, totals };
+}
+export function writeReview(dir, data) {
   const template = readFileSync(new URL('./eth-combined.html', import.meta.url), 'utf8');
-  const snapshot = JSON.stringify({ start, cutoff, rows: dashboard }, (k, v) =>
+  const snapshot = JSON.stringify(data, (k, v) =>
     typeof v === 'number' ? Number(v.toFixed(8)) : v,
   ).replaceAll('<', '\\u003c');
   writeFileSync(
@@ -275,7 +279,6 @@ export function report(data, dir, cut) {
     template.replace('__SNAPSHOT__', () => snapshot),
     { mode: 0o600 },
   );
-  return { pairs, cal, totals };
 }
 export function pulse(data) {
   return coverage(data).map((row) => {
