@@ -274,6 +274,25 @@ function DeskActivity({
     positions.isSuccess && now - positions.dataUpdatedAt < 10000
       ? positions.data.filter((p) => p.symbol === 'ETHUSD' && p.qtyOpen > 0)
       : null
+  // Minimum taker cash only. Do not promise an order fits without the
+  // scanner's executable quote, leverage, whole lot and stop checks.
+  const leverage = config.data?.ethScannerPaper?.minLeverage
+  const fee = config.data?.paper?.feeRatePct
+  const tax = config.data?.paper?.feeTaxPct ?? 0
+  const marketFloor =
+    min != null &&
+    Number.isFinite(min) &&
+    min > 0 &&
+    leverage != null &&
+    Number.isFinite(leverage) &&
+    leverage > 0 &&
+    fee != null &&
+    Number.isFinite(fee) &&
+    fee >= 0 &&
+    Number.isFinite(tax) &&
+    tax >= 0
+      ? min * (1 + leverage * (fee / 100) * (1 + tax / 100))
+      : null
   const blocked =
     Number.isFinite(min) &&
     min != null &&
@@ -281,25 +300,34 @@ function DeskActivity({
     available != null &&
     Number.isFinite(available) &&
     available + 1e-8 < min
+  const marketBlocked =
+    marketFloor != null && available != null && Number.isFinite(available) && available + 1e-8 < marketFloor
   const paused = limits?.halted || limits?.day?.tripped || limits?.week?.tripped
   return (
     <>
       <section className="pd-panel pd-activity" aria-label="ETH Paper activity">
         <div className="pd-title">
-          <strong className={paused || blocked ? 'pd-caution' : ''}>
+          <strong className={paused || blocked || marketBlocked ? 'pd-caution' : ''}>
             {paused
               ? 'New entries paused by risk controls'
               : blocked
                 ? 'New entries blocked by margin'
-                : capital
-                  ? 'Paper account · All timeframes'
-                  : 'Checking available margin'}
+                : marketBlocked
+                  ? 'Market entries blocked by margin'
+                  : capital
+                    ? 'Paper account · All timeframes'
+                    : 'Checking available margin'}
           </strong>
-          {blocked && (
+          {marketBlocked ? (
+            <span>
+              {money(available)} available · Market orders need at least {money(marketFloor)} including the
+              entry fee. Whole contracts can require more.
+            </span>
+          ) : blocked ? (
             <span>
               {money(available)} available · {money(min)} minimum · Need {money(min - available)} more
             </span>
-          )}
+          ) : null}
         </div>
         {recent && (
           <div className="pd-latest">

@@ -227,16 +227,17 @@ test('A quiet ETH timeframe shows the whole book, the margin shortfall and the l
   const scanner = 'strat-trap-vwap-engine-author-native'
   const reason = 'margin funds only 12% of the intended size (min 50%)'
   let available = 6.44
+  let feesKnown = false
   await page.route('**/api/config', (r) =>
     r.fulfill({
       json: {
         runtimeProfile: 'eth-scalping',
         execution: { mode: 'paper', allowProduction: false },
-        paper: {},
+        paper: feesKnown ? { feeRatePct: 0.05, feeTaxPct: 18 } : {},
         symbols: ['ETHUSD'],
         timeframes: ['1m', '3m', '5m', '15m', '30m'],
         scanners: {},
-        ethScannerPaper: { minMarginUsd: 50 },
+        ethScannerPaper: { minMarginUsd: 50, minLeverage: 5 },
       },
     }),
   )
@@ -337,6 +338,20 @@ test('A quiet ETH timeframe shows the whole book, the margin shortfall and the l
     (url) => url.searchParams.get('tf') === '1m' && url.searchParams.get('bookScope') === 'paper',
   )
   available = 50
+  await page.reload()
+  await expect(activity).toContainText('Paper account · All timeframes')
+  await expect(activity).not.toContainText('blocked by margin')
+  feesKnown = true
+  available = 50.1188292927136
+  await page.reload()
+  await expect(activity).toContainText('Market entries blocked by margin')
+  await expect(activity).toContainText(
+    '$50.12 available · Market orders need at least $50.15 including the entry fee.',
+  )
+  await expect(activity).toContainText('Whole contracts can require more.')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  // Exact lower bound, even when the display still rounds to $50.15.
+  available = 50.1475
   await page.reload()
   await expect(activity).toContainText('Paper account · All timeframes')
   await expect(activity).not.toContainText('blocked by margin')
