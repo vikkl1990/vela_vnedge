@@ -217,3 +217,128 @@ test('Separate Paper desks switch timeframe, show only checked receipts and expi
   await expect(page.locator('.pd-row')).toHaveCount(0)
   expect(writes).toEqual([])
 })
+
+test('A quiet ETH timeframe shows the whole book, the margin shortfall and the latest decision', async ({
+  page,
+  writes,
+  faults,
+}) => {
+  void faults
+  const scanner = 'strat-trap-vwap-engine-author-native'
+  const reason = 'margin funds only 12% of the intended size (min 50%)'
+  let available = 6.44
+  await page.route('**/api/config', (r) =>
+    r.fulfill({
+      json: {
+        runtimeProfile: 'eth-scalping',
+        execution: { mode: 'paper', allowProduction: false },
+        paper: {},
+        symbols: ['ETHUSD'],
+        timeframes: ['1m', '3m', '5m', '15m', '30m'],
+        scanners: {},
+        ethScannerPaper: { minMarginUsd: 50 },
+      },
+    }),
+  )
+  await page.route('**/api/risk', (r) =>
+    r.fulfill({
+      json: {
+        at: Date.now(),
+        halted: false,
+        day: { tripped: false },
+        week: { tripped: false },
+        ethPortfolio: { available, openMargin: 712.83, pendingMargin: 0 },
+      },
+    }),
+  )
+  const position = {
+    symbol: 'ETHUSD',
+    scannerId: scanner,
+    tf: '3m',
+    side: 'short',
+    qtyOpen: 17,
+    entryPrice: 1477.8,
+    sl: 1484.25,
+    tp: [1471.75, 1465.55, 1459.3],
+    legs: [0, 0, 17],
+    tpHit: [false, false, false],
+  }
+  await page.route('**/api/positions', (r) =>
+    r.fulfill({
+      json: [
+        { ...position, id: 7 },
+        { ...position, id: 8, symbol: 'BTCUSD' },
+        { ...position, id: 9, qtyOpen: 0 },
+      ],
+    }),
+  )
+  await page.route('**/api/paper/desks/eth', (r) => {
+    const at = Date.now()
+    return r.fulfill({
+      json: {
+        desk: 'eth',
+        mode: 'paper',
+        at,
+        servedAt: at,
+        rows: [
+          {
+            id: 47,
+            scanner,
+            tf: '1m',
+            side: 'long',
+            at,
+            stage: 'blocked',
+            capacity: true,
+            action: 'rejected:' + reason,
+            verdict: { reasons: [] },
+            fills: [],
+          },
+          {
+            id: 46,
+            scanner,
+            tf: '3m',
+            side: 'short',
+            at: at - 60000,
+            stage: 'open',
+            action: 'opened',
+            verdict: { reasons: [] },
+            fills: [],
+          },
+        ],
+        studies: [],
+        capacity: 1,
+        total: 2,
+        overlap: 0,
+      },
+    })
+  })
+  await page.route('**/api/paper/desks/study', (r) => r.fulfill({ json: [] }))
+  await page.goto('/desks/eth?tf=30m&bookScope=paper')
+  const activity = page.getByRole('region', { name: 'ETH Paper activity' })
+  await expect(activity).toContainText('New entries blocked by margin')
+  await expect(activity).toContainText('$6.44 available · $50.00 minimum · Need $43.56 more')
+  await expect(activity).toContainText('1 open across all frames · 0 long · 1 short')
+  await expect(activity).toContainText('0 on 30m')
+  await expect(activity).toContainText(reason)
+  await activity.locator('summary').click()
+  const row = activity.locator('.pd-position')
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText('#7 · 17 contracts')
+  await expect(row).toContainText('TP3')
+  await expect(row).not.toContainText(/TP1|TP2/)
+  await expect(row.getByText('Vela chart ↗')).toHaveAttribute('href', /tf=3m/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByLabel('Direction').selectOption('short')
+  await page.getByLabel('Decision type').selectOption('fills')
+  await activity.getByRole('button', { name: 'View 1m signals' }).click()
+  await expect(page.getByText('Signal decisions · 1m')).toBeVisible()
+  await expect(page.locator('.pd-row')).toHaveCount(1)
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get('tf') === '1m' && url.searchParams.get('bookScope') === 'paper',
+  )
+  available = 50
+  await page.reload()
+  await expect(activity).toContainText('Paper account · All timeframes')
+  await expect(activity).not.toContainText('blocked by margin')
+  expect(writes).toEqual([])
+})

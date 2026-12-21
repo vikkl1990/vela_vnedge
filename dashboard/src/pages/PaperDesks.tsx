@@ -5,7 +5,8 @@ import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import type { AgentBoard } from '../../../shared/ethAgents'
 import type { DeskStudy, Ranked, SolanaView, SpotTrialView } from '../../../shared/paperDesks'
 import { api } from '../api/client'
-import { useRisk } from '../api/queries'
+import type { RiskState } from '../api/types'
+import { useConfig, usePositions, useRisk } from '../api/queries'
 import { ethLink } from '../lib/ethWorkspace'
 import { useNow } from '../lib/useNow'
 import { willyContract } from '../../../shared/willyContracts'
@@ -221,7 +222,7 @@ function Decision({ r }: { r: Ranked }) {
         <span>
           {r.verdict.reasons.join(' · ') || 'No supporting factors'} · Flow {n(r.flow)} · Depth {n(r.depth)}
         </span>
-        {r.protection && <span>Exit monitor · {r.protection}</span>}
+        {r.protection && <span>Exit study · {r.protection}</span>}
         {fills.map((f) => (
           <div key={f.id} className="pd-receipt">
             <b>
@@ -245,6 +246,126 @@ function Decision({ r }: { r: Ranked }) {
     </details>
   )
 }
+function DeskActivity({
+  rows,
+  tf,
+  now,
+  select,
+  agents,
+  limits,
+}: {
+  agents: AgentBoard | null
+  limits: RiskState | null
+  rows: Ranked[]
+  tf: string
+  now: number
+  select: (frame: string, latest?: boolean) => void
+}) {
+  const config = useConfig()
+  const positions = usePositions()
+  const capital = limits?.ethPortfolio
+  const min = config.data?.ethScannerPaper?.minMarginUsd
+  const available = capital?.available
+  const recent = rows.reduce<Ranked | undefined>(
+    (a, r) => (!a || r.at > a.at || (r.at === a.at && r.id > a.id) ? r : a),
+    undefined,
+  )
+  const open =
+    positions.isSuccess && now - positions.dataUpdatedAt < 10000
+      ? positions.data.filter((p) => p.symbol === 'ETHUSD' && p.qtyOpen > 0)
+      : null
+  const blocked =
+    Number.isFinite(min) &&
+    min != null &&
+    min > 0 &&
+    available != null &&
+    Number.isFinite(available) &&
+    available + 1e-8 < min
+  const paused = limits?.halted || limits?.day?.tripped || limits?.week?.tripped
+  return (
+    <>
+      <section className="pd-panel pd-activity" aria-label="ETH Paper activity">
+        <div className="pd-title">
+          <strong className={paused || blocked ? 'pd-caution' : ''}>
+            {paused
+              ? 'New entries paused by risk controls'
+              : blocked
+                ? 'New entries blocked by margin'
+                : capital
+                  ? 'Paper account · All timeframes'
+                  : 'Checking available margin'}
+          </strong>
+          {blocked && (
+            <span>
+              {money(available)} available · {money(min)} minimum · Need {money(min - available)} more
+            </span>
+          )}
+        </div>
+        {recent && (
+          <div className="pd-latest">
+            <span>
+              Latest entry signal across all frames · {day(recent.at)} IST ·{' '}
+              <b>
+                {willyContract(recent.scanner)?.name ?? recent.scanner} · {recent.tf} {recent.side}
+              </b>
+            </span>
+            <span>{recent.action.replace(/^(rejected|ignored):/, '$1 · ')}</span>
+            {recent.tf !== tf && (
+              <button className="btn btn-sm" type="button" onClick={() => select(recent.tf, true)}>
+                View {recent.tf} signals
+              </button>
+            )}
+          </div>
+        )}
+        {open ? (
+          <details className="pd-holdings">
+            <summary>
+              {open.length} open across all frames · {open.filter((p) => p.side === 'long').length} long ·{' '}
+              {open.filter((p) => p.side === 'short').length} short{' '}
+              <span>
+                {open.filter((p) => p.tf === tf).length} on {tf}
+              </span>
+            </summary>
+            {open.map((p) => (
+              <div key={p.id} className="pd-position">
+                <Link to={ethLink('overview', p.tf, p.scannerId)}>
+                  {willyContract(p.scannerId)?.name ?? p.scannerName} · {p.tf} {p.side}
+                </Link>
+                <span>
+                  #{p.id} · {p.qtyOpen} contracts · Entry {n(p.entryPrice)} · Stop {n(p.sl)}
+                  {p.tp?.map((target, i) =>
+                    target != null && (p.legs?.[i] ?? 0) > 0 && !p.tpHit?.[i] ? (
+                      <span key={i}>
+                        {' '}
+                        · TP{i + 1} {n(target)}
+                      </span>
+                    ) : null,
+                  )}
+                </span>
+                <Link to={ethLink('chart', p.tf, p.scannerId)}>Vela chart ↗</Link>
+              </div>
+            ))}
+          </details>
+        ) : (
+          <small>Open positions unavailable · Waiting for a fresh account update</small>
+        )}
+      </section>
+      <div className="pd-frames" aria-label="ETH timeframe">
+        {ETH_SCALPING_FRAMES.map((f) => {
+          const x = agents?.frames.find((r) => r.tf === f)
+          return (
+            <button key={f} type="button" aria-pressed={tf === f} onClick={() => select(f)}>
+              <strong>{f}</strong>
+              <small>{x ? x.live + '/' + x.assigned + ' live' : 'Checking'}</small>
+              {open && <small>{open.filter((p) => p.tf === f).length} open</small>}
+            </button>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
 function Eth() {
   const [params, setParams] = useSearchParams()
   const { state } = useLocation()
@@ -296,7 +417,8 @@ function Eth() {
     return loading(q.isError, q.isPending)
   const d = q.data.d,
     a = agents.isSuccess && Math.max(now, agents.dataUpdatedAt) < agents.data.expires ? agents.data.d : null
-  const capital = risk.isSuccess && now - risk.dataUpdatedAt < 10000 ? risk.data.ethPortfolio : null
+  const limits = risk.isSuccess && now - risk.dataUpdatedAt < 10000 ? risk.data : null
+  const capital = limits?.ethPortfolio
   const filtered = d.rows.filter(
     (r) =>
       r.tf === tf &&
@@ -321,25 +443,25 @@ function Eth() {
           ['Available', money(capital?.available)],
           ['Open margin', money(capital?.openMargin)],
           ['Reserved margin', money(capital?.pendingMargin)],
-          ['Capacity rejects', d.capacity + ' / ' + d.total],
+          ['Capacity rejects · All frames', d.capacity + ' / ' + d.total],
         ]}
       />
-      <div className="pd-frames" aria-label="ETH timeframe">
-        {ETH_SCALPING_FRAMES.map((f) => {
-          const x = a?.frames.find((r) => r.tf === f)
-          return (
-            <button
-              key={f}
-              type="button"
-              aria-pressed={tf === f}
-              onClick={() => setParams({ tf: f }, { replace: true, state })}
-            >
-              <strong>{f}</strong>
-              <small>{x ? x.live + '/' + x.assigned + ' live' : 'Checking'}</small>
-            </button>
-          )
-        })}
-      </div>
+      <DeskActivity
+        tf={tf}
+        rows={d.rows}
+        now={now}
+        agents={a}
+        limits={limits}
+        select={(f, latest) => {
+          if (latest) {
+            setSide('both')
+            setMode('recent')
+          }
+          const next = new URLSearchParams(params)
+          next.set('tf', f)
+          setParams(next, { replace: true, state })
+        }}
+      />
       <div className="pd-columns">
         {a ? <Wheel data={a} /> : loading(agents.isError, agents.isPending)}
         <section className="pd-panel">
@@ -366,7 +488,8 @@ function Eth() {
           </p>
           {last && (
             <div className="pd-last">
-              Latest {tf} fill · #{last.id} · {last.reason} · {last.qty} @ {n(last.price)} · {clock(last.at)}
+              Latest {tf} fill · #{last.id} · {last.reason} · {last.qty} @ {n(last.price)} · {day(last.at)}{' '}
+              IST
             </div>
           )}
           {filtered.slice(0, 7).map((r) => (
