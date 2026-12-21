@@ -2,7 +2,40 @@
 
 The [original post](https://x.com/TGweb3333/status/2134224218921590975) and [PumpGrok](https://github.com/swcstudiospace/PumpGrok#readme) supply the role names. Their reported results and thresholds are outside the acceptance criteria.
 
-## Implemented scope for phases 1 and 2
+## Current deployment
+
+Use **Trading desks** in the ETH toolbar or open `/desks/eth` and `/desks/solana`. The [desk routes](../server/src/isolation/deskRoutes.ts) run in the authenticated reporting API only. The ETH engine remains the sole authority for ETH scanner orders. Solana runs two research simulations with separate fictional balances. No funds, trading keys, exposure or profit pass from one desk to the other.
+
+### ETH decision review
+
+1. Select a timeframe and direction. The wheel shows ten current observations. Expand a decision to see what was available at that decision, its native outcome, the latest protective reading where available and reconciled order details. The display keeps up to 16 recent rows per timeframe plus active orders, open positions and the last verified fill for that timeframe. The source ledger is bounded as described below.
+2. [Priority](../server/src/desks/ethRanking.ts) counts six observations at entry. A recognized setup, aligned context, volume with RSI, executed flow, displayed depth and support from other signals each count once. Missing inputs, seed history, wrong context or invalid stops give no score. Ranking stays inside each close and never reallocates margin. A capacity overlap counts a shared close, even if funds were committed at different times.
+3. Use **Strategy comparison** to choose a time window and a scanner or timeframe. The [historical experiment](../ops/paper-desk-study.mjs) rechecks the independent [entry lab](ETH_ENTRY_LAB.md) receipts. The first available book, a pullback and a reclaim after a stop or reversal compete with the original scanner fill. A changed entry retains the native exits. A separately confirmed retreat after a failed target can replace a native exit only when the entry is unchanged. The independent capital experiment withholds scores below three, records missed winners and assigns zero return to freed margin. No blocked trade earns hypothetical profit. Diagnostic runs always have `promotionEligible: false`.
+
+Reproduce with Node 24 and Python 3. Supply one or more non-overlapping pairs of snapshot and completed attempt directories from the entry lab. Export a private JSON array of `signal_id AS id, scanner, tf, side, policy, source, at, recorded, bar_close, snapshot` from the matching entry rows of `eth_agent_calls` for the current agent version. Use a read-only transaction and preserve the export with the underlying evidence.
+
+```sh
+umask 077
+node --no-warnings ops/paper-desk-study.mjs "$private/report" "$private/eth-calls.json" "$snapshot" "$attempt" "$later" "$laterAttempt"
+node --no-warnings --test ops/paper-desk-study.test.mjs server/src/desks/*.test.ts
+npm run test:browser --workspace=dashboard -- paperDesks.spec.ts
+```
+
+Use `VNEDGE_PAPER_STUDY` in the isolated API for the absolute path to the resulting study.json. A missing or invalid report clears the comparison. It has no effect on admissions, stops, quotas, risk caps or fee handling.
+
+### Solana spot research
+
+The [isolated observer](../server/src/desks/solanaService.ts) uses [Raydium CPMM state](https://github.com/raydium-io/raydium-cp-swap/blob/master/programs/cp-swap/src/states/pool.rs), [pool fee rounding](https://github.com/raydium-io/raydium-cp-swap/blob/master/programs/cp-swap/src/curve/fees.rs) and [confirmed account reads](https://solana.com/docs/rpc/http/getmultipleaccounts). GeckoTerminal listings are discovery only. The price universe is a rotating sample of up to 12 classic SPL/USDC pools per batch. It prioritizes pending and held assets. Sampled signers can be intermediaries. The largest account sample cannot establish beneficial ownership. Missing holder data, including public RPC rate limits, blocks the screened signal.
+
+Each trial starts with 100 simulated USDC, uses one 10 USDC spot position and charges the observed pool fee plus an assumed 0.003 USDC per fill for network costs. These are research assumptions. The benchmark uses reserve inflow. Each fill requires a later confirmed slot requested at least 1.5 seconds after the signal. Entry orders expire at 30 seconds. Exit triggers use a net 3% loss, a 5% gain or a 180 second hold. Missing quotes leave exposure unpriced. Partial sales retain the remaining cost until flat. The model does not assert transaction inclusion, priority costs or real wallet results.
+
+Install the three runtime Solana TypeScript modules together under `/opt/vnedge-solana-paper` and use [the dedicated unit](../ops/vnedge-solana-paper.service). It cannot access the ETH directory. Set `VNEDGE_SOLANA_VIEW=/run/vnedge-solana-paper/solana.json` in the reporting API. The observer commits samples to its own database before publishing the view. A restart replays committed observations. Keep the database and any WAL together in backups. Monitor storage before the 512 MiB main database limit. On exhaustion the observer stops without deleting evidence. The API hides snapshots older than 45 seconds.
+
+### Release and rollback
+
+The December 21 deployment uses a reporting API overlay pinned to the running engine checkout and base API entry file. The drop-in `99-paper-desks.conf` leaves the existing engine revision and fingerprint checks intact. A new checkout must include the new routes and retain the two reporting environment variables before retiring the overlay. Keep the prior dashboard assets until all clients have refreshed. To roll back this deployment, restore the saved dashboard index, remove only that drop-in, reload systemd and restart only `vnedge-api`. Stop the independent observer separately if needed and keep its journal. No engine restart or purse reset is required.
+
+## Original scope for phases 1 and 2
 
 Open **ETH Paper → Agents** at `/eth-scalping/agents?tf=1m`. Select a timeframe and optionally focus one assigned scanner. The execution cards identify the latest tracked entry, all matched open positions in scope and the most recent matched fill. These can belong to different signals. Expand a decision to see its own orders. Use the journal for older trades and complete accounting.
 

@@ -33,6 +33,8 @@ if (agents) {
   EXTENSIONS.push(agents.register);
   const { calibrationRoutes } = await import('./ethCalibration.ts');
   EXTENSIONS.push(calibrationRoutes);
+  const { deskRoutes } = await import('./deskRoutes.ts');
+  EXTENSIONS.push(deskRoutes);
 }
 if (
   !fs.existsSync(path.join(dataDir, 'auth-migration.json')) ||

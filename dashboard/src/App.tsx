@@ -31,6 +31,7 @@ function pageDefault(load: () => Promise<{ default: ComponentType }>) {
   return lazy(load)
 }
 const Terminal = page(() => import('./pages/Terminal'), 'Terminal')
+const PaperDesks = lazy(() => import('./pages/PaperDesks'))
 const EthScalping = pageDefault(() => import('./pages/EthScalping'))
 const Profile = pageDefault(() => import('./pages/Profile'))
 const Users = pageDefault(() => import('./pages/Users'))
@@ -75,6 +76,7 @@ export default function App() {
 
 function RuntimeRoutes() {
   const config = useConfig()
+  const { pathname } = useLocation()
   if (config.isLoading || config.isError)
     return (
       <main className="page">
@@ -88,6 +90,12 @@ function RuntimeRoutes() {
           {() => null}
         </QueryState>
       </main>
+    )
+  if (config.data?.runtimeProfile === 'eth-scalping' && ['/desks/eth', '/desks/solana'].includes(pathname))
+    return (
+      <Suspense fallback={<Loading kind="cards" rows={2} label="Loading Paper desks" />}>
+        <PaperDesks key={pathname} solana={pathname === '/desks/solana'} />
+      </Suspense>
     )
   if (config.data?.runtimeProfile === 'eth-scalping')
     return (
@@ -206,6 +214,9 @@ function EthShell() {
             VN EDGE
           </Link>
           <Pill tone="accent">Paper</Pill>
+          <Link to="/desks/eth" className="btn btn-sm">
+            Trading desks
+          </Link>
           <Pill tone={health.data?.feed.connected ? 'ok' : 'warn'}>
             {health.data?.feed.connected ? 'Feed connected' : 'Feed unavailable'}
           </Pill>

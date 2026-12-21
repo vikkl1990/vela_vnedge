@@ -1,0 +1,168 @@
+import { test, expect } from './fixtures'
+
+test('Separate Paper desks switch timeframe, show only checked receipts and expire without writes', async ({
+  page,
+  writes,
+  faults,
+}) => {
+  void faults
+  const frames = ['1m', '3m', '5m', '15m', '30m']
+  const roles = ['SCOUT', 'SIGNAL', 'WHALE', 'RUG', 'SHILL', 'SNIPER', 'RISK', 'CHIEF', 'EXIT', 'JOURNAL']
+  const scanner = 'strat-trap-vwap-engine-author-native'
+  await page.route('**/api/config', (r) =>
+    r.fulfill({
+      json: {
+        runtimeProfile: 'eth-scalping',
+        execution: { mode: 'paper', allowProduction: false },
+        paper: {},
+        symbols: ['ETHUSD'],
+        timeframes: frames,
+        scanners: {},
+      },
+    }),
+  )
+  await page.route('**/api/paper/eth/agents**', (r) => {
+    const at = Date.now(),
+      tf = new URL(r.request().url()).searchParams.get('tf')
+    return r.fulfill({
+      json: {
+        at,
+        servedAt: at,
+        tf,
+        scanner: null,
+        mode: 'paper',
+        symbol: 'ETHUSD',
+        roles: roles.map((role) => ({
+          role,
+          tone: 'neutral',
+          call: role + ' reading ' + tf,
+          at,
+          detail: 'Observed',
+        })),
+        frames: frames.map((tf) => ({ tf, live: 8, assigned: 9 })),
+      },
+    })
+  })
+  let expired = false
+  await page.route('**/api/paper/desks/eth', (r) => {
+    const at = Date.now(),
+      trade = {
+        scanner,
+        tf: '1m',
+        at,
+        side: 'long',
+        action: 'opened',
+        price: 1700,
+        stop: 1680,
+        verdict: { plan: 'First book', points: 4, reasons: ['Book support'] },
+      }
+    const fill = { at, qty: 17, reason: 'entry', price: 1701.23, fee: 0.1234, source: 'depth' }
+    return r.fulfill({
+      json: {
+        desk: 'eth',
+        mode: 'paper',
+        at,
+        servedAt: at + (expired ? 9000 : 0),
+        rows: [
+          { ...trade, id: 1, stage: 'open', fills: [{ ...fill, id: 891 }] },
+          { ...trade, id: 2, stage: 'unverified', side: 'short', fills: [{ ...fill, id: 998 }] },
+        ],
+        capacity: 0,
+        total: 2,
+        overlap: 0,
+        studies: [],
+      },
+    })
+  })
+  const arm = { skips: 0, closed: 1, wins: 1, net: 0.32, cut: 0, wr: 100 }
+  const group = {
+    group: 'All',
+    total: 1,
+    paired: 1,
+    stopsAvoided: 0,
+    actual: arm,
+    entry: arm,
+    exit: arm,
+    joint: arm,
+    stress: arm,
+    reserve: arm,
+  }
+  await page.route('**/api/paper/desks/study', (r) =>
+    r.fulfill({
+      json: [
+        { start: 1000, through: 8000, groups: [group], scanners: [{ ...group, group: scanner + ' / 1m' }] },
+      ],
+    }),
+  )
+  let mixed = false
+  await page.route('**/api/paper/desks/solana', (r) => {
+    const at = Date.now(),
+      trial = { cash: 100000000, receipts: [], net: 0, wins: 0, closed: 0, blocked: 1 }
+    return r.fulfill({
+      json: {
+        desk: mixed ? 'eth' : 'solana',
+        mode: 'research',
+        at,
+        servedAt: at,
+        slot: 5001,
+        discovered: 300,
+        rows: [],
+        excluded: [],
+        terms: { cash: 100000000, ticket: 10000000 },
+        baseline: trial,
+        candidate: trial,
+      },
+    })
+  })
+  const fits = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(
+      await page.locator('.pd-node').evaluateAll((ns) => {
+        const boxes = ns.map((x) => x.getBoundingClientRect())
+        return boxes.every((a, i) =>
+          boxes
+            .slice(i + 1)
+            .every((b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top),
+        )
+      }),
+    ).toBe(true)
+  }
+  await page.goto('/desks/eth')
+  await expect(page.getByText('CHIEF reading 1m')).toBeVisible()
+  await page.getByLabel('Study timeframe and scanner').selectOption(scanner + ' / 1m')
+  await expect(page.getByText('Scanner only')).toBeVisible()
+  await fits()
+  await page.locator('.pd-node').filter({ hasText: 'EXIT' }).click()
+  await expect(page.getByText('EXIT reading 1m')).toBeVisible()
+  await page.locator('.pd-row summary').first().click()
+  await expect(page.getByText(/fee \$0\.1234/)).toBeVisible()
+  await expect(page.getByText(/#998/)).toHaveCount(0)
+  await page.getByLabel('Direction').selectOption('short')
+  await page.locator('.pd-row summary').click()
+  await expect(page.getByText('No verified fill')).toBeVisible()
+  await page.getByLabel('Decision type').selectOption('fills')
+  await expect(page.locator('.pd-row')).toHaveCount(0)
+  for (const tf of frames.slice(1)) {
+    await page
+      .locator('.pd-frames button')
+      .filter({ hasText: new RegExp('^' + tf) })
+      .click()
+    await expect(page.getByText('Signal decisions · ' + tf)).toBeVisible()
+    await expect(page.getByText(tf + ' · Observing', { exact: true })).toBeVisible()
+  }
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await fits()
+  await page.getByRole('link', { name: 'Solana Paper' }).click()
+  await expect(page.getByText('Solana spot')).toBeVisible()
+  await expect(page.locator('.pd-node')).toHaveCount(0)
+  await expect(page.getByText(/891|Open margin|Pause entries/)).toHaveCount(0)
+  await fits()
+  mixed = true
+  await page.reload()
+  await expect(page.getByText(/Latest observations unavailable/)).toBeVisible()
+  expired = true
+  await page.getByRole('link', { name: 'ETH Paper' }).click()
+  await expect(page.getByText(/Snapshot expired/)).toBeVisible()
+  await expect(page.locator('.pd-row')).toHaveCount(0)
+  expect(writes).toEqual([])
+})

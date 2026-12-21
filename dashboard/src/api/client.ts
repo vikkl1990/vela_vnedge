@@ -316,6 +316,16 @@ export const api = {
   // signals / positions / trades
   signals: (q: SignalQuery = {}) => get<Signal[]>(`/signals${qs(q)}`),
   positions: () => get<Position[]>('/positions'),
+  deskEth: (signal: AbortSignal) =>
+    request<import('../../../shared/paperDesks').EthDeskView & { servedAt: number }>('/paper/desks/eth', {
+      signal,
+    }),
+  deskStudy: (signal: AbortSignal) =>
+    request<import('../../../shared/paperDesks').DeskStudy[]>('/paper/desks/study', { signal }),
+  deskSolana: (signal: AbortSignal) =>
+    request<import('../../../shared/paperDesks').SolanaView & { servedAt: number }>('/paper/desks/solana', {
+      signal,
+    }),
   ethCalibration: () =>
     get<import('../../../shared/ethCalibration').EthCalibration | null>('/paper/eth/calibration'),
   ethAgents: (tf: string, scanner: string | undefined, signal: AbortSignal) =>
