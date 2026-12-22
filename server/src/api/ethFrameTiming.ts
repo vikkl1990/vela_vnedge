@@ -1,6 +1,7 @@
 import type { EthFrameTiming } from '../../../shared/ethFrameTiming.ts';
 import type { Db } from '../db.ts';
 import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS, type AppConfig } from '../config.ts';
+import { validZeiReading } from '../scanners/ethZeiierman.ts';
 import { willyContract } from '../scanners/willyContracts.ts';
 
 export function assignedReaders(cfg: AppConfig, tf: string) {
@@ -9,7 +10,7 @@ export function assignedReaders(cfg: AppConfig, tf: string) {
       ([id, sc]) =>
         sc.enabled &&
         !sc.hidden &&
-        willyContract(id) &&
+        (willyContract(id) || validZeiReading(id, sc)) &&
         sc.pairs?.some((cell) => cell.symbol === 'ETHUSD' && cell.tf === tf),
     )
     .map(([id]) => id);

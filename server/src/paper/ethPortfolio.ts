@@ -121,3 +121,40 @@ export function isEthTerminalTp3(
     entry.bar_time < event.barTime
   );
 }
+
+// Cash headroom for the first opposite signal. Re-evaluate against the
+// current gross book at both order admission and fill. A held position's
+// margin is never released before its receipt. No synthetic reservation.
+export function oppositeTicketRefusal(
+  cfg: import('../config.ts').PaperConfig,
+  side: Position['side'],
+  committed: Set<Position['side']>,
+  available: number,
+  order: { qty: number; price: number; contractValue: number; leverage: number },
+  oppositePrice: number,
+): string | null {
+  const b = cfg.ethScannerPaper;
+  if (
+    !b?.reserveOpposite ||
+    !b.independentSides ||
+    b.executionModel !== 'coordinated-depth-v1' ||
+    !committed.has(side) ||
+    committed.size !== 1
+  )
+    return null;
+  const { qty, price, contractValue: cv, leverage } = order;
+  if (
+    ![available, qty, price, cv, leverage, oppositePrice, b.minLeverage, b.minMarginUsd].every(
+      (n) => Number.isFinite(n) && n > 0,
+    )
+  )
+    return 'margin reserve requires a fresh opposite quote';
+  const units = Math.ceil((b.minMarginUsd * b.minLeverage) / (oppositePrice * cv) - 1e-9);
+  const retained = (units * oppositePrice * cv) / b.minLeverage + feeFor(oppositePrice, units, cv, cfg);
+  const charge = (qty * price * cv) / leverage + feeFor(price, qty, cv, cfg);
+  if (!Number.isSafeInteger(units) || units < 1 || !Number.isFinite(retained + charge))
+    return 'invalid margin reserve';
+  return available + 1e-8 < charge + retained
+    ? 'margin reserved for first ' + (side === 'short' ? 'long' : 'short') + ' ETH order'
+    : null;
+}

@@ -336,7 +336,7 @@ export function simulateOrder(j, b, ctx, stress, omit, extra, settledAt = j.at) 
   };
 }
 
-function state(ctx, mode, stress, horizon) {
+export function state(ctx, mode, stress, horizon) {
   const { ledger, base, jobs } = ctx;
   const omit = new Set(),
     extra = [],

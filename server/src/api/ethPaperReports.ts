@@ -7,6 +7,7 @@ import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
 import type { RunFunnel } from '../scanners/engine.ts';
 import { rowToSignal } from '../db.ts';
 import { quietReason } from './ethHeartbeat.ts';
+import { validZeiReading } from '../scanners/ethZeiierman.ts';
 import { willyContract } from '../scanners/willyContracts.ts';
 import { commissionRatePct, offerEffectiveFrom, offerStatus } from '../paper/costs.ts';
 import type { Fill } from '../paper/logic.ts';
@@ -284,7 +285,8 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
     required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
     const rows = Object.entries(app.config.get().scanners).flatMap(([scannerId, allocation]) => {
       const contract = willyContract(scannerId);
-      if (!contract || !allocation.enabled || allocation.hidden) return [];
+      if ((!contract && !validZeiReading(scannerId, allocation)) || !allocation.enabled || allocation.hidden)
+        return [];
       const loaded = app.registry.get(scannerId);
       const scheduled = !!loaded && app.scanners.isActive(loaded);
       const held = !scheduled ? (app.scanners.health.row(scannerId)?.reason ?? loaded?.reason ?? null) : null;
@@ -292,7 +294,7 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
         .filter((p) => p.symbol === SYMBOL && ETH_SCANNER_PAPER_FRAMES.includes(p.tf))
         .map((p) => ({
           scannerId,
-          name: contract.name,
+          name: contract?.name ?? loaded?.name ?? scannerId,
           tf: p.tf,
           scheduled,
           held,

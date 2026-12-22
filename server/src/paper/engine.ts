@@ -76,7 +76,7 @@ import {
 import { alignmentRule, alignmentRefusal } from './entryAlignment.ts';
 import { createReclaim, advanceReclaim, type ReclaimState } from './reclaim.ts';
 import { selectiveReclaimRule, trialRiskConfig, expansionRatio } from './selectiveEntry.ts';
-import { ethWallet, isEthTerminalTp3, opposingEthOrder } from './ethPortfolio.ts';
+import { ethWallet, isEthTerminalTp3, opposingEthOrder, oppositeTicketRefusal } from './ethPortfolio.ts';
 import { confirmed, released, type Evaluation, type Subject } from '../research/ethAgentPolicy.ts';
 import { spentEthEntry } from './ethEntryIdentity.ts';
 import { protectEntry, scannerEntryConfig } from './entryProtection.ts';
@@ -2655,6 +2655,8 @@ export class PaperEngine extends EventEmitter {
       return refused('fresh execution depth unavailable');
     const marginBlock = this.scannerMarginRefusal(cfg, size, price, ctx.market.contractValue);
     if (marginBlock) return refused(marginBlock);
+    const reserveBlock = this.oppositeHeadroom(cfg, ev.side!, size, price, ctx.market.contractValue, ctx.at);
+    if (reserveBlock) return refused(reserveBlock);
     const depthBlock = this.depthRefusal(
       ctx.symbol,
       size.qty,
@@ -3097,6 +3099,31 @@ export class PaperEngine extends EventEmitter {
       },
       portfolio?.committedNotional ?? openNotional,
       score,
+    );
+  }
+
+  private oppositeHeadroom(
+    cfg: PaperConfig,
+    side: Position['side'],
+    size: ReturnType<typeof sizeContracts>,
+    price: number,
+    contractValue: number,
+    at: number,
+  ) {
+    if (!cfg.ethScannerPaper?.reserveOpposite || !this.independentEthSides()) return null;
+    const sides = new Set<Position['side']>();
+    for (const p of this.open.values()) if (p.symbol === 'ETHUSD' && p.qtyOpen > 0) sides.add(p.side);
+    // fillPending removes its own reservation before sizing.
+    for (const p of this.pending.values()) if (p.symbol === 'ETHUSD' && p.reservation) sides.add(p.side);
+    if (sides.size !== 1 || !sides.has(side)) return null;
+    const quote = this.marketPrice('ETHUSD', side === 'short' ? 'buy' : 'sell', 0, cfg, at);
+    return oppositeTicketRefusal(
+      cfg,
+      side,
+      sides,
+      this.ethPortfolio().available,
+      { qty: size.qty, price, contractValue, leverage: size.marginLeverage },
+      quote.price,
     );
   }
 
@@ -4151,6 +4178,15 @@ export class PaperEngine extends EventEmitter {
     size = this.capReserved(pe, size);
     const limitMargin = this.scannerMarginRefusal(cfg, size, price, pe.market.contractValue);
     if (limitMargin) return cancel(limitMargin);
+    const reserveBlock = this.oppositeHeadroom(
+      cfg,
+      pe.side,
+      size,
+      price,
+      pe.market.contractValue,
+      receivedAt,
+    );
+    if (reserveBlock) return cancel(reserveBlock);
     const depthBlock = this.depthRefusal(
       pe.symbol,
       size.qty,

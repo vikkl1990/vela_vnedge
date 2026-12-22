@@ -21,6 +21,7 @@ const runtimeFiles = [
   './reading.ts',
   './rules.ts',
   './ethPaperSources.ts',
+  './ethZeiierman.ts',
   './ethStrat.ts',
   '../../../shared/velaAuthor.ts',
   '../../../shared/willyContracts.ts',

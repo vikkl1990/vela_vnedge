@@ -1,3 +1,4 @@
+import { validZeiReading } from "../server/src/scanners/ethZeiierman.ts";
 /** Derive a dedicated runtime configuration while retaining the previous config on disk. */
 import fs from "node:fs";
 import {
@@ -24,7 +25,7 @@ export function ethScalpingConfiguration(
   for (const [scannerId, s] of Object.entries(effective.scanners)) {
     if (!s.enabled) continue;
     const pairs =
-      !s.hidden && willyContract(scannerId)
+      !s.hidden && (willyContract(scannerId) || validZeiReading(scannerId,s))
         ? scannerPairs(s, effective.timeframes).filter(isEthScalpCell)
         : [];
     scanners[scannerId] = pairs.length
@@ -32,7 +33,7 @@ export function ethScalpingConfiguration(
       : { ...scanners[scannerId], enabled: false };
     cells += pairs.length;
   }
-  if (!cells) throw Error("No configured Willy ETH scalping cells");
+  if (!cells) throw Error("No configured ETH scalping cells");
   return {
     ...raw,
     runtimeProfile: "eth-scalping",
