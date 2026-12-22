@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>ETH Paper • Model review</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0a101a;
+        color: #e7eefb;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        margin: auto;
+        max-width: 1400px;
+        padding: 30px clamp(12px, 3vw, 44px);
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(25px, 4vw, 39px);
+        letter-spacing: -0.04em;
+      }
+      h2 {
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        font-size: 20px;
+      }
+      header,
+      .row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        justify-content: space-between;
+      }
+      small,
+      p,
+      .sub,
+      summary {
+        color: #aab9ce;
+      }
+      small {
+        font-size: 13px;
+      }
+      header {
+        margin-bottom: 23px;
+      }
+      header b {
+        font-size: 13px;
+        letter-spacing: 0.12em;
+        color: #75e3cd;
+      }
+      .tag {
+        font-size: 13px;
+        padding: 5px 12px;
+        border: 1px solid #655025;
+        border-radius: 50px;
+        color: #ffcf7b;
+        background: #291f12;
+      }
+      section,
+      details {
+        border: 1px solid #243245;
+        background: #101a29;
+        border-radius: 13px;
+        margin: 16px 0;
+        padding: 17px;
+      }
+      nav {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 20px;
+      }
+      input,
+      button,
+      select {
+        font: inherit;
+        font-size: 14px;
+        background: #101a29;
+        color: #d7e6f9;
+        border: 1px solid #34465e;
+        border-radius: 8px;
+        padding: 9px 12px;
+        max-width: 100%;
+      }
+      select,
+      button,
+      summary {
+        cursor: pointer;
+      }
+      button[aria-pressed='true'] {
+        color: #acdaff;
+        background: #162e50;
+        border-color: #4489d7;
+      }
+      button:hover,
+      select:hover {
+        border-color: #79b4ea;
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+        margin-top: 15px;
+      }
+      .tiles div {
+        padding: 16px 14px;
+        border-top: 2px solid #344965;
+        background: #111c2d;
+        border-radius: 6px;
+      }
+      .tiles strong {
+        display: block;
+        margin: 4px 0;
+        font-weight: 550;
+        font-size: clamp(20px, 3vw, 29px);
+      }
+      .pos {
+        color: #6de2be;
+      }
+      .neg {
+        color: #ff928c;
+      }
+      .blue {
+        color: #96caff;
+      }
+      .bars {
+        display: grid;
+        gap: 9px;
+        margin: 16px 0 4px;
+      }
+      .bar {
+        display: grid;
+        grid-template-columns: 45px 70px 1fr 85px;
+        align-items: center;
+      }
+      .track {
+        background: linear-gradient(to right, #1c293b 49.8%, #627895 50%, #1c293b 50.2%);
+        height: 13px;
+        position: relative;
+        border-radius: 4px;
+      }
+      .bar i {
+        height: 100%;
+        position: absolute;
+        border-radius: 3px;
+      }
+      .bar b {
+        text-align: right;
+        font-weight: 500;
+      }
+      .table {
+        overflow: auto;
+        margin-top: 12px;
+        max-height: 60vh;
+      }
+      table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      td,
+      th {
+        border-bottom: 1px solid #263349;
+        padding: 10px 8px;
+        text-align: right;
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+        max-width: 280px;
+        white-space: normal;
+        min-width: 150px;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        background: #19273b;
+        color: #b7cbe4;
+        font-weight: 500;
+      }
+      tbody tr:hover {
+        background: #15253a;
+      }
+      td small {
+        display: block;
+      }
+      details p {
+        margin-top: 12px;
+      }
+      summary {
+        font-size: 15px;
+      }
+      #filter {
+        margin: 14px 0;
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+      #find {
+        flex: auto;
+      }
+      @media (max-width: 730px) {
+        main {
+          padding-top: 15px;
+        }
+        .tiles {
+          grid-template-columns: repeat(2, 1fr);
+          gap: 7px;
+        }
+        .tiles div,
+        section,
+        details {
+          padding: 11px;
+        }
+        small {
+          font-size: 12px;
+        }
+        .bar {
+          grid-template-columns: 34px 50px 1fr 78px;
+        }
+        nav button,
+        select {
+          font-size: 13px;
+        }
+        #find {
+          width: 100%;
+        }
+        .table {
+          max-height: none;
+          overflow: visible;
+        }
+        thead {
+          display: none;
+        }
+        tr {
+          border-top: 1px solid #34465e;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          padding: 9px 0;
+        }
+        td,
+        td:first-child {
+          display: block;
+          white-space: normal;
+          text-align: left;
+          padding: 4px 2px;
+          border: 0;
+        }
+        td:first-child {
+          grid-column: 1/-1;
+          max-width: none;
+          font-weight: 650;
+          font-size: 15px;
+        }
+        td:before {
+          content: attr(data-name);
+          color: #91a7c3;
+          display: block;
+          font-size: 11px;
+          font-weight: 400;
+        }
+        td:first-child:before {
+          content: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <b>ETHUSD &nbsp; / &nbsp; PAPER RESEARCH</b
+        ><span class="tag">Offline only · No change to orders</span>
+      </header>
+      <h1>Does earlier protection pay?</h1>
+      <p id="dates"></p>
+      <nav aria-label="Exit model">
+        <button id="primary">12 models</button><button id="runner">Let strong moves run · exploratory</button
+        ><select id="sample" aria-label="Comparison interval">
+          <option value="">All matched trades</option>
+          <option value="test">Final interval</option>
+        </select>
+      </nav>
+      <div id="tiles" class="tiles"></div>
+      <section>
+        <div class="row">
+          <h2>Net change after fees</h2>
+          <small id="scope"></small>
+        </div>
+        <div id="bars" class="bars"></div>
+        <p id="note"></p>
+      </section>
+      <section>
+        <div class="row">
+          <h2>Scanner results</h2>
+          <small id="count"></small>
+        </div>
+        <div id="filter">
+          <input
+            type="search"
+            id="find"
+            aria-label="Find scanner"
+            placeholder="Search by scanner name"
+          /><select id="tf" aria-label="Timeframe">
+            <option value="">Every timeframe</option>
+            <option>1m</option>
+            <option>3m</option>
+            <option>5m</option>
+            <option>15m</option>
+            <option>30m</option>
+          </select>
+          <select id="side" aria-label="Direction">
+            <option value="">Both sides</option>
+            <option>long</option>
+            <option>short</option>
+          </select>
+          <select id="show" aria-label="Rows">
+            <option value="paired">Matched only</option>
+            <option value="closed">With closes</option>
+            <option value="" selected>All assignments</option>
+          </select>
+        </div>
+        <small
+          >Closed, actual WR and actual net cover the full historical window. The comparison columns use only
+          matched trades from the selected interval. A dash means insufficient data.</small
+        >
+        <div class="table" id="cells"></div>
+      </section>
+      <details>
+        <summary id="status">Live fills from unchanged ETH Paper</summary>
+        <div class="table" id="fills"></div>
+      </details>
+      <details>
+        <summary>How to read the test</summary>
+        <p id="method"></p>
+        <p>
+          Each forecast estimates the probability of a TP as the first exit, the probability of giving back at
+          least 0.25R to break-even or worse, the peak net R, the expected net dollars and the priority for
+          scarce margin. R is the original recorded trade risk. The peak uses available depth and fees. It is
+          never booked as profit.
+        </p>
+        <p>
+          Each timeframe has its own directional forecast. The five estimates borrow earlier verified trades
+          across scanners when the local sample is small. Capital ranking is advisory. Entries and size stay
+          fixed. The model receives no P&amp;L credit for rejected orders or freed margin.
+        </p>
+        <p>
+          The second rule was designed after seeing the first results. It leaves trending setups and moves
+          already exceeding both the estimated peak and 0.5R to the scanner. Its final interval is
+          exploratory. Neither result establishes a trading advantage.
+        </p>
+        <p>
+          Base execution uses the recorded 1.5 second delay and shared depth. Stress adds three seconds and
+          0.05% adverse slippage. Review requires at least 50 matches, 20 triggers, 90% coverage and 14 entry
+          days per exact policy and direction, plus profitability and winner checks.
+        </p>
+      </details>
+    </main>
+    <script>
+      const data = __PAPER_PAYLOAD__;
+      let idx = 0;
+      const $ = (id) => document.getElementById(id),
+        usd = (n) => (n == null ? '—' : (n < 0 ? '−' : '') + '$' + Math.abs(n).toFixed(2)),
+        pct = (n) => (n == null ? '—' : n.toFixed(1) + '%'),
+        color = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : ''),
+        esc = (s) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+        name = (s) =>
+          esc(
+            s
+              .replace(/-author-native$/, '')
+              .replaceAll('-', ' ')
+              .replace(/\b\w/g, (c) => c.toUpperCase())
+              .replace('Strat Trap Vwap Engine', 'STRAT Trap')
+              .replace('Vwap', 'VWAP'),
+          ),
+        money = (n) => '<span class="' + color(n) + '">' + usd(n) + '</span>',
+        date = (t) =>
+          new Date(t).toLocaleString('en-GB', {
+            timeZone: 'Asia/Kolkata',
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          }),
+        table = (head, rows) =>
+          rows.length
+            ? '<table><thead><tr>' +
+              head.map((h) => '<th>' + h + '</th>').join('') +
+              '</tr></thead><tbody>' +
+              rows
+                .map(
+                  (r) =>
+                    '<tr>' +
+                    r.map((x, i) => '<td data-name="' + head[i] + '">' + x + '</td>').join('') +
+                    '</tr>',
+                )
+                .join('') +
+              '</tbody></table>'
+            : '<p>No rows match these filters.</p>';
+      function draw() {
+        const d = data.variants[idx],
+          g = d.groups[0],
+          late = $('sample').value,
+          take = (x) =>
+            late
+              ? {
+                  n: x.testPaired,
+                  a: x.testScannerNet,
+                  b: x.testModelNet,
+                  c: x.testStressNet,
+                  w: x.testScannerWR,
+                  v: x.testModelWR,
+                  s: x.testStressWR,
+                }
+              : {
+                  n: x.paired,
+                  a: x.scannerNet,
+                  b: x.modelNet,
+                  c: x.stressNet,
+                  w: x.scannerWR,
+                  v: x.modelWR,
+                  s: x.stressWR,
+                },
+          f = take(g);
+        $('primary').setAttribute('aria-pressed', idx === 0);
+        $('runner').setAttribute('aria-pressed', idx === 1);
+        $('dates').textContent =
+          date(d.start) +
+          ' – ' +
+          date(d.cut) +
+          ' IST  ·  ' +
+          d.assignedScanners +
+          ' scanners  ·  ' +
+          d.assignments +
+          ' assignments  ·  ' +
+          g.signals.toLocaleString() +
+          ' signals';
+        $('tiles').innerHTML = [
+          ['Actual Paper', g.net, g.closed + ' closes · ' + pct(g.wr) + ' WR'],
+          ['Scanner baseline', f.a, f.n + ' matched · ' + pct(f.w) + ' WR'],
+          ['Model replay', f.b, f.n + ' matched · ' + pct(f.v) + ' WR'],
+          ['Stressed replay', f.c, f.n + ' matched · ' + pct(f.s) + ' WR'],
+        ]
+          .map(
+            ([k, n, v]) =>
+              '<div><small>' + k + '</small><strong>' + money(n) + '</strong><small>' + v + '</small></div>',
+          )
+          .join('');
+        const bars = d.groups
+            .filter((r) => r.tf !== 'all' && r.side === 'all')
+            .map((x) => ({ ...take(x), tf: x.tf })),
+          max = Math.max(0.01, ...bars.map((x) => Math.abs(x.b - x.a)));
+        $('scope').textContent = 'Model minus matched scanner · USD';
+        $('bars').innerHTML = bars
+          .map((x) => {
+            const val = x.b - x.a,
+              width = (Math.abs(val) * 49) / max;
+            return (
+              '<div class="bar"><span>' +
+              x.tf +
+              '</span><small>n = ' +
+              x.n +
+              '</small><div class="track"><i style="background:' +
+              (val >= 0 ? '#6de2be' : '#ff928c') +
+              ';width:' +
+              width +
+              '%;left:' +
+              (val > 0 ? 50 : 50 - width) +
+              '%"></i></div><b>' +
+              money(x.n ? val : null) +
+              '</b></div>'
+            );
+          })
+          .join('');
+        $('note').textContent = late
+          ? 'Model training stopped at ' +
+            date(d.split) +
+            ' IST. The final interval includes ' +
+            f.n +
+            ' matched closes.'
+          : g.triggered +
+            ' earlier exits · ' +
+            g.winnersCut +
+            ' winners reduced in base or stress · ' +
+            g.missing +
+            ' scored closes without a verified pair.';
+        $('method').textContent =
+          d.scans.toLocaleString() +
+          ' delivered scanner checks and ' +
+          d.checks +
+          ' verified wallet snapshots. Of ' +
+          g.signals +
+          ' entry signals, ' +
+          g.forecasts +
+          ' had all five estimates. ' +
+          g.scoredClosed +
+          ' scored positions closed. ' +
+          d.open +
+          ' positions remained open. ' +
+          d.ready +
+          ' of ' +
+          d.policies +
+          ' exact groups qualified for review.';
+        const rows = d.breakdown
+          .filter(
+            (x) =>
+              (!$('tf').value || x.tf === $('tf').value) &&
+              (!$('side').value || x.side === $('side').value) &&
+              name(x.scanner).toLowerCase().includes($('find').value.toLowerCase()) &&
+              (!$('show').value || ($('show').value === 'paired' ? take(x).n : x.closed)),
+          )
+          .sort((a, b) => take(b).n - take(a).n || b.closed - a.closed);
+        $('count').textContent = rows.length + ' of ' + d.cells + ' rows';
+        $('cells').innerHTML = table(
+          [
+            'Scanner',
+            'Closed',
+            'Actual WR',
+            'Actual net',
+            'Paired',
+            'Scanner WR',
+            'Model WR',
+            'Scanner net',
+            'Model net',
+            'Stress net',
+          ],
+          rows.map((x) => {
+            const v = take(x);
+            return [
+              name(x.scanner) + '<small>' + x.tf + ' · ' + x.side + ' · ' + x.signals + ' signals</small>',
+              x.closed,
+              pct(x.wr),
+              money(x.net),
+              v.n,
+              pct(v.w),
+              pct(v.v),
+              money(v.a),
+              money(v.b),
+              money(v.c),
+            ];
+          }),
+        );
+      }
+      $('primary').onclick = () => {
+        idx = 0;
+        draw();
+      };
+      $('runner').onclick = () => {
+        idx = 1;
+        draw();
+      };
+      for (const id of ['sample', 'find', 'tf', 'side', 'show']) $(id).oninput = draw;
+      if (data.live.length) {
+        $('status').textContent =
+          'Unchanged Paper engine · ' +
+          data.live.length +
+          ' verified fills through ' +
+          date(data.live[0].asOfUTC) +
+          ' IST';
+        $('fills').innerHTML = table(
+          ['Scanner', 'Time IST', 'Position', 'Fill', 'Qty', 'Price', 'Margin', 'Leverage', 'Fee'],
+          data.live
+            .slice()
+            .reverse()
+            .map((x) => [
+              name(x.scanner) + '<small>' + esc(x.tf) + ' · ' + esc(x.side) + '</small>',
+              date(x.timestampUTC),
+              esc(x.id),
+              esc(x.reason),
+              esc(x.qty),
+              usd(+x.price),
+              usd(+x.initialMargin),
+              esc(x.leverage) + '×',
+              x.waived === 'true' ? 'Waived' : '$' + (+x.fee).toFixed(4),
+            ]),
+        );
+      } else $('status').parentElement.hidden = true;
+      draw();
+    </script>
+  </body>
+</html>
