@@ -1,3 +1,4 @@
+import { EthAuction } from './EthAuction'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
@@ -490,6 +491,7 @@ function Eth() {
           setParams(next, { replace: true, state })
         }}
       />
+      <EthAuction tf={tf} />
       <div className="pd-columns">
         {a ? <Wheel data={a} /> : loading(agents.isError, agents.isPending)}
         <section className="pd-panel">

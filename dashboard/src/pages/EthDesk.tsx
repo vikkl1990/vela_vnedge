@@ -11,6 +11,7 @@ import { fmtMoney, fmtPct, fmtPnlUsd, isNum, LOCAL_TZ } from '../lib/format'
 import { EthContext } from './EthContext'
 import { EthForming } from './EthForming'
 import { EthLifecycle } from './EthLifecycle'
+import { EthAuction } from './EthAuction'
 import { EthActivity } from './EthActivity'
 
 const Vela = lazy(() => import('./ChartPage').then((m) => ({ default: m.ChartPage })))
@@ -239,6 +240,7 @@ export function EthDesk({ tf }: { tf: string }) {
   return (
     <>
       <Metrics tf={tf} scanner={scanner} />
+      {params.has('lens') && <EthAuction workspace tf={tf} />}
       <div className="desk-work">
         <section className="desk-chart panel" aria-label="ETH price chart">
           <header className="station-row">
@@ -253,6 +255,9 @@ export function EthDesk({ tf }: { tf: string }) {
               >
                 {nameOf(scanner)} ×
               </Link>
+            )}
+            {!params.has('lens') && (
+              <Link to={deskFocus(tf, scanner, params) + '&lens=Candles'}>Market analytics ↗</Link>
             )}
             <span className="desk-clock">{LOCAL_TZ}</span>
             <Link to={ethLink('chart', tf, scanner)}>Full chart ↗</Link>

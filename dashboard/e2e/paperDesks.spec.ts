@@ -357,3 +357,133 @@ test('A quiet ETH timeframe shows the whole book, the margin shortfall and the l
   await expect(activity).not.toContainText('blocked by margin')
   expect(writes).toEqual([])
 })
+
+test('ETH analytic views preserve timeframe, distinguish measured prints and never write to the engine', async ({
+  page,
+  writes,
+  faults,
+}, info) => {
+  void faults
+  const timeframes = ['1m', '3m', '5m', '15m', '30m']
+  await page.route('**/api/config', (r) =>
+    r.fulfill({
+      json: {
+        runtimeProfile: 'eth-scalping',
+        execution: { mode: 'paper', allowProduction: false },
+        symbols: ['ETHUSD'],
+        timeframes,
+        paper: {},
+        scanners: {},
+      },
+    }),
+  )
+  await page.route('**/api/paper/desks/eth', (r) => {
+    const at = Date.now()
+    return r.fulfill({
+      json: {
+        desk: 'eth',
+        mode: 'paper',
+        at,
+        servedAt: at,
+        rows: [],
+        studies: [],
+        capacity: 0,
+        total: 0,
+        overlap: 0,
+      },
+    })
+  })
+  await page.route('**/api/paper/desks/study', (r) => r.fulfill({ json: [] }))
+  const at = Date.now()
+  const frames = timeframes.map((tf) => {
+    const step = parseInt(tf) * 60000
+    return {
+      tf,
+      bars: Array.from({ length: 48 }, (_, j) => {
+        const price = 1480 + Math.sin(j / 4) * 4 + j * 0.25,
+          close = price + 0.8 * Math.sin(j * 2.6)
+        return {
+          time: Math.floor(at / step) * step - (48 - j) * step,
+          open: price,
+          close,
+          low: Math.min(price, close) - 0.4,
+          high: Math.max(price, close) + 0.8,
+          volume: 1000 + Math.cos(j * 9) * 800,
+        }
+      }),
+    }
+  })
+  await page.route('**/api/paper/eth/market', (r) => r.fulfill({ json: { at, frames } }))
+  await page.route('**/api/paper/eth/depth', (r) => {
+    const t = Date.now()
+    const levels = (sign: number) =>
+      Array.from({ length: 20 }, (_, j) => ({
+        price: 1488 + sign * (j + 1) * 0.05,
+        size: Math.round(114 + Math.sin(4 * j) * 80 + (j % 7) * 52),
+      }))
+    return r.fulfill({
+      json: { at: t, book: { exchangeAt: t - 80, receivedAt: t, bids: levels(-1), asks: levels(1) } },
+    })
+  })
+  await page.route('**/api/footprints**', (r) =>
+    r.fulfill({
+      json: frames[0].bars.slice(-4).map((b) => ({
+        openTime: b.time,
+        levels: Array.from({ length: 12 }, (_, i) => ({
+          price: 1485 + i * 0.5,
+          buyVolume: i * 13,
+          sellVolume: 120 - i * 8,
+        })),
+      })),
+    }),
+  )
+  await page.goto('/desks/eth?tf=1m&bookScope=paper')
+  const panel = page.getByRole('region', { name: 'ETH market analytics' })
+  const click = async (name: string) => {
+    await panel.getByRole('button', { name, exact: true }).click()
+  }
+  await expect(panel.getByRole('img')).toHaveAccessibleName('ETHUSD closed candles on 1m')
+  await expect(panel).toContainText('Spread 0.10')
+  const check = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await check()
+  if (process.env.ETH_ANALYTICS_CAPTURE)
+    await panel.screenshot({ path: process.env.ETH_ANALYTICS_CAPTURE + '/' + info.project.name + '.png' })
+  const screen = page.viewportSize()
+  if (screen && info.project.name === 'desktop') {
+    await page.setViewportSize({ width: 820, height: 1024 })
+    await check()
+    if (process.env.ETH_ANALYTICS_CAPTURE)
+      await panel.screenshot({ path: process.env.ETH_ANALYTICS_CAPTURE + '/tablet.png' })
+    await page.setViewportSize(screen)
+  }
+  await click('Zoom')
+  await expect(panel).toContainText('20 closed candles')
+  await click('TPO')
+  await expect(panel).toContainText('POC')
+  await check()
+  await click('Volume')
+  await expect(panel).toContainText('4/48 covered bars')
+  await click('Footprint')
+  await expect(panel).toContainText('Sell · Price · Buy')
+  await check()
+  await click('Depth 3D')
+  await expect(panel.getByLabel('Rotate depth')).toBeVisible()
+  await check()
+  await click('Compare')
+  await click('30m')
+  await expect(page).toHaveURL(/tf=30m/)
+  await click('Candles')
+  await expect(panel.getByRole('img', { name: 'ETHUSD closed candles on 30m' })).toBeVisible()
+  await panel.getByLabel('Analytics theme').selectOption('Carbon')
+  await click('Footprint')
+  await expect(panel).toContainText('No fully covered ETH footprint')
+  await page.route('**/api/paper/eth/depth', (r) => r.fulfill({ json: { at: Date.now(), book: null } }))
+  await page.reload()
+  await click('Depth 3D')
+  await expect(panel).toContainText('Waiting for a fresh ETH order book.')
+  await expect(panel.getByLabel('Analytics theme')).toHaveValue('Carbon')
+  await check()
+  expect(writes).toEqual([])
+})
