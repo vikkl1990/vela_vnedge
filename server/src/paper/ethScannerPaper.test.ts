@@ -1338,3 +1338,49 @@ test('independent ETH cancels a new leg with no executable depth and preserves o
   assert.equal(f.paper.pendingEntries().length, 0);
   assert.equal(f.paper.ethPortfolio().openMargin, 50);
 });
+
+test('one-sided ETH Paper preserves one whole opposite ticket, including pending reservations and fees', async (t) => {
+  for (const side of ['short', 'long'] as const) {
+    const f = independentFixture(t);
+    f.cfg.ethScannerPaper!.reserveOpposite = true;
+    f.cfg.paper.initialEquity = 101;
+    const other = side === 'short' ? 'long' : 'short';
+    await f.prepare();
+    assert.equal(f.submit('one', side).action, 'pending');
+    assert.match(f.submit('two', side).reason!, new RegExp('margin reserved for first ' + other));
+    assert.equal(f.paper.pendingEntries().length, 1);
+    assert.equal(f.submit('two', other).action, 'pending');
+    await f.tick();
+    const positions = f.paper.openPositions();
+    assert.equal(positions.length, 2);
+    assert.equal(new Set(positions.map((p) => p.side)).size, 2);
+    assert.ok(f.paper.ethPortfolio().available >= 0);
+    assert.ok(positions.every((p) => p.fees > 0 && p.policy?.paper.ethScannerPaper?.reserveOpposite));
+    assert.match(f.submit('three', other, T + 310).reason!, /margin/);
+    assert.equal(f.paper.pendingExits().length, 0);
+  }
+});
+test('opposite headroom is reversible and never turns scarce cash into collateral', async (t) => {
+  const f = independentFixture(t);
+  f.cfg.ethScannerPaper!.reserveOpposite = true;
+  f.cfg.paper.initialEquity = 150.25;
+  await f.prepare();
+  assert.equal(f.submit('one', 'short').action, 'pending');
+  assert.match(f.submit('two', 'short').reason!, /margin reserved/);
+  assert.throws(
+    () =>
+      f.paper.commitDecision(() => {
+        assert.equal(f.submit('other', 'long').action, 'pending');
+        throw Error('abort');
+      }),
+    /abort/,
+  );
+  assert.equal(f.paper.pendingEntries().length, 1);
+  await f.tick();
+  assert.equal(f.paper.openPositions().length, 1);
+  assert.match(f.submit('two', 'short', T + 310).reason!, /margin reserved/);
+  assert.equal(f.submit('other', 'long', T + 310).action, 'pending');
+  await f.tick(640);
+  assert.equal(f.paper.openPositions().length, 2);
+  assert.ok(f.paper.ethPortfolio().available < 50);
+});

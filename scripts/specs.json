@@ -1,5 +1,73 @@
 {
   "_comment": "How each script is read (decision 48): which channel may open a trade, the timezone its sessions run in, input overrides, rising-edge signals (decision 57). Defaults only — data/config.json wins per field. Fleet scanners keep their measured reading until edge is measured for them. labels (decision 67): only entries whose label starts with one of these may open a trade — from the scanner test, the channel of a script that pays while its siblings lose.",
+  "harmonic-gartley-engine": {
+    "enabled": false,
+    "sources": [
+      "alert"
+    ],
+    "reader": 3,
+    "inputs": {
+      "webhookInput": true
+    }
+  },
+  "ict-structure-engine": {
+    "enabled": false,
+    "sources": [
+      "alert"
+    ],
+    "reader": 3,
+    "inputs": {
+      "webhookInput": true
+    }
+  },
+  "undertow-liquidity-reversal-model": {
+    "enabled": false,
+    "sources": []
+  },
+  "swing-breakout-gold-1h-strategy": {
+    "enabled": false,
+    "sources": []
+  },
+  "bitcoin-almanac-review-z4dinskb": {
+    "enabled": false,
+    "sources": []
+  },
+  "mirage-liquidity-sweep-pro-review-qbuhu6aw": {
+    "enabled": false,
+    "sources": []
+  },
+  "liquidity-pools-pro-review-uwc4kq9o": {
+    "enabled": false,
+    "sources": []
+  },
+  "self-aware-trend-system-review-sxfwvpmg": {
+    "enabled": false,
+    "sources": []
+  },
+  "fibonacci-structure-engine-review-d7i2kmxr": {
+    "enabled": false,
+    "sources": []
+  },
+  "aperture-profile-zeiierman": {
+    "enabled": false,
+    "sources": []
+  },
+  "volume-reclaim-nodes-zeiierman": {
+    "enabled": false,
+    "sources": []
+  },
+  "volumetric-fair-value-block-zeiierman": {
+    "enabled": false,
+    "sources": []
+  },
+  "higher-timeframe-trend-frontier-zeiierman": {
+    "enabled": false,
+    "sources": []
+  },
+  "rolling-candle-profile-with-buy-sell-signals-zeiierman": {
+    "enabled": false,
+    "sources": []
+  },
   "abcd-harmonic-projection": {
     "sources": [
       "alert"

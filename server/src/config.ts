@@ -1,3 +1,4 @@
+import { validZeiReading } from './scanners/ethZeiierman.ts';
 import type { SignalContract } from './scanners/entryContracts.ts';
 import { sourceReaderConfigError } from './scanners/sourceReaders.ts';
 import { candleReplayBlock } from './paper/basket.ts';
@@ -27,6 +28,8 @@ export type ExitMode = 'levels' | 'script' | 'both';
 export interface EthScannerPaperConfig {
   /** ETH Paper only. Each scanner and timeframe may hold one position per side. */
   independentSides?: boolean;
+  /** Preserve one minimum whole-contract ticket for the unrepresented side. */
+  reserveOpposite?: boolean;
   minMarginUsd: number;
   maxMarginUsd: number;
   minLeverage: number;
@@ -1318,9 +1321,13 @@ export function validateConfig(c: AppConfig): string[] {
     for (const [id, sc] of Object.entries(c.scanners ?? {}))
       if (
         sc.enabled &&
-        (!willyContract(id) || !sc.pairs?.length || sc.pairs.some((cell) => !isEthScalpCell(cell)))
+        ((!willyContract(id) && !validZeiReading(id, sc)) ||
+          !sc.pairs?.length ||
+          sc.pairs.some((cell) => !isEthScalpCell(cell)))
       )
-        errs.push(`scanner ${id}: ETH scalping profile requires explicit Willy ETHUSD scalp allocations`);
+        errs.push(
+          `scanner ${id}: ETH scalping profile requires explicit Willy ETHUSD scalp allocations or a pinned Zeiierman reading`,
+        );
   }
   if (p.ethScannerPaper !== undefined) errs.push('ethScannerPaper must be configured at the account level');
   if (c.ethScannerPaper !== undefined) {
@@ -1335,6 +1342,12 @@ export function validateConfig(c: AppConfig): string[] {
       e.maxLeverage > p.maxLeverage
     )
       errs.push('invalid ethScannerPaper margin or leverage range');
+    if (
+      e?.reserveOpposite !== undefined &&
+      (typeof e.reserveOpposite !== 'boolean' ||
+        (e.reserveOpposite && (!e.independentSides || c.runtimeProfile !== 'eth-scalping')))
+    )
+      errs.push('ethScannerPaper.reserveOpposite requires independent ETH Paper');
     if (e?.skipAtrAndChop !== undefined && typeof e.skipAtrAndChop !== 'boolean')
       errs.push('ethScannerPaper.skipAtrAndChop must be boolean');
     if (

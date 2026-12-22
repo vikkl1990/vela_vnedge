@@ -1,3 +1,4 @@
+import { authorContext } from './authorContext.ts';
 import {readEntryContract,type SignalContract} from './entryContracts.ts';
 import {sourceReader,readSourceAlerts} from './sourceReaders.ts';
 /**
@@ -424,6 +425,8 @@ export function declaredChannels(source: string): Set<'alert' | 'alertcondition'
 
 /** Merge alert-derived and shape-derived events per bar; alerts win over shapes on the same bar/side. */
 export function extractEvents(alerts: WorkerAlert[], shapes: WorkerShape[], opts: ExtractOptions = {}): ScanEvent[] {
+  const context = authorContext(alerts, opts);
+  if (context) return context;
   if(opts.signalContract)return readEntryContract(alerts,shapes,opts);
   if(sourceReader(opts.scannerId))return readSourceAlerts(alerts,opts);
   if(opts.scannerId && MARKITTICK_NATIVE[opts.scannerId])return readMarkitTick(alerts,opts);

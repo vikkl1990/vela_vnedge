@@ -150,7 +150,7 @@ interface Job {
   reject: (e: unknown) => void;
 }
 
-/** 48 scripts on five frames of a couple of symbols. Oldest out first. */
+/** 52 scripts on five frames of a couple of symbols. Oldest out first. */
 const MAX_CACHED = 512;
 /** A late exchange candle is looked for again after this long, without another script run. */
 const RECHECK_MS = 5_000;

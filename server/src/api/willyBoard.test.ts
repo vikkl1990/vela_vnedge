@@ -271,18 +271,18 @@ test('a scanner that cannot run falls back to the contract first runnable scanne
   );
 });
 
-test('the board answers at once from memory: 48 rows in name order, pending rows queued, nothing run synchronously', async () => {
+test('the board answers at once from memory: 52 rows in name order, pending rows queued, nothing run synchronously', async () => {
   const { service, state, queue, settle } = harness(() => [[3, LONG]], {}, true);
   const board = service.board('ETHUSD', '5m');
   // Returned before any candle read or worker call was made.
   assert.equal(state.jobs.length + state.candleReads, 0);
   assert.deepEqual([board.symbol, board.tf, board.at], ['ETHUSD', '5m', CLOCK]);
-  assert.equal(board.scripts.length, 48);
+  assert.equal(board.scripts.length, 52);
   assert.deepEqual(
     board.scripts.map((s) => s.name),
     WILLY_CONTRACTS.map((c) => c.name).sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1)),
   );
-  assert.deepEqual(new Set(board.scripts.map((s) => s.publication)).size, 48);
+  assert.deepEqual(new Set(board.scripts.map((s) => s.publication)).size, 52);
   for (const s of board.scripts) {
     assert.deepEqual(Object.keys(s).sort(), [
       'bars',
@@ -841,7 +841,7 @@ test('an unlisted symbol costs one exchange lookup for the whole board, then ans
       return undefined;
     },
   });
-  assert.equal(service.board('NOPEUSD', '5m').scripts.length, 48);
+  assert.equal(service.board('NOPEUSD', '5m').scripts.length, 52);
   await settle();
   assert.equal(lookups, 1);
   assert.equal(state.jobs.length + state.candleReads, 0);
@@ -906,7 +906,7 @@ test('GET /api/chart/willy-board: session required, 400 for bad queries, 200 at 
   assert.equal(first.status, 200);
   assert.deepEqual(Object.keys(first.body).sort(), ['at', 'queue', 'scripts', 'symbol', 'tf']);
   assert.deepEqual([first.body.symbol, first.body.tf, first.body.at], ['ETHUSD', '5m', CLOCK]);
-  assert.equal(first.body.scripts.length, 48);
+  assert.equal(first.body.scripts.length, 52);
   assert.deepEqual(first.body.queue, { running: false, waiting: 2 });
   const by = (body: any, name: string) => body.scripts.find((s: any) => s.name === name);
   assert.equal(by(first.body, 'Pulse Trend Radar').state, 'pending');

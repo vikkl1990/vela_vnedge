@@ -21,7 +21,13 @@ const runtimeFiles = [
   './reading.ts',
   './rules.ts',
   './ethPaperSources.ts',
+  './ethZeiierman.ts',
   './ethStrat.ts',
+  '../../../shared/velaAuthor.ts',
+  '../../../shared/willyContracts.ts',
+  './willyNative.ts',
+  './authorContext.ts',
+  '../pine/patches.ts',
   '../../../package-lock.json',
 ];
 export const SCANNER_RUNTIME = sha(

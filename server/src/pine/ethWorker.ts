@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { velaChartSource } from '../../../shared/velaAuthor.ts';
 import { Indicator } from 'pinets';
 import { synapseFrames } from '../../../shared/ethSynapse.ts';
 import { DeltaPineProvider, parseTicker, toKlines, type DeltaPineProviderOptions } from './provider.ts';
@@ -103,8 +104,9 @@ export function marketProvider(job: WorkerJob, load: FetchOther): DeltaPineProvi
  * indicator series, account and data provider for every run. */
 export class WorkerPrograms {
   private cache = new Map<string, Indicator>();
-  get(job: Pick<WorkerJob, 'source' | 'inputs' | 'symbol' | 'scannerId'>) {
-    const { source, inputs } = job;
+  get(job: Pick<WorkerJob, 'source' | 'inputs' | 'symbol' | 'scannerId'> & { tf?: string }) {
+    const { inputs } = job;
+    const source = velaChartSource(job.scannerId,job.source,job.tf);
     const hasInputs = inputs && Object.keys(inputs).length;
     const reuse =
       job.symbol === 'ETHUSD' &&

@@ -16,9 +16,9 @@ const read = (id: string, message: unknown, reader = 3) =>
   extractEvents([a(message)], [], { scannerId: id, reader, barMs: 900000 });
 const buy = { action: 'buy', direction: 1, entry: 100, price: 100, sl: 99, tp1: 101, tp2: 102, tp3: 103 };
 
-test('all 48 author publications have unique roles; context/manual tools cannot create entries from labels, alerts or derived rules', () => {
-  assert.equal(WILLY_CONTRACTS.length, 48);
-  assert.equal(new Set(WILLY_CONTRACTS.map((c) => c.publication)).size, 48);
+test('all 52 author publications have unique roles; context/manual tools cannot create entries from labels, alerts or derived rules', () => {
+  assert.equal(WILLY_CONTRACTS.length, 52);
+  assert.equal(new Set(WILLY_CONTRACTS.map((c) => c.publication)).size, 52);
   for (const c of WILLY_CONTRACTS.filter((c) => c.role === 'Context' || c.role === 'Manual / restricted')) {
     const events = extractEvents(
       [a('🟢 BUY | Price: 100 | SL: 99 | TP1: 101')],
@@ -172,4 +172,65 @@ test('reader 3 has a distinct evidence identity, cannot be set on an unreviewed 
   assert.ok(validateConfig(c).some((x) => /validated Willy adapter/.test(x)));
   assert.equal(JSON.stringify(c.paper), paper);
   assert.equal(JSON.stringify(c.risk), risk);
+});
+
+test('only confirmed ICT and Gartley lifecycle events can be directional', () => {
+  const ict = 'ict-structure-engine',
+    harmonic = 'harmonic-gartley-engine';
+  const entry = { ...buy, setup: 'Retracement', swept: 'PDL' };
+  assert.equal(read(ict, entry)[0]?.side, 'long');
+  assert.equal(read(ict, { ...entry, action: 'sell' })[0]?.kind, 'info');
+  assert.equal(read(ict, { ...entry, tp3: 101.5 })[0]?.kind, 'info');
+  assert.equal(read(ict, { ...entry, setup: undefined })[0]?.kind, 'info');
+  assert.equal(read(ict, { event: 'breakeven', dir: 'long', price: 100 })[0]?.exitType, 'stop_update');
+  const sell = {
+    action: 'sell',
+    type: 'market',
+    event: 'entry',
+    side: 'short',
+    pattern: 'Bat',
+    setup_id: 'X',
+    entry: 100,
+    sl: 101,
+    tp1: 99,
+    tp2: 98,
+    tp3: 97,
+  };
+  assert.equal(read(harmonic, sell)[0]?.side, 'short');
+  for (const invalid of [
+    { event: 'signal' },
+    { side: 'long' },
+    { type: 'limit' },
+    { setup_id: '' },
+    { action: 'buy' },
+  ])
+    assert.equal(read(harmonic, { ...sell, ...invalid })[0]?.kind, 'info');
+  assert.equal(
+    read(harmonic, { event: 'tp3', action: 'close', side: 'short', level: 97 })[0]?.exitType,
+    'tp3',
+  );
+});
+
+test('research context cannot route simulated fills, premature breaks or exits', () => {
+  const id = 'rolling-candle-profile-with-buy-sell-signals-zeiierman';
+  for (const name of [
+    'undertow-liquidity-reversal-model',
+    'swing-breakout-gold-1h-strategy',
+    id,
+    'fibonacci-structure-engine-review-d7i2kmxr',
+  ]) {
+    for (const message of [buy, { ...buy, event: 'fill' }, '🛑 SL HIT | Long | Entry: 100 | SL: 99']) {
+      for (const reader of [1, 3, 4]) assert.equal(read(name, message, reader)[0]?.kind, 'info');
+    }
+  }
+  assert.equal(read(id, 'Zeiierman Rolling Candle Profile: BUY live on ETHUSD')[0]?.side, undefined);
+  assert.equal(read(id, 'Zeiierman Rolling Candle Profile: SELL confirmed on ETHUSD')[0]?.side, 'short');
+  const alert = {
+    ...a('Price closed below support'),
+    type: 'alertcondition' as const,
+    title: 'Support Mitigated',
+  };
+  const opts = { scannerId: 'volume-reclaim-nodes-zeiierman' };
+  assert.equal(extractEvents([alert], [], opts)[0]?.side, 'short');
+  assert.equal(extractEvents([alert], [], { ...opts, sinceBarTime: 900001 }).length, 0);
 });

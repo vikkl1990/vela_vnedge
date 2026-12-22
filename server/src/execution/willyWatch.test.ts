@@ -218,7 +218,7 @@ test('Willy monitor shares the executable trade gate, accepts only current plots
   emit(102, start + 700);
   assert.equal(latest().levels.find((l) => l.source === 'plot')?.cross?.price, 102);
   const snapshot = app.ethSetupSnapshot!()!;
-  assert.equal(snapshot.willy!.cells.length, 240);
+  assert.equal(snapshot.willy!.cells.length, WILLY_CONTRACTS.length * ETH_SCANNER_PAPER_FRAMES.length);
   const packed = packSetups(snapshot)!;
   assert.ok(packed.priceWatches);
   assert.ok(JSON.stringify(packed).length < 72000);

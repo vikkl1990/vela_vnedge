@@ -1,3 +1,4 @@
+import { zeiPlan, zeiProgram, ZEI_PAPER } from './ethZeiierman.ts';
 import { createHash } from 'node:crypto';
 import { syncStrat } from './ethStrat.ts';
 import type { LoadedScanner } from './registry.ts';
@@ -5,6 +6,9 @@ import type { LoadedScanner } from './registry.ts';
 // Only the ETH Paper composition root opts in. The original publication and
 // all other profiles retain their bytes. Fingerprints include the actual Pine.
 const pins = new Map([
+  ['adaptive-momentum-classifier', 'df658b00dbb828181da8f47f09a90e778e805d91c35a5229b7b7f08f2fded68e'],
+  ['adaptive-volatility-trend', '491214b28de5cd5f59387d8cca9db7f89a0a3b45a5492d57e71d93b673f098e0'],
+
   ['smarttrend-pro', '6c1a715557a4b97e88e531d49895dd1b3c696107477ef18521eca2a74fe31b0b'],
   ['adaptive-squeeze-momentum-pro', 'e93b5e69d76aed86b905cdd1db29792c760bfc15464bb3ba33a591a56418d448'],
   ['phantom-trend-cloud', '82d7e63e5be099b5f3b8974c0e0b61791c8edbf0ef9fcf823a33c58330fcf113'],
@@ -33,10 +37,12 @@ vnPaperPlan(bool bullish, float edge, string basis) =>
 `;
 
 export function ethPaperSource(id: string, source: string) {
-  const digest = pins.get(id);
+  const z = zeiPlan(id);
+  const digest = z?.hash ?? pins.get(id);
   if (!digest) return null;
   if (createHash('sha256').update(source).digest('hex') !== digest)
     throw Error('Review ETH Paper source revision for ' + id);
+  if (z) return source + '\n' + plan + zeiProgram(z);
   let out = source;
   const change = (from: string, to: string) => {
     if (out.split(from).length !== 2) throw Error('Unexpected ETH Pine fragment for ' + id);
@@ -44,7 +50,29 @@ export function ethPaperSource(id: string, source: string) {
   };
   const before = (key: string, extra: string) => change(key, extra + key);
   const after = (key: string, extra: string) => change(key, key + extra);
-  if (id === 'smarttrend-pro') {
+  if (id === 'adaptive-momentum-classifier' || id === 'adaptive-volatility-trend') {
+    const momentum = id === 'adaptive-momentum-classifier';
+    const alertAt = out.indexOf(momentum ? 'alert(webhookInput ? buyJsonMsg' : 'alert(buyMsg,');
+    const scriptAt = out.lastIndexOf('\nif ', alertAt);
+    if (alertAt < 0 || scriptAt < 0) throw Error('Expected conditional scanner alerts');
+    out = out.slice(0, scriptAt) + plan + out.slice(scriptAt);
+    for (const side of ['buy', 'sell']) {
+      const original = momentum ? 'webhookInput ? ' + side + 'JsonMsg : ' + side + 'TextMsg' : side + 'Msg';
+      const edge = momentum ? (side === 'buy' ? 'emaLower' : 'emaUpper') : 'safeLine';
+      change(
+        'alert(' + original + ',',
+        'alert(syminfo.ticker == "ETHUSD" ? vnPaperPlan(' +
+          (side === 'buy') +
+          ', ' +
+          edge +
+          ', "' +
+          (momentum ? 'momentum band' : 'volatility line') +
+          '") : (' +
+          original +
+          '),',
+      );
+    }
+  } else if (id === 'smarttrend-pro') {
     // Only the two confirmed entry alerts create a fresh plan. Pullback
     // shapes and later candles must never inherit an earlier trade's levels.
     for (const icon of ['🟢', '🔴']) {
@@ -108,18 +136,20 @@ export function ethPaperSource(id: string, source: string) {
 
 export function installEthPaperSources(scanners: LoadedScanner[]) {
   for (const scanner of scanners) {
-    if (scanner.status !== 'ok' || !pins.has(scanner.id)) continue;
+    if (scanner.status !== 'ok' || (!pins.has(scanner.id) && !zeiPlan(scanner.id))) continue;
     try {
       const patched = ethPaperSource(scanner.id, scanner.patched);
       if (patched) {
         scanner.patched = patched;
         scanner.patches = [
           ...scanner.patches,
-          scanner.id === 'smarttrend-pro'
-            ? 'eth-smarttrend-entry-levels-v1'
-            : scanner.id.startsWith('strat-trap-')
-              ? 'eth-strat-paper-v2'
-              : 'eth-structural-plan-v1',
+          zeiPlan(scanner.id)
+            ? ZEI_PAPER
+            : scanner.id === 'smarttrend-pro'
+              ? 'eth-smarttrend-entry-levels-v1'
+              : scanner.id.startsWith('strat-trap-')
+                ? 'eth-strat-paper-v2'
+                : 'eth-structural-plan-v1',
         ];
       }
     } catch (e) {

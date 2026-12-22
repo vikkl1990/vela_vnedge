@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-22",
+  "previousCommit": "a4ee562ce6dbcb1add9e8939c8d149561e7472d4",
+  "previousRuntime": "caa58e1bde0222c4cc647e60dad6bc23853c872108668f1fb8acdba0bd26c250",
+  "currentRuntime": "63f153b66a39dcd9e98cde722b58c3e625387afa571bf783ab058316edf9da80",
+  "runtimeSources": {
+    "pine/worker.ts": "5a26319850b2461b2ef72c63bd741c8f684fb197d85a1a05d2c21221bddf3d57",
+    "pine/ethWorker.ts": "c9cf5b1f91ed7bf14cc7a64cfaff293e6f3571890d5f92e5e4ace75b92da80bd",
+    "pine/provider.ts": "004da98aa6c046259b48d5ef423c73bcffe0ba5221d68b2574bf95771a7c3d86",
+    "pine/strategyLedger.ts": "e3f69e12ac9af774389d5ec6f5a1fb0a315c89498359f4aea31e5f437522d8dc",
+    "pine/libraries.ts": "9a77a3d94318669b34993c24a34ba4d77768e18219b9f9d79e651c746a0011d1",
+    "scanners/extractor.ts": "088387d423889f53fe10310b8c9df153a4378d72323fd48d50412f8d68593e89",
+    "scanners/reading.ts": "c2b993938b0c98cfbac4c0b44d6615aab9ccc10857098f4fde7ef4e7bb39e2cf",
+    "scanners/rules.ts": "66aad6b7f7a96e9e257131198b3b2de4256af9e170de94a97f33dd39366db7c3",
+    "pine/ethPrefix.ts": "156d5b6758bd0ae18c4dd9e11b6925dc9b961b7482703495a2aefd4daaab6ae3",
+    "pine/ethPrefixClient.ts": "f33faeb84cc6c800c4f2e05ed3f9fe50c91615182af05de21f6c2a6cf055c6f9",
+    "pine/ethPrefixService.ts": "ed6c09fd38798b6f1d0705ce548a75795cfa0d8f09b2698e7f027eb9fa96192c",
+    "pine/ethRefresh.ts": "15de0110a988604d8c6952b55aa102e987a73f3586c87a287117b09cf94969e6",
+    "../../shared/ethSynapse.ts": "64bef16d3e1b061eb873988cc64c2354dea1810bbc22b3f6020d91832b1e64df",
+    "scanners/ethPaperSources.ts": "71feae551c2412be80b32bedd0dcd91e4b2f27c768e7b21246625101655441bc",
+    "scanners/ethStrat.ts": "f8b6450202c329761ac75d1084ae52cdeea310a1079455b2180e759b8d77e58e",
+    "pine/ethSecondary.ts": "55c7fc5b0b64713d454dd180686616c12d739c6a142d1e5ab8a738d56d9dcee3",
+    "../../shared/velaAuthor.ts": "ce7d960c869bcca1098d58117ab6bb56608fd42ec8f241171c0dd5744ff557cd",
+    "../../shared/willyContracts.ts": "9d980cdc704f93930bfd3ef7178e5a16249d386cd052d61ba8ea88bbea98ad1b",
+    "scanners/willyNative.ts": "9e9f929753b0a051e1aefabb5f337eb73c242fa6e934b63ab947b3650948103b",
+    "scanners/authorContext.ts": "4fda9933fa90b300b8bcc74df7d5ae2bcd1adf0c65290821d787fd8e4fa26da0",
+    "pine/patches.ts": "fdfae576a1794f10f2adc0d3fcb299dd1f687ba9e06ebd540ce1f16687575712"
+  },
+  "serverDependency": {
+    "version": "0.13.1",
+    "resolved": "https://registry.npmjs.org/pinets/-/pinets-0.13.1.tgz",
+    "integrity": "sha512-iBIWiuapykqPHHg0EFByRFpuwHX17etDoFN8HNsG7Idqd5fwjawkl7Fxb3Y2dAJSiXniluJHrD+NFLrAdDj2Ow==",
+    "license": "AGPL-3.0-only",
+    "dependencies": {
+      "acorn": "^8.14.0",
+      "acorn-walk": "^8.3.4",
+      "astring": "^1.9.0"
+    }
+  },
+  "reason": "Bind author chart guards to the selected resolution. Include the native reader, author roles, compatibility rules and chart-only boundaries in runtime evidence.",
+  "evaluation": "Local only. Source checks, reader regressions and closed-bar compatibility are separate from promotion. No previous certifications or trade outcomes are transferred."
+}

@@ -207,6 +207,26 @@ export const PATCH_RULES: PatchRule[] = [
     },
   },
   {
+    id: 'zeiierman-drawing-handles',
+    only: ['CVsC5pw9-', 'EhJK1FZL-', 'HsO1bxqX-', 'PMCQfmCE-', 'LjuoM8aq-', 'tG4HXiE1-'],
+    description: 'Pine drawing arrays start with missing handles. Use typed deletion and skip position changes for unallocated drawings.',
+    apply: (src) => src
+      .replace(/^([ \t]*)(\(?Range(?:High|Low|Mid)\[1\]\)?)\.delete\(\)[ \t]*$/gm, '$1line.delete($2)')
+      .replace(/^([ \t]*)((?:tab\.)?(?:boxes|lines|labels)\.(?:pop|get)\([^\n]*?\)|candle1?\.(?:candle|wickH|wickL)\.shift\(\))\.delete\(\)[ \t]*$/gm,
+        (_, indent, expr) => {
+          const kind = /boxes|\.candle\./.test(expr) ? 'box' : /labels/.test(expr) ? 'label' : 'line';
+          return indent + kind + '.delete(' + expr + ')';
+        })
+      .replace(/^([ \t]+)for \[i,x\] in candle1?\.candle[ \t]*$/gm, '$&\n$1    if na(x)\n$1        d += 2\n$1        continue')
+      .replace(/^([ \t]+)(hourHL\.get\(i(?:\+1)?\))\.set_text\(/gm, '$1label.set_text($2, '),
+  },
+  {
+    id: 'gartley-live-label-count',
+    only: ['pEpn66Lv-'],
+    description: 'Keep the label accounting invariant using the actual non-deleted PineTS objects.',
+    apply: (src) => src.replace(/array\.size\(label\.all\)/g, 'label.all.length'),
+  },
+  {
     id: 'label.all-size',
     description:
       'PineTS returns a plain JS array for `label.all` / `line.all` / `box.all`, so `array.size(x.all)` throws. These calls only guard drawing-object housekeeping; the branch is disabled.',

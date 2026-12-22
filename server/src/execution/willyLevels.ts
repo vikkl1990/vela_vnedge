@@ -110,6 +110,12 @@ export function references(id: string, bars: Bar[], from: number, inputs: Input 
   };
   if (!key || !bars.length) return none('No reference');
   switch (key) {
+    case 'undertow-liquidity-reversal-model':
+      return pivot(n('poolLenInput', 8), 'Liquidity pool pivot');
+    case 'harmonic-gartley-engine':
+      return range(n('rangeBarsInput', 4), 'Breakout window');
+    case 'kalman-supertrend-sentinel-v1-native':
+      return range(n('atrLenRiskInput', 13), 'Risk ATR window');
     case 'htf-sweep-cisd-market':
       return pivot(n('pivotLenInput', 3), 'CISD swing');
     case 'reaction-level-matrix':
@@ -213,6 +219,7 @@ export function references(id: string, bars: Bar[], from: number, inputs: Input 
           ])
         : none('Prior day incomplete');
     }
+    case 'swing-breakout-gold-1h-strategy':
     case 'gold-breakout-15m-strategy':
     case 'bitcoin-almanac':
       return none('Different instrument');
