@@ -191,6 +191,7 @@ export default function EthWilly({ tf }: { tf: string }) {
           {ethOnly ? (
             <>
               <LiveStatus board={live.current} />
+              <Link to={ethLink('scanners', tf)}>All scanners &amp; timeframes ↗</Link>
               <p className="muted small eth-note">
                 Decisions come from the assigned Paper scanners at candle close. The last fill is shown
                 separately and can belong to an earlier trade.

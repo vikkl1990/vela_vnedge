@@ -395,6 +395,23 @@ function DeskActivity({
   )
 }
 
+async function fetchEthRoles(tf: string, signal: AbortSignal) {
+  const start = Date.now(),
+    d = await api.ethAgents(tf, undefined, signal)
+  if (
+    d.tf !== tf ||
+    d.scanner !== null ||
+    d.mode !== 'paper' ||
+    d.symbol !== 'ETHUSD' ||
+    !d.servedAt ||
+    d.servedAt < d.at ||
+    d.roles.length !== 10 ||
+    new Set(d.roles.map((x) => x.role)).size !== 10
+  )
+    throw Error('Agent observations unavailable')
+  return { d, expires: start + 5000 - (d.servedAt - d.at) }
+}
+
 function Eth() {
   const [params, setParams] = useSearchParams()
   const { state } = useLocation()
@@ -423,27 +440,20 @@ function Eth() {
   })
   const agents = useQuery({
     queryKey: ['paper-desks', 'roles', tf],
-    queryFn: async ({ signal }) => {
-      const start = Date.now(),
-        d = await api.ethAgents(tf, undefined, signal)
-      if (
-        d.tf !== tf ||
-        d.scanner !== null ||
-        d.mode !== 'paper' ||
-        d.symbol !== 'ETHUSD' ||
-        !d.servedAt ||
-        d.servedAt < d.at ||
-        d.roles.length !== 10 ||
-        new Set(d.roles.map((x) => x.role)).size !== 10
-      )
-        throw Error('Agent observations unavailable')
-      return { d, expires: start + 5000 - (d.servedAt - d.at) }
-    },
+    queryFn: ({ signal }) => fetchEthRoles(tf, signal),
     retry: false,
     refetchInterval: 2000,
   })
   if (!q.isSuccess || !(Math.max(now, q.dataUpdatedAt) < q.data.expires))
-    return loading(q.isError, q.isPending)
+    return (
+      <>
+        <div className="pd-title">
+          <h1>ETHUSD scalping</h1>
+          <Link to={ethLink('scanners', tf)}>All scanners ↗</Link>
+        </div>
+        {loading(q.isError, q.isPending)}
+      </>
+    )
   const d = q.data.d,
     a = agents.isSuccess && Math.max(now, agents.dataUpdatedAt) < agents.data.expires ? agents.data.d : null
   const limits = risk.isSuccess && now - risk.dataUpdatedAt < 10000 ? risk.data : null
@@ -465,6 +475,7 @@ function Eth() {
     <>
       <div className="pd-title">
         <h1>ETHUSD scalping</h1>
+        <Link to={ethLink('scanners', tf)}>All scanners ↗</Link>
         <span>Paper · Independent sides · {clock(d.at)} IST</span>
       </div>
       <Stats

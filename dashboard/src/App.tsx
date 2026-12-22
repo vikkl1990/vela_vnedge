@@ -116,8 +116,8 @@ function RuntimeRoutes() {
             <Route path="trades" element={<PaperShortcut view="journal" />} />
             <Route path="trades/:id/replay" element={<PaperShortcut view="journal" />} />
             <Route path="chart" element={<PaperShortcut view="chart" />} />
-            <Route path="scanners" element={<PaperShortcut view="willy" />} />
-            <Route path="strategies/scanners" element={<PaperShortcut view="willy" />} />
+            <Route path="scanners" element={<PaperShortcut view="scanners" />} />
+            <Route path="strategies/scanners" element={<PaperShortcut view="scanners" />} />
             <Route path="analytics" element={<PaperShortcut view="performance" />} />
             <Route path="daily" element={<PaperShortcut view="performance" />} />
             <Route path="analytics/daily" element={<PaperShortcut view="performance" />} />

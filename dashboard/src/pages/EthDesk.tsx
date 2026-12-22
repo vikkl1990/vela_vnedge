@@ -71,7 +71,7 @@ function ScannerFeed({ tf, scanner }: Scope) {
     positions.data?.filter((p) => p.symbol === 'ETHUSD' && p.tf === tf).map((p) => p.scannerId),
   )
   const rows = current?.rows ?? []
-  const rank = (id: string, signals: number) => (signals ? 0 : open.has(id) ? 1 : 2)
+  const rank = (id: string, signals: number) => (scanner === id ? -1 : signals ? 0 : open.has(id) ? 1 : 2)
   const matches = rows
     .filter(
       (r) =>
@@ -91,9 +91,12 @@ function ScannerFeed({ tf, scanner }: Scope) {
     <section className="desk-scanners panel" aria-label="Scanner feed">
       <header className="station-row">
         <h2>
-          Scanners <span>{current ? rows.length : '—'}</span>
+          Scanners{' '}
+          <span>
+            {tf} · {current ? rows.length : '—'}
+          </span>
         </h2>
-        <Link to={ethLink('willy', tf, scanner)}>Willy board ↗</Link>
+        <Link to={ethLink('scanners', tf)}>All scanners ↗</Link>
       </header>
       <EthForming
         key={tf + '/' + (scanner ?? '')}

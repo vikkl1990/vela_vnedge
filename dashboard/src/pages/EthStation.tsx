@@ -17,6 +17,7 @@ const groups = [
     'Workspace',
     [
       ['overview', 'Paper desk', 'Desk', 'M3 4h18v16H3z M3 9h18 M15 9v11'],
+      ['scanners', 'All scanners', 'Scans', 'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z'],
       [
         'agents',
         'Agents',
@@ -114,14 +115,14 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
   const report = view === 'fills' || view === 'performance'
   const aggregate = report && params.get('frames') !== 'selected'
   const context = view === 'willy' || view === 'chart'
-  const canChange = !['chart', 'journal', 'control', 'market', 'agents'].includes(view)
+  const canChange = !['scanners', 'chart', 'journal', 'control', 'market', 'agents'].includes(view)
   const now = useNow(60_000)
   function href(id: string) {
     if (id === 'journal' && view === 'performance') {
       const date = params.get('date') || new Date(now + 330 * 60_000).toISOString().slice(0, 10)
       return dailyJournalLink({ date, tf: aggregate ? undefined : tf, scanner })
     }
-    const link = ethLink(id, tf, scanner, params.get('date'))
+    const link = ethLink(id, tf, id === 'scanners' ? undefined : scanner, params.get('date'))
     if (id === 'fills' || id === 'performance') {
       if (aggregate) return link.replace('&frames=selected', '')
       if (!scanner) return link + '&frames=selected'
@@ -129,8 +130,8 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
     return link
   }
   useEffect(() => {
-    document.title = name + ' · ETHUSD ' + tf + ' · VN EDGE'
-  }, [name, tf])
+    document.title = name + ' · ETHUSD ' + (view === 'scanners' ? 'All frames' : tf) + ' · VN EDGE'
+  }, [name, tf, view])
   return (
     <div className="eth-workspace eth-focused eth-station">
       <aside className="station-side">

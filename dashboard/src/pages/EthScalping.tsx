@@ -40,6 +40,7 @@ import '../styles/pages/ethScalping.css'
 const LiveTerminal = lazy(() => import('../terminal/LiveTerminal'))
 const EthAgents = lazy(() => import('./EthAgents'))
 const EthMarketScanner = lazy(() => import('./EthMarketScanner'))
+const EthScannerDirectory = lazy(() => import('./EthScannerDirectory'))
 const EthWilly = lazy(() => import('./EthWilly'))
 const EthDecisions = lazy(() =>
   import('./EthPaperReports').then(({ EthPaperDecisions }) => ({ default: EthPaperDecisions })),
@@ -56,6 +57,7 @@ const views = [
   ['agents', 'Agents'],
   ['control', 'Live terminal'],
   ['market', 'Market scanner'],
+  ['scanners', 'All scanners'],
   ['willy', 'Willy Algo'],
   ['chart', 'Vela chart'],
   ['lifecycle', 'Signal lifecycle'],
@@ -87,6 +89,7 @@ export default function EthScalping() {
     ? views.filter(([id]) => id !== 'research')
     : views.filter(
         ([id]) =>
+          id !== 'scanners' &&
           id !== 'lifecycle' &&
           id !== 'agents' &&
           id !== 'control' &&
@@ -100,6 +103,11 @@ export default function EthScalping() {
   const tf = ETH_SCALPING_FRAMES.includes(selected) ? selected : '15m'
   const detail = (
     <>
+      {view === 'scanners' && ethOnly && (
+        <Suspense fallback={<Loading kind="cards" rows={3} label="Loading all scanners" />}>
+          <EthScannerDirectory tf={tf} />
+        </Suspense>
+      )}
       {view === 'lifecycle' && <EthSignalsPage tf={tf} />}
       {view === 'agents' && ethOnly && (
         <Suspense fallback={<Loading kind="cards" rows={2} label="Loading ETH agents" />}>
