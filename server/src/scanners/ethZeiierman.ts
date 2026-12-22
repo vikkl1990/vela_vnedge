@@ -161,7 +161,9 @@ export function validZeiReading(
     !Object.keys(c.inputs ?? {}).length &&
     c.exitMode === 'both' &&
     c.entryProtection === 'native' &&
-    c.entryExecution === 'market' &&
+    // Scoped ETH always uses depth at market. The legacy disabled 1h
+    // experiments on this publication inherit the account maker setting.
+    c.entryExecution === (id === 'trend-impulse-channels-zeiierman' ? undefined : 'market') &&
     !c.exit
   );
 }

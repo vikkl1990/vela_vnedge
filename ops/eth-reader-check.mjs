@@ -29,7 +29,8 @@ export function options(id, current) {
       labels: [],
       sides: {},
       entryProtection: "native",
-      entryExecution: "market",
+      entryExecution:
+        id === "trend-impulse-channels-zeiierman" ? undefined : "market",
       exitMode: "both",
     };
   if (extra.includes(id) && id !== "kalman-supertrend-sentinel-v1-native")
