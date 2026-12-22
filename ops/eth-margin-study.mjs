@@ -300,7 +300,17 @@ export function simulateOrder(j, b, ctx, stress, omit, extra, settledAt = j.at) 
   const stop = tail.findIndex((e) => e.kind === 'gap');
   const result = replacement(j, stop < 0 ? tail : tail.slice(0, stop), p, stress);
   if (result.error || !p.exitAt || p.exitAt >= snap.end || !continuous(tail, entry.at, p.exitAt))
-    return { error: 'exit evidence', freeze: true };
+    return {
+      error: 'exit evidence',
+      freeze: true,
+      detail: {
+        entryAt: entry.at,
+        intendedExit: j.until,
+        exitAt: p.exitAt ?? null,
+        cause: result.error ?? (!p.exitAt || p.exitAt >= snap.end ? 'cutoff' : 'depth interruption'),
+        gapAt: stop < 0 ? null : tail[stop].at,
+      },
+    };
   assert(
     near(
       sum(p.fills, (f) => f.pnl - f.fee),

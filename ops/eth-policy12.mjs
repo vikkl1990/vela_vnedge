@@ -375,9 +375,8 @@ export function validatePrediction(x) {
       near(x.aligned, x.side === 'long' ? x.calibratedUp : 1 - x.calibratedUp),
   );
 }
-function scoreRows(ctx, controls, forecasts, rows, planner) {
-  const bySignal = new Map(forecasts.map((x) => [x.id, x])),
-    byId = new Map(controls.map((x) => [x.cell.id, x]));
+function validatedRequests(ctx, forecasts, rows) {
+  const bySignal = new Map(forecasts.map((x) => [x.id, x]));
   assert(
     bySignal.size === ctx.jobs.length &&
       forecasts.length === bySignal.size &&
@@ -407,6 +406,12 @@ function scoreRows(ctx, controls, forecasts, rows, planner) {
       return x;
     }),
   );
+  return jobs;
+}
+
+function scoreRows(ctx, controls, forecasts, rows, planner) {
+  const jobs = validatedRequests(ctx, forecasts, rows);
+  const byId = new Map(controls.map((x) => [x.cell.id, x]));
   const usage = new Map();
   const signals = new Map(ctx.jobs.map((j) => [j.s.id, j.s.action]));
   const pairs = [];
@@ -587,7 +592,7 @@ function publicSignal(x) {
     reversed: x.label?.path?.reverse,
   };
 }
-async function report(dir, out) {
+async function modelInputs(dir) {
   const { ctx, controls, digest } = await context(dir);
   const read = (name) => JSON.parse(readFileSync(join(dir, name + '.json'), 'utf8'));
   const input = read('decisions'),
@@ -601,6 +606,18 @@ async function report(dir, out) {
         : f.phase === 'test' && f.fold === model.split,
     ),
   );
+  return { ctx, controls, digest, model, input };
+}
+
+// Never expose the eventual trade outcome to a decision function.
+export async function policyWindow(dir) {
+  const { ctx, controls, digest, model, input } = await modelInputs(dir);
+  const requests = validatedRequests(ctx, model.forecasts, input.rows).map(({ label, ...x }) => x);
+  return { ctx, controls, digest, split: model.split, requests };
+}
+
+async function report(dir, out) {
+  const { ctx, controls, digest, model, input } = await modelInputs(dir);
   for (const [name, planner] of [
     ['primary', protection],
     ['runner', runnerProtection],
