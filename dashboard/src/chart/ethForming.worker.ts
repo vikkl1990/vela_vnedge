@@ -1,5 +1,6 @@
 // Browser-only preview. Only reads public market inputs and the assigned source.
 // No scanner queue, decision, order, journal or evidence writes.
+import { velaChartSource } from '../../../shared/velaAuthor'
 import { Indicator, PineTS } from 'pinets'
 import { api } from '../api/client'
 import type { Candle } from '../api/types'
@@ -57,8 +58,9 @@ async function context(tf: string, at: number) {
   )
 }
 
-async function script(id: string) {
-  const cached = scripts.get(id)
+async function script(id: string, tf: string) {
+  const key = id + '/' + tf
+  const cached = scripts.get(key)
   if (cached && Date.now() - cached.at < 120000) return cached
   const s = await api.scannerSource(id)
   if (
@@ -69,12 +71,12 @@ async function script(id: string) {
     /\brequest\.footprint\s*\(/.test(s.patched)
   )
     throw Error('Unsupported script')
-  const program = new Indicator(s.patched)
+  const program = new Indicator(velaChartSource(id, s.patched, tf))
   for (const [key, value] of Object.entries(s.inputs ?? {}))
     (program.input as Record<string, unknown>)[key] = value
   const data = { program, zone: s.timezone, at: Date.now() }
   if (scripts.size >= 24) scripts.delete(scripts.keys().next().value!)
-  scripts.set(id, data)
+  scripts.set(key, data)
   return data
 }
 
@@ -91,7 +93,7 @@ async function preview(o: Observation) {
   const { tf, bar, at } = o
   if (!tickSize) tickSize = (await api.markets()).find((m) => m.symbol === symbol)?.tickSize ?? 0
   if (!(tickSize > 0)) throw Error('No tick size')
-  const { program, zone } = await script(o.scannerId)
+  const { program, zone } = await script(o.scannerId, o.tf)
   if (primary?.time !== bar.time || primary.tf !== tf) {
     primary = { tf, time: bar.time, bars: normalizeCandles(await api.candles({ symbol, tf, limit: 1001 })) }
     cache.clear()

@@ -117,7 +117,30 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
     ),
   );
   assert.equal(quarter.previousRuntime, smarttrend.currentRuntime);
-  assert.equal(SCANNER_RUNTIME, quarter.currentRuntime);
+  assert.equal(quarter.currentRuntime, 'caa58e1bde0222c4cc647e60dad6bc23853c872108668f1fb8acdba0bd26c250');
+  const author = JSON.parse(
+    fs.readFileSync(
+      new URL('../../docs/research/eth-author-runtime-migration-2026-12-22.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  assert.equal(author.previousRuntime, quarter.currentRuntime);
+  assert.notEqual(author.currentRuntime, quarter.currentRuntime);
+  assert.equal(SCANNER_RUNTIME, author.currentRuntime);
+  assert.deepEqual(author.serverDependency, quarter.serverDependency);
+  assert.deepEqual(Object.keys(author.runtimeSources), [
+    ...Object.keys(quarter.runtimeSources),
+    '../../shared/velaAuthor.ts',
+    '../../shared/willyContracts.ts',
+    'scanners/willyNative.ts',
+    'scanners/authorContext.ts',
+    'pine/patches.ts',
+  ]);
+  for (const [file, hash] of Object.entries(quarter.runtimeSources)) {
+    if (['pine/ethWorker.ts', 'scanners/extractor.ts'].includes(file))
+      assert.notEqual(author.runtimeSources[file], hash);
+    else assert.equal(author.runtimeSources[file], hash);
+  }
   assert.notEqual(quarter.currentRuntime, smarttrend.currentRuntime);
   assert.deepEqual(quarter.serverDependency, smarttrend.serverDependency);
   assert.deepEqual(Object.keys(quarter.runtimeSources), Object.keys(smarttrend.runtimeSources));
@@ -182,7 +205,7 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
     if (name !== 'pine/worker.ts') assert.equal(current.runtimeSources[name], digest);
   assert.deepEqual(current.serverDependency, migration.serverDependency);
   assert.notEqual(migration.previousRuntime, migration.currentRuntime);
-  for (const [file, hash] of Object.entries(quarter.runtimeSources))
+  for (const [file, hash] of Object.entries(author.runtimeSources))
     assert.equal(
       createHash('sha256')
         .update(fs.readFileSync(new URL(`../src/${file}`, import.meta.url)))

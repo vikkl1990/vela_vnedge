@@ -44,6 +44,7 @@ export interface RunFunnel {
 
 /** The `?view=lite` shape: enough to resolve a name, a status and visibility, nothing more. */
 export interface ScannerIndexEntry {
+  author?: string
   id: string
   name: string
   status: ScannerStatus

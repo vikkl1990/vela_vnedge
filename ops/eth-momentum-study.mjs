@@ -283,3 +283,7 @@ if (import.meta.main) {
     ),
   );
 }
+
+// Share the identical validated path, funding and terminal settlement with
+// fixed-entry scale-out experiments. No additional routing or live policies.
+export { start as startReplay, finish as finishReplay };

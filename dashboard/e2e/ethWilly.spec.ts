@@ -119,7 +119,7 @@ test('Willy workspace opens the correct scanner and frozen ETH cohort in Vela', 
   await expect(detail.getByRole('link', { name: /^Open on \d+m$/ })).toHaveCount(0)
   // Every catalogued script is on the board, and the selection survives clearing the search.
   await page.getByRole('searchbox', { name: 'Find a script' }).fill('')
-  await expect(board.locator('tbody tr')).toHaveCount(48)
+  await expect(board.locator('tbody tr')).toHaveCount(52)
   await expect(board.getByRole('button', { pressed: true })).toHaveText('Bitcoin Almanac')
   if ((page.viewportSize()?.width ?? 0) > 1000) {
     // On a wide screen the selected script sits beside the board, level with its top.
@@ -207,7 +207,7 @@ test('the scanner board shows each script state, fills in pending rows, filters,
   const rows = board.locator('tbody tr')
   const row = (name: string) => rows.filter({ has: page.getByRole('button', { name, exact: true }) })
   await expect(row('Liquidity Trail Matrix').getByText('Paper scheduled')).toBeVisible()
-  await expect(rows).toHaveCount(48)
+  await expect(rows).toHaveCount(52)
   await expect(panel.getByRole('heading', { name: 'Willy Algo scanner board' })).toBeVisible()
   await expect(
     panel.getByText(
@@ -289,7 +289,7 @@ test('the scanner board shows each script state, fills in pending rows, filters,
   await filter('Has signal').click()
   await expect(rows).toHaveCount(3)
   await expect(page).toHaveURL(/show=signal/)
-  await expect(panel.getByText('3 of 48 scripts · 15m')).toBeVisible()
+  await expect(panel.getByText('3 of 52 scripts · 15m')).toBeVisible()
   await filter('Short').click()
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('Liquidity Trail Matrix')
@@ -301,9 +301,9 @@ test('the scanner board shows each script state, fills in pending rows, filters,
   await expect(filter('Long')).toHaveAttribute('aria-pressed', 'true')
   await filter('Long').click()
   await filter('Has signal').click()
-  await expect(rows).toHaveCount(48)
+  await expect(rows).toHaveCount(52)
   await filter('Trade setups only').click()
-  await expect(rows).toHaveCount(28)
+  await expect(rows).toHaveCount(31)
   await expect(row('Bitcoin Almanac')).toHaveCount(0)
   await filter('Trade setups only').click()
   await expect(page).not.toHaveURL(/show=/)
@@ -350,7 +350,7 @@ test('the scanner board shows each script state, fills in pending rows, filters,
     .getByRole('group', { name: 'Scalping timeframe' })
     .getByRole('button', { name: '5m', exact: true })
     .click()
-  await expect(panel.getByText('48 of 48 scripts · 5m')).toBeVisible()
+  await expect(panel.getByText('52 of 52 scripts · 5m')).toBeVisible()
   await expect.poll(() => of('5m').length).toBe(1)
   await expect(row('Precision Sniper')).toContainText('Ready')
   await expect(
@@ -408,7 +408,7 @@ test('a failed board refresh keeps the last board with a stale notice, and no bo
     panel.getByText(/The latest refresh failed \(Script replay service is not ready\)/),
   ).toBeVisible()
   await expect(rows.nth(0)).toContainText('LONG')
-  await expect(rows).toHaveCount(48)
+  await expect(rows).toHaveCount(52)
   // A frame with no board at all lists the catalogue and says no signals are shown.
   await page
     .getByRole('group', { name: 'Scalping timeframe' })
@@ -421,7 +421,7 @@ test('a failed board refresh keeps the last board with a stale notice, and no bo
     ),
   ).toBeVisible()
   await expect(panel.getByText('No replay results are loaded.')).toBeVisible()
-  await expect(rows).toHaveCount(48)
+  await expect(rows).toHaveCount(52)
   await expect(panel.locator('.side')).toHaveCount(0)
   await expect(panel.getByText('Not replayed')).toHaveCount(0)
   expect(await noOverflow(page)).toBe(true)

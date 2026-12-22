@@ -57,7 +57,10 @@ export function readWillyNative(
       !sl ||
       tp.length !== 3 ||
       (side === 'long' ? sl >= price : sl <= price) ||
-      tp.some((x) => (side === 'long' ? x <= price : x >= price))
+      tp.some((x, i) => {
+        const previous = i ? tp[i - 1] : price;
+        return side === 'long' ? x <= previous : x >= previous;
+      })
     ) {
       push(a, { label: 'Author entry rejected: invalid native geometry' });
       return;
@@ -75,13 +78,21 @@ export function readWillyNative(
   const action = (a: WorkerAlert, p: any, verb: string, side?: Side) => {
     const key = verb.toLowerCase().replace(/[ -]/g, '_');
     if (['buy', 'sell', 'entry', 'trigger_bull', 'trigger_bear', 'trap_long', 'trap_short'].includes(key)) {
-      entry(
-        a,
-        p,
-        side ??
-          sideOf(key) ??
-          (/bull|long/.test(key) ? 'long' : /bear|short/.test(key) ? 'short' : undefined),
-      );
+      const verbSide =
+        sideOf(key) ?? (/bull|long/.test(key) ? 'long' : /bear|short/.test(key) ? 'short' : undefined);
+      const declared = [p.side, p.dir, p.direction].filter((v) => v != null).map(sideOf);
+      const resolved = side ?? verbSide;
+      if (
+        !resolved ||
+        (verbSide && verbSide !== resolved) ||
+        declared.some((v) => v !== resolved) ||
+        (p.type != null && p.type !== 'market') ||
+        /^(pending|cancel|setup|watch|signal|info|order|fill)$/i.test(String(p.event ?? ''))
+      ) {
+        push(a, { label: 'Author context: conflicting direction or non-entry intent' });
+        return;
+      }
+      entry(a, p, resolved);
       return;
     }
     if (
@@ -150,6 +161,34 @@ export function readWillyNative(
       p = JSON.parse(a.message);
     } catch {}
     if (p && typeof p === 'object') {
+      if (baseId === 'ict-structure-engine' || baseId === 'harmonic-gartley-engine') {
+        const ict = baseId === 'ict-structure-engine';
+        const event = String(p.event ?? ''),
+          verb = String(p.action ?? '');
+        const side = sideOf(ict ? p.dir : p.side);
+        if (p.schema || p.schema_version || Array.isArray(p.events)) {
+          push(a, { label: 'Unsupported author schema' });
+        } else if (
+          ['buy', 'sell'].includes(verb) &&
+          (ict
+            ? !event && !!p.setup && !!p.swept
+            : event === 'entry' && p.type === 'market' && !!side && !!p.pattern && !!p.setup_id)
+        ) {
+          action(a, p, verb, side);
+        } else if (
+          side &&
+          ((ict && event === 'breakeven' && !verb) || (!ict && event === 'be' && verb === 'move_sl'))
+        ) {
+          action(a, { new_sl: ict ? p.price : p.sl }, 'be', side);
+        } else if (
+          side &&
+          ['tp1', 'tp2', 'tp3', 'sl', 'be_stop', 'reversal', 'be_close'].includes(event) &&
+          (ict ? !verb : verb === (event === 'tp1' || event === 'tp2' ? 'tp' : 'close'))
+        ) {
+          action(a, { price: ict ? p.price : p.level }, event === 'be_close' ? 'be_exit' : event, side);
+        } else push(a, { label: 'Author context: no confirmed trade event' });
+        continue;
+      }
       if (baseId === 'strat-trap-vwap-engine') {
         // v1.9 distinguishes an armed/filtered trigger from a trade by its full risk payload.
         // Do not turn plain trigger notices (trig/stop only) into orders or guess future schemas.
@@ -201,6 +240,10 @@ export function readWillyNative(
         action(a, p, String(p.event ?? p.reason ?? verb), sideOf(p.side ?? p.dir ?? p.direction));
       else if (verb === 'tp') action(a, p, `tp${p.level}`, sideOf(p.side ?? p.dir));
       else action(a, p, verb, sideOf(p.side ?? p.dir ?? p.direction));
+      continue;
+    }
+    if (baseId === 'ict-structure-engine' || baseId === 'harmonic-gartley-engine') {
+      push(a, { label: 'Author context: structured payload required' });
       continue;
     }
     // Synapse's text fallback also contains several complete records, separated by newlines.

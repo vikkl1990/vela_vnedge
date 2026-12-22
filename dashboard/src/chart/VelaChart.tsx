@@ -1,3 +1,4 @@
+import { velaChartSource } from '../../../shared/velaAuthor'
 import { chartWindowKey, type ChartCohort, type ChartObservation } from '../../../shared/chartVerification'
 import type { IndicatorHandle, ScriptRun, TimelineMark, Vela as VelaType } from '@luxalgo/vela'
 import { useEffect, useRef, useState } from 'react'
@@ -670,7 +671,7 @@ export function VelaChart({
   useEffect(() => {
     const chart = chartRef.current
     if (!chart || !ready || !pineReady) return
-    const want = new Map(scripts.map((s) => [s.id, s]))
+    const want = new Map(scripts.map((s) => [s.id, { ...s, source: velaChartSource(s.id, s.source, tf) }]))
     const have = handlesRef.current
 
     // remove
@@ -787,7 +788,7 @@ export function VelaChart({
         cbRef.current.onScriptError?.(s.id, err)
       }
     }
-  }, [scripts, ready, pineReady])
+  }, [scripts, ready, pineReady, tf])
 
   // A measured footprint arrives after the candle closes. The Pine live session
   // refreshes only its forming tail, so replay these indicators after settlement

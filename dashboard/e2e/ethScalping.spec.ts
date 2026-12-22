@@ -1,5 +1,5 @@
 import type { Vela } from '@luxalgo/vela'
-import { test, expect } from './fixtures'
+import { test, expect, scanners as fixtureScanners } from './fixtures'
 import { boardSignal, willyBoard } from './willyBoard'
 
 test('ETH desk keeps paper fills, signals and chart on the selected scalp frame', async ({
@@ -1124,10 +1124,10 @@ test('Willy Paper scanner pause is frame-scoped and the scanner board is paged',
   await expect(table.getByText('SHORT')).toHaveCount(0)
   expect(replay).toEqual([])
   const pages = page.getByRole('navigation', { name: 'Willy scanner pages' })
-  await expect(pages.getByText('Page 1 of 6')).toBeVisible()
+  await expect(pages.getByText('Page 1 of 7')).toBeVisible()
   await expect(page.locator('.eth-board tbody tr')).toHaveCount(8)
   await pages.getByRole('button', { name: 'Next' }).click()
-  await expect(pages.getByText('Page 2 of 6')).toBeVisible()
+  await expect(pages.getByText('Page 2 of 7')).toBeVisible()
   const control = page.locator('.eth-scanner-control')
   await expect(page.getByLabel('Source version')).toHaveValue(scannerId)
   await page.getByLabel('Source version').selectOption('liquidity-trail-matrix-atr-maker')
@@ -1393,6 +1393,33 @@ test('one scanner links the ETH close, recorded fill, Vela and reports without c
   const scannerId = 'liquidity-trail-matrix-author-native'
   const frame = 300000,
     closeAt = Math.floor(Date.now() / frame) * frame
+  const studyId = 'volume-reclaim-nodes-zeiierman'
+  await page.route('**/api/scanners?view=lite', (route) =>
+    route.fulfill({
+      json: [
+        { ...fixtureScanners[0], id: scannerId, name: 'Liquidity Trail Matrix', enabled: true },
+        {
+          ...fixtureScanners[1],
+          id: studyId,
+          name: 'Volume Reclaim Nodes',
+          author: 'Zeiierman',
+          enabled: false,
+        },
+        {
+          ...fixtureScanners[2],
+          id: 'machine-learning-rsi-zeiierman',
+          name: 'Held study',
+          author: 'Zeiierman',
+          enabled: false,
+        },
+      ],
+    }),
+  )
+  await page.route('**/api/scanners/' + studyId + '/source', (route) =>
+    route.fulfill({
+      json: { id: studyId, patched: '//@version=5\nindicator("Nodes")\nplot(close)', inputs: {} },
+    }),
+  )
   const seen = new Set<string>()
   await page.route('**/api/config', (route) =>
     route.fulfill({
@@ -1584,6 +1611,17 @@ test('one scanner links the ETH close, recorded fill, Vela and reports without c
   await expect.poll(markers).toEqual([closeAt + 1700, closeAt + 2000])
   const preview = page.getByRole('button', { name: 'Pine preview' })
   await expect(preview).toHaveAttribute('aria-pressed', 'false')
+  const addStudy = page.getByLabel('Add Zeiierman chart study')
+  await expect(addStudy.locator('option')).toHaveCount(2)
+  const loaded = page.waitForResponse('**/api/scanners/' + studyId + '/source')
+  await addStudy.selectOption(studyId)
+  await loaded
+  await expect(page.getByLabel('Focus scanner')).toHaveValue(scannerId)
+  await expect.poll(markers).toEqual([closeAt + 1700, closeAt + 2000])
+  await expect(preview).toHaveAttribute('aria-pressed', 'true')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('button', { name: /Volume Reclaim Nodes/ }).click()
+  await preview.click()
   await preview.click()
   await expect(preview).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(markers).toEqual([closeAt + 1700, closeAt + 2000])

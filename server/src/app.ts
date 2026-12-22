@@ -1826,6 +1826,7 @@ export class App {
       return {
         id: s.id,
         name: s.name,
+        author: s.author,
         status: s.status,
         category: s.category,
         enabled: Boolean(c.enabled && !c.hidden),

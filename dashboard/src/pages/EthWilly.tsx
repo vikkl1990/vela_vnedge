@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
+import { willyDirections } from '../../../shared/willyDirections'
 import { willyContract, willyNativeReady } from '../../../shared/willyContracts'
 import { api } from '../api/client'
 import { ethLink } from '../lib/ethWorkspace'
@@ -530,6 +531,10 @@ export default function EthWilly({ tf }: { tf: string }) {
                 />
               )}
               <dl className="eth-facts">
+                <dt>{passive ? 'Up context' : 'Long'}</dt>
+                <dd>{willyDirections(selected)[0]}</dd>
+                <dt>{passive ? 'Down context' : 'Short'}</dt>
+                <dd>{willyDirections(selected)[1]}</dd>
                 <dt>Entry</dt>
                 <dd>{selected.entry}</dd>
                 <dt>Exit</dt>

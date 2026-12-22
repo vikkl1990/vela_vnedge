@@ -1,5 +1,51 @@
-/** Author roles reviewed 2026-11-13. Native mode is opt-in and evidence-versioned. */
+/** Author roles reviewed 2026-12-22. Native mode is opt-in and evidence-versioned. */
 export const WILLY_CONTRACTS = [
+  {
+    publication: 'xbpfQupQ',
+    name: 'Undertow - Liquidity Reversal Model',
+    url: 'https://www.tradingview.com/script/xbpfQupQ-Undertow-Liquidity-Reversal-Model-WillyAlgoTrader/',
+    role: 'Trade setup',
+    scannerIds: ['undertow-liquidity-reversal-model'],
+    entry:
+      'A swept level must be reclaimed, followed by a structure shift and an imbalance. A gap retracement can fill the pending limit in the script model.',
+    exits:
+      'Invalidation cancels the order. The model tracks a sweep stop, three objectives, break-even and reversal.',
+    timing:
+      'A placement, cancellation or simulated fill is chart information. None is evidence of a Paper fill.',
+  },
+  {
+    publication: 'yIE4lxVI',
+    name: 'Swing Breakout Gold 1H Strategy',
+    url: 'https://www.tradingview.com/script/yIE4lxVI-Swing-Breakout-Gold-1H-Strategy-WillyAlgoTrader/',
+    role: 'Manual / restricted',
+    scannerIds: ['swing-breakout-gold-1h-strategy'],
+    entry: 'The gold strategy places stop orders outside confirmed swings using gold-specific offsets.',
+    exits: 'The strategy manages trailing protection, targets and order expiry.',
+    timing: 'Designed for hourly gold. Its order templates have no ETH execution authority.',
+  },
+  {
+    publication: 'pEpn66Lv',
+    name: 'Harmonic Gartley Engine',
+    url: 'https://www.tradingview.com/script/pEpn66Lv-Harmonic-Gartley-Engine-WillyAlgoTrader/',
+    role: 'Trade setup',
+    scannerIds: ['harmonic-gartley-engine'],
+    entry:
+      'A Gartley or Bat sequence must qualify through D. The reaction and pattern completion stages precede the actual trade event.',
+    exits: 'D anchors risk. The model tracks targets toward A, protective amendments, stop and reversal.',
+    timing:
+      'A developing reversal zone or a retrospective pivot is insufficient. Use the confirmed entry event.',
+  },
+  {
+    publication: 'HwjhOMQX',
+    name: 'Kalman SuperTrend Sentinel',
+    url: 'https://www.tradingview.com/script/HwjhOMQX-Kalman-SuperTrend-Sentinel-WillyAlgoTrader/',
+    role: 'Trade setup',
+    scannerIds: ['kalman-supertrend-sentinel-v1-native'],
+    entry:
+      'A close beyond the active adaptive band flips the trend. The quality filters determine whether the model enters.',
+    exits: 'The source tracks three targets, stop amendments, optional trailing protection and reversals.',
+    timing: 'Only the confirmed trade state counts. Pullback and volatility notices describe the market.',
+  },
   {
     publication: 'M0FCXfZC',
     name: 'HTF Sweep CISD Setups',
@@ -386,7 +432,7 @@ export const WILLY_CONTRACTS = [
     name: 'Precision Sniper',
     url: 'https://www.tradingview.com/script/IZj18oYZ-Precision-Sniper-WillyAlgoTrader/',
     role: 'Trade setup',
-    scannerIds: ['precision-sniper', 'precision-sniper-upstream-6-0'],
+    scannerIds: ['precision-sniper', 'precision-sniper-upstream-6-0', 'precision-sniper-v2-3-native'],
     entry:
       'September v2.1 requires an EMA cross plus price beyond the averages; optional confirmation creates a candidate that can expire or invalidate.',
     exits:
@@ -587,7 +633,7 @@ export const WILLY_CONTRACTS = [
     name: 'Adaptive Volatility Trend',
     url: 'https://www.tradingview.com/script/CFgnJqe7-adaptive-volatility-trend-willyalgotrader/',
     role: 'Signal only',
-    scannerIds: ['adaptive-volatility-trend'],
+    scannerIds: ['adaptive-volatility-trend', 'adaptive-volatility-trend-v2-native'],
     entry:
       'A Kaufman adaptive average changes slope beyond an ATR dead zone; price location, score and optional RSI/volume filters qualify a buy/sell candidate.',
     exits: 'The author does not provide a complete native stop/target trading system.',
@@ -622,6 +668,8 @@ export function willyNativeReady(id: string | undefined): boolean {
     (c.role === 'Context' ||
       c.role === 'Manual / restricted' ||
       [
+        'ict-structure-engine',
+        'harmonic-gartley-engine',
         'structure-anchored-vwap',
         'liquidity-trail-matrix',
         'synapse-trail-pro',

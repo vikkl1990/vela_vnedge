@@ -127,7 +127,7 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
   // decision 153: the Library's "Add to chart" hands scripts over as ?add=<id>[,<id>], any runnable script, enabled or not
   const addedIds = useMemo(
     () =>
-      ((desk ? focusId(params) : params.get('add')) ?? '')
+      (params.get('add') ?? (desk ? focusId(params) : undefined) ?? '')
         .split(',')
         .map((x) => x.trim())
         .filter(Boolean),
@@ -192,6 +192,19 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
       ),
     [scanners.data, willyOnly],
   )
+  const zeiierman = useMemo(
+    () =>
+      (scanners.data ?? [])
+        .filter(
+          (s) =>
+            s.status === 'ok' &&
+            !s.hidden &&
+            !s.id.includes('machine-learning-rsi') &&
+            (('author' in s && s.author === 'Zeiierman') || s.id.includes('zeiierman')),
+        )
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [scanners.data],
+  )
   const scannerLabelById = useMemo(() => scannerLabels(scanners.data ?? []), [scanners.data])
   const scannerNames = useMemo(
     () => availableScanners.map((s) => scannerLabelById.get(s.id)!),
@@ -254,13 +267,24 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
     return ids
   }, [availableScanners, shownSelection, addedScanners, heldScanner, comparisonId, view, scannerLabelById])
 
+  // A separate chart layer keeps the desk focus, journal and decision queries
+  // on the selected scanner even with several research studies visible.
+  const [studySelection, setStudies] = useState<string[]>([])
+  const studyIds = useMemo(
+    () => (ethPaper ? studySelection.filter((id) => zeiierman.some((s) => s.id === id)) : []),
+    [studySelection, zeiierman, ethPaper],
+  )
+  const previewIds = useMemo(
+    () => Array.from(new Set([...selectedIds, ...studyIds])),
+    [selectedIds, studyIds],
+  )
   const recordSignalCheck = (o: ChartObservation) =>
     setSignalChecks((prev) =>
       retainChartRecord(
         prev,
         `${o.symbol}:${o.tf}:${o.scannerId}`,
         o,
-        activeChartKeys(symbol, view === 'frames' ? frames : [tf], selectedIds),
+        activeChartKeys(symbol, view === 'frames' ? frames : [tf], previewIds),
       ),
     )
 
@@ -270,7 +294,7 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
         prev,
         `${ledger.symbol}:${ledger.tf}:${ledger.id}`,
         ledger,
-        activeChartKeys(symbol, view === 'frames' ? frames : [tf], selectedIds),
+        activeChartKeys(symbol, view === 'frames' ? frames : [tf], previewIds),
       ),
     )
   const recordRun = (frame: string, run: ScriptRun) =>
@@ -279,7 +303,7 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
         prev,
         `${symbol}:${frame}:${run.id}`,
         snapshotRun(run, frame),
-        activeChartKeys(symbol, view === 'frames' ? frames : [tf], selectedIds, 'vn:'),
+        activeChartKeys(symbol, view === 'frames' ? frames : [tf], previewIds, 'vn:'),
       ),
     )
 
@@ -287,7 +311,7 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
   // The desk starts with journal evidence, keeping the optional overlay off the critical path.
   const [preview, setPreview] = useState(!desk)
   const sources = useQueries({
-    queries: (preview ? selectedIds : []).map((id) => ({
+    queries: (preview ? previewIds : []).map((id) => ({
       queryKey: qk.scannerSource(id),
       queryFn: () => api.scannerSource(id),
       staleTime: 5 * 60_000,
@@ -298,7 +322,7 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
   const scripts = useMemo<ChartScript[]>(() => {
     if (!preview) return []
     const out: ChartScript[] = []
-    selectedIds.forEach((id, i) => {
+    previewIds.forEach((id, i) => {
       const src = sources[i]?.data
       const sc = (scanners.data ?? []).find((s) => s.id === id)
       if (
@@ -321,7 +345,7 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
     if (fixedSymbol === 'ETHUSD')
       out.push(...ethOverlays.filter((overlay) => contextScripts.includes(overlay.id)))
     return out
-  }, [selectedIds, sources, scanners.data, symbol, tf, fixedSymbol, contextScripts, preview])
+  }, [previewIds, sources, scanners.data, symbol, tf, fixedSymbol, contextScripts, preview])
 
   const peakR = position?.peakR ?? null
 
@@ -799,8 +823,44 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
       )}
     </>
   )
+  const studies = ethPaper && zeiierman.length > 0 && (
+    <div className="chips-row" style={{ maxWidth: '100%', minWidth: 0 }}>
+      <select
+        aria-label="Add Zeiierman chart study"
+        className="select"
+        style={{ maxWidth: 'min(310px, 70vw)' }}
+        value=""
+        onChange={(e) => {
+          const id = e.target.value
+          if (!zeiierman.some((s) => s.id === id) || previewIds.includes(id)) return
+          setStudies((prev) => [...prev, id])
+          setPreview(true)
+        }}
+      >
+        <option value="">Zeiierman · Add chart study</option>
+        {zeiierman.map((s) => (
+          <option key={s.id} value={s.id} disabled={previewIds.includes(s.id)}>
+            {s.name}
+          </option>
+        ))}
+      </select>
+      {studyIds.map((id) => (
+        <button
+          key={id}
+          className="chip chip-on"
+          style={{ maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+          title={scriptErrors[id] ?? 'Chart only · remove study'}
+          onClick={() => setStudies((prev) => prev.filter((x) => x !== id))}
+        >
+          {zeiierman.find((s) => s.id === id)?.name}
+          {scriptErrors[id] ? ' · unavailable' : ''} ×
+        </button>
+      ))}
+    </div>
+  )
   const selector = (
     <div className="chips-row">
+      {studies}
       <SearchMultiSelect
         label="Overlay scripts"
         options={scannerNames}
@@ -953,9 +1013,10 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
       <div className="desk-vela">
         {priceChart}
         <div className="desk-chart-key">
+          {studies}
+          {!!previewIds.length && previewSwitch}
           {addedIds.length ? (
             <>
-              {previewSwitch}
               {execution}
               {preview && (
                 <span className="eth-warning">
@@ -981,7 +1042,11 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
               </span>
             </>
           ) : (
-            <span>Select a scanner for its signals, Paper fills and open trade levels.</span>
+            <span>
+              {studyIds.length && preview
+                ? 'Chart studies only · simulated prices'
+                : 'Select a scanner for its signals, Paper fills and open trade levels.'}
+            </span>
           )}
         </div>
       </div>
@@ -1184,11 +1249,10 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
       {!ethPaper && positionBadge}
       {ethPaper ? (
         <div className="eth-chart-key small">
-          {!!selectedIds.length && previewSwitch}
+          {!!previewIds.length && previewSwitch}
           {execution}
           <span className="muted">
-            {preview && selectedIds.length ? 'Script prices are simulated · ' : ''}Paper fills from the
-            journal
+            {preview && previewIds.length ? 'Script prices are simulated · ' : ''}Paper fills from the journal
           </span>
           <a href="#eth-chart-layers">Trade layers ↓</a>
           {!!Object.keys(scriptErrors).length && <span className="loss">Check script errors</span>}
