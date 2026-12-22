@@ -12,12 +12,14 @@ import { isExecutableTrade } from '../server/src/execution/tradeFreshness.ts';
 import { reserveDepth } from './eth-exit-study.mjs';
 
 export const identity = (bytes) => createHash('sha256').update(bytes).digest('hex');
-export async function* observations(bytes, source, fromWindow = false) {
+export async function* observations(bytes, source, fromWindow = false, throughCutoff = false) {
   const data = JSON.parse(gunzipSync(bytes));
   const earliest = Math.min(...data.positions.map((p) => p.entry_at));
   const first = fromWindow ? data.start : earliest;
   assert(Number.isSafeInteger(first) && first > 0 && first <= earliest);
-  const through = Math.max(...data.positions.map((p) => p.exit_at ?? 0));
+  const lastExit = Math.max(...data.positions.map((p) => p.exit_at ?? 0));
+  const through = throughCutoff ? data.cutoff - 1 : lastExit;
+  assert(Number.isSafeInteger(through) && through >= lastExit);
   const reserved = reserveDepth(data);
   const times = new Set(
     [...data.entry_fill_evidence, ...data.paper_exit_reports]
@@ -165,7 +167,12 @@ if (import.meta.main) {
     src = createReadStream(tape),
     unzip = createGunzip();
   src.on('error', (e) => unzip.destroy(e));
-  for await (const row of observations(bytes, src.pipe(unzip), process.argv.includes('--from-window'))) {
+  for await (const row of observations(
+    bytes,
+    src.pipe(unzip),
+    process.argv.includes('--from-window'),
+    process.argv.includes('--through-cutoff'),
+  )) {
     if (!process.stdout.write(JSON.stringify(row) + '\n')) await once(process.stdout, 'drain');
   }
 }

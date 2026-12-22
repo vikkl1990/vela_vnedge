@@ -16,8 +16,8 @@ const lot = {
   receipts: [
     { at: 9, reason: 'entry', qty: 17, pnl: 0, fee: 0.15 },
     { at: 11, reason: 'funding', qty: 17, pnl: -0.1, fee: 0 },
-    { at: 12, reason: 'tp1', qty: 7, pnl: 1, fee: 0.1 },
-    { at: 14, reason: 'sl', qty: 10, pnl: -2, fee: 0 },
+    { at: 10012, reason: 'tp1', qty: 7, pnl: 1, fee: 0.1 },
+    { at: 10014, reason: 'sl', qty: 10, pnl: -2, fee: 0 },
   ],
 };
 const book = { positions: [lot], start: 10 };
@@ -27,13 +27,15 @@ test('carried collateral stays locked through the receipt timestamp; no double-c
   assert.equal(b.short, 51);
   assert.equal(b.wallet, 100);
   assert.ok(b.equity > 100);
-  b = cashAt(book, 100, 12, 1510);
+  assert.equal(cashAt(book, 100, 10010, 1490).wallet, 100);
+  assert.equal(cashAt(book, 100, 10011, 1490).wallet, 99.9);
+  b = cashAt(book, 100, 10012, 1510);
   assert.equal(b.margin, 51);
   assert.ok(Math.abs(b.available - 47.2) < 1e-9);
-  b = cashAt(book, 100, 14, 1500);
+  b = cashAt(book, 100, 10014, 1500);
   assert.equal(b.margin, 30);
   assert.ok(Math.abs(b.available - 70.8) < 1e-9);
-  assert.equal(cashAt(book, 100, 15, 1500).margin, 0);
+  assert.equal(cashAt(book, 100, 10015, 1500).margin, 0);
 });
 test('gross exposure across independent sides, opening fees and displaced receipts never net or duplicate', () => {
   const alt = {
@@ -48,7 +50,7 @@ test('gross exposure across independent sides, opening fees and displaced receip
   assert.equal(r.margin, 102);
   assert.equal(r.short, r.long);
   assert.ok(Math.abs(r.available - 7.85) < 1e-9);
-  assert.equal(cashAt(book, 100, 14, 1500, new Set([11])).wallet, 100);
+  assert.equal(cashAt(book, 100, 10014, 1500, new Set([11])).wallet, 100);
   assert.equal(cashAt(book, 100, 10, 1500, new Set(), [alt]).long, 0);
 });
 test('stale, inverted, future or pre-ready depth is not a fill, and ticks cannot cover book gaps', () => {

@@ -58,7 +58,8 @@ export function cashAt(ledger, base, at, mark, omit = new Set(), extra = []) {
     let qty = 0;
     for (const f of p.receipts) {
       if (f.at >= at) break;
-      if (f.at >= ledger.start) wallet += f.pnl - f.fee;
+      // FundingJournal stamps the boundary but cannot settle before boundary + 10s.
+      if (f.at >= ledger.start && (f.reason !== 'funding' || f.at + 10000 <= at)) wallet += f.pnl - f.fee;
       if (f.reason !== 'funding') qty += f.reason === 'entry' ? f.qty : -f.qty;
     }
     assert(qty >= 0 && qty <= p.qty);
@@ -179,7 +180,7 @@ function jobsFor(data, snap, ledger, controls) {
   assert.equal(jobs.filter((j) => j.native).length, data.positions.length + data.unfinished.length);
   return { jobs, pending, byId: new Map(jobs.map((j) => [j.s.id, j])) };
 }
-function pendingAt(ctx, at, omit, b) {
+export function pendingAt(ctx, at, omit, b) {
   for (const x of ctx.pending) {
     if (x.at >= at || x.end < at || omit.has(x.id)) continue;
     const j = ctx.byId.get(x.id);
@@ -206,7 +207,7 @@ export function quoteReady(q, at, ready) {
   );
 }
 
-function simulateOrder(j, b, ctx, stress, omit, extra) {
+export function simulateOrder(j, b, ctx, stress, omit, extra, settledAt = j.at) {
   const { s, policy, info, at, ticket } = j;
   const { events, snap, ledger, base } = ctx,
     delay = policy.paper.latencyMs + (stress ? stressMs : 0);
@@ -225,7 +226,8 @@ function simulateOrder(j, b, ctx, stress, omit, extra) {
   const provisional = sizeAt(j, j.signalPrice, Math.min(b.wallet, b.equity));
   if (!provisional || provisional.qty !== ticket.qty || provisional.marginLeverage !== 5)
     return { error: 'native sizing' };
-  const ready = at + delay;
+  assert(Number.isSafeInteger(settledAt) && settledAt >= at);
+  const ready = settledAt + delay;
   const a = atOrAfter(events, at),
     z = atOrAfter(events, ready + 3001);
   const entry = events
@@ -534,7 +536,7 @@ export function summarize(group, actual, scanner, tf, side) {
   };
 }
 
-async function load(dir, study) {
+export async function loadMarginWindow(dir, study) {
   const file = (n) => readFileSync(join(dir, n)),
     read = (b) => JSON.parse(gunzipSync(b));
   const snap = read(file('supplement.gz')),
@@ -592,7 +594,7 @@ async function load(dir, study) {
   return { ...ctx, reconciled };
 }
 export async function study(dir, tape, out) {
-  const ctx = await load(dir, tape);
+  const ctx = await loadMarginWindow(dir, tape);
   assert.equal(ctx.reconciled, ctx.ledger.receipts.length);
   const groups = [
     state(ctx, 'current', false, 'observed'),

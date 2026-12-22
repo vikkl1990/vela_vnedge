@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ETH Paper · Allocation review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090f1b;color:#e6edf9;font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1160px,95%);margin:28px auto 60px}h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,37px);letter-spacing:-1px;margin:10px 0}h2{font-size:17px;margin:18px 0 10px}p,small,label{color:#9bafc9}header{background:linear-gradient(102deg,#11283c,#0f192b);border:1px solid #223b56;border-radius:15px;padding:23px}header b{color:#58dabe;letter-spacing:2px;font-size:12px}strong{color:#ffca78}nav{display:flex;gap:12px;flex-wrap:wrap;padding:18px 0}label{display:grid;gap:4px;flex:auto;font-size:13px}select,input{font:inherit;background:#101b2c;border:1px solid #334765;padding:10px;border-radius:7px;color:#ebf4ff;min-width:0;width:100%}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stats div,.box{background:#101a2b;border:1px solid #23334e;border-radius:12px;padding:16px}.stats b{font-size:24px;display:block;margin:4px 0}.neg{color:#ff8794}.pos{color:#44dab9}
+.box{padding:4px 14px;overflow:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:right;white-space:nowrap;padding:10px;border-bottom:1px solid #202f45}th{font-size:12px;color:#9cb6d2;text-transform:uppercase;letter-spacing:.04em}td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:#101a2b}
+tbody tr:last-child td{border:0}tbody tr:hover td{background-color:#142540}summary{cursor:pointer;color:#83bbff}details{margin:18px 0}small{display:block;margin:8px 0}#notice{font-size:14px;color:#e5bc7b;margin:12px 0}#find{max-width:370px;margin-bottom:10px}
+@media(max-width:730px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats b{font-size:19px}header{padding:15px}.box{padding:3px 5px}td:first-child,th:first-child{max-width:140px;white-space:normal;overflow-wrap:anywhere}select{max-width:90vw}}
+</style>
+<main>
+<header><b>ETHUSD &nbsp; / &nbsp; PAPER RESEARCH</b><h1>Capital allocation</h1><p id="dates"></p><p>Historical study · 66 scanner assignments · <strong>Trading policy held</strong></p></header>
+<nav><label>Evidence window<select id="period"><option>First period</option><option>Later period</option><option>Full period</option></select></label>
+<label>Long funding test<select id="rule"><option value="demand">Profitable trims</option><option value="single">One contract per short</option><option value="consensus">Two scanners agree</option><option value="ranked">Forecast ranking</option><option value="quant">Positive forecast EV</option></select></label>
+<label>Extra long exit<select id="horizon"><option value="frame">Scanner timeframe</option><option value="15m">15 minutes</option></select></label>
+<label>Execution<select id="stress"><option value="false">Recorded latency</option><option value="true">+3 seconds and 5 bps</option></select></label></nav>
+<div class="stats" id="stats"></div><div id="notice"></div>
+<h2>Timeframe results</h2><div class="box" id="frames"></div>
+<small>Net includes fees, verified waivers and funding. WR counts profitable closes. Open positions are excluded from WR. Marked change includes open exposure and estimated closing costs.</small>
+<h2>Market conditions</h2><div class="box" id="regimes"></div>
+<h2>20-second ETH forecasts · All out-of-sample periods</h2><div class="box" id="scores"></div>
+<small>15 walk-forward fits. Accuracy measures direction, not profitability. “Up” means a higher midpoint after 20 seconds. Brier measures squared probability error, where lower is better.</small>
+<h2>Forecast execution costs · 20-second horizon</h2><div class="box" id="costs"></div>
+<small>Only higher-ranked long forecasts, sampled every 40 seconds. Prices use available depth after latency and paid fees. Stress adds 3 seconds and 5 adverse bps on each market leg. These isolated probes do not draw on the account or count as scanner fills.</small>
+<h2>Scanner detail</h2><input type="search" id="find" aria-label="Filter scanners" placeholder="Filter by scanner or timeframe"><div class="box" id="scanners"></div>
+<details><summary>How to read this study</summary>
+<p>The first period ends at the split shown above. The later period starts from the actual book at the split. The full period starts from the original inventory. Never add these windows together. An unknown exit suspends that path. A blank cell means no closes or insufficient evidence.</p>
+<p>Profit-backed trims sell down at most a quarter of each eligible short over its lifetime. A long must clear sizing, stop and fresh depth checks after separate settlement. Early exits on new positions use scanner changes, stops, targets or the selected horizon. The 20-second forecast is a ranking experiment, separate from the exit horizon. No strategy in this report was activated.</p></details>
+</main>
+<script>
+const payload=/*PAYLOAD*/null
+const $=id=>document.getElementById(id)
+const date=t=>new Date(t).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'})
+$('dates').textContent=date(payload.study.start)+' – '+date(payload.study.end)+' IST · Split '+date(payload.study.split)
+const rows=payload.rows.map(values=>Object.fromEntries(values.map((v,i)=>[payload.columns[i],v])))
+const usd=x=>x===''?'—':(x<0?'−':'')+'$'+Math.abs(x).toFixed(2)
+const pct=x=>x===''?'—':Number(x).toFixed(2)+'%'
+const tone=x=>x.startsWith('−$')?'neg':x.startsWith('$')?'pos':''
+function table(id,heads,values){
+ const el=document.createElement('table')
+ for(const [i,line] of [heads,...values].entries()){
+ const tr=i===0?el.createTHead().insertRow():(el.tBodies[0]||el.createTBody()).insertRow()
+ for(const v of line){const td=document.createElement(i===0?'th':'td');td.textContent=v;td.className=tone(String(v));tr.append(td)}
+ }
+ $(id).replaceChildren(el)
+}
+const scoreRows=Object.entries(payload.forecast).map(([name,[n,acc,up,brier,ev]])=>[name,n,pct(acc*100),pct(up*100),brier.toFixed(4),ev])
+table('scores',['Regime','Labels','Accuracy','Up','Brier','EV > 0'],scoreRows)
+table('costs',['Regime','Priced','Profitable','Mean net','Stressed count','Stressed mean'],Object.entries(payload.costs).map(([name,[n,w,m,z,s]])=>[name,n,w,m===null?'—':usd(m),z,s===null?'—':usd(s)]))
+function render(){
+ const view=rows.filter(r=>r.phase===$('period').value)
+ const baseline=view.filter(r=>r.rule==='actual')
+ const other=view.filter(r=>r.rule===$('rule').value&&r.horizon===$('horizon').value&&r.stress===$('stress').value)
+ const key=r=>[r.scanner,r.tf,r.regime].join('/')
+ const map=new Map(other.map(r=>[key(r),r]))
+ const base=baseline[0],alt=map.get(key(base)),ok=alt.complete==='true'
+ $('stats').replaceChildren()
+ for(const [label,x] of [['Recorded net',usd(base.net)],['Simulated net',usd(alt.net)],['Extra longs',ok?alt.extraLongs:'—'],['Marked change',usd(alt.markedDelta)]]){
+ const card=document.createElement('div'),cap=document.createElement('small'),v=document.createElement('b')
+ cap.textContent=label;v.textContent=x;v.className=tone(x);card.append(cap,v);$('stats').append(card)
+ }
+ $('notice').textContent=ok?(alt.extraLongs==='0'?'No additional long qualified.':'Research only. Compare stressed execution and the later period before drawing conclusions.'):'Incomplete exit evidence. Simulated outcomes are withheld for the entire path.'
+ function show(id,title,subset){
+ table(id,[title,'Closes','WR','Net','Test closes','Test WR','Test net','Extra longs','Extra net'],subset.map(r=>{
+ const t=map.get(key(r))
+ return [id==='regimes'?r.regime:id==='frames'?r.tf:r.scanner+' · '+r.tf,r.closed,pct(r.wr),usd(r.net),ok?t.closed:'—',pct(t.wr),usd(t.net),ok?t.extraLongs:'—',ok?usd(t.extraNet):'—']
+ }))
+ }
+ show('frames','Frame',baseline.filter(r=>r.scanner==='All'&&r.regime==='All'))
+ show('regimes','Regime',baseline.filter(r=>r.regime!=='All'))
+ show('scanners','Scanner',baseline.filter(r=>r.scanner!=='All'&&(r.scanner+' '+r.tf).toLowerCase().replaceAll('-',' ').includes($('find').value.toLowerCase().replaceAll('-',' '))))
+}
+document.querySelectorAll('select,input').forEach(el=>el.addEventListener('input',render))
+render()
+</script></html>
