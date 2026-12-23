@@ -173,13 +173,28 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
   );
   assert.equal(parallel.previousRuntime, startup.currentRuntime);
   assert.notEqual(parallel.currentRuntime, startup.currentRuntime);
-  assert.equal(SCANNER_RUNTIME, parallel.currentRuntime);
   assert.deepEqual(parallel.serverDependency, startup.serverDependency);
   assert.deepEqual(Object.keys(parallel.runtimeSources), Object.keys(startup.runtimeSources));
   for (const [file, hash] of Object.entries(startup.runtimeSources)) {
     if (['pine/ethSecondary.ts', 'pine/ethPrefix.ts'].includes(file))
       assert.notEqual(parallel.runtimeSources[file], hash);
     else assert.equal(parallel.runtimeSources[file], hash);
+  }
+  const sessionClock = JSON.parse(
+    fs.readFileSync(
+      new URL('../../docs/research/eth-session-clock-runtime-migration-2026-12-23.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  assert.equal(sessionClock.previousRuntime, parallel.currentRuntime);
+  assert.notEqual(sessionClock.currentRuntime, parallel.currentRuntime);
+  assert.equal(SCANNER_RUNTIME, sessionClock.currentRuntime);
+  assert.deepEqual(sessionClock.serverDependency, parallel.serverDependency);
+  assert.deepEqual(Object.keys(sessionClock.runtimeSources), Object.keys(parallel.runtimeSources));
+  for (const [file, hash] of Object.entries(parallel.runtimeSources)) {
+    if (['pine/ethSecondary.ts', 'pine/worker.ts'].includes(file))
+      assert.notEqual(sessionClock.runtimeSources[file], hash);
+    else assert.equal(sessionClock.runtimeSources[file], hash);
   }
   assert.deepEqual(closingQueue.serverDependency, queue.serverDependency);
   assert.deepEqual(Object.keys(closingQueue.runtimeSources), Object.keys(queue.runtimeSources));
@@ -289,7 +304,7 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
     if (name !== 'pine/worker.ts') assert.equal(current.runtimeSources[name], digest);
   assert.deepEqual(current.serverDependency, migration.serverDependency);
   assert.notEqual(migration.previousRuntime, migration.currentRuntime);
-  for (const [file, hash] of Object.entries(parallel.runtimeSources))
+  for (const [file, hash] of Object.entries(sessionClock.runtimeSources))
     assert.equal(
       createHash('sha256')
         .update(fs.readFileSync(new URL(`../src/${file}`, import.meta.url)))

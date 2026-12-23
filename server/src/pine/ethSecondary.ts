@@ -417,3 +417,54 @@ export function quarterProgram(job: WorkerJob, program: Indicator | string) {
   };
   return view;
 }
+
+// PineTS rebuilds this identical ICU formatter for each session and date
+// component on every candle. This scope is entered only in the isolated
+// single-job Pine worker. Nothing is installed on the execution/API thread.
+// Cache the native formatter, never the UTC offset or the formatted time.
+export async function ictWorkerClock<T>(job: WorkerJob, run: () => Promise<T>): Promise<T> {
+  if (
+    job.scannerId !== 'ict-structure-engine' ||
+    job.symbol !== 'ETHUSD' ||
+    !job.ethQuarterClose ||
+    job.ethQuarterClose % 900000 !== 0 ||
+    job.ledger ||
+    job.footprints ||
+    job.tailBars !== 3 ||
+    job.bars.length !== 1000 ||
+    Object.keys(job.inputs ?? {}).length ||
+    createHash('sha256').update(job.source).digest('hex') !== plans.get(job.scannerId)?.source
+  )
+    return run();
+  const Native = Intl.DateTimeFormat;
+  let clock: Intl.DateTimeFormat | undefined;
+  const scoped: typeof Native = new Proxy(Native, {
+    construct(target, args, newTarget) {
+      const [locale, o] = args;
+      if (
+        newTarget === scoped &&
+        args.length === 2 &&
+        locale === 'en-US' &&
+        o?.timeZone === 'America/New_York' &&
+        o.year === 'numeric' &&
+        o.month === 'numeric' &&
+        o.day === 'numeric' &&
+        o.hour === 'numeric' &&
+        o.minute === 'numeric' &&
+        o.second === 'numeric' &&
+        o.weekday === 'short' &&
+        o.hour12 === false &&
+        Object.getPrototypeOf(o) === Object.prototype &&
+        Object.keys(o).join() === 'timeZone,year,month,day,hour,minute,second,weekday,hour12'
+      )
+        return (clock ??= Object.freeze(new Native(locale, o)));
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  Intl.DateTimeFormat = scoped;
+  try {
+    return await run();
+  } finally {
+    Intl.DateTimeFormat = Native;
+  }
+}

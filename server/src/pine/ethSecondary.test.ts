@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Indicator, PineTS } from 'pinets';
 import { ScannerRegistry } from '../scanners/registry.ts';
 import { installEthPaperSources } from '../scanners/ethPaperSources.ts';
-import { quarterProgram } from './ethSecondary.ts';
+import { ictWorkerClock, quarterProgram } from './ethSecondary.ts';
 import { toKlines } from './provider.ts';
 import type { WorkerJob } from './worker.ts';
 
@@ -170,4 +170,57 @@ test('ICT keeps its 4h function and exactly matches daily and weekly history in 
       assert.deepEqual(await run(key === 'p815' ? compact4h : fast), a);
     }
   }
+});
+
+test('isolated ICT job reuses only the pinned formatter and preserves both New York DST boundaries', async () => {
+  const j = job('ict-structure-engine');
+  const Native = Intl.DateTimeFormat;
+  const settings: Intl.DateTimeFormatOptions = {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+    weekday: 'short',
+    hour12: false,
+  };
+  const expected = new Native('en-US', settings);
+  await ictWorkerClock(j, async () => {
+    const a = new Intl.DateTimeFormat('en-US', settings);
+    assert.equal(a, new Intl.DateTimeFormat('en-US', { ...settings }));
+    for (const iso of [
+      '2026-03-08T06:59:59Z',
+      '2026-03-08T07:00:00Z',
+      '2026-11-01T05:59:59Z',
+      '2026-11-01T06:00:00Z',
+      '2026-11-02T05:00:00Z',
+    ]) {
+      const dt = Date.parse(iso);
+      assert.deepEqual(a.formatToParts(dt), expected.formatToParts(dt));
+    }
+    assert.notEqual(new Intl.DateTimeFormat('en-US', { ...settings, timeZone: 'Asia/Kolkata' }), a);
+    assert.notEqual(new Intl.DateTimeFormat('en-US', { ...settings, era: 'short' }), a);
+    assert.notEqual(new Intl.DateTimeFormat('en-GB', settings), a);
+    assert.throws(() => new Intl.DateTimeFormat('en-US', { ...settings, timeZone: 'invalid' }), RangeError);
+  });
+  assert.equal(Intl.DateTimeFormat, Native);
+  await assert.rejects(
+    ictWorkerClock(j, async () => {
+      throw Error('pine failure');
+    }),
+    /pine failure/,
+  );
+  assert.equal(Intl.DateTimeFormat, Native);
+  for (const change of [
+    { source: j.source + ' ' },
+    { ethQuarterClose: undefined },
+    { symbol: 'BTCUSD' },
+    { inputs: { zone: 'UTC' } },
+    { scannerId: 'other' },
+  ])
+    await ictWorkerClock({ ...j, ...change }, async () => {
+      assert.equal(Intl.DateTimeFormat, Native);
+    });
 });
