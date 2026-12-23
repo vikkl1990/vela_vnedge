@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Meme Quant · Paper research</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: #f1f4fd;
+        --sub: #a5b3ca;
+        --line: #2b394f;
+        --card: #101b2b;
+        --a: #60e3c4;
+        --b: #acafff;
+        --loss: #ff998d;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          14px/1.52 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        background: #080f1b;
+        color: var(--ink);
+      }
+      main {
+        max-width: 1240px;
+        margin: auto;
+        padding: 30px clamp(12px, 3vw, 36px) 50px;
+      }
+      .bar,
+      nav,
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .bar {
+        justify-content: space-between;
+      }
+      header strong {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.15em;
+        color: var(--a);
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(28px, 4vw, 39px);
+        letter-spacing: -0.04em;
+      }
+      h2 {
+        font-size: 18px;
+        letter-spacing: -0.02em;
+      }
+      small,
+      p,
+      label,
+      #stamp {
+        color: var(--sub);
+      }
+      p {
+        max-width: 92ch;
+        margin: 0.4rem 0;
+      }
+      small {
+        font-size: 13px;
+      }
+      nav {
+        border-bottom: 1px solid var(--line);
+        gap: 4px;
+        margin: 16px 0;
+      }
+      button,
+      select {
+        padding: 10px 12px;
+        cursor: pointer;
+        color: var(--ink);
+        font: inherit;
+        background: #17263b;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        min-height: 42px;
+      }
+      nav button {
+        background: none;
+        color: var(--sub);
+        border: none;
+        border-radius: 0;
+        border-bottom: 2px solid transparent;
+      }
+      button:hover,
+      select:hover,
+      button[aria-selected="true"] {
+        border-color: var(--a);
+        color: var(--a);
+      }
+      section,
+      .tile {
+        border: 1px solid var(--line);
+        background: var(--card);
+        border-radius: 12px;
+        padding: 18px;
+      }
+      section {
+        margin: 16px 0;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .tile b {
+        font-size: clamp(20px, 2.6vw, 29px);
+        display: block;
+        letter-spacing: -0.03em;
+      }
+      .controls label {
+        display: grid;
+        gap: 4px;
+      }
+      .controls {
+        align-items: end;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+        gap: 15px;
+      }
+      .grid section {
+        margin-bottom: 0;
+      }
+      .wrap {
+        overflow: auto;
+        max-height: 520px;
+        margin-top: 8px;
+      }
+      table {
+        border-collapse: collapse;
+        white-space: nowrap;
+        width: 100%;
+      }
+      th,
+      td {
+        padding: 10px 9px;
+        border-bottom: 1px solid var(--line);
+        text-align: right;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        color: var(--sub);
+        font-size: 12px;
+        background: var(--card);
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+      tbody tr:hover {
+        background: #16283c;
+      }
+      .a,
+      .positive {
+        color: var(--a);
+      }
+      .b {
+        color: var(--b);
+      }
+      .negative {
+        color: var(--loss);
+      }
+      svg {
+        display: block;
+        width: 100%;
+        height: 180px;
+        margin: 10px 0;
+      }
+      #dates {
+        font-size: 12px;
+        color: var(--sub);
+      }
+      #why {
+        display: grid;
+        gap: 10px;
+        margin: 14px 0;
+      }
+      #why div {
+        border-left: 3px solid var(--b);
+        padding: 4px 10px;
+        background: #1b2b43;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--a);
+      }
+      details {
+        margin-top: 14px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 800px) {
+        .grid {
+          display: block;
+        }
+        .cards {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        section,
+        .tile {
+          padding: 12px;
+        }
+        nav button {
+          font-size: 13px;
+          padding: 9px 6px;
+        }
+        select {
+          max-width: 100%;
+        }
+        .controls {
+          gap: 8px;
+        }
+        .controls label {
+          flex: 1;
+          min-width: 122px;
+        }
+        svg {
+          height: 146px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="bar">
+          <strong>Vela &nbsp; / &nbsp; Meme Paper</strong
+          ><span id="stamp"></span>
+        </div>
+        <h1>Quant research</h1>
+        <p>
+          Recorded fills and independent simulations. Execution settings remain
+          unchanged.
+        </p>
+      </header>
+      <nav aria-label="Research views">
+        <button aria-selected="true" data-view="simulation">Walk-forward</button
+        ><button aria-selected="false" data-view="paper">Paper ledger</button
+        ><button aria-selected="false" data-view="flow">Order flow</button>
+      </nav>
+      <div id="simulation">
+        <div class="controls">
+          <label
+            >Market<select id="market">
+              <option>Meme</option>
+              <option>BTC</option>
+            </select></label
+          >
+          <label>Test window<select id="window"></select></label>
+          <label
+            >Conditions<select id="case">
+              <option value="normal">Normal</option>
+              <option value="stress">Thin liquidity</option>
+              <option value="shock">Volatility shock</option>
+            </select></label
+          >
+        </div>
+        <div class="grid">
+          <section>
+            <div class="bar">
+              <h2>Realised equity</h2>
+              <div>
+                <span class="a">● Model filter</span> &nbsp;
+                <span class="b">● Scanners</span>
+              </div>
+            </div>
+            <svg
+              id="curve"
+              role="img"
+              aria-label="Equity curves over time in US dollars"
+              viewBox="0 0 800 180"
+              preserveAspectRatio="none"
+            ></svg>
+            <div class="bar" id="dates"></div>
+            <div class="wrap" id="comparison"></div>
+          </section>
+          <section>
+            <h2>Evidence check</h2>
+            <p id="verdict"></p>
+            <div id="why"></div>
+            <small id="scenario"></small>
+          </section>
+        </div>
+        <section>
+          <h2>Scanner breakdown</h2>
+          <p>
+            Historical candles cannot establish order flow or depth. This filter
+            tests the price and payoff rules only. Liquidity needs historical
+            quotes and is excluded.
+          </p>
+          <div id="filters" class="controls"></div>
+          <div class="wrap" id="detail"></div>
+          <details>
+            <summary>How to interpret this comparison</summary>
+            <p>
+              Each window starts at $1,000. The daily Sharpe uses realised daily
+              returns and a zero reference rate without annualisation. Drawdown
+              uses the running peak of closed equity. Open risk and funding are
+              excluded. Ranges come from 2,000 resamples of two-day blocks.
+              Short windows are uncertain. A flat curve with no trades supplies
+              no evidence of a profitable edge.
+            </p>
+            <p>
+              Training uses only observations resolved before each window. Stop
+              orders, two-risk targets and time limits share the same fill rules
+              in both arms. The last potential holding period is excluded at
+              each boundary. Estimated prices use delayed minute opens with
+              adverse slippage. Skipped winners and stops count only baseline
+              trades absent from the model result.
+            </p>
+          </details>
+        </section>
+      </div>
+      <div id="paper" hidden>
+        <div class="cards" id="tiles"></div>
+        <section>
+          <h2>Verified Meme receipts</h2>
+          <p id="ledger"></p>
+          <div id="accountFilters" class="controls"></div>
+          <div class="wrap" id="actual"></div>
+        </section>
+        <section>
+          <h2>Signals during public feed capture</h2>
+          <p>
+            Each check uses only data received before that signal. The desk
+            decision shows what Meme Paper actually did. The model reason is the
+            first failed research check.
+          </p>
+          <div class="wrap" id="signals"></div>
+        </section>
+      </div>
+      <div id="flow" hidden>
+        <section>
+          <h2>Public tape · Delta India</h2>
+          <p id="tape"></p>
+          <p>
+            Five-second trade counts estimate short-term buying and selling
+            pressure. A dispersion above 2 excludes the constant-rate model. The
+            conditional spread uses a later midpoint with at least five labels
+            from each side. Negative spreads fail the check.
+          </p>
+          <div class="wrap" id="orders"></div>
+        </section>
+      </div>
+      <small
+        >Read-only snapshot · All times in IST · USD after simulated fees</small
+      >
+    </main>
+    <script type="application/json" id="data">
+      __PAYLOAD__
+    </script>
+    <script>
+      const el = (id) => document.getElementById(id),
+        data = JSON.parse(el("data").textContent),
+        p = data.paper,
+        s = p.summary;
+      const fmt = (v, n = 2) =>
+        v === null || v === undefined || v === "" ? "—" : Number(v).toFixed(n);
+      const pct = (v) => (fmt(v) === "—" ? "—" : fmt(v, 1) + "%");
+      const money = (v) => (v < 0 ? "−" : "") + "$" + Math.abs(v).toFixed(2);
+      const day = (t) =>
+        new Date(t * 1000).toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "short",
+          timeZone: "Asia/Kolkata",
+        });
+      const time = (t) =>
+        new Date(t).toLocaleTimeString("en-GB", {
+          timeZone: "Asia/Kolkata",
+          hour12: false,
+        });
+      const outcome = (x, n) => (n ? money(x) : "—");
+      function table(id, cols, rows) {
+        const t = document.createElement("table"),
+          h = t.createTHead().insertRow(),
+          body = t.createTBody();
+        for (const name of cols) {
+          const th = document.createElement("th");
+          th.textContent = name;
+          h.append(th);
+        }
+        for (const a of rows) {
+          const tr = body.insertRow();
+          for (const v of a) {
+            const td = tr.insertCell();
+            td.textContent = v;
+            if (String(v).startsWith("−$")) td.className = "negative";
+          }
+        }
+        el(id).replaceChildren(t);
+      }
+      for (const b of document.querySelectorAll("nav button"))
+        b.onclick = () => {
+          for (const x of document.querySelectorAll("nav button")) {
+            x.setAttribute("aria-selected", String(b === x));
+            el(x.dataset.view).hidden = x !== b;
+          }
+        };
+      function filters(id, draw) {
+        const fields = ["scanner", "side", "tf"];
+        const items = fields.map((k, i) => {
+          const select = document.createElement("select");
+          select.setAttribute(
+            "aria-label",
+            ["Scanner", "Direction", "Frame"][i],
+          );
+          select.add(
+            new Option(["All scanners", "Both sides", "All frames"][i], ""),
+          );
+          for (const name of new Set(p.rows.map((x) => x[k])))
+            select.add(new Option(name, name));
+          select.onchange = draw;
+          el(id).append(select);
+          return select;
+        });
+        const button = document.createElement("button");
+        button.textContent = "3m Momentum shorts";
+        button.onclick = () => {
+          items.forEach((x, i) => (x.value = ["Momentum", "short", "3m"][i]));
+          draw();
+        };
+        const reset = document.createElement("button");
+        reset.textContent = "Clear";
+        reset.onclick = () => {
+          items.forEach((x) => (x.value = ""));
+          draw();
+        };
+        el(id).append(button, reset);
+        return (x) =>
+          items.every((s, i) => !s.value || x[fields[i]] === s.value);
+      }
+      const simFilter = filters("filters", draw),
+        accountFilter = filters("accountFilters", ledger);
+      function windows() {
+        el("window").replaceChildren();
+        for (const r of data.study.filter(
+          (r) => r.dataset === el("market").value && r.scenario === "normal",
+        ))
+          el("window").add(
+            new Option(day(r.start) + " – " + day(r.end - 1), r.fold),
+          );
+        el("window").selectedIndex = el("window").length - 1;
+        draw();
+      }
+      function draw() {
+        const match = (r) =>
+          r.dataset === el("market").value &&
+          r.scenario === el("case").value &&
+          +r.fold === +el("window").value;
+        const r = data.study.find(match),
+          a = r.baseline,
+          b = r.candidate;
+        const points = [...a.curve, ...b.curve].map((x) => x[1]),
+          lo = Math.min(...points),
+          hi = Math.max(...points);
+        const y = (v) => 7 + (166 * (hi - v)) / Math.max(hi - lo, 0.01);
+        const series = (x, color) =>
+          '<polyline stroke="' +
+          color +
+          '" stroke-width="2.3" stroke-linejoin="round" vector-effect="non-scaling-stroke" fill="none" points="' +
+          x.curve
+            .map(
+              ([t, v]) =>
+                (800 * (t - r.start)) / (r.end - r.start) + "," + y(v),
+            )
+            .join(" ") +
+          '"/>';
+        el("curve").innerHTML =
+          [0, 1, 2, 3]
+            .map(
+              (i) =>
+                '<path d="M0 ' +
+                (7 + i * 55) +
+                'h800" stroke="#34435b" stroke-dasharray="3 5"/>',
+            )
+            .join("") +
+          series(a, "#acafff") +
+          series(b, "#60e3c4");
+        el("dates").innerHTML =
+          "<span>" +
+          day(r.start) +
+          "</span><span>" +
+          money(lo) +
+          " to " +
+          money(hi) +
+          "</span><span>" +
+          day(r.end - 1) +
+          "</span>";
+        table(
+          "comparison",
+          ["Run", "Closed", "Win rate", "Net", "Drawdown", "Daily Sharpe"],
+          [a, b].map((x, i) => [
+            i ? "Model filter" : "Scanners",
+            x.closed,
+            x.closed ? pct((100 * x.wins) / x.closed) : "—",
+            outcome(x.net, x.closed),
+            x.closed ? pct(x.ddPct) : "—",
+            fmt(x.sharpe),
+          ]),
+        );
+        el("verdict").textContent = b.closed
+          ? "Model net " +
+            money(b.net) +
+            ". The 95% resampling range runs from " +
+            money(r.edgeInterval[0]) +
+            " to " +
+            money(r.edgeInterval[1]) +
+            ". No rule has been promoted."
+          : "No qualifying trades. There is no return estimate for this window.";
+        el("why").replaceChildren();
+        for (const q of data.exclusions
+          .filter((q) => match(q) && q.variant === "quant")
+          .sort((x, y) => y.n - x.n)
+          .slice(0, 4)) {
+          const item = document.createElement("div");
+          item.className = "bar";
+          const count = document.createElement("b");
+          count.textContent = (+q.n).toLocaleString();
+          item.append(q.reason, count);
+          el("why").append(item);
+        }
+        el("scenario").textContent = {
+          normal:
+            "60 s delay · 2 bp per side · 10% of prior volume · 15-minute exit waiver",
+          stress:
+            "120 s delay · 7 bp per side · 2.5% of prior volume · no waiver",
+          shock:
+            "Thin liquidity plus repeated synthetic 2% adverse wicks and an extra 1% exit penalty during shock intervals",
+        }[r.scenario];
+        table(
+          "detail",
+          [
+            "Scanner",
+            "Side",
+            "Frame",
+            "Base n",
+            "Base WR",
+            "Base net",
+            "Model n",
+            "Model WR",
+            "Model net",
+            "Skipped wins",
+            "Skipped stops",
+          ],
+          data.cells
+            .filter((x) => match(x) && simFilter(x))
+            .map((x) => [
+              x.scanner,
+              x.side,
+              x.tf,
+              +x.closed || "—",
+              pct(x.wr),
+              outcome(x.net, +x.closed),
+              +x.quant_closed || "—",
+              pct(x.quant_wr),
+              outcome(x.quant_net, +x.quant_closed),
+              x.missedWins,
+              x.skippedStops,
+            ]),
+        );
+      }
+      function ledger() {
+        table(
+          "actual",
+          [
+            "Scanner",
+            "Side",
+            "Frame",
+            "Closed",
+            "Wins",
+            "Win rate",
+            "Net",
+            "Stops",
+          ],
+          p.rows
+            .filter(accountFilter)
+            .map((x) => [
+              x.scanner,
+              x.side,
+              x.tf,
+              x.closed,
+              x.wins,
+              pct(x.wr),
+              outcome(x.net, x.closed),
+              x.stops,
+            ]),
+        );
+      }
+      el("case").onchange = el("window").onchange = draw;
+      el("market").onchange = windows;
+      el("stamp").textContent =
+        day(s.asOf / 1000) + " · " + time(s.asOf) + " IST";
+      el("tiles").innerHTML = [
+        ["Closed", s.closed],
+        ["Win rate", pct(s.wr)],
+        ["Net after fees", money(s.net)],
+        ["Cash", money(s.cash)],
+      ]
+        .map(
+          ([key, v]) =>
+            '<div class="tile"><small>' +
+            key +
+            "</small><b>" +
+            v +
+            "</b></div>",
+        )
+        .join("");
+      el("ledger").textContent =
+        s.receipts +
+        " verified fills. " +
+        s.open +
+        " positions still open. Cash includes their entry fees.";
+      table(
+        "signals",
+        [
+          "IST",
+          "Market",
+          "Scanner",
+          "Side",
+          "Frame",
+          "Desk",
+          "Model reason",
+          "Both flow inputs",
+        ],
+        p.signals.map((x) => [
+          time(x.at),
+          x.symbol,
+          x.scanner,
+          x.side,
+          x.tf,
+          x.desk,
+          x.decision,
+          x.countReady && x.quoteReady ? "Yes" : "No",
+        ]),
+      );
+      el("tape").textContent =
+        time(s.start) +
+        " – " +
+        time(s.end) +
+        " IST. " +
+        s.trades.toLocaleString() +
+        " signed prints and " +
+        s.quotes.toLocaleString() +
+        " usable quotes. " +
+        s.dropped.toLocaleString() +
+        " updates excluded. Table shows up to five minutes at capture end.";
+      table(
+        "orders",
+        [
+          "Market",
+          "Trades",
+          "Labels",
+          "Dispersion",
+          "Sell pressure",
+          "Buy pressure",
+          "Spread (bp)",
+          "Fresh quote",
+        ],
+        p.flow
+          .filter((x) => x.side === "long")
+          .sort((a, b) => b.trades - a.trades)
+          .map((x) => {
+            const other = p.flow.find(
+              (y) => y.symbol === x.symbol && y.side === "short",
+            );
+            return [
+              x.symbol,
+              x.trades,
+              x.labels,
+              fmt(x.dispersion),
+              x.adverse == null ? "—" : pct(100 * x.adverse),
+              other.adverse == null ? "—" : pct(100 * other.adverse),
+              fmt(x.spreadBp),
+              x.fresh ? "Yes" : "No",
+            ];
+          }),
+      );
+      windows();
+      ledger();
+    </script>
+  </body>
+</html>
