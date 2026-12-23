@@ -41,7 +41,7 @@ data['ethCut'] = stamp(datetime.datetime.fromisoformat(e['cutoffUTC'].replace('Z
 data['memeStart'] = stamp(sys.argv[2])
 data['ethStart'] = stamp(sys.argv[3])
 data['lanes'] = stamp(sys.argv[4])
-data['last'] = stamp(sys.argv[5])
+data['last'] = stamp(sys.argv[6])
 assert len(data['performance']) == 40 + 2 * e['assignments'] + e['inactiveCells']
 assert len(data['fills']) == m['postEntries'] + m['postExits'] + e['postFills']
 page = Path(__file__).with_suffix('.html').read_text()
