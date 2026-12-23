@@ -147,7 +147,16 @@ test('ICT keeps its 4h function and exactly matches daily and weekly history in 
     const fast = view.prepare().ltfSlices!;
     assert.notEqual(original, fast);
     assert.deepEqual(Object.keys(original), Object.keys(fast));
-    assert.equal(Reflect.get(fast, 'p815'), Reflect.get(original, 'p815'));
+    assert.notEqual(Reflect.get(fast, 'p815'), Reflect.get(original, 'p815'));
+    const override = { ...j, inputs: { webhookInput: true, htfLenInput: 8 } };
+    const parameterized = factory.get(override);
+    assert.ok(parameterized instanceof Indicator);
+    const slow = quarterProgram(override, parameterized);
+    assert.ok(slow instanceof Indicator);
+    assert.equal(
+      Reflect.get(slow.prepare().ltfSlices!, 'p815'),
+      Reflect.get(parameterized.prepare().ltfSlices!, 'p815'),
+    );
     const defaults = { ...j, inputs: undefined };
     const main = factory.get(defaults);
     assert.ok(main instanceof Indicator);
@@ -168,6 +177,7 @@ test('ICT keeps its 4h function and exactly matches daily and weekly history in 
       const a = await run(key === 'p815' ? original4h : original);
       assert.ok(a.length >= data.length);
       assert.deepEqual(await run(key === 'p815' ? compact4h : fast), a);
+      if (key === 'p815') assert.deepEqual(await run(fast), await run(original));
     }
   }
 });
@@ -187,6 +197,11 @@ test('isolated ICT job reuses only the pinned formatter and preserves both New Y
     hour12: false,
   };
   const expected = new Native('en-US', settings);
+  for (const webhookInput of [true, false])
+    await ictWorkerClock({ ...j, inputs: { webhookInput } }, async () => {
+      assert.notEqual(Intl.DateTimeFormat, Native);
+    });
+  assert.equal(Intl.DateTimeFormat, Native);
   await ictWorkerClock(j, async () => {
     const a = new Intl.DateTimeFormat('en-US', settings);
     assert.equal(a, new Intl.DateTimeFormat('en-US', { ...settings }));
@@ -213,13 +228,16 @@ test('isolated ICT job reuses only the pinned formatter and preserves both New Y
     /pine failure/,
   );
   assert.equal(Intl.DateTimeFormat, Native);
-  for (const change of [
+  const changes: Partial<WorkerJob>[] = [
     { source: j.source + ' ' },
     { ethQuarterClose: undefined },
     { symbol: 'BTCUSD' },
     { inputs: { zone: 'UTC' } },
+    { inputs: { webhookInput: 'true' } },
+    { inputs: { webhookInput: true, htfLenInput: 9 } },
     { scannerId: 'other' },
-  ])
+  ];
+  for (const change of changes)
     await ictWorkerClock({ ...j, ...change }, async () => {
       assert.equal(Intl.DateTimeFormat, Native);
     });

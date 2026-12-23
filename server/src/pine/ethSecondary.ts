@@ -311,6 +311,15 @@ function secondary(id: string, expr: Expression) {
 type IctContext = { params: Record<string, unknown> };
 type IctSlice = (c: IctContext) => Promise<void>;
 let cachedStructure: IctSlice | undefined;
+// In this pinned revision webhookInput is read only by the alert
+// serialization at the end of the primary program. Preserve the input
+// on that program. Any calculation override must still take the full path.
+function ictCalculationDefaults(job: WorkerJob) {
+  return Object.entries(job.inputs ?? {}).every(
+    ([key, value]) => key === 'webhookInput' && typeof value === 'boolean',
+  );
+}
+
 function structure(source: string): IctSlice | undefined {
   if (cachedStructure) return cachedStructure;
   try {
@@ -403,7 +412,7 @@ export function quarterProgram(job: WorkerJob, program: Indicator | string) {
     const full = program.prepare(opts);
     if (!matches(full, runtimePlan)) return full;
     const htf =
-      job.scannerId === 'ict-structure-engine' && !Object.keys(job.inputs ?? {}).length
+      job.scannerId === 'ict-structure-engine' && ictCalculationDefaults(job)
         ? structure(job.source)
         : undefined;
     const slices = Object.fromEntries(
@@ -432,7 +441,7 @@ export async function ictWorkerClock<T>(job: WorkerJob, run: () => Promise<T>): 
     job.footprints ||
     job.tailBars !== 3 ||
     job.bars.length !== 1000 ||
-    Object.keys(job.inputs ?? {}).length ||
+    !ictCalculationDefaults(job) ||
     createHash('sha256').update(job.source).digest('hex') !== plans.get(job.scannerId)?.source
   )
     return run();

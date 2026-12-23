@@ -188,13 +188,27 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
   );
   assert.equal(sessionClock.previousRuntime, parallel.currentRuntime);
   assert.notEqual(sessionClock.currentRuntime, parallel.currentRuntime);
-  assert.equal(SCANNER_RUNTIME, sessionClock.currentRuntime);
   assert.deepEqual(sessionClock.serverDependency, parallel.serverDependency);
   assert.deepEqual(Object.keys(sessionClock.runtimeSources), Object.keys(parallel.runtimeSources));
   for (const [file, hash] of Object.entries(parallel.runtimeSources)) {
     if (['pine/ethSecondary.ts', 'pine/worker.ts'].includes(file))
       assert.notEqual(sessionClock.runtimeSources[file], hash);
     else assert.equal(sessionClock.runtimeSources[file], hash);
+  }
+  const ictAlert = JSON.parse(
+    fs.readFileSync(
+      new URL('../../docs/research/eth-ict-alert-runtime-migration-2026-12-23.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  assert.equal(ictAlert.previousRuntime, sessionClock.currentRuntime);
+  assert.notEqual(ictAlert.currentRuntime, sessionClock.currentRuntime);
+  assert.equal(SCANNER_RUNTIME, ictAlert.currentRuntime);
+  assert.deepEqual(ictAlert.serverDependency, sessionClock.serverDependency);
+  assert.deepEqual(Object.keys(ictAlert.runtimeSources), Object.keys(sessionClock.runtimeSources));
+  for (const [file, hash] of Object.entries(sessionClock.runtimeSources)) {
+    if (file === 'pine/ethSecondary.ts') assert.notEqual(ictAlert.runtimeSources[file], hash);
+    else assert.equal(ictAlert.runtimeSources[file], hash);
   }
   assert.deepEqual(closingQueue.serverDependency, queue.serverDependency);
   assert.deepEqual(Object.keys(closingQueue.runtimeSources), Object.keys(queue.runtimeSources));
@@ -304,7 +318,7 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
     if (name !== 'pine/worker.ts') assert.equal(current.runtimeSources[name], digest);
   assert.deepEqual(current.serverDependency, migration.serverDependency);
   assert.notEqual(migration.previousRuntime, migration.currentRuntime);
-  for (const [file, hash] of Object.entries(sessionClock.runtimeSources))
+  for (const [file, hash] of Object.entries(ictAlert.runtimeSources))
     assert.equal(
       createHash('sha256')
         .update(fs.readFileSync(new URL(`../src/${file}`, import.meta.url)))
