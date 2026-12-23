@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-23",
+  "previousCommit": "e1ea6aa74a074784095e6118a620c38f4d35ff7c",
+  "previousRuntime": "3c3fb1d9cad016fe2978f012f3253fad3cfde05f740d33586d4f3d9445ea6a1f",
+  "currentRuntime": "5e16e21c7ec34b4ca15f44da6670e0d43296a0c1abbf34466f35f00668deb16f",
+  "runtimeSources": {
+    "pine/worker.ts": "08572eee49235732392b734c24736f0bce134d4c3b6acc969ed056f8d2288982",
+    "pine/ethWorker.ts": "c9cf5b1f91ed7bf14cc7a64cfaff293e6f3571890d5f92e5e4ace75b92da80bd",
+    "pine/provider.ts": "004da98aa6c046259b48d5ef423c73bcffe0ba5221d68b2574bf95771a7c3d86",
+    "pine/strategyLedger.ts": "e3f69e12ac9af774389d5ec6f5a1fb0a315c89498359f4aea31e5f437522d8dc",
+    "pine/libraries.ts": "9a77a3d94318669b34993c24a34ba4d77768e18219b9f9d79e651c746a0011d1",
+    "scanners/extractor.ts": "088387d423889f53fe10310b8c9df153a4378d72323fd48d50412f8d68593e89",
+    "scanners/reading.ts": "c2b993938b0c98cfbac4c0b44d6615aab9ccc10857098f4fde7ef4e7bb39e2cf",
+    "scanners/rules.ts": "66aad6b7f7a96e9e257131198b3b2de4256af9e170de94a97f33dd39366db7c3",
+    "pine/ethPrefix.ts": "ccad40331d6e20f4a7fbfcf847a3edabd918329ec0bf6b393167da35455bd07b",
+    "pine/ethPrefixClient.ts": "6c2a7f833911e22344f4e4c28635bb4cd2b55ca99498baf05cb64e55fe896b27",
+    "pine/ethPrefixService.ts": "adc77e696afd910c5a2be91af15642d308a423614da980bb8a89201492772eb7",
+    "pine/ethRefresh.ts": "15de0110a988604d8c6952b55aa102e987a73f3586c87a287117b09cf94969e6",
+    "../../shared/ethSynapse.ts": "64bef16d3e1b061eb873988cc64c2354dea1810bbc22b3f6020d91832b1e64df",
+    "scanners/ethPaperSources.ts": "5c4635d00bd5cc0ac5eaf60e09593d80a6e77d09bbea7c9a99e72f7154cb159c",
+    "scanners/ethStrat.ts": "f8b6450202c329761ac75d1084ae52cdeea310a1079455b2180e759b8d77e58e",
+    "pine/ethSecondary.ts": "1af171be41e2f255aa3eb35dbdead2d2682fe31f62eacae758b3d190541935bb",
+    "../../shared/velaAuthor.ts": "ce7d960c869bcca1098d58117ab6bb56608fd42ec8f241171c0dd5744ff557cd",
+    "../../shared/willyContracts.ts": "9d980cdc704f93930bfd3ef7178e5a16249d386cd052d61ba8ea88bbea98ad1b",
+    "scanners/willyNative.ts": "9e9f929753b0a051e1aefabb5f337eb73c242fa6e934b63ab947b3650948103b",
+    "scanners/authorContext.ts": "4fda9933fa90b300b8bcc74df7d5ae2bcd1adf0c65290821d787fd8e4fa26da0",
+    "pine/patches.ts": "fdfae576a1794f10f2adc0d3fcb299dd1f687ba9e06ebd540ce1f16687575712",
+    "scanners/ethZeiierman.ts": "48e66bab8a96f46a509a109be69944e10867cf32e9dc94814c42983dd56458da"
+  },
+  "serverDependency": {
+    "version": "0.13.1",
+    "resolved": "https://registry.npmjs.org/pinets/-/pinets-0.13.1.tgz",
+    "integrity": "sha512-iBIWiuapykqPHHg0EFByRFpuwHX17etDoFN8HNsG7Idqd5fwjawkl7Fxb3Y2dAJSiXniluJHrD+NFLrAdDj2Ow==",
+    "license": "AGPL-3.0-only",
+    "dependencies": {
+      "acorn": "^8.14.0",
+      "acorn-walk": "^8.3.4",
+      "astring": "^1.9.0"
+    }
+  },
+  "reason": "Retain pinned ICT structure and native session formatter reuse when the only explicit input enables JSON alert formatting.",
+  "evaluation": "Compare complete results and alert payloads with actual VM inputs across all five timeframes. All calculation overrides retain generic execution. No transfer of prior certifications."
+}
