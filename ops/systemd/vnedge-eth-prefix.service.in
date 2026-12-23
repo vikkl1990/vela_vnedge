@@ -1,5 +1,8 @@
 [Unit]
 Description=ETH closed candle preparation for Pine workers
+# Restart with ETH Paper so both clients and helpers load the same revision.
+PartOf=vnedge.service
+Before=vnedge.service
 StartLimitIntervalSec=300
 StartLimitBurst=3
 
@@ -18,9 +21,9 @@ RestartSec=10
 # The helper serves live bar reads as well as idle preparation. Allow
 # concurrent garbage collection without exhausting a sub-core quota.
 Nice=0
-MemoryMax=2304M
-CPUQuota=200%
-TasksMax=40
+MemoryMax=3584M
+CPUQuota=250%
+TasksMax=64
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateNetwork=yes
@@ -32,4 +35,4 @@ InaccessiblePaths=/opt/vnedge/data
 LimitCORE=0
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=multi-user.target vnedge.service

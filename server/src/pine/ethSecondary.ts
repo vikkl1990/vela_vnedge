@@ -8,6 +8,8 @@ import type { WorkerJob } from './worker.ts';
 // parameters. Pin both the source and every compiled secondary body. Changes
 // to either, including a compiler update, use the ordinary indicator.
 type Expression =
+  | 'original'
+  | 'previousDays'
   | 'ohlc'
   | 'previousRange'
   | 'cloudState'
@@ -25,6 +27,16 @@ type Expression =
   | 'pivotLow';
 type Plan = { defaultsOnly?: boolean; source: string; compiled: string; params: Record<string, Expression> };
 const plans = new Map<string, Plan>([
+  // Keep ICT's stateful 4h structure function verbatim. Daily/weekly
+  // requests only consume previous highs, lows and the daily close.
+  [
+    'ict-structure-engine',
+    {
+      source: '51a714eaf705ead35053a0e3d2a0a0c126fcf5b6903cc1c20fd1d90498294cbe',
+      compiled: '15fdbbfa1995562d9dbb13f6c032410e95a47fd2501bd1263df229bdb65e271e',
+      params: { p816: 'original', p820: 'previousDays', p824: 'previousRange' },
+    },
+  ],
   [
     'adaptive-ichimoku-nexus',
     {
@@ -195,6 +207,9 @@ function secondary(id: string, expr: Expression) {
       case 'ohlc':
         result = [open, close, high, low, previous(high), previous(low)];
         break;
+      case 'previousDays':
+        result = [previous(high), previous(low), previous(close), c.get(high, 2), c.get(low, 2)];
+        break;
       case 'previousRange':
         result = [previous(high), previous(low)];
         break;
@@ -324,7 +339,10 @@ export function quarterProgram(job: WorkerJob, program: Indicator | string) {
     const full = program.prepare(opts);
     if (!matches(full, plan)) return full;
     const slices = Object.fromEntries(
-      Object.entries(plan.params).map(([key, op]) => [key, secondary(key, op)]),
+      Object.entries(plan.params).map(([key, op]) => [
+        key,
+        op === 'original' ? Reflect.get(full.ltfSlices!, key) : secondary(key, op),
+      ]),
     );
     // The library types this as an array, but keys it by expression name.
     return { ...full, ltfSlices: slices as unknown as PreparedScript['ltfSlices'] };

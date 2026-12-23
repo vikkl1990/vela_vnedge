@@ -4,9 +4,13 @@ import { createConnection, type Socket } from 'node:net';
 import { dirname } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import type { WorkerJob, WorkerResult } from './worker.ts';
-import { eligible } from './ethPrefix.ts';
+import { eligible, prefixLane } from './ethPrefix.ts';
 
 export const socketPath = '/run/vnedge-eth-prefix/worker.sock';
+export const secondarySocket = '/run/vnedge-eth-prefix/worker-1.sock';
+export function jobSocket(job: WorkerJob) {
+  return prefixLane(job.scannerId) ? secondarySocket : socketPath;
+}
 const maxRequest = 1024 * 1024;
 const maxResponse = 4 * maxRequest;
 
@@ -64,7 +68,7 @@ export function readPacket(socket: Socket, request: boolean, receive: (value: un
 
 /** Private, same-uid Unix socket. A miss, timeout or upgrade falls back to the
  * ordinary full worker. One connection per request, never an unbounded retry. */
-export async function tryPrefix(job: WorkerJob, path = socketPath): Promise<WorkerResult | null> {
+export async function tryPrefix(job: WorkerJob, path = jobSocket(job)): Promise<WorkerResult | null> {
   const start = performance.now();
   try {
     if (!build || !eligible(job)) return null;
@@ -134,7 +138,7 @@ export function seedable(job: WorkerJob, now: number) {
 }
 
 /** A seed can receive only an acknowledgement, never a signal or a result. */
-export async function seedPrefix(job: WorkerJob, path = socketPath): Promise<boolean> {
+export async function seedPrefix(job: WorkerJob, path = jobSocket(job)): Promise<boolean> {
   try {
     if (!prefixGeneration(path) || !seedable(job, Date.now())) return false;
     const data = serialize({ build, seed: job });
