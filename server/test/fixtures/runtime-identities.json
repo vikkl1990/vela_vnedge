@@ -1,6 +1,6 @@
 {
   "featureSchema": "a79407e67de5c655c75953b8e47a069a4d5b39b12d3faac51d4a1745ad9406aa",
-  "scannerRuntime": "f50f30a6efb6e4a2936d2c32cd1189ac0bbaefe04f83bd3bc208b5e0b745bcad",
+  "scannerRuntime": "dbe8af00f86bfdaafa9d3134713e3da4a719bc15c20a6e99e07fe1fba36d8df2",
   "producerSources": {
     "research/executionEvidence.ts": "7cc1aab7d220cbad729de44f1dbea21fd4c181a529de107e889a8727bf6d97ee",
     "paper/tradePolicy.ts": "fb7f5bd343395f2ab9b6c4766958c53de9465857ac75259999f78f6df8f5ab6f"

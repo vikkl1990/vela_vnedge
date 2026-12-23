@@ -80,25 +80,33 @@ function gate<T>() {
 
 const size = 1000;
 export function eligible(job: WorkerJob, now = Date.now()) {
+  return matchesWindow(job, now, size);
+}
+// The startup REST window may include the forming candle. Exactly 999 closed
+// bars suffice for preparation. This path cannot accept a live result.
+export function canPrepare(job: WorkerJob, now: number) {
+  return matchesWindow(job, now, job.bars.length === size - 1 ? size - 1 : size);
+}
+function matchesWindow(job: WorkerJob, now: number, count: number) {
   if (
     job.symbol !== 'ETHUSD' ||
     job.ledger ||
     job.footprints ||
     job.tailBars === 'all' ||
-    job.bars.length !== size ||
+    job.bars.length !== count ||
     !['1m', '3m', '5m', '15m', '30m'].includes(job.tf) ||
     !revisions.has(job.scannerId)
   )
     return false;
   const span = TF_SECONDS[job.tf] * 1000;
-  const end = job.bars[size - 1].time + span;
+  const end = job.bars[count - 1].time + span;
   return (
     end <= now &&
     now - end < 25000 &&
     end % span === 0 &&
     job.bars.every(
       (b, i) =>
-        b.time === end - (size - i) * span &&
+        b.time === end - (count - i) * span &&
         [b.open, b.high, b.low, b.close, b.volume].every(Number.isFinite),
     ) &&
     createHash('sha256').update(job.source).digest('hex') === revisions.get(job.scannerId)
@@ -117,7 +125,8 @@ export type PrefixRun = (job: WorkerJob, prepare: (pine: PineTS) => Promise<void
 /** Pin to the 0.13.1 two-pass full run. The engine is the only source of the
  * last bar. No updateTail, no shifting an old indicator state and no synthetic bar. */
 export async function preparePrefix(previous: WorkerJob, run: PrefixRun) {
-  const seed = { ...previous, bars: previous.bars.slice(1) };
+  if (previous.bars.length !== size && previous.bars.length !== size - 1) return null;
+  const seed = { ...previous, bars: previous.bars.slice(-(size - 1)) };
   const ready = gate<boolean>();
   const final = gate<WorkerJob>();
   let used = false;

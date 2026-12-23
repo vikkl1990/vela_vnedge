@@ -4,7 +4,7 @@ import { createConnection, type Socket } from 'node:net';
 import { dirname } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import type { WorkerJob, WorkerResult } from './worker.ts';
-import { eligible, prefixLane } from './ethPrefix.ts';
+import { canPrepare, eligible, prefixLane } from './ethPrefix.ts';
 
 export const socketPath = '/run/vnedge-eth-prefix/worker.sock';
 export const secondarySocket = '/run/vnedge-eth-prefix/worker-1.sock';
@@ -134,9 +134,9 @@ export function seedable(job: WorkerJob, now: number) {
     job.tf
   ];
   if (!span || !Number.isSafeInteger(now)) return false;
-  // Check the same validated 1,000-bar window at its actual close. Only
+  // Check the validated closed prefix at its actual close. Only
   // the immediately preceding window can prepare the upcoming final bar.
-  return eligible(job, Math.floor(now / span) * span);
+  return canPrepare(job, Math.floor(now / span) * span);
 }
 
 /** A seed can receive only an acknowledgement, never a signal or a result. */
