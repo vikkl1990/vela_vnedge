@@ -16,8 +16,10 @@ import {
   type Asset,
   type Frame,
 } from "../shared/meme.ts";
+import { ExitPaths } from "./exitPath.ts";
 import { PaperBook, latency } from "./book.ts";
-import { analyze, windowBars, step, markets } from "./scanners.ts";
+import { closedWindow, runScans, DepthPoller } from "./scheduling.ts";
+import { analyze, step, markets } from "./scanners.ts";
 
 const data = process.env.MEME_DIR,
   dir = process.env.MEME_VIEW;
@@ -32,6 +34,7 @@ if (
 mkdirSync(data, { recursive: true, mode: 0o700 });
 mkdirSync(dir, { recursive: true, mode: 0o750 });
 const book = new PaperBook(join(data, "meme.db"));
+const paths = new ExitPaths(data, () => fault("Exit observations incomplete"));
 const assets = new Map<string, Asset>(),
   quotes = new Map<string, Quote>(),
   rows = new Map<string, Reading>();
@@ -127,21 +130,23 @@ async function scan(a: Asset, tf: Frame, end: number) {
   const now = Date.now(),
     dt = step(tf),
     key = a.symbol + "-" + tf;
-  const raw = await get(
-    "history/candles?resolution=" +
-      tf +
-      "&symbol=" +
-      a.symbol +
-      "&start=" +
-      (end - 100 * dt) / 1000 +
-      "&end=" +
-      end / 1000,
+  const bars = await closedWindow(tf, end, (n) =>
+    get(
+      "history/candles?resolution=" +
+        tf +
+        "&symbol=" +
+        a.symbol +
+        "&start=" +
+        (end - n * dt) / 1000 +
+        "&end=" +
+        end / 1000,
+    ),
   );
-  const bars = windowBars(raw, tf, end),
-    q = quotes.get(a.symbol);
+  const q = quotes.get(a.symbol);
   if (
     !q ||
     Date.now() - q.at > 15000 ||
+    q.at > Date.now() + 1000 ||
     Date.now() >= end + dt ||
     assets.get(a.symbol)?.id !== a.id
   )
@@ -173,68 +178,63 @@ async function cycles() {
         .map((a) => ({ tf, a, end }));
     });
     const queue = work.sort((a, b) => b.end - a.end);
-    async function worker() {
-      while (queue.length) {
-        const { tf, a, end } = queue.shift()!;
-        try {
-          await scan(a, tf, end);
-          retries.delete(a.symbol + "-" + tf);
-          errors.delete(a.symbol + " " + tf + " data retry");
-        } catch {
-          const key = a.symbol + "-" + tf;
-          retries.set(key, Date.now() + (retries.has(key) ? 30000 : 4800));
-          fault(a.symbol + " " + tf + " data retry");
-        }
-        await delay(175);
+    await runScans(queue, async ({ tf, a, end }) => {
+      try {
+        await scan(a, tf, end);
+        retries.delete(a.symbol + "-" + tf);
+        errors.delete(a.symbol + " " + tf + " data retry");
+      } catch {
+        const key = a.symbol + "-" + tf;
+        retries.set(key, Date.now() + (retries.has(key) ? 30000 : 4800));
+        fault(a.symbol + " " + tf + " data retry");
       }
-    }
-    await Promise.all([worker(), worker(), worker()]);
+    });
     await delay(1250);
   }
 }
 async function observe() {
-  const next = new Map<string, number>();
+  const poller = new DepthPoller();
   while (true) {
     const now = Date.now();
     book.expire(now);
     const symbols = [
-      ...book.s.positions.map((p) => p.symbol),
+      ...book.s.positions
+        .filter((p) => !p.intent || now >= p.intent.time + latency)
+        .map((p) => ({ symbol: p.symbol, exit: !!p.intent })),
       ...book.s.pending
         .filter((t) => now >= t.seen + latency)
-        .map((t) => t.a.symbol),
+        .map((t) => ({ symbol: t.a.symbol, exit: false })),
     ];
-    const tasks = symbols
-      .filter((s) => now >= (next.get(s) ?? 0))
-      .sort((a, b) => (next.get(a) ?? 0) - (next.get(b) ?? 0))
-      .slice(0, 3);
-    await Promise.all(
-      tasks.map(async (symbol) => {
-        const requested = Date.now();
-        next.set(symbol, requested + 1500);
-        try {
-          const x = await get("l2orderbook/" + symbol + "?depth=50");
-          if (x.symbol !== symbol) throw Error("Cross-market depth");
-          const levels = (side: any[]) =>
-            side.map((l) => ({ price: Number(l.price), size: Number(l.size) }));
-          const received = Date.now();
-          book.depth(
-            {
-              symbol,
-              requested,
-              received,
-              exchange: Math.floor(x.last_updated_at / 1000),
-              bids: levels(x.buy),
-              asks: levels(x.sell),
-            },
-            received,
-            received - productsAt < 600000 ? assets.get(symbol) : undefined,
-          );
-        } catch {
-          fault(symbol + " depth retry");
-        }
-      }),
-    );
-    await delay(180);
+    poller.poll(now, symbols, async (symbol) => {
+      const requested = Date.now();
+      try {
+        const x = await get("l2orderbook/" + symbol + "?depth=50");
+        if (x.symbol !== symbol) throw Error("Cross-market depth");
+        const levels = (side: any[]) =>
+          side.map((l) => ({ price: Number(l.price), size: Number(l.size) }));
+        const received = Date.now();
+        const sample = {
+          symbol,
+          requested,
+          received,
+          exchange: Math.floor(x.last_updated_at / 1000),
+          bids: levels(x.buy),
+          asks: levels(x.sell),
+        };
+        const position = () =>
+          book.s.positions.find((p) => p.symbol === symbol);
+        const before = position();
+        book.depth(
+          sample,
+          received,
+          received - productsAt < 600000 ? assets.get(symbol) : undefined,
+        );
+        paths.observe(before, position(), sample);
+      } catch {
+        fault(symbol + " depth retry");
+      }
+    });
+    await delay(100);
   }
 }
 

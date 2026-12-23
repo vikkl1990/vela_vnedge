@@ -395,6 +395,33 @@ export class PaperBook {
       const exitQuote = long ? d.bids[0].price : d.asks[0].price;
       if (atStop(long, exitQuote, t.stop, a.tick))
         return reject("Stop already reached at entry");
+      // Check the same quantity we are about to buy or sell. A single
+      // contract inside the stop does not make the whole ticket executable.
+      const unwind = sweep(long ? d.bids : d.asks, qty);
+      if (!unwind || atStop(long, unwind.price, t.stop, a.tick)) {
+        const why = unwind
+          ? "Full exit price already at stop"
+          : "Insufficient full exit depth";
+        // Keep the decision and the exact book together. Never create a
+        // receipt, reserve margin or charge a fee for a rejected ticket.
+        this.db
+          .prepare(
+            "UPDATE signals SET data=json_set(data,'$.exitCheck',json(?)),status=? WHERE id=?",
+          )
+          .run(
+            JSON.stringify({
+              asset: a,
+              depth: d,
+              checkedAt: now,
+              qty,
+              entry: price,
+              unwind,
+            }),
+            why,
+            id,
+          );
+        return;
+      }
       const existing = this.s.positions.reduce(
         (sum, x) =>
           sum +

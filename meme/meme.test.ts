@@ -298,3 +298,117 @@ test("entries require a valid stop on the actual exit quote, including decimal e
     }
   }
 });
+
+test("a thin top quote cannot hide an unavailable or stop-crossing full unwind", () => {
+  for (const side of ["long", "short"] as const)
+    for (const bookType of ["shortSize", "at", "beyond", "inside"]) {
+      const book = new PaperBook(":memory:", end - 1);
+      const d = levels(end + 800, 0.09999);
+      const long = side === "long",
+        dir = long ? 1 : -1;
+      const part = long ? d.bids : d.asks;
+      // Every ticket uses an even lot count in the at-stop test.
+      if (!long) {
+        d.bids[0].price = 0.1;
+        d.asks[0].price = 0.10001;
+      }
+      const first = part[0].price;
+      const stopPrice = first - dir * 2 * a.tick;
+      part[0].size = 125;
+      if (bookType !== "shortSize")
+        part.push({
+          price:
+            first -
+            dir *
+              a.tick *
+              (bookType === "inside" ? 3 : bookType === "at" ? 4 : 5),
+          size: 500,
+        });
+      book.signal(a, r, { scanner: "Momentum", side, stop: stopPrice }, end);
+      book.depth(d, end + 900, a);
+      const snap = book.snapshot();
+      assert.equal(snap.pending, 0);
+      if (bookType === "inside") {
+        assert.equal(snap.positions.length, 1);
+        assert.equal(snap.positions[0].qty, 250);
+        assert.equal(snap.fills.length, 1);
+      } else {
+        assert.equal(snap.cash, 1000);
+        assert.equal(snap.fees, 0);
+        assert.equal(snap.fills.length, 0);
+        assert.equal(snap.positions.length, 0);
+        assert.equal(
+          snap.signals[0].status,
+          bookType === "shortSize"
+            ? "Insufficient full exit depth"
+            : "Full exit price already at stop",
+        );
+        const raw = book.db.prepare("SELECT data FROM signals").get()!;
+        const proof = JSON.parse(String(raw.data)).exitCheck;
+        assert.equal(proof.qty, 250);
+        assert.deepEqual(proof.depth, d);
+        assert.equal(proof.checkedAt, end + 900);
+      }
+      book.db.close();
+    }
+});
+
+import { ExitPaths } from "./exitPath.ts";
+import { DatabaseSync } from "node:sqlite";
+import { existsSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { setTimeout as sleep } from "node:timers/promises";
+
+test("exit path is separate from fills, requires the opening book, and replays the actual delayed exit", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "meme-sample-"));
+  const book = new PaperBook(":memory:", end - 1);
+  t.after(() => {
+    book.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let faults = 0;
+  const stream = new ExitPaths(dir, () => faults++),
+    path = join(dir, "exit-paths.db");
+  const failed = new ExitPaths(join(dir, "missing"), () => faults++);
+  const opening = levels(end + 800);
+  book.signal(a, r, r.triggers[0], end);
+  book.depth(opening, opening.received, a);
+  const p = book.s.positions[0];
+  const close = levels(end + 4700, 0.098),
+    stop = levels(end + 2400, 0.098);
+  const orphan = new ExitPaths(dir, () => faults++);
+  orphan.observe(p, undefined, close);
+  await sleep(12);
+  assert.equal(existsSync(path), false);
+  for (const x of [stream, failed]) {
+    x.observe(undefined, p, opening);
+    x.observe(p, p, opening);
+  }
+  stop.bids = [
+    { price: 0.098, size: 100 },
+    { price: 0.09799, size: 300 },
+    { price: 0.0979, size: 1 },
+  ];
+  book.depth(stop, stop.received, a);
+  assert.equal(p.intent?.reason, "Stop");
+  for (const x of [stream, failed]) x.observe(p, p, stop);
+  book.depth(close, close.received, a);
+  assert.equal(book.s.closed, 1);
+  const saved = book.snapshot();
+  for (const x of [stream, failed]) x.observe(p, undefined, close);
+  for (let i = 0; i < 100 && (!existsSync(path) || !faults); i++)
+    await sleep(10);
+  assert.equal(faults, 1);
+  assert.deepEqual(book.snapshot(), saved);
+  const db = new DatabaseSync(path, { readOnly: true });
+  const record = db.prepare("SELECT * FROM observations").get()!;
+  db.close();
+  assert.equal(record.id, p.id);
+  assert.equal(record.samples, 2);
+  const [s, c] = JSON.parse(gunzipSync(record.stream as Uint8Array).toString());
+  assert.equal(s.bids.length, 2);
+  assert.deepEqual(s.bids, stop.bids.slice(0, 2));
+  assert.deepEqual(c, close);
+  assert.equal(s.received, p.intent!.time);
+  assert.equal(sweep(c.bids, p.qty)?.price, saved.fills[0].price);
+});

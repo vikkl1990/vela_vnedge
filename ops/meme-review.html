@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Meme Paper · Execution review</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --muted: #9caec1;
+        --green: #62e5ba;
+        --coral: #ff9a86;
+        --line: #2a3749;
+        --card: #121e2c;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #09121d;
+        color: #f4f7fc;
+        font:
+          15px/1.55 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        margin: auto;
+        max-width: 1250px;
+        padding: 30px clamp(12px, 3vw, 36px) 52px;
+      }
+      header,
+      .row,
+      nav {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header,
+      .row {
+        justify-content: space-between;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(25px, 4vw, 39px);
+        letter-spacing: -0.045em;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 0 0 7px;
+      }
+      p,
+      small {
+        color: var(--muted);
+      }
+      small {
+        font-size: 13px;
+      }
+      p {
+        max-width: 80ch;
+      }
+      header b,
+      .pos {
+        color: var(--green);
+      }
+      .neg {
+        color: var(--coral);
+      }
+      nav {
+        margin: 21px 0;
+      }
+      button,
+      select {
+        min-height: 42px;
+        background: #142338;
+        border: 1px solid #344962;
+        color: inherit;
+        padding: 9px 12px;
+        border-radius: 7px;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--green);
+      }
+      button[aria-pressed="true"] {
+        background: #a4f2d6;
+        color: #07241e;
+      }
+      #summary {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+      article,
+      section {
+        background: var(--card);
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+      }
+      article b {
+        display: block;
+        font-size: clamp(21px, 3vw, 30px);
+        letter-spacing: -0.035em;
+      }
+      section {
+        margin-top: 16px;
+      }
+      .wrap {
+        overflow: auto;
+        max-height: 510px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        white-space: nowrap;
+      }
+      th,
+      td {
+        text-align: right;
+        font-size: 14px;
+        border-bottom: 1px solid var(--line);
+        padding: 10px 9px;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        background: var(--card);
+        color: #b4c5d9;
+        font-size: 12px;
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+      tr:hover {
+        background: #1e3146;
+      }
+      svg {
+        display: block;
+        width: 100%;
+        height: 186px;
+        margin: 8px 0;
+      }
+      details {
+        margin: 14px 0;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--green);
+      }
+      details p {
+        margin-top: 8px;
+      }
+      #axis {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      @media (max-width: 700px) {
+        #summary {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        section,
+        article {
+          padding: 11px;
+        }
+        nav {
+          gap: 6px;
+        }
+        select,
+        button {
+          flex: 1;
+          font-size: 14px;
+        }
+        svg {
+          height: 144px;
+        }
+        #axis {
+          font-size: 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><b>MEME &nbsp;/&nbsp; PAPER</b><small id="stamp"></small></header>
+      <h1>Execution review</h1>
+      <p id="balance"></p>
+      <nav>
+        <select id="scan" aria-label="Scanner">
+          <option value="">All scanners</option>
+          <option>Momentum</option>
+          <option>EMA 9/21</option>
+          <option>Band reclaim</option>
+          <option>Liquidity</option>
+        </select>
+        <select id="side" aria-label="Direction">
+          <option value="">Both directions</option>
+          <option>short</option>
+          <option>long</option>
+        </select>
+        <select id="tf" aria-label="Timeframe">
+          <option value="">All frames</option>
+          <option>1m</option>
+          <option>3m</option>
+          <option>5m</option>
+          <option>15m</option>
+          <option>30m</option>
+        </select>
+        <button id="focus">3m Momentum shorts</button
+        ><button id="reset">Reset</button>
+      </nav>
+      <div id="summary"></div>
+      <section>
+        <div class="row">
+          <h2>Cumulative realised P&amp;L</h2>
+          <small id="dd"></small>
+        </div>
+        <svg
+          id="plot"
+          role="img"
+          aria-label="Cumulative net P and L by closed trade in dollars"
+          viewBox="0 0 950 170"
+          preserveAspectRatio="none"
+        ></svg>
+        <div class="row" id="axis"></div>
+        <details>
+          <summary>Where did the money go?</summary>
+          <p id="cost"></p>
+          <p>
+            Both half-spreads and price impact come from the same order books as
+            the fills. Midpoints are reference prices. Open trade fees are
+            included in account cash only.
+          </p>
+        </details>
+      </section>
+      <section>
+        <h2>Scanner results</h2>
+        <p>
+          Required win rate assumes the same average winning and losing trade
+          after fees. A dash marks missing evidence.
+        </p>
+        <div class="wrap" id="results"></div>
+      </section>
+      <section>
+        <div class="row">
+          <h2>Paper receipts</h2>
+          <label
+            ><input type="checkbox" id="recent" checked /> Since rollout</label
+          >
+        </div>
+        <small id="since"></small>
+        <div class="wrap" id="receipts"></div>
+      </section>
+      <section>
+        <h2>3m Momentum shorts · Research only</h2>
+        <p>
+          Fixed comparison over two 14-day windows. Independent candle
+          simulations overlap. Each waits a minute for entry and uses a later
+          printed open for exit. Stress adds five basis points each way and
+          removes the exit fee waiver. Neither run proves fillability.
+        </p>
+        <div class="wrap" id="walk"></div>
+      </section>
+      <details>
+        <summary>Method and limits</summary>
+        <p>
+          Snapshot of Meme Paper. No exchange orders. Net includes fees on each
+          closed ticket, with the desk’s assumed 15-minute scalper waiver. Open
+          P&amp;L, funding and liquidation are excluded. Drawdown measures
+          declines in cumulative closed P&amp;L from its previous peak. The
+          regime tests use 24 closed prices, a four-bar variance ratio and a
+          volatility change detector. The research panel stays fixed when the
+          account filters change.
+        </p>
+      </details>
+    </main>
+    <script id="data" type="application/json">
+      __DATA__
+    </script>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        d = JSON.parse($("data").textContent),
+        sel = ["scan", "side", "tf"].map($);
+      const date = (x) =>
+        new Date(+x).toLocaleString("en-GB", {
+          timeZone: "Asia/Kolkata",
+          day: "2-digit",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false,
+        });
+      const sum = (a) => a.reduce((n, x) => n + Number(x), 0),
+        money = (n) => (n < 0 ? "−" : "") + "$" + Math.abs(n).toFixed(2),
+        pct = (n) => (n === "" || n == null ? "—" : Number(n).toFixed(1) + "%"),
+        tone = (n) => (n < 0 ? "neg" : n > 0 ? "pos" : "");
+      function table(id, head, rows) {
+        const t = document.createElement("table");
+        for (const [i, row] of [head, ...rows].entries()) {
+          const tr = t.insertRow();
+          for (const v of row) {
+            const td = document.createElement(i ? "td" : "th");
+            td.textContent = v;
+            if (i && String(v).startsWith("−$")) td.className = "neg";
+            tr.appendChild(td);
+          }
+        }
+        $(id).replaceChildren(t);
+        if (!rows.length) $(id).append("No matching receipts.");
+      }
+      $("stamp").textContent = "Snapshot · " + date(d.at) + " IST";
+      $("balance").textContent =
+        "Account cash " +
+        money(d.cash) +
+        "  ·  " +
+        d.journal.length +
+        " verified receipts  ·  " +
+        (d.journal.filter((x) => !x[8]).length -
+          d.journal.filter((x) => x[8]).length) +
+        " positions open";
+      $("since").textContent =
+        "Rollout " +
+        date(d.activation) +
+        " IST. An exit may belong to an earlier entry.";
+      function show() {
+        const ok = (x) => sel.every((s, i) => !s.value || x[i] === s.value);
+        const cells = d.cells.filter((c) => ok([c.scanner, c.side, c.tf])),
+          journal = d.journal.filter(ok);
+        const trades = journal.filter((x) => x[8] !== ""),
+          n = trades.length,
+          w = trades.filter((x) => +x[8] > 0).length;
+        let val = 0,
+          high = 0,
+          dd = 0;
+        const values = [0];
+        for (const x of trades) {
+          val += +x[8];
+          values.push(val);
+          high = Math.max(high, val);
+          dd = Math.max(dd, high - val);
+        }
+        const agg = (k) => sum(cells.map((c) => c[k]));
+        $("summary").innerHTML = [
+          ["Closed trades", n],
+          ["Win rate", pct(n ? (100 * w) / n : null)],
+          ["Net after fees", n ? money(val) : "—", tone(val)],
+          ["Closed trade fees", n ? money(agg("feesUSD")) : "—"],
+        ]
+          .map(
+            ([k, v, c]) =>
+              "<article><small>" +
+              k +
+              '</small><b class="' +
+              (c || "") +
+              '">' +
+              v +
+              "</b></article>",
+          )
+          .join("");
+        $("cost").textContent =
+          "Midpoint movement " +
+          money(agg("midpointUSD")) +
+          " less " +
+          money(agg("halfSpreadsUSD")) +
+          " in spreads, " +
+          money(agg("sweepUSD")) +
+          " in depth impact and " +
+          money(agg("feesUSD")) +
+          " in fees on entries and exits.";
+        $("dd").textContent = n
+          ? "Max realised drawdown " + money(dd)
+          : "No closed trades";
+        const low = Math.min(...values),
+          y = (v) => 8 + ((high - v) * 154) / Math.max(0.001, high - low);
+        $("plot").innerHTML =
+          '<path d="M0 ' +
+          y(0) +
+          'H950" stroke="#617c96" stroke-dasharray="5 5"/><polyline fill="none" vector-effect="non-scaling-stroke" stroke="' +
+          (val < 0 ? "#ff9a86" : "#62e5ba") +
+          '" stroke-width="2.4" points="' +
+          values.map((v, i) => (950 * i) / (n || 1) + "," + y(v)).join(" ") +
+          '"/>';
+        $("axis").innerHTML = n
+          ? "<span>" +
+            date(trades[0][4]) +
+            "</span><span>" +
+            money(low) +
+            " to " +
+            money(high) +
+            "</span><span>" +
+            date(trades[n - 1][4]) +
+            "</span>"
+          : "";
+        table(
+          "results",
+          [
+            "Scanner",
+            "Side",
+            "TF",
+            "Signals",
+            "Entries",
+            "SL",
+            "Closed",
+            "Win rate",
+            "Required",
+            "Net",
+            "Fees",
+          ],
+          cells.map((c) => [
+            c.scanner,
+            c.side,
+            c.tf,
+            c.signals,
+            c.filled,
+            c.stops,
+            c.closed,
+            pct(c.winPct),
+            pct(c.breakEvenPct),
+            +c.closed ? money(c.netUSD) : "—",
+            money(c.feesUSD),
+          ]),
+        );
+        table(
+          "receipts",
+          [
+            "IST",
+            "Symbol",
+            "Scanner",
+            "Side",
+            "TF",
+            "Fill",
+            "Price",
+            "Margin",
+            "Lev",
+            "Fee",
+            "Net",
+          ],
+          journal
+            .filter((x) => !$("recent").checked || +x[4] >= d.activation)
+            .reverse()
+            .map(([sc, s, tf, sym, t, why, px, fee, net, m, l, waived]) => [
+              date(t),
+              sym,
+              sc,
+              s,
+              tf,
+              why,
+              Number(Number(px).toPrecision(9)),
+              money(m),
+              l + "×",
+              waived === "True" ? "Waived" : money(fee),
+              net === "" ? "—" : money(net),
+            ]),
+        );
+        $("focus").setAttribute(
+          "aria-pressed",
+          String(sel.map((s) => s.value).join(" ") === "Momentum short 3m"),
+        );
+      }
+      function filter(a) {
+        sel.forEach((s, i) => (s.value = a[i] || ""));
+        show();
+      }
+      $("focus").onclick = () => filter(["Momentum", "short", "3m"]);
+      $("reset").onclick = () => filter([]);
+      for (const el of [...sel, $("recent")]) el.onchange = show;
+      table(
+        "walk",
+        [
+          "Window",
+          "Test",
+          "Count",
+          "Win rate",
+          "Net",
+          "Stress",
+          "SL removed",
+          "Winners cut",
+        ],
+        d.walk.map((x) => [
+          x.fold === "last14" ? "Later" : "Earlier",
+          {
+            base: "Baseline",
+            vrAligned: "Variance ratio",
+            noVolatilityShift: "Volatility stable",
+            alignedAndNoShift: "Both",
+          }[x.variant],
+          x.n,
+          pct(x.winPct),
+          money(x.netUSD),
+          money(x.stressNetUSD),
+          x.stopsRemoved,
+          x.cutWinners,
+        ]),
+      );
+      show();
+    </script>
+  </body>
+</html>

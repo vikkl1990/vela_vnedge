@@ -41,3 +41,30 @@ node --test server/src/isolation/memeRoutes.test.ts server/test/meme-isolation.t
 (cd dashboard && npm run test:browser -- memeDesk.spec.ts paperDesks.spec.ts)
 sudo python3 ops/meme-receipts.py /var/lib/vnedge-meme-paper/meme.db > meme-fills.csv
 ```
+
+## Entry depth and research
+
+Before accepting an entry, the desk also walks the opposite side of that same fresh order book for the entire proposed size. It rejects a missing full exit or an average exit price at or beyond the stop. The rejected signal retains its depth and size in the private ledger. No fee, reservation or execution receipt is created. This check cannot guarantee future stop liquidity.
+
+The scanner permits five concurrent candle requests with one outstanding request per symbol. A short response can retry with a larger lookback. The original continuity checks and all overlapping candles must agree. Depth polling has three slots and gives pending exits priority. Slow requests do not hold up unrelated slots.
+
+The optional research recorder keeps both sides through position size for trades observed since entry. A closed path is compressed into a separate private SQLite file, `exit-paths.db`. Recording is bounded at 2 MiB per trade in memory and 64 MiB of database pages. The recorder stops saving on storage failure or under 1 GiB free. It never prunes the fill ledger. A restart loses incomplete paths. Include the separate database in backup plans. Incomplete paths are excluded from exit research.
+
+The following commands use a private analysis directory, a copy of the ledger, and the two rollout times in Unix milliseconds. Set QUOTE_MS for top-of-book validation and DEPTH_MS for full-size validation. Run the candle study against an existing directory produced by `ops/meme-candles.mjs`. Keep the private JSON extracts out of public reports.
+
+```sh
+umask 077
+mkdir -p "$REPORT"
+python3 ops/meme-receipts.py "$DB" --snapshot > "$PRIVATE/book.json"
+python3 ops/meme-receipts.py "$DB" > "$REPORT/meme-fills.csv"
+node ops/meme-entry-audit.mjs "$PRIVATE/book.json" "$REPORT" "$QUOTE_MS" "$DEPTH_MS"
+python3 ops/meme_quant.py "$PRIVATE/book.json" "$REPORT"
+node ops/meme-walk.mjs "$HISTORY" "$REPORT"
+python3 ops/meme-review.py "$REPORT" "$DEPTH_MS"
+node --test meme/*.test.ts ops/meme-exit-study.test.mjs
+python3 -B ops/test_meme_quant.py
+```
+
+For exit research, use `python3 ops/meme-receipts.py "$PATH_DB" --paths > "$PRIVATE/observations.json"` to export saved samples from a copy of `exit-paths.db`. Run `node ops/meme-exit-study.mjs "$PRIVATE/book.json" "$PRIVATE/observations.json" "$REPORT" "$DEPTH_MS"`. The control replay must match the actual intent and receipt. The alternative requests an exit after net executable profit reaches 0.20 times initial price risk and then falls to 0.10 or below. It waits for a later executable book and applies the desk's ordinary fees. It excludes manual exits, mismatches and observed gaps over six seconds. No additional trades are assumed.
+
+The variance ratio and volatility shift studies compare the same scanner rules over two 14-day candle periods and separately on actual filled tickets. Historical quotes are unavailable for the Liquidity scanner. Ordered trades can overlap and exhibit dependence. Raw win rates, smoothed probabilities, stressed price moves, conformal band hits, sequential likelihoods and half-Kelly values are descriptive only. The desk never reads the reports for order decisions.

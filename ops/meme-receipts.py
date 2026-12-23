@@ -1,14 +1,39 @@
 """Read-only independent reconciliation of Meme Paper fills and P&L."""
+import argparse
 import csv
+import gzip
 import json
 import math
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
-db = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("database", type=Path)
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--paths", action="store_true", help="export private exit paths from the observations database")
+mode.add_argument("--snapshot", action="store_true", help="include private depth, decisions and state as JSON instead of CSV")
+args = parser.parse_args()
+db = sqlite3.connect(args.database.resolve().as_uri() + "?mode=ro", uri=True)
 db.execute("BEGIN")
+if args.paths:
+    # Limit DB reads to saved observations. Each stream is bounded at write time.
+    print("{")
+    sep = ""
+    for key, count, blob in db.execute("SELECT id,samples,stream FROM observations ORDER BY rowid"):
+        samples = json.loads(gzip.decompress(blob))
+        if not isinstance(samples, list) or len(samples) != count:
+            raise ValueError("Unexpected observation count")
+        print(sep + json.dumps(key) + ":" + json.dumps(samples))
+        sep = ","
+    print("}")
+    db.close()
+    sys.exit()
+
 state = json.loads(db.execute("SELECT state FROM account WHERE id=1").fetchone()[0])
+at = time.time_ns() // 1000000
+fills = []
 cash, fees, closed, wins, net = 1000, 0, 0, 0, 0
 open_ids, seen = set(), set()
 writer = None
@@ -73,6 +98,9 @@ for key, raw, receipt, status in db.execute("""
         net += f["net"]
         closed += 1
         wins += int(f["net"] > 0)
+    if args.snapshot:
+        fills.append({**f, **evidence})
+        continue
     if writer is None:
         writer = csv.DictWriter(sys.stdout, fieldnames=list(f))
         writer.writeheader()
@@ -80,5 +108,10 @@ for key, raw, receipt, status in db.execute("""
 check(open_ids == {p["id"] for p in state["positions"]}, "open positions")
 for name, value in dict(net=net,closed=closed,wins=wins,fees=fees,cash=cash).items():
     equal(value,state[name])
+if args.snapshot:
+    signals = [dict(json.loads(d), status=s) for d,s in db.execute(
+        "SELECT data,status FROM signals ORDER BY rowid")]
+    db.close()
+    print(json.dumps(dict(at=at, account=state, signals=signals, fills=fills)))
 print(json.dumps(dict(verified=len(seen),open=len(open_ids),closed=closed,wins=wins,
                       fees=fees,cash=cash,net=net)),file=sys.stderr)

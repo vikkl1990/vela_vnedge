@@ -2,9 +2,11 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { regimeNames, regimeTests, regime } from "./meme-regime.mjs";
 import { frames } from "../shared/meme.ts";
-import { PaperBook } from "../meme/book.ts";
-const [file, dir, deployed = "Infinity"] = process.argv.slice(2);
+import { PaperBook, executable, sweep } from "../meme/book.ts";
+const [file, dir, deployed = "Infinity", fullSize = "Infinity"] =
+  process.argv.slice(2);
 const { signals, fills, account, at } = JSON.parse(readFileSync(file));
 const lookup = new Map(signals.map((s) => [s.id, s]));
 const exits = new Map(
@@ -26,7 +28,13 @@ for (const f of entries) {
   book.signal(a, s.reading, s.trigger, s.at);
   book.depth(f.depth, f.time, a);
   const check = book.snapshot();
-  const blocked = check.signals[0].status === "Stop already reached at entry";
+  const bestBlocked =
+    check.signals[0].status === "Stop already reached at entry";
+  const fullBlocked = [
+    "Full exit price already at stop",
+    "Insufficient full exit depth",
+  ].includes(check.signals[0].status);
+  const blocked = bestBlocked || fullBlocked;
   const long = f.side === "long",
     bid = f.depth.bids[0].price,
     ask = f.depth.asks[0].price;
@@ -34,9 +42,25 @@ for (const f of entries) {
   const distanceTicks =
     (long ? 1 : -1) *
     (Math.round((long ? bid : ask) / a.tick) - Math.round(p.stop / a.tick));
-  assert.equal(blocked, distanceTicks <= 0, f.id);
+  assert.equal(bestBlocked, distanceTicks <= 0, f.id);
+  const exitLevels = long ? f.depth.bids : f.depth.asks;
+  let left = f.qty,
+    ticks = 0;
+  for (const level of exitLevels) {
+    const n = Math.min(left, level.size);
+    ticks +=
+      n * (Math.round(level.price / a.tick) - Math.round(p.stop / a.tick));
+    left -= n;
+    if (!left) break;
+  }
+  const gapTicks = left ? null : (ticks * (long ? 1 : -1)) / f.qty;
+  assert.equal(
+    fullBlocked,
+    !bestBlocked && (gapTicks === null || gapTicks <= 1e-8),
+    f.id,
+  );
   if (blocked) {
-    assert(f.time < Number(deployed));
+    assert(f.time < Number(bestBlocked ? deployed : fullSize));
     assert.equal(check.cash, 1000);
     assert.equal(check.fills.length, 0);
   } else {
@@ -108,9 +132,44 @@ for (const f of entries) {
     sweepUSD,
     feesUSD,
     net: x?.net,
+    bestBlocked,
+    fullBlocked,
+    gapTicks,
     blocked,
     postUpdate: f.time >= Number(deployed),
+    postDepth: f.time >= Number(fullSize),
+    decisionToEntryMs: f.time - s.at,
+    exitAtEntry: sweep(exitLevels, f.qty)?.price,
+    vr4: regime(s.reading.spark)?.vr,
+    volatilityShift: regime(s.reading.spark)?.alert,
   });
+}
+for (const s of signals) {
+  const gap = [
+    "Full exit price already at stop",
+    "Insufficient full exit depth",
+  ].includes(s.status);
+  assert.equal(!!s.exitCheck, gap);
+  if (!gap) continue;
+  const { depth, asset, qty, entry, unwind, checkedAt } = s.exitCheck;
+  assert(
+    checkedAt >= Number(fullSize) &&
+      !exits.has(s.id) &&
+      !entries.some((f) => f.id === s.id),
+  );
+  assert(
+    executable(depth, s.symbol, s.at + 750, checkedAt) &&
+      asset.symbol === s.symbol,
+  );
+  const long = s.side === "long";
+  const entryBook = long ? depth.asks : depth.bids;
+  assert.equal(qty, Math.ceil(250 / (entryBook[0].price * asset.cv) - 1e-10));
+  assert.equal(sweep(entryBook, qty).price, entry);
+  assert.deepEqual(sweep(long ? depth.bids : depth.asks, qty), unwind);
+  assert(
+    !unwind ||
+      (long ? 1 : -1) * (unwind.price - s.trigger.stop) <= asset.tick * 1e-8,
+  );
 }
 const write = (name, data) =>
   writeFileSync(
@@ -159,7 +218,9 @@ for (const scanner of ["Momentum", "EMA 9/21", "Band reclaim", "Liquidity"])
         liveStopRejects: triggers.filter(
           (x) => x.status === "Stop already reached at entry",
         ).length,
+        liveFullSizeRejects: triggers.filter((s) => s.exitCheck).length,
         ...stats(r),
+        ...prefix("bestQuote", stats(r.filter((x) => !x.bestBlocked))),
         ...costs(r),
         stops: r.filter((x) => x.reason === "Stop").length,
         targets: r.filter((x) => x.reason === "Target").length,
@@ -169,6 +230,8 @@ for (const scanner of ["Momentum", "EMA 9/21", "Band reclaim", "Liquidity"])
           "alsoSpreadBelowATR_research",
           stats(keep.filter((x) => x.spreadATR < 1 - 1e-8)),
         ),
+        newEntryCount: r.filter((x) => x.postDepth).length,
+        ...prefix("newEntry", stats(r.filter((x) => x.postDepth))),
         postEntries: r.filter((x) => x.postUpdate).length,
         ...prefix(
           "postExit",
@@ -187,7 +250,8 @@ assert(
   ) < 1e-7,
 );
 write("meme-scanner-side-frame", result);
-const research = [];
+const research = [],
+  regimes = [];
 const matched = rows.filter((x) => !x.blocked && x.net != null);
 for (const cell of result) {
   const group = matched.filter(
@@ -199,6 +263,26 @@ for (const cell of result) {
     ["later", group.slice(Math.floor(group.length / 2))],
     ["all", group],
   ]) {
+    const common = g.filter((x) => x.vr4 != null);
+    const tests = common.map((x) =>
+      regimeTests(x.scanner, lookup.get(x.id).reading.spark),
+    );
+    for (const [i, variant] of regimeNames.entries()) {
+      const sample = common.filter((_, j) => tests[j][i]);
+      const removed = common.filter((_, j) => !tests[j][i]);
+      regimes.push({
+        scanner: cell.scanner,
+        side: cell.side,
+        tf: cell.tf,
+        period: name,
+        variant,
+        missing: g.length - common.length,
+        ...prefix("matched", stats(common)),
+        ...prefix("retained", stats(sample)),
+        ...prefix("excluded", stats(removed)),
+        excludedStops: removed.filter((x) => x.reason === "Stop").length,
+      });
+    }
     const retained = g.filter((x) => x.spreadATR < 1 - 1e-8);
     const cut = g.filter((x) => x.spreadATR >= 1 - 1e-8);
     research.push({
@@ -214,6 +298,7 @@ for (const cell of result) {
   }
 }
 write("meme-spread-study", research);
+write("meme-regime-study", regimes);
 const diagnostics = [];
 for (const r of result) {
   const group = rows.filter(
@@ -249,6 +334,11 @@ const summary = {
   ...costs(rows),
   at,
   actual: stats(rows),
+  fullSizeRejected: sum(result, "liveFullSizeRejects"),
+  fullSizeRemoved: stats(rows.filter((x) => x.fullBlocked)),
+  afterDepthUpdate: stats(
+    rows.filter((x) => Date.parse(x.entryUTC) >= Number(fullSize)),
+  ),
   replayed: stats(rows.filter((x) => !x.blocked)),
   removed: stats(rows.filter((x) => x.blocked)),
   open: account.positions.length,

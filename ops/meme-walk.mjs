@@ -4,6 +4,7 @@ import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { analyze, step } from "../meme/scanners.ts";
+import { regimeNames, regimeTests } from "./meme-regime.mjs";
 import { costs } from "../meme/book.ts";
 import { frames } from "../shared/meme.ts";
 const [dir, out] = process.argv.slice(2);
@@ -19,7 +20,7 @@ const rawStart = end - 28 * day,
   mid = end - 14 * day;
 const cells = new Map(),
   manifest = [];
-const variants = ["base", "active6of12", "max2ATR", "both"];
+const variants = ["base", "active6of12", "max2ATR", "both", ...regimeNames];
 for (const fold of ["first14", "last14"])
   for (const scanner of ["Momentum", "EMA 9/21", "Band reclaim", "Liquidity"])
     for (const side of ["short", "long"])
@@ -154,6 +155,7 @@ for (const symbol of markets) {
             active,
             small,
             active && small,
+            ...regimeTests(t.scanner, r.spark),
           ].entries()) {
             if (!test) continue;
             const z = cell[variants[idx]];
