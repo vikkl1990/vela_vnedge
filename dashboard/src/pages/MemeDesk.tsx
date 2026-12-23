@@ -1,3 +1,5 @@
+import { MemeQuant } from '../components/MemeQuant'
+import { useMemeSnapshot } from '../api/paperFeeds'
 import { fmtPct, fmtUsd as money } from '../lib/format'
 import { useState, useEffect, memo } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
@@ -480,12 +482,7 @@ export default function MemeDesk() {
   const [sort, setSort] = useState('Score')
   const allowed = useCanTrade(),
     clock = useNow()
-  const q = useQuery({
-    queryKey: ['meme-paper'],
-    queryFn: ({ signal }) => api.deskMeme(signal),
-    refetchInterval: 3000,
-    retry: 1,
-  })
+  const q = useMemeSnapshot(clock)
   const m = useMutation({
     mutationFn: ({ action, id }: { action: 'pause' | 'resume' | 'close'; id?: string }) =>
       api.memeControl(action, id),
@@ -494,10 +491,10 @@ export default function MemeDesk() {
     },
   })
   const d = q.data
-  const now = (d?.servedAt ?? clock) + Math.max(0, clock - q.dataUpdatedAt)
+  const now = q.now
   const tf = frames.find((f) => f === params.get('tf')) ?? '5m'
   const pick: PickMarket = (symbol, tf) => setParams({ symbol, tf }, { replace: true, state })
-  if (!d || q.isError || now - d.at > 12000)
+  if (!d)
     return (
       <main className="mm">
         <h1>Meme Paper</h1>
@@ -594,6 +591,7 @@ export default function MemeDesk() {
           </div>
         ))}
       </div>
+      <MemeQuant data={d} now={now} />
       <div className="mm-tools" id="meme-chart">
         <select value={symbol ?? ''} aria-label="Chart contract" onChange={(e) => pick(e.target.value, tf)}>
           {d.symbols.map((s) => (

@@ -1,10 +1,12 @@
-# ETH and Solana Paper desks
+# Paper platform
 
 The [original post](https://x.com/TGweb3333/status/2134224218921590975) and [PumpGrok](https://github.com/swcstudiospace/PumpGrok#readme) supply the role names. Their reported results and thresholds are outside the acceptance criteria.
 
 ## Current deployment
 
-Use **Trading desks** in the ETH toolbar or open `/desks/eth` and `/desks/solana`. The [desk routes](../server/src/isolation/deskRoutes.ts) run in the authenticated reporting API only. The ETH engine remains the sole authority for ETH scanner orders. Solana runs two research simulations with separate fictional balances. No funds, trading keys, exposure or profit pass from one desk to the other.
+Open **Platform** at `/` or `/platform` for signals, positions and recent fills. Filters narrow the display only. ETH Scalper (`/eth-scalping`) and ETH Paper (`/desks/eth`) use the same account. Meme perpetuals (`/desks/meme`) and Solana spot (`/desks/solana`) each have their own execution service, ledger and balance. The platform keeps USD and USDC separate. It displays the newest verified receipts available in the individual snapshots. A missing desk does not contribute zeroes to the view.
+
+The [desk routes](../server/src/isolation/deskRoutes.ts) run in the authenticated reporting API. Entry controls are per account and require trade permission. Solana and Meme use separate local sockets. An ETH pause leaves the other desks running. Each desk's exits continue during an entry pause. Solana and Meme cancel outstanding entry requests on pause. The Meme [continuous research monitor](../ops/meme_lab/README.md) has no order authority.
 
 ### ETH decision review
 
@@ -23,17 +25,21 @@ npm run test:browser --workspace=dashboard -- paperDesks.spec.ts
 
 Use `VNEDGE_PAPER_STUDY` in the isolated API for the absolute path to the resulting study.json. A missing or invalid report clears the comparison. It has no effect on admissions, stops, quotas, risk caps or fee handling.
 
-### Solana spot research
+### Solana spot Paper and research
 
 The [isolated observer](../server/src/desks/solanaService.ts) uses [Raydium CPMM state](https://github.com/raydium-io/raydium-cp-swap/blob/master/programs/cp-swap/src/states/pool.rs), [pool fee rounding](https://github.com/raydium-io/raydium-cp-swap/blob/master/programs/cp-swap/src/curve/fees.rs) and [confirmed account reads](https://solana.com/docs/rpc/http/getmultipleaccounts). GeckoTerminal listings are discovery only. The price universe is a rotating sample of up to 12 classic SPL/USDC pools per batch. It prioritizes pending and held assets. Sampled signers can be intermediaries. The largest account sample cannot establish beneficial ownership. Missing holder data, including public RPC rate limits, blocks the screened signal.
 
-Each trial starts with 100 simulated USDC, uses one 10 USDC spot position and charges the observed pool fee plus an assumed 0.003 USDC per fill for network costs. These are research assumptions. The benchmark uses reserve inflow. Each fill requires a later confirmed slot requested at least 1.5 seconds after the signal. Entry orders expire at 30 seconds. Exit triggers use a net 3% loss, a 5% gain or a 180 second hold. Missing quotes leave exposure unpriced. Partial sales retain the remaining cost until flat. The model does not assert transaction inclusion, priority costs or real wallet results.
+The [Solana Paper executor](../server/src/desks/solanaPaper.ts) starts with 100 simulated USDC and can hold one 10 USDC position. It uses the existing strict screen. Require at least 1,000 USDC in reserve, valid token authorities, at least 90% LP burn, at least ten sampled owners, the largest ten at or below 40%, creator absent from the sample, two distinct observed buying signers and at least 1 USDC inflow with falling token reserves. A new observation must still meet the safety requirements at entry. Missing data can leave the account flat indefinitely.
 
-Install the three runtime Solana TypeScript modules together under `/opt/vnedge-solana-paper` and use [the dedicated unit](../ops/vnedge-solana-paper.service). It cannot access the ETH directory. Set `VNEDGE_SOLANA_VIEW=/run/vnedge-solana-paper/solana.json` in the reporting API. The observer commits samples to its own database before publishing the view. A restart replays committed observations. Keep the database and any WAL together in backups. Monitor storage before the 512 MiB main database limit. On exhaustion the observer stops without deleting evidence. The API hides snapshots older than 45 seconds.
+Both research trials remain separate. The open inflow benchmark and the screened trial cannot fund the Paper ledger. The common swap model charges pool fees plus an assumed 0.003 USDC per fill for network costs. Each fill requires a later confirmed slot requested at least 1.5 seconds after the signal. Buys expire after 30 seconds. A 3% net loss, 5% net gain or 180 second hold queues an exit. A manual close is bound to the open entry slot and follows the same later-observation requirement. Missing prices leave exposure unpriced and exits pending. Each sale uses at most 1% of observed token reserves. The final sale recognizes net after all costs. The model cannot guarantee transaction inclusion or actual network fees.
+
+Install `solanaFeed.ts`, `solanaLab.ts`, `solanaPaper.ts` and `solanaService.ts` under `/opt/vnedge-solana-paper` with [the dedicated unit](../ops/vnedge-solana-paper.service). Set `VNEDGE_SOLANA_VIEW=/run/vnedge-solana-paper/solana.json` in the reporting API. The 45 second freshness limit applies to the dashboard and its commands. Keep the journal and WAL together in backups. Monitor storage before the 512 MiB main database limit. On exhaustion the service stops without deleting evidence.
+
+The writer commits observations, Paper state and receipt evidence atomically. The account restores the last committed order and inventory, while only research replays all prior samples. The last 48 forward decisions are retained in the account snapshot. Verify that the account slot matches the latest observation before activation. Keep the last compatible writer with the journal. An older research-only writer would advance observations without updating Paper state.
 
 ### Release and rollback
 
-The December 21 deployment uses a reporting API overlay pinned to the running engine checkout and base API entry file. The drop-in `99-paper-desks.conf` leaves the existing engine revision and fingerprint checks intact. A new checkout must include the new routes and retain the two reporting environment variables before retiring the overlay. Keep the prior dashboard assets until all clients have refreshed. To roll back this deployment, restore the saved dashboard index, remove only that drop-in, reload systemd and restart only `vnedge-api`. Stop the independent observer separately if needed and keep its journal. No engine restart or purse reset is required.
+The December 23 release uses `99-unified-paper.conf` for the reporting API on the matching engine checkout. The launcher falls back to the checked-out API after the base revision changes. Include the new desk routes and control isolation in any replacement checkout. Keep the reporting environment variables, earlier hashed assets and the prior dashboard index. To revert the dashboard, restore its index. To revert the reporting API, remove only that drop-in, reload systemd and restart `vnedge-api`. The older API cannot display Solana Paper. No ETH engine restart, change of execution mode or purse reset is required.
 
 ## Original scope for phases 1 and 2
 

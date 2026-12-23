@@ -331,6 +331,8 @@ export const api = {
     ),
   memeControl: (action: 'pause' | 'resume' | 'close', id?: string) =>
     post<{ ok: true }>('/paper/desks/meme/control', { action, id }),
+  solanaControl: (action: 'pause' | 'resume' | 'close', id?: string) =>
+    post<{ ok: true }>('/paper/desks/solana/control', { action, id }),
   deskSolana: (signal: AbortSignal) =>
     request<import('../../../shared/paperDesks').SolanaView & { servedAt: number }>('/paper/desks/solana', {
       signal,

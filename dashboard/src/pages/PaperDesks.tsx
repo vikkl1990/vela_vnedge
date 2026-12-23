@@ -1,3 +1,5 @@
+import DeskControl from '../components/DeskControl'
+import { useDeskSnapshot } from '../api/paperFeeds'
 import { EthAuction } from './EthAuction'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -427,24 +429,14 @@ function Eth() {
     staleTime: 300000,
     retry: false,
   })
-  const q = useQuery({
-    queryKey: ['paper-desks', 'eth'],
-    queryFn: async ({ signal }) => {
-      const start = Date.now(),
-        d = await api.deskEth(signal)
-      if (d.desk !== 'eth' || d.mode !== 'paper' || d.servedAt < d.at) throw Error('ETH desk unavailable')
-      return { d, expires: start + 7000 - (d.servedAt - d.at) }
-    },
-    retry: false,
-    refetchInterval: 3000,
-  })
+  const q = useDeskSnapshot('eth', now)
   const agents = useQuery({
     queryKey: ['paper-desks', 'roles', tf],
     queryFn: ({ signal }) => fetchEthRoles(tf, signal),
     retry: false,
     refetchInterval: 2000,
   })
-  if (!q.isSuccess || !(Math.max(now, q.dataUpdatedAt) < q.data.expires))
+  if (q.view?.desk !== 'eth')
     return (
       <>
         <div className="pd-title">
@@ -454,7 +446,7 @@ function Eth() {
         {loading(q.isError, q.isPending)}
       </>
     )
-  const d = q.data.d,
+  const d = q.view,
     a = agents.isSuccess && Math.max(now, agents.dataUpdatedAt) < agents.data.expires ? agents.data.d : null
   const limits = risk.isSuccess && now - risk.dataUpdatedAt < 10000 ? risk.data : null
   const capital = limits?.ethPortfolio
@@ -628,44 +620,124 @@ function SpotReceipts({
 }
 function Solana() {
   const now = useNow(1000)
-  const q = useQuery({
-    queryKey: ['paper-desks', 'solana'],
-    queryFn: async ({ signal }) => {
-      const start = Date.now(),
-        d = await api.deskSolana(signal)
-      if (d.desk !== 'solana' || d.mode !== 'research' || d.servedAt < d.at)
-        throw Error('Solana desk unavailable')
-      return { d, expires: start + 45000 - (d.servedAt - d.at) }
-    },
-    retry: false,
-    refetchInterval: 6000,
-  })
-  if (!q.isSuccess || !(Math.max(now, q.dataUpdatedAt) < q.data.expires))
-    return loading(q.isError, q.isPending)
-  const d = q.data.d,
+  const q = useDeskSnapshot('solana', now)
+  if (q.view?.desk !== 'solana') return loading(q.isError, q.isPending)
+  const d = q.view,
     base = d.baseline,
+    paper = d.paper,
     news = d.newPools
   return (
     <>
       <div className="pd-title">
         <h1>Solana spot</h1>
         <span>
-          Research only · {clock(d.at)} IST · Slot {d.slot}
+          {paper ? 'Paper execution' : 'Research only'} · {clock(d.at)} IST · Slot {d.slot}
         </span>
       </div>
       <Stats
         items={[
           ['Pools discovered', d.discovered],
           ['Verified pool states', d.rows.length],
-          ['Scanner cash', n(base.cash / 1e6, 3) + ' USDC'],
-          ['Scanner realized', n(base.net / 1e6, 4) + ' USDC'],
+          [paper ? 'Paper cash' : 'Scanner cash', n((paper ?? base).cash / 1e6, 3) + ' USDC'],
+          [paper ? 'Paper realized' : 'Scanner realized', n((paper ?? base).net / 1e6, 4) + ' USDC'],
         ]}
       />
+      {paper && (
+        <div className="pd-columns">
+          <section className="pd-panel">
+            <div className="pd-title">
+              <h2>Solana Paper</h2>
+              <span>{paper.paused ? 'Entries paused' : 'Auto entries on'}</span>
+            </div>
+            <p>
+              Started {day(paper.start)} IST · One {d.terms.ticket / 1e6} USDC spot position · No wallet
+              connected
+            </p>
+            <div className="pd-note">
+              <b>
+                {paper.pending ? 'Pending · ' + paper.pending : paper.entry ? 'Holding' : 'Flat'}{' '}
+                {paper.unpriced ? '· Unpriced' : ''}
+              </b>
+              {paper.entry && (
+                <span>
+                  {short(paper.entry.mint)} · {paper.residual} token base units · Entry slot{' '}
+                  {paper.entry.slot}
+                </span>
+              )}
+              {paper.pendingPool && (
+                <span>Pool {short(paper.pendingPool)} · Waiting for a later confirmed observation</span>
+              )}
+              <span>
+                {paper.decisions} inflow signals · {paper.blocked} passed over · {paper.expired} expired ·{' '}
+                {paper.cancelled} cancelled
+              </span>
+              <span>
+                {paper.closed} closed · {paper.wins} wins ·{' '}
+                {paper.closed ? n((100 * paper.wins) / paper.closed, 1) + '% WR' : 'Awaiting first close'}
+              </span>
+              <span>
+                {d.rows.filter((x) => x.gate === 'Candidate').length} eligible now ·{' '}
+                {d.rows.filter((x) => x.gate === 'Holders unknown').length} missing holder evidence
+              </span>
+            </div>
+            <p>
+              Screened reserve inflow · 3% stop · 5% target · 3 minute time exit. A trigger queues an exit.
+              Pricing waits for executable liquidity.
+            </p>
+            <div className="pd-controls">
+              <DeskControl
+                desk="Solana"
+                paused={paper.paused}
+                entrySlot={paper.pending ? undefined : paper.entry?.slot}
+              />
+            </div>
+          </section>
+          <SpotReceipts trial={paper} rows={d.rows} label="Solana Paper ledger" />
+        </div>
+      )}
+      {paper?.signals && (
+        <section className="pd-panel">
+          <div className="pd-title">
+            <h2>Recent Solana signals</h2>
+            <span>Latest {Math.min(10, paper.signals.length)} decisions · IST</span>
+          </div>
+          {!paper.signals.length && <p>Waiting for a new reserve inflow.</p>}
+          {paper.signals.slice(0, 10).map((r) => (
+            <details key={r.slot + '-' + r.id} className="pd-row">
+              <summary>
+                <span>
+                  {r.name}
+                  <small>{day(r.at)}</small>
+                </span>
+                <span>
+                  +{n(r.inflow, 2)}
+                  <small>USDC inflow</small>
+                </span>
+                <span>
+                  {r.slot}
+                  <small>Signal slot</small>
+                </span>
+                <strong>{r.outcome}</strong>
+              </summary>
+              <div className="pd-note">
+                <b>
+                  {r.gate}
+                  {r.fillSlot ? ' · Filled at slot ' + r.fillSlot : ''}
+                </b>
+                <span>Pool {r.id}</span>
+                <span>Mint {r.mint}</span>
+                <span>Observation {r.hash}</span>
+              </div>
+            </details>
+          ))}
+          {paper.signals.length > 10 && <Link to="/">See all recent decisions in Platform ↗</Link>}
+        </section>
+      )}
       <div className="pd-columns">
         <section className="pd-panel">
           <div className="pd-title">
-            <h2>Paper comparison</h2>
-            <span>Execution held</span>
+            <h2>{paper ? 'Research comparison' : 'Paper comparison'}</h2>
+            <span>{paper ? 'Excluded from Paper' : 'Execution held'}</span>
           </div>
           <p>
             Two isolated research simulations. Each starts with {d.terms.cash / 1e6} USDC and tests one{' '}

@@ -1,4 +1,5 @@
-import { registerMeme } from './memeRoutes.ts';
+import { dirname } from 'node:path';
+import { registerMeme, sendControl } from './memeRoutes.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import type { Extension } from '../api/extensions.ts';
@@ -63,14 +64,51 @@ export function studies(x: any, now: number): DeskStudy[] {
 export function solanaSnapshot(x: SolanaView, now: number) {
   assert(
     x.desk === 'solana' &&
-      x.mode === 'research' &&
+      ((x.mode === 'research' && x.paper === undefined) || (x.mode === 'paper' && !!x.paper)) &&
       Number.isSafeInteger(x.at) &&
       x.at <= now &&
       now - x.at <= 45000,
   );
   assert(Number.isSafeInteger(x.slot) && x.slot > 0 && x.rows.length <= 12 && x.excluded.length <= 12);
   assert(x.newPools === null || (x.newPools.at <= x.at && x.newPools.rows.length <= 16));
-  for (const t of [x.baseline, x.candidate]) {
+  const p = x.paper;
+  if (p) {
+    assert(Number.isSafeInteger(p.start) && p.start > 0 && p.start <= x.at && typeof p.paused === 'boolean');
+    assert(
+      x.terms.cash === 100000000 &&
+        x.terms.ticket === 10000000 &&
+        x.terms.latency === 1500 &&
+        x.terms.network === 3000,
+    );
+    assert((p.entry?.id ?? null) === p.exposure);
+    if (p.entry) {
+      const entry = p.entry;
+      assert(
+        entry.side === 'buy' &&
+          entry.at >= p.start &&
+          entry.signal >= p.start &&
+          entry.at <= x.at &&
+          entry.at >= entry.signal + x.terms.latency &&
+          entry.slot <= x.slot &&
+          entry.slot > entry.sourceSlot &&
+          /^[0-9a-f]{64}$/.test(entry.hash),
+      );
+      assert(
+        p.receipts.some((r) => r.slot === entry.slot && r.hash === entry.hash && r.side === 'buy') ||
+          (p.receipts.length === 12 && entry.slot < p.receipts.at(-1)!.slot),
+      );
+    }
+    assert(
+      p.receipts.every(
+        (r) =>
+          r.signal >= p.start &&
+          r.network === x.terms.network &&
+          Number.isSafeInteger(r.usdc) &&
+          /^[1-9]\d*$/.test(r.qty),
+      ),
+    );
+  }
+  for (const t of [x.baseline, x.candidate, ...(p ? [p] : [])]) {
     assert(
       t.receipts.length <= 12 &&
         Number.isSafeInteger(t.cash) &&
@@ -137,12 +175,26 @@ export const deskRoutes: Extension = (add, app) => {
     });
     return { ...cache, servedAt: at };
   });
-  add('GET', '/api/paper/desks/solana', () => {
+  const solana = () => {
     allowed();
     try {
       return solanaSnapshot(load(process.env.VNEDGE_SOLANA_VIEW), Date.now());
     } catch {
       throw refused();
     }
+  };
+  add('GET', '/api/paper/desks/solana', solana);
+  add('POST', '/api/paper/desks/solana/control', (_, __, body) => {
+    const { paper } = solana();
+    if (!paper) throw refused();
+    const { action, id } = body ?? {};
+    if (
+      !['pause', 'resume', 'close'].includes(action) ||
+      (action === 'close'
+        ? !paper.entry || paper.pending || id !== String(paper.entry.slot)
+        : id !== undefined)
+    )
+      throw Object.assign(Error('Invalid Solana Paper command'), { status: 400 });
+    return sendControl(dirname(process.env.VNEDGE_SOLANA_VIEW!), action, id, refused);
   });
 };

@@ -1278,6 +1278,14 @@
     justify-content: flex-end;
   }
 }
+.eth-only-title .station-platform {
+  text-decoration: none;
+  color: var(--station-ink);
+  padding: 4px 0;
+}
+.eth-only-title .station-platform[aria-current] {
+  box-shadow: 0 2px var(--station-ink);
+}
 .paper-desk-nav {
   display: inline-flex;
   align-items: stretch;

@@ -108,7 +108,29 @@ export type Totals = Pick<Receipt, "tf" | "scanner" | "side"> & {
   waived: number;
   net: number;
 };
+export type QuantMonitor = {
+  version: 1;
+  desk: "meme";
+  mode: "research";
+  at: number;
+  account: number;
+  connected: boolean;
+  markets: number;
+  since: number;
+  seen: number;
+  complete: number;
+  rows: (Pick<Decision, "id" | "at" | "symbol" | "scanner" | "tf" | "side"> & {
+    reason: string;
+    flow: boolean;
+    vr: number | null;
+    probability: number | null;
+    edge: number | null;
+    pressure: number | null;
+    spread: number | null;
+  })[];
+};
 export type Desk = {
+  quant?: QuantMonitor;
   totals?: Totals[];
   version: 1;
   mode: "paper";

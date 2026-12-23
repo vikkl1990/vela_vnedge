@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { Observation, Batch, Diligence } from './solanaFeed.ts';
 
 // USD amounts below use 6-decimal USDC atoms. No wallet or transaction path.
-// Research assumptions only. Never draw from, or contribute to, ETH Paper.
+// Shared pricing assumptions. Research and Paper have independent ledgers.
 export const terms = Object.freeze({
   cash: 100_000_000,
   ticket: 10_000_000,
@@ -130,7 +130,7 @@ export class SpotTrial {
   constructor(strict: boolean) {
     this.strict = strict;
   }
-  advance(rows: Seen[], at: number) {
+  advance(rows: Seen[], at: number, onSignal?: (row: Seen, selected: boolean) => void) {
     const order = this.pending;
     if (order) {
       const sell = !!this.held;
@@ -247,6 +247,7 @@ export class SpotTrial {
     this.decisions += options.length;
     const pick = options.find((r) => !this.strict || r.gate === 'Candidate');
     this.blocked += options.length - Number(!!pick);
+    if (onSignal) for (const row of options) onSignal(row, row === pick);
     if (pick) this.pending = { row: pick, reason: 'Reserve inflow' };
   }
   view(rows: Seen[]) {

@@ -1,5 +1,5 @@
 [Unit]
-Description=VN Edge Solana spot Paper research observer
+Description=VN Edge Solana spot Paper execution and research
 After=network-online.target
 StartLimitIntervalSec=900
 StartLimitBurst=4

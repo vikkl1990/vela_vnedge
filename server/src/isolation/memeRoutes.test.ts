@@ -27,6 +27,7 @@ test('Meme desk requires current Paper view, exact market and timeframe, scoped 
     },
     () => assert(paper),
     d,
+    d,
   );
   const base = '/api/paper/desks/meme';
   const view = routes.get(base)!,
@@ -52,6 +53,37 @@ test('Meme desk requires current Paper view, exact market and timeframe, scoped 
   assert.throws(() => view());
   paper = true;
   assert.equal(view().mode, 'paper');
+  write({ start: at });
+  const monitor = (over: object) =>
+    writeFileSync(
+      join(d, 'quant.json'),
+      JSON.stringify({
+        desk: 'meme',
+        mode: 'research',
+        version: 1,
+        account: at,
+        at,
+        markets: 33,
+        connected: true,
+        seen: 12,
+        complete: 1,
+        rows: [],
+        ...over,
+      }),
+    );
+  monitor({});
+  assert.equal(view().quant.seen, 12);
+  for (const bad of [
+    { account: 1 },
+    { mode: 'paper' },
+    { at: at - 9000 },
+    { rows: [null] },
+    { connected: 'yes' },
+  ]) {
+    monitor(bad);
+    assert.equal(view().quant, undefined);
+    assert.equal(view().mode, 'paper');
+  }
   assert.throws(() => chart('symbol=../view&tf=1m'));
   assert.throws(() => chart('symbol=ETHUSD&tf=1m'));
   assert.throws(() => chart('symbol=DOGEUSD&tf=2m'));

@@ -6,7 +6,12 @@ import { frames, type Desk } from '../../../shared/meme.ts';
 
 const refused = () => Object.assign(Error('Meme Paper service unavailable or stale'), { status: 503 });
 const invalid = () => Object.assign(Error('Invalid Meme Paper request'), { status: 400 });
-export function registerMeme(add: RouteAdder, allowed: () => unknown, dir = '/run/vnedge-meme-paper') {
+export function registerMeme(
+  add: RouteAdder,
+  allowed: () => unknown,
+  dir = '/run/vnedge-meme-paper',
+  quantDir = '/run/vnedge-meme-quant',
+) {
   function read(name: string) {
     try {
       const path = join(dir, name + '.json');
@@ -15,6 +20,39 @@ export function registerMeme(add: RouteAdder, allowed: () => unknown, dir = '/ru
       return JSON.parse(readFileSync(path, 'utf8'));
     } catch {
       throw refused();
+    }
+  }
+  function monitor(account: number, now: number) {
+    try {
+      const path = join(quantDir, 'quant.json');
+      const info = lstatSync(path);
+      if (!info.isFile() || info.size > 150000 || !Number.isSafeInteger(account)) return;
+      const q = JSON.parse(readFileSync(path, 'utf8'));
+      if (
+        q?.desk === 'meme' &&
+        q.mode === 'research' &&
+        q.version === 1 &&
+        q.account === account &&
+        Number.isSafeInteger(q.at) &&
+        now >= q.at &&
+        now - q.at <= 8000 &&
+        typeof q.connected === 'boolean' &&
+        [q.seen, q.complete, q.markets].every((v) => Number.isSafeInteger(v) && v >= 0) &&
+        q.complete <= q.seen &&
+        Array.isArray(q.rows) &&
+        q.rows.length <= 100 &&
+        q.rows.every(
+          (r: any) =>
+            r &&
+            [r.id, r.symbol, r.tf, r.scanner, r.side, r.reason].every((v) => typeof v === 'string') &&
+            Number.isSafeInteger(r.at) &&
+            r.at <= q.at &&
+            [r.probability, r.edge, r.pressure, r.vr, r.spread].every((v) => v == null || Number.isFinite(v)),
+        )
+      )
+        return q;
+    } catch {
+      /* The independent research feed can be unavailable. */
     }
   }
   function view() {
@@ -33,7 +71,7 @@ export function registerMeme(add: RouteAdder, allowed: () => unknown, dir = '/ru
       !Array.isArray(x.rows)
     )
       throw refused();
-    return { ...x, servedAt: now };
+    return { ...x, quant: monitor(x.start, now), servedAt: now };
   }
   add('GET', '/api/paper/desks/meme', view);
   add('GET', '/api/paper/desks/meme/chart', (_, url) => {
@@ -68,25 +106,29 @@ export function registerMeme(add: RouteAdder, allowed: () => unknown, dir = '/ru
         : id !== undefined)
     )
       throw invalid();
-    return new Promise((resolve, reject) => {
-      const req = request(
-        {
-          socketPath: join(dir, 'controls.sock'),
-          method: 'POST',
-          path: '/' + action,
-          headers: { 'x-position': id ?? '' },
-        },
-        (res) => {
-          res.resume();
-          if (res.statusCode === 200) resolve({ ok: true });
-          else if (res.statusCode === 409)
-            reject(Object.assign(Error('Position no longer open'), { status: 409 }));
-          else reject(refused());
-        },
-      );
-      req.setTimeout(2000, () => req.destroy(refused()));
-      req.on('error', () => reject(refused()));
-      req.end();
-    });
+    return sendControl(dir, action, id, refused);
+  });
+}
+
+export function sendControl(dir: string, action: string, id: string | undefined, unavailable: () => Error) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        socketPath: join(dir, 'controls.sock'),
+        method: 'POST',
+        path: '/' + action,
+        headers: { 'x-position': id ?? '' },
+      },
+      (res) => {
+        res.resume();
+        if (res.statusCode === 200) resolve({ ok: true });
+        else if (res.statusCode === 409)
+          reject(Object.assign(Error('Paper state changed. Refresh and retry.'), { status: 409 }));
+        else reject(unavailable());
+      },
+    );
+    req.setTimeout(2000, () => req.destroy(unavailable()));
+    req.on('error', () => reject(unavailable()));
+    req.end();
   });
 }

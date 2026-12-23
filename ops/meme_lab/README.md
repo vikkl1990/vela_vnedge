@@ -2,6 +2,12 @@
 
 This research system implements the ten methods in [Daniro’s post](https://x.com/Dan1ro0/status/2135480833054273709). The examples in that post do not establish an investment return. The code uses [Delta India public market data](https://docs.delta.exchange/), the desk's existing scanner definitions, and verified Meme Paper receipts. It cannot route orders, change the Paper book, or adjust production risk limits.
 
+## Continuous monitor
+
+The [VM service](../vnedge-meme-quant.service) launches `meme_lab/stream.mjs` under Node 24. Keep the Python package in the same working directory. The public feed tracks the current Meme market list. On a disconnect the monitor discards its flow window, reconnects and records gaps when a signal lacks contemporaneous market data. The Python reader opens the Meme ledger through a read-only mount. On first use it starts at the current signal cursor. Later restarts recover the saved cursor and learn from previously closed receipts. The newest 30,000 derived readings live in the monitor's own SQLite cache.
+
+The authenticated Meme route pairs readings with the current account and omits anything from a different session or older than eight seconds. In **Meme quant research**, expand the row to compare the forecast in initial risk units with the Paper outcome for the same ID. The flow counter requires both trade counts and a spread estimate. Missing flow never authorizes a trade. Run `PYTHONPATH=ops python3 -m unittest meme_lab.test_lab meme_lab.test_monitor` from the repository for the calculation and restart tests.
+
 ## Reproduce the packaged study
 
 Use Python 3.11 or newer and Node 24. The estimators and simulations require only standard libraries. Run these commands at the extracted bundle root. The same paths work at the repository root with the corresponding inputs. The browser test also requires Playwright and Chromium.

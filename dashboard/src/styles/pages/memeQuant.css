@@ -1,0 +1,35 @@
+.mq {
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  padding: 12px 16px;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mq summary {
+  cursor: pointer;
+}
+.mq strong,
+.mq > div {
+  color: var(--text);
+}
+.mq > div {
+  border-top: 1px solid var(--border);
+  padding: 9px 0;
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr 1fr;
+  gap: 8px;
+}
+.mq small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 700px) {
+  .mq > div {
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -354,12 +354,12 @@ export class ApiServer {
         return;
       }
     }
-    const memeControl =
+    const deskControl =
       this.app?.ethScalpingOnly &&
       this.app.db.readOnly &&
       !this.options.controlOnly &&
       req.method === 'POST' &&
-      url.pathname === '/api/paper/desks/meme/control';
+      ['/api/paper/desks/meme/control', '/api/paper/desks/solana/control'].includes(url.pathname);
     if (this.app?.ethScalpingOnly && !localAuthPath(url.pathname)) {
       const read = req.method === 'GET' || req.method === 'HEAD';
       const archived = /^\/api\/(incubator|validation|learn|ml|trackers|trade-monitor|backtest)(?:\/|$)/.test(
@@ -376,7 +376,7 @@ export class ApiServer {
       const controls = ['/api/risk/kill', '/api/risk/resume', '/api/ops/backup'];
       const paperControl =
         req.method === 'POST' &&
-        (memeControl ||
+        (deskControl ||
           url.pathname === '/api/paper/eth/scanner-entry' ||
           /^\/api\/positions\/\d+\/close$/.test(url.pathname));
       if ((read && (archived || outside)) || (!read && !controls.includes(url.pathname) && !paperControl)) {
@@ -386,7 +386,7 @@ export class ApiServer {
     }
     if (
       this.options.forward &&
-      !memeControl &&
+      !deskControl &&
       !localAuthPath(url.pathname) &&
       (!['GET', 'HEAD'].includes(req.method ?? '') || engineReadRoutes.has(url.pathname))
     ) {

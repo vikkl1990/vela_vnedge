@@ -36,29 +36,25 @@ class Tape:
                     raise ValueError("Discontinuous capture")
                 counts[m["type"]] += 1
                 last = at
-                s = m["sy"]
-                if m["type"] == "trades" and m.get("r") in ("t", "m"):
-                    t = m["t"] // 1000
-                    if (
-                        -250 <= at - t <= 2000
-                        and float(m["s"]) > 0
-                        and float(m["p"]) > 0
-                    ):
-                        self.trades[s].append((at, t, 1 if m["r"] == "t" else -1))
-                        continue
-                elif m["type"] == "ob_l1":
-                    t = m["lts"] // 1000
-                    b, a = float(m["bp"]), float(m["ap"])
-                    if (
-                        -250 <= at - t <= QUOTE_AGE_MS
-                        and 0 < b < a
-                        and math.isfinite(a)
-                    ):
-                        self.quotes[s].append((at, t, (a + b) / 2))
-                        continue
-                self.excluded += 1
+                self.accept(at, m)
         if not self.end or self.end < last:
             raise ValueError("Unfinished public tape")
+
+    def accept(self, at, m):
+        """Apply the same exchange freshness checks in streaming and file mode."""
+        s = m["sy"]
+        if m["type"] == "trades" and m.get("r") in ("t", "m"):
+            t = m["t"] // 1000
+            if -250 <= at - t <= 2000 and float(m["s"]) > 0 and float(m["p"]) > 0:
+                self.trades[s].append((at, t, 1 if m["r"] == "t" else -1))
+                return
+        elif m["type"] == "ob_l1":
+            t = m["lts"] // 1000
+            b, a = float(m["bp"]), float(m["ap"])
+            if -250 <= at - t <= QUOTE_AGE_MS and 0 < b < a and math.isfinite(a):
+                self.quotes[s].append((at, t, (a + b) / 2))
+                return
+        self.excluded += 1
 
     def estimate(self, symbol, at, sign):
         """Use at most five minutes, with the last incomplete bucket discarded."""

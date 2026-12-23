@@ -33,6 +33,7 @@ function pageDefault(load: () => Promise<{ default: ComponentType }>) {
   return lazy(load)
 }
 const Terminal = page(() => import('./pages/Terminal'), 'Terminal')
+const Platform = lazy(() => import('./pages/Platform'))
 const MemeDesk = lazy(() => import('./pages/MemeDesk'))
 const PaperDesks = lazy(() => import('./pages/PaperDesks'))
 const EthScalping = pageDefault(() => import('./pages/EthScalping'))
@@ -96,19 +97,21 @@ function RuntimeRoutes() {
     )
   if (
     config.data?.runtimeProfile === 'eth-scalping' &&
-    ['/desks/eth', '/desks/solana', '/desks/meme'].includes(pathname)
+    ['/', '/platform', '/desks/eth', '/desks/solana', '/desks/meme'].includes(pathname)
   )
     return (
-      <>
+      <EthPriceAlertProvider>
         <PaperHeader />
         <Suspense fallback={<Loading kind="cards" rows={2} label="Loading Paper desks" />}>
-          {pathname === '/desks/meme' ? (
+          {pathname === '/' || pathname === '/platform' ? (
+            <Platform />
+          ) : pathname === '/desks/meme' ? (
             <MemeDesk />
           ) : (
             <PaperDesks key={pathname} solana={pathname === '/desks/solana'} />
           )}
         </Suspense>
-      </>
+      </EthPriceAlertProvider>
     )
   if (config.data?.runtimeProfile === 'eth-scalping')
     return (
@@ -224,18 +227,25 @@ function PaperHeader({ status, children }: { status?: ReactNode; children?: Reac
   return (
     <header className="eth-only-toolbar" aria-label="Paper workspace">
       <div className="eth-only-title">
-        <Link to="/eth-scalping" className="station-brand">
+        <Link to="/" className="station-brand" aria-label="VN Edge platform">
           <svg width="27" height="24" viewBox="0 0 27 24" aria-hidden="true">
             <path fill="currentColor" d="M0 2h6l7.5 13L21 2h6L14 24h-1z" />
             <path fill="currentColor" opacity=".60" d="M9.5 2h8l-4 7z" />
           </svg>
           VN EDGE
         </Link>
+        <Link
+          className="station-platform"
+          to="/"
+          aria-current={pathname === '/' || pathname === '/platform' ? 'page' : undefined}
+        >
+          Platform
+        </Link>
         <Pill tone="accent">Paper</Pill>
         {status}
       </div>
       <nav className="paper-desk-nav" aria-label="Trading desks">
-        <Link to={workspace} aria-current={inWorkspace ? 'page' : undefined}>
+        <Link to={workspace} title="ETH Scalper" aria-current={inWorkspace ? 'page' : undefined}>
           Workspace
         </Link>
         <Link to={ethPath} state={{ workspace }} aria-current={isEth ? 'page' : undefined}>

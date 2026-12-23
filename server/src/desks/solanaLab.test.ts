@@ -177,3 +177,234 @@ test('unknown creator or LP observations cannot pass a holder check', () => {
   const b = { ...a, signature: 'b', wallet: 'two' };
   assert.equal(screen(book(3), book(2), [a, b], book(3).at).gate, 'Holders unknown');
 });
+
+import { DatabaseSync } from 'node:sqlite';
+import { writeFileSync } from 'node:fs';
+import { solanaSnapshot, deskRoutes } from '../isolation/deskRoutes.ts';
+import { serveControls } from './solanaPaper.ts';
+import { permissionFor } from '../auth/routes.ts';
+import { once } from 'node:events';
+
+const screened = (i: number) =>
+  ['a', 'b'].map((wallet) => ({
+    at: book(i).at,
+    slot: i,
+    pool: 'pool',
+    mint: 'mint',
+    wallet,
+    signature: wallet,
+    flow: 'buy' as const,
+    sampleOwners: 12,
+    creatorInSample: false,
+    largestTenPct: 20,
+  }));
+test('Paper only starts forward, restores pending and fills once, exits while paused and persists evidence', (t) => {
+  const dir = mkdtempSync('/tmp/spot-live-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'solana-paper-v1.db');
+  const old = new DatabaseSync(path);
+  old.exec('CREATE TABLE observations(slot INTEGER PRIMARY KEY,payload TEXT NOT NULL)');
+  for (let i = 1; i <= 3; i++)
+    old
+      .prepare('INSERT INTO observations VALUES(?,?)')
+      .run(i, JSON.stringify(event(i, [book(i)], screened(i - 1))));
+  old.close();
+  let now = book(3).at + 1;
+  let s = journal(dir, () => now);
+  assert(s.lab.candidate.held);
+  assert.equal(s.paper.cash, terms.cash);
+  assert.equal(s.paper.receipts.length, 0);
+  s.append(event(4));
+  assert(s.paper.pending);
+  s.close();
+  s = journal(dir, () => now);
+  s.append(event(5));
+  assert.equal(s.paper.held?.fill.slot, 5);
+  assert.equal(s.paper.signals[0].fillSlot, 5);
+  assert.equal(s.paper.signals[0].slot, 4);
+  now = book(5).at + 10;
+  assert(!s.control('close', '4'));
+  assert(s.control('pause', ''));
+  const snapshot = {
+    ...s.lab.view(),
+    mode: 'paper' as const,
+    paper: s.paper.snapshot(s.lab.rows),
+    newPools: null,
+  };
+  assert(solanaSnapshot(snapshot, now).paper?.paused);
+  assert.throws(() => solanaSnapshot({ ...snapshot, mode: 'research' }, now));
+  assert.throws(() => solanaSnapshot({ ...snapshot, paper: { ...snapshot.paper, start: now } }, now));
+  s.close();
+  s = journal(dir, () => now);
+  assert(s.paper.paused);
+  s.append(event(6, [book(6, 1650000)]));
+  assert.equal(s.paper.pending?.reason, 'Stop');
+  s.append(event(7, []));
+  assert.equal(s.paper.closed, 0);
+  s.append(event(8, [book(8, 1650000)]));
+  s.append(event(9));
+  assert.equal(s.paper.closed, 1);
+  assert(!s.paper.pending);
+  assert(s.paper.net < 0);
+  assert.equal(s.paper.cash, terms.cash + s.paper.net);
+  assert.throws(() => s.append(event(9)));
+  s.close();
+  const db = new DatabaseSync(path, { readOnly: true });
+  const records = db
+    .prepare('SELECT evidence FROM paper_receipts ORDER BY slot')
+    .all()
+    .map((r) => JSON.parse(String(r.evidence)));
+  assert.deepEqual(
+    records.map((r) => r.receipt.slot),
+    [5, 8],
+  );
+  assert(
+    records.every(
+      (r) => r.fill.hash === r.receipt.hash && r.fill.requested >= r.order.row.at + terms.latency,
+    ),
+  );
+  db.close();
+});
+test('Paper blocks lost safety evidence, cancels pending entries and uses later slots for a partial manual close', (t) => {
+  const dir = mkdtempSync('/tmp/spot-safety-');
+  let now = book(0).at;
+  const s = journal(dir, () => now);
+  t.after(() => {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  s.append(event(1));
+  s.append(event(2, [book(2)], screened(1)));
+  s.append(event(3, [{ ...book(3), lpBurn: 0 }]));
+  assert.equal(s.paper.blocked, 1);
+  assert.equal(s.paper.signals[0].outcome, 'Blocked at fill · LP burn unconfirmed');
+  assert.equal(s.paper.receipts.length, 0);
+  s.append(event(4));
+  now = book(4).at + 1;
+  assert(s.control('pause', ''));
+  assert.equal(s.paper.cancelled, 1);
+  assert.equal(s.paper.signals[0].outcome, 'Cancelled on pause');
+  s.append(event(5));
+  now = book(5).at + 1;
+  assert(s.control('resume', ''));
+  s.append(event(6));
+  s.append(event(7));
+  now = book(7).at + 1;
+  assert(s.control('close', '7'));
+  assert(!s.control('close', '7'));
+  for (const i of [8, 9]) s.append(event(i, [{ ...book(i), units: '300000000' }]));
+  assert.deepEqual(
+    s.paper.receipts.map((r) => r.reason),
+    ['Reserve inflow', 'Manual exit', 'Manual exit'],
+  );
+  assert.equal(s.paper.receipts[1].net, null);
+  assert.equal(s.paper.closed, 1);
+  assert.equal(s.paper.cash, terms.cash + s.paper.net);
+});
+test('Solana API checks trade role, Paper scope, matching entry and fresh view before the local socket', async (t) => {
+  const dir = mkdtempSync('/tmp/spot-cmd-');
+  const before = process.env.VNEDGE_SOLANA_VIEW;
+  const path = (process.env.VNEDGE_SOLANA_VIEW = join(dir, 'solana.json'));
+  const s = journal(dir);
+  const server = serveControls(dir, s.control);
+  t.after(() => {
+    server.close();
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+    if (before === undefined) delete process.env.VNEDGE_SOLANA_VIEW;
+    else process.env.VNEDGE_SOLANA_VIEW = before;
+  });
+  await once(server, 'listening');
+  const now = Date.now();
+  s.append({ batch: { ...event(1, []).batch, at: now }, details: [] });
+  const publish = (over: object) =>
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...s.lab.view(),
+        mode: 'paper',
+        paper: s.paper.snapshot([]),
+        newPools: null,
+        ...over,
+      }),
+    );
+  const base = '/api/paper/desks/solana/control';
+  const routes = new Map<string, Function>();
+  const cfg = {
+    runtimeProfile: 'eth-scalping',
+    execution: { mode: 'paper', allowProduction: false },
+    ethScannerPaper: { independentSides: true },
+    symbols: ['ETHUSD'],
+  };
+  deskRoutes(
+    (_, path, fn) => {
+      routes.set(path, fn);
+    },
+    { db: { readOnly: true }, ethScalpingOnly: true, config: { get: () => cfg } } as never,
+  );
+  const run = (action: string, id?: string) => routes.get(base)!({}, null, { action, id });
+  assert.equal(permissionFor('POST', base), 'trade');
+  publish({});
+  assert.throws(() => run('buy'));
+  assert.throws(() => run('close', '1'));
+  await run('pause');
+  assert(s.paper.paused);
+  await run('resume');
+  assert(!s.paper.paused);
+  for (const bad of [{ mode: 'research' }, { at: now - 47000 }, { desk: 'eth' }]) {
+    publish(bad);
+    assert.throws(() => run('pause'));
+  }
+  publish({});
+  cfg.execution.mode = 'live';
+  assert.throws(() => run('pause'));
+});
+
+test('Paper keeps the rejection when a pool rotates out, with no receipts from prior research', (t) => {
+  const dir = mkdtempSync('/tmp/spot-history-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let s = journal(dir, () => book(0).at);
+  for (let i = 1; i <= 55; i++) s.append(event(i));
+  s.append(event(56, []));
+  s.close();
+  s = journal(dir, () => book(57).at);
+  assert.equal(s.paper.signals.length, 48);
+  assert.equal(s.paper.signals[0].slot, 55);
+  assert.equal(s.paper.signals[0].outcome, 'Holders unknown');
+  assert.equal(s.paper.cash, terms.cash);
+  assert.equal(s.paper.receipts.length, 0);
+  s.close();
+});
+test('Paper queues targets and timed exits, requires a later observation and survives a failed commit', (t) => {
+  for (const target of [true, false]) {
+    const dir = mkdtempSync('/tmp/spot-rollback-');
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    let s = journal(dir, () => book(0).at);
+    s.append(event(1));
+    s.append(event(2, [book(2)], screened(1)));
+    const db = new DatabaseSync(join(dir, 'solana-paper-v1.db'));
+    db.exec(
+      "CREATE TRIGGER fail_receipt BEFORE INSERT ON paper_receipts BEGIN SELECT RAISE(ABORT,'test error'); END",
+    );
+    assert.throws(() => s.append(event(3)), /test error/);
+    s.close();
+    db.exec('DROP TRIGGER fail_receipt');
+    db.close();
+    s = journal(dir, () => book(3).at);
+    assert.equal(s.lab.slot, 2);
+    assert.equal(s.paper.signals[0].outcome, 'Pending buy');
+    assert.equal(s.paper.cash, terms.cash);
+    s.append(event(3));
+    const i = target ? 4 : 44;
+    const usd = target ? 2300000 : 2000000;
+    s.append(event(i, [book(i, usd)]));
+    assert.equal(s.paper.pending?.reason, target ? 'Target' : 'Time exit');
+    assert.equal(s.paper.closed, 0);
+    s.append(event(i + 1, [book(i + 1, usd)]));
+    assert.equal(s.paper.closed, 1);
+    assert.equal(s.paper.receipts.length, 2);
+    assert.equal(s.paper.wins, Number(target));
+    assert.equal(s.paper.cash, terms.cash + s.paper.net);
+    s.close();
+  }
+});

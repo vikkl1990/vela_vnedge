@@ -73,7 +73,27 @@ export type SpotTrialView = {
 };
 export type SolanaView = {
   desk: 'solana';
-  mode: 'research';
+  mode: 'research' | 'paper';
+  paper?: SpotTrialView & {
+    start: number;
+    paused: boolean;
+    cancelled: number;
+    signals?: {
+      id: string;
+      mint: string;
+      name: string;
+      slot: number;
+      at: number;
+      gate: string;
+      hash: string;
+      inflow: number;
+      outcome: string;
+      fillSlot?: number;
+    }[];
+    entry: SpotReceipt | null;
+    pendingPool: string | null;
+    pendingAt: number | null;
+  };
   at: number;
   slot: number;
   discovered: number;

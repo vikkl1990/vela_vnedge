@@ -1,5 +1,5 @@
-// Isolated Solana observer. Its only outputs are a private event journal
-// and an atomic read-only view. A successful sample is committed before publication.
+// One writer commits observations, Paper state and receipts before publication.
+import { SolanaPaper, serveControls } from './solanaPaper.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,28 +8,65 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { discover, sample, inspect, launches, type Pool, type Diligence } from './solanaFeed.ts';
 import { SpotLab, type Event } from './solanaLab.ts';
 
-export function journal(dir: string) {
+export function journal(dir: string, now = Date.now) {
   const db = new DatabaseSync(join(dir, 'solana-paper-v1.db'));
   db.exec(
     'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA max_page_count=131072; CREATE TABLE IF NOT EXISTS observations(slot INTEGER PRIMARY KEY,payload TEXT NOT NULL);',
   );
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS paper_account (id INTEGER PRIMARY KEY CHECK(id=1), slot INTEGER NOT NULL, state TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS paper_receipts (slot INTEGER PRIMARY KEY, evidence TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS paper_commands (at INTEGER NOT NULL, action TEXT NOT NULL, position TEXT NOT NULL);
+  `);
   const lab = new SpotLab();
   for (const row of db.prepare('SELECT payload FROM observations ORDER BY slot').iterate())
     lab.apply(JSON.parse(String(row.payload)));
   const insert = db.prepare('INSERT INTO observations VALUES(?,?)');
+  const saved = db.prepare('SELECT * FROM paper_account WHERE id=1').get();
+  if (saved) assert.equal(saved.slot, lab.slot);
+  const paper = new SolanaPaper(now(), saved && String(saved.state));
+  const store = db.prepare('INSERT OR REPLACE INTO paper_account VALUES(1,?,?)');
+  if (!saved) store.run(lab.slot, paper.serialize());
+  const receipt = db.prepare('INSERT INTO paper_receipts VALUES(?,?)');
+  const audit = db.prepare('INSERT INTO paper_commands VALUES(?,?,?)');
+  function commit(write: () => void) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      write();
+      store.run(lab.slot, paper.serialize());
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e; // Fatal. The supervisor reloads only committed state.
+    }
+  }
   return {
     lab,
+    paper,
+    control(action: string, id: string) {
+      const at = now();
+      if (!lab.slot || at < lab.at || at - lab.at > 45000 || !paper.control(action, id, at, lab.rows))
+        return false;
+      commit(() => {
+        audit.run(at, action, id);
+      });
+      return true;
+    },
     close: () => db.close(),
     append(event: Event) {
       assert(event.batch.slot > lab.slot);
       const bytes = JSON.stringify(event);
       lab.apply(event);
-      insert.run(event.batch.slot, bytes);
+      const evidence = paper.apply(lab.rows, lab.at);
+      commit(() => {
+        insert.run(lab.slot, bytes);
+        if (evidence) receipt.run(lab.slot, JSON.stringify(evidence));
+      });
     },
   };
 }
 export async function observeDesk(dir: string, cycles = Infinity) {
-  const { lab, append, close } = journal(dir);
+  const { lab, paper, control, append, close } = journal(dir);
   let list: Pool[] = [],
     lastList = 0,
     errors = 0,
@@ -37,6 +74,18 @@ export async function observeDesk(dir: string, cycles = Infinity) {
     details: Diligence[] = [],
     nextHolders = 0;
   let newPools: Awaited<ReturnType<typeof launches>> | null = null;
+  const runtime = process.env.SOLANA_VIEW_DIR ?? dir;
+  const publish = () => {
+    const view = { ...lab.view(), mode: 'paper', paper: paper.snapshot(lab.rows), newPools };
+    const path = join(runtime, 'solana.json');
+    writeFileSync(path + '.next', JSON.stringify(view), { mode: 0o640 });
+    renameSync(path + '.next', path);
+  };
+  const server = serveControls(runtime, (action, id) => {
+    if (!control(action, id)) return false;
+    publish();
+    return true;
+  });
   try {
     while (seq < cycles) {
       let event: Event;
@@ -49,7 +98,7 @@ export async function observeDesk(dir: string, cycles = Infinity) {
           newPools = await launches().catch(() => null);
         }
         const watch = new Map<string, Pool>();
-        for (const t of [lab.baseline, lab.candidate]) {
+        for (const t of [paper, lab.baseline, lab.candidate]) {
           const item = t.pending?.row ?? t.held;
           if (item)
             watch.set(item.id, {
@@ -78,17 +127,16 @@ export async function observeDesk(dir: string, cycles = Infinity) {
       }
       // Any persistence failure terminates the process. Rebuild from committed rows.
       append(event);
-      const view = { ...lab.view(), newPools };
-      const path = join(process.env.SOLANA_VIEW_DIR ?? dir, 'solana.json');
-      writeFileSync(path + '.next', JSON.stringify(view), { mode: 0o640 });
-      renameSync(path + '.next', path);
+      publish();
       if (seq % 6 === 0)
         console.info('Solana pools', lab.slot, lab.rows.length, lab.baseline.closed, lab.candidate.closed);
       errors = 0;
       if (++seq >= cycles) break;
       details = [];
       const available = lab.rows.filter((x) => !x.reason);
-      const focus = available.find((x) => x.pressure) ?? available[seq % available.length];
+      const eligible = available.filter((r) => r.lpBurn >= 90);
+      const priority = eligible.length ? eligible : available;
+      const focus = priority.find((r) => r.pressure) ?? priority[seq % priority.length];
       if (focus) {
         const holders = Date.now() >= nextHolders;
         const review = await inspect(focus, holders).catch(() => null);
@@ -98,6 +146,7 @@ export async function observeDesk(dir: string, cycles = Infinity) {
       await sleep(9000);
     }
   } finally {
+    server.close();
     close();
   }
 }

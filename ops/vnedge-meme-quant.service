@@ -1,0 +1,40 @@
+[Unit]
+Description=VN Edge continuous Meme Paper quant monitor
+After=network-online.target vnedge-meme-paper.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=vnedge-meme-paper
+Group=ubuntu
+WorkingDirectory=/opt/vnedge-meme-quant
+Environment=MEME_DB=/run/meme-quant-ledger/meme.db
+Environment=MEME_VIEW=/run/vnedge-meme-paper
+StateDirectory=vnedge-meme-quant
+StateDirectoryMode=0700
+RuntimeDirectory=vnedge-meme-quant
+RuntimeDirectoryMode=0750
+BindReadOnlyPaths=/var/lib/private/vnedge-meme-paper:/run/meme-quant-ledger
+ExecStart=/opt/vnedge-runtime/node-v24.22.3-linux-arm64/bin/node --max-old-space-size=96 meme_lab/stream.mjs
+Restart=always
+RestartSec=6s
+UMask=0027
+Nice=15
+MemoryMax=256M
+CPUQuota=20%
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=/opt/vnedge
+RestrictAddressFamilies=AF_INET AF_INET6
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
