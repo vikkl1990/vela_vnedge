@@ -1,3 +1,4 @@
+import { WorkerPrograms } from './ethWorker.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
@@ -128,26 +129,37 @@ test('an input override cannot silently inherit pinned HTF lengths', () => {
 test('ICT keeps its 4h function and exactly matches daily and weekly history in the published revision', async (t) => {
   const id = 'ict-structure-engine';
   if (!registry.get(id)?.patched) return t.skip('ICT library is private to the installation');
-  const j = job(id);
-  const program = new Indicator(j.source);
-  const view = quarterProgram(j, program);
-  assert.ok(view instanceof Indicator && view !== program);
-  const original = program.prepare().ltfSlices!;
-  const fast = view.prepare().ltfSlices!;
-  assert.notEqual(original, fast);
-  assert.deepEqual(Object.keys(original), Object.keys(fast));
-  assert.equal(Reflect.get(fast, 'p816'), Reflect.get(original, 'p816'));
-  for (const key of ['p820', 'p824']) {
-    const data = toKlines(bars, 60);
-    const run = async (table: typeof fast) => {
-      const p = new PineTS(data, 'ETHUSD', '1', data.length);
-      p.markAsSecondary();
-      const body = Reflect.get(table, key);
-      assert.equal(typeof body, 'function');
-      return (await p.runPretranspiled(body)).params[key];
+  const factory = new WorkerPrograms();
+  for (const tf of ['1m', '3m', '5m', '15m', '30m']) {
+    const j = {
+      ...job(id),
+      tf,
+      inputs: { webhookInput: true },
+      bars: bars.map((b, i) => ({ ...b, time: at - (1000 - i) * parseInt(tf) * 60000 })),
     };
-    const a = await run(original);
-    assert.ok(a.length >= data.length);
-    assert.deepEqual(await run(fast), a);
+    const program = factory.get(j);
+    assert.ok(program instanceof Indicator);
+    const raw = new Indicator(j.source);
+    assert.equal(quarterProgram(j, raw), raw);
+    const view = quarterProgram(j, program);
+    assert.ok(view instanceof Indicator && view !== program);
+    const original = program.prepare().ltfSlices!;
+    const fast = view.prepare().ltfSlices!;
+    assert.notEqual(original, fast);
+    assert.deepEqual(Object.keys(original), Object.keys(fast));
+    assert.equal(Reflect.get(fast, 'p815'), Reflect.get(original, 'p815'));
+    for (const key of ['p819', 'p823']) {
+      const data = toKlines(bars, 60);
+      const run = async (table: typeof fast) => {
+        const p = new PineTS(data, 'ETHUSD', '1', data.length);
+        p.markAsSecondary();
+        const body = Reflect.get(table, key);
+        assert.equal(typeof body, 'function');
+        return (await p.runPretranspiled(body)).params[key];
+      };
+      const a = await run(original);
+      assert.ok(a.length >= data.length);
+      assert.deepEqual(await run(fast), a);
+    }
   }
 });

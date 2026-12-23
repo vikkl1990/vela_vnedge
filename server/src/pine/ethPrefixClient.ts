@@ -130,7 +130,9 @@ export function prefixGeneration(path = socketPath) {
 }
 
 export function seedable(job: WorkerJob, now: number) {
-  const span = job.tf === '15m' ? 900000 : job.tf === '30m' ? 1800000 : 0;
+  const span = ({ '3m': 180000, '5m': 300000, '15m': 900000, '30m': 1800000 } as Record<string, number>)[
+    job.tf
+  ];
   if (!span || !Number.isSafeInteger(now)) return false;
   // Check the same validated 1,000-bar window at its actual close. Only
   // the immediately preceding window can prepare the upcoming final bar.

@@ -1,3 +1,4 @@
+import { registerMeme } from './memeRoutes.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import type { Extension } from '../api/extensions.ts';
@@ -113,6 +114,7 @@ export const deskRoutes: Extension = (add, app) => {
       throw refused();
     return cfg;
   };
+  registerMeme(add, allowed);
   add('GET', '/api/paper/desks/study', () => {
     allowed();
     return comparisons;

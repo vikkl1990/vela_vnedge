@@ -182,7 +182,7 @@ test('15m and 30m use reconciled historical prices only, with exact parity and l
 import { seedPrefix, seedable } from './ethPrefixClient.ts';
 import { coldJobs } from '../execution/prefixWarmup.ts';
 
-test('cold helper accepts only closed long-frame templates and still needs a real exact close', async (t) => {
+test('cold helper accepts only closed multi-minute templates and still needs a real exact close', async (t) => {
   const due = Math.floor(close / 1800000) * 1800000;
   const now = due - 100000;
   t.mock.timers.enable({ apis: ['Date'], now });
@@ -197,7 +197,7 @@ test('cold helper accepts only closed long-frame templates and still needs a rea
   server.listen(path);
   await once(server, 'listening');
   const actual: WorkerJob[] = [];
-  for (const tf of ['15m', '30m'] as const) {
+  for (const tf of ['3m', '5m', '15m', '30m'] as const) {
     const step = parseInt(tf) * 60000;
     const job = { ...make(), tf };
     job.bars = job.bars.map((b, i) => ({ ...b, time: due - (1001 - i) * step }));
