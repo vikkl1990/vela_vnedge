@@ -33,6 +33,11 @@ type State = {
   pending: Ticket[];
   used: Record<string, number>;
 };
+// A buy exits on the bid and a sell exits on the ask. Resolve equality
+// within a tiny fraction of one tick for tick-rounded decimal stops.
+function atStop(long: boolean, mark: number, stop: number, tick: number) {
+  return (long ? mark - stop : stop - mark) <= tick * 1e-8;
+}
 export function executable(
   d: Depth,
   symbol: string,
@@ -302,7 +307,7 @@ export class PaperBook {
       const long = p.side === "long",
         mark = long ? d.bids[0].price : d.asks[0].price;
       if (!p.intent) {
-        const reason = (long ? mark <= p.stop : mark >= p.stop)
+        const reason = atStop(long, mark, p.stop, p.asset.tick)
           ? "Stop"
           : (long ? mark >= p.target : mark <= p.target)
             ? "Target"
@@ -387,6 +392,9 @@ export class PaperBook {
         risk <= Math.min(this.s.cash, 1000) * 0.01
       ))
         return reject("Invalid stop or 1% risk cap");
+      const exitQuote = long ? d.bids[0].price : d.asks[0].price;
+      if (atStop(long, exitQuote, t.stop, a.tick))
+        return reject("Stop already reached at entry");
       const existing = this.s.positions.reduce(
         (sum, x) =>
           sum +

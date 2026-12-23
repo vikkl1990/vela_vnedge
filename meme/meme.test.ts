@@ -259,3 +259,42 @@ test("each scanner recognizes bullish and bearish setups across the full frame s
     }
   }
 });
+
+test("entries require a valid stop on the actual exit quote, including decimal equality", () => {
+  for (const side of ["long", "short"] as const) {
+    for (const ticks of [-1, 0, 1]) {
+      const book = new PaperBook(":memory:", end - 1);
+      const d = levels(end + 800);
+      d.asks[0].price = 0.10002;
+      const dir = side === "long" ? 1 : -1;
+      const mark = side === "long" ? d.bids[0].price : d.asks[0].price;
+      const stop = mark - dir * (ticks * a.tick + Number.EPSILON);
+      const trigger = { ...r.triggers[0], side, stop };
+      book.signal(a, r, trigger, end);
+      assert.equal(book.s.pending.length, 1);
+      book.depth(d, end + 900, a);
+      assert.equal(book.s.pending.length, 0);
+      const x = book.snapshot();
+      if (ticks <= 0) {
+        assert.equal(x.signals[0].status, "Stop already reached at entry");
+        assert.equal(x.positions.length, 0);
+        assert.equal(x.fills.length, 0);
+        assert.equal(x.cash, 1000);
+        assert.equal(x.fees, 0);
+        book.signal(a, r, trigger, end + 1000);
+        assert.equal(book.s.pending.length, 0);
+      } else {
+        assert.equal(x.signals[0].status, "Filled");
+        assert.equal(x.positions.length, 1);
+        assert.equal(x.fills.length, 1);
+        assert.ok(x.fees > 0);
+        const next = levels(end + 2000);
+        if (side === "long") next.bids[0].price = mark - a.tick;
+        else next.asks[0].price = mark + a.tick;
+        book.depth(next, end + 2100, a);
+        assert.equal(book.s.positions[0].intent?.reason, "Stop");
+      }
+      book.db.close();
+    }
+  }
+});
