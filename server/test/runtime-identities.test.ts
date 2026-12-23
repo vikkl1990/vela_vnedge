@@ -158,13 +158,28 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
   );
   assert.equal(startup.previousRuntime, closingQueue.currentRuntime);
   assert.notEqual(startup.currentRuntime, closingQueue.currentRuntime);
-  assert.equal(SCANNER_RUNTIME, startup.currentRuntime);
   assert.deepEqual(startup.serverDependency, closingQueue.serverDependency);
   assert.deepEqual(Object.keys(startup.runtimeSources), Object.keys(closingQueue.runtimeSources));
   for (const [file, hash] of Object.entries(closingQueue.runtimeSources)) {
     if (['pine/ethPrefixClient.ts', 'pine/ethPrefix.ts'].includes(file))
       assert.notEqual(startup.runtimeSources[file], hash);
     else assert.equal(startup.runtimeSources[file], hash);
+  }
+  const parallel = JSON.parse(
+    fs.readFileSync(
+      new URL('../../docs/research/eth-parallel-runtime-migration-2026-12-23.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  assert.equal(parallel.previousRuntime, startup.currentRuntime);
+  assert.notEqual(parallel.currentRuntime, startup.currentRuntime);
+  assert.equal(SCANNER_RUNTIME, parallel.currentRuntime);
+  assert.deepEqual(parallel.serverDependency, startup.serverDependency);
+  assert.deepEqual(Object.keys(parallel.runtimeSources), Object.keys(startup.runtimeSources));
+  for (const [file, hash] of Object.entries(startup.runtimeSources)) {
+    if (['pine/ethSecondary.ts', 'pine/ethPrefix.ts'].includes(file))
+      assert.notEqual(parallel.runtimeSources[file], hash);
+    else assert.equal(parallel.runtimeSources[file], hash);
   }
   assert.deepEqual(closingQueue.serverDependency, queue.serverDependency);
   assert.deepEqual(Object.keys(closingQueue.runtimeSources), Object.keys(queue.runtimeSources));
@@ -274,7 +289,7 @@ test('ETH worker migration pins new code while linking the previous Vela certifi
     if (name !== 'pine/worker.ts') assert.equal(current.runtimeSources[name], digest);
   assert.deepEqual(current.serverDependency, migration.serverDependency);
   assert.notEqual(migration.previousRuntime, migration.currentRuntime);
-  for (const [file, hash] of Object.entries(startup.runtimeSources))
+  for (const [file, hash] of Object.entries(parallel.runtimeSources))
     assert.equal(
       createHash('sha256')
         .update(fs.readFileSync(new URL(`../src/${file}`, import.meta.url)))

@@ -9,7 +9,9 @@ import { toKlines } from './provider.ts';
 // foreign data. HTF Sweep's realtime countdown is display-only and never
 // runs for a historical bar. A real provider
 // read beyond the primary series rejects a preparation even for a listed revision.
+const gartley = 'harmonic-gartley-engine';
 const revisions = new Map([
+  [gartley, '624a7672bb95dc710ad5ecf05b89e2341474fb11b81fa21a5d26f7813c5f713d'],
   ['trend-deviation-channel-zeiierman', 'e3f9a270e7d7643096bb1e9801894965a8422b6483e86bcedd3bdbf772083ddb'],
   [
     'kalman-supertrend-sentinel-v1-native',
@@ -54,6 +56,7 @@ const revisions = new Map([
 // Partition by program so every timeframe reuses the same compiled code.
 // The heavier ICT, STRAT and other external-data readers stay in the pool.
 const secondLane = new Set([
+  gartley,
   'kalman-supertrend-sentinel-v1-native',
   'market-memory-average-zeiierman',
   'smart-swing-vwap-zeiierman',
@@ -129,6 +132,10 @@ export async function preparePrefix(previous: WorkerJob, run: PrefixRun) {
   const seed = { ...previous, bars: previous.bars.slice(-(size - 1)) };
   const ready = gate<boolean>();
   const final = gate<WorkerJob>();
+  // Gartley reads islastconfirmedhistory on the penultimate bar, which
+  // depends on the final close time and wall clock. Execute that iteration
+  // only after the real last bar is installed. Never expose a placeholder.
+  const deferPrevious = previous.scannerId === gartley;
   let used = false;
   const result = run(seed, async (pine) => {
     await pine.ready();
@@ -149,7 +156,7 @@ export async function preparePrefix(previous: WorkerJob, run: PrefixRun) {
       if (context.length !== size || context.marketData !== runtime.data)
         throw Error('Changed PineTS context');
       if (!prefix && from === 0 && to === last) {
-        await execute(context, fn, from, to);
+        await execute(context, fn, from, deferPrevious ? to - 1 : to);
         prefix = true;
         return;
       }
@@ -184,6 +191,7 @@ export async function preparePrefix(previous: WorkerJob, run: PrefixRun) {
         configurable: true,
       });
       seed.bars.push(bar);
+      if (deferPrevious) await execute(context, fn, from - 1, from);
       await execute(context, fn, from, to);
     };
   })
