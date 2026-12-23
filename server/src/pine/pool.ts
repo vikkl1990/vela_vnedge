@@ -307,10 +307,12 @@ export class PinePool {
   private burst?: EthBurst;
   private reading = new Set<Pending>();
   private direct: Pending[] = [];
-  private preparedMissMs = 0;
+  // Each socket has an independent failure budget. A stalled engine turn
+  // can deliver both timeout callbacks late, but does not create additional
+  // failed reads on either helper.
+  private readonly helperHealth = [0, 1].map(() => ({ missMs: 0, hit: false }));
   private preparedHits = 0;
   private preparedFallbacks = 0;
-  private preparedUnavailable = false;
   private warmedFor = new Map<number, number>();
 
   // Before a busy close compile only, with no bar data or network request.
@@ -779,10 +781,12 @@ export class PinePool {
       opts = { ...opts, rank: Number.MAX_SAFE_INTEGER - close.at + urgency };
       if (close.at > this.collectedClose) {
         this.collectedClose = close.at;
-        this.preparedMissMs = 0;
+        for (const h of this.helperHealth) {
+          h.missMs = 0;
+          h.hit = false;
+        }
         this.preparedHits = 0;
         this.preparedFallbacks = 0;
-        this.preparedUnavailable = false;
         this.dispatchedByFrame.clear();
         this.dueFrames = ETH_SCANNER_PAPER_FRAMES.filter((tf) => close.at % (TF_SECONDS[tf] * 1000) === 0);
         clearTimeout(this.closeTimer);
@@ -844,7 +848,9 @@ export class PinePool {
         // Mirror ranking serves account exits and qualified copy candidates before
         // shadow-only positions, without moving any job above the live tier.
         const queue = live
-          ? p.prefixCandidate && this.burst?.prepared && !this.preparedUnavailable
+          ? p.prefixCandidate &&
+            this.burst?.prepared &&
+            this.helperHealth[prefixLane(p.job.scannerId)].missMs < 4 * 180
             ? this.direct
             : this.live
           : this.mirror;
@@ -1099,6 +1105,8 @@ export class PinePool {
         if (!this.reading.delete(p) || this.stopped) return;
         const now = Date.now();
         const sameClose = p.ethClose?.at === this.collectedClose;
+        const lane = prefixLane(p.job.scannerId);
+        const health = this.helperHealth[lane];
         if (p.deadline !== undefined && now > p.deadline) {
           this.expiredLive++;
           this.fail(p, 'expired awaiting a prepared result');
@@ -1113,7 +1121,8 @@ export class PinePool {
         ) {
           if (sameClose) {
             this.preparedHits++;
-            this.preparedMissMs = 0;
+            health.missMs = 0;
+            health.hit = true;
           }
           p.startedAt = at;
           try {
@@ -1136,16 +1145,21 @@ export class PinePool {
               elapsed: now - at,
               reason: failed ? 'error' : now - at >= 180 ? 'late' : out ? 'invalid' : 'miss',
             });
-          // A fast miss can be a changed candle window on just one frame.
-          // Charge failed read time, up to four serial timeouts or two
-          // outright failures on startup. A hit resets the failure budget.
+          // A changed window may miss quickly. Bound each attempted read by
+          // its socket deadline, even if the callback was delivered later.
+          // Still trip on four consecutive timeouts or two startup errors.
           if (sameClose) {
             this.preparedFallbacks++;
-            this.preparedMissMs += failed && !this.preparedHits ? 360 : failed ? 180 : Math.max(0, now - at);
-            if (!this.preparedUnavailable && this.preparedMissMs >= 4 * 180) {
-              this.preparedUnavailable = true;
-              for (const queued of this.direct.splice(0)) this.enqueueFallback(queued);
-              log.info('ETH preparation misses, using regular workers', { close: this.collectedClose });
+            health.missMs += failed ? (health.hit ? 180 : 360) : Math.min(180, Math.max(0, now - at));
+            if (health.missMs >= 4 * 180) {
+              for (let i = 0; i < this.direct.length;) {
+                const q = this.direct[i];
+                if (q.ethClose?.at === this.collectedClose && prefixLane(q.job.scannerId) === lane) {
+                  this.direct.splice(i, 1);
+                  this.enqueueFallback(q);
+                } else i++;
+              }
+              log.info('ETH preparation misses, using regular workers', { close: this.collectedClose, lane });
             }
           }
         }
