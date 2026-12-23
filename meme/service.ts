@@ -38,6 +38,7 @@ const assets = new Map<string, Asset>(),
 const completed = new Map<string, number>();
 let productsAt = 0,
   blockedUntil = 0;
+const retries = new Map<string, number>();
 const errors = new Map<string, number>();
 function fault(where: string) {
   errors.set(where, Date.now());
@@ -165,7 +166,9 @@ async function cycles() {
       return [...assets.values()]
         .filter(
           (a) =>
-            completed.get(a.symbol + "-" + tf) !== end && quotes.has(a.symbol),
+            completed.get(a.symbol + "-" + tf) !== end &&
+            now >= (retries.get(a.symbol + "-" + tf) ?? 0) &&
+            now - (quotes.get(a.symbol)?.at ?? 0) < 15000,
         )
         .map((a) => ({ tf, a, end }));
     });
@@ -175,7 +178,11 @@ async function cycles() {
         const { tf, a, end } = queue.shift()!;
         try {
           await scan(a, tf, end);
+          retries.delete(a.symbol + "-" + tf);
+          errors.delete(a.symbol + " " + tf + " data retry");
         } catch {
+          const key = a.symbol + "-" + tf;
+          retries.set(key, Date.now() + (retries.has(key) ? 30000 : 4800));
           fault(a.symbol + " " + tf + " data retry");
         }
         await delay(175);

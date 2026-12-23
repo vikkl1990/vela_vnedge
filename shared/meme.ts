@@ -50,6 +50,7 @@ export type Reading = {
   ema9: number;
   ema21: number;
   volume: number;
+  spark?: number[];
   triggers: Trigger[];
 };
 export type Position = {
@@ -99,7 +100,16 @@ export type Decision = {
   status: string;
   score: number;
 };
+export type Totals = Pick<Receipt, "tf" | "scanner" | "side"> & {
+  entries: number;
+  closed: number;
+  wins: number;
+  fees: number;
+  waived: number;
+  net: number;
+};
 export type Desk = {
+  totals?: Totals[];
   version: 1;
   mode: "paper";
   desk: "meme";

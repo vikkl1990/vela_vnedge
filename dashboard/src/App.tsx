@@ -33,6 +33,7 @@ function pageDefault(load: () => Promise<{ default: ComponentType }>) {
   return lazy(load)
 }
 const Terminal = page(() => import('./pages/Terminal'), 'Terminal')
+const MemeDesk = lazy(() => import('./pages/MemeDesk'))
 const PaperDesks = lazy(() => import('./pages/PaperDesks'))
 const EthScalping = pageDefault(() => import('./pages/EthScalping'))
 const Profile = pageDefault(() => import('./pages/Profile'))
@@ -93,12 +94,19 @@ function RuntimeRoutes() {
         </QueryState>
       </main>
     )
-  if (config.data?.runtimeProfile === 'eth-scalping' && ['/desks/eth', '/desks/solana'].includes(pathname))
+  if (
+    config.data?.runtimeProfile === 'eth-scalping' &&
+    ['/desks/eth', '/desks/solana', '/desks/meme'].includes(pathname)
+  )
     return (
       <>
         <PaperHeader />
         <Suspense fallback={<Loading kind="cards" rows={2} label="Loading Paper desks" />}>
-          <PaperDesks key={pathname} solana={pathname === '/desks/solana'} />
+          {pathname === '/desks/meme' ? (
+            <MemeDesk />
+          ) : (
+            <PaperDesks key={pathname} solana={pathname === '/desks/solana'} />
+          )}
         </Suspense>
       </>
     )
@@ -203,13 +211,14 @@ function PaperHeader({ status, children }: { status?: ReactNode; children?: Reac
   const { pathname, search, state } = useLocation()
   const inWorkspace = pathname === '/eth-scalping' || pathname.startsWith('/eth-scalping/')
   const isEth = pathname === '/desks/eth'
+  const isMeme = pathname === '/desks/meme'
   const isSolana = pathname === '/desks/solana'
   const workspace = inWorkspace
     ? pathname + search
     : typeof state?.workspace === 'string' && /^\/eth-scalping(?:[/?]|$)/.test(state.workspace)
       ? state.workspace
       : '/eth-scalping'
-  const tf = isSolana ? state?.ethFrame : new URLSearchParams(search).get('tf')
+  const tf = isSolana || isMeme ? state?.ethFrame : new URLSearchParams(search).get('tf')
   const ethFrame = ETH_SCALPING_FRAMES.includes(tf) ? tf : inWorkspace ? '15m' : null
   const ethPath = '/desks/eth' + (ethFrame ? '?tf=' + ethFrame : '')
   return (
@@ -231,6 +240,9 @@ function PaperHeader({ status, children }: { status?: ReactNode; children?: Reac
         </Link>
         <Link to={ethPath} state={{ workspace }} aria-current={isEth ? 'page' : undefined}>
           ETH Paper
+        </Link>
+        <Link to="/desks/meme" state={{ workspace, ethFrame }} aria-current={isMeme ? 'page' : undefined}>
+          Meme Paper
         </Link>
         <Link to="/desks/solana" state={{ workspace, ethFrame }} aria-current={isSolana ? 'page' : undefined}>
           Solana Paper

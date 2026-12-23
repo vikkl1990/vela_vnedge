@@ -6,6 +6,7 @@ import type {
   Decision,
   Receipt,
   Trigger,
+  Totals,
 } from "../shared/meme.ts";
 import { step } from "./scanners.ts";
 
@@ -90,7 +91,44 @@ export function costs(a: Asset, qty: number, price: number) {
 export class PaperBook {
   db: DatabaseSync;
   s: State;
+  private boot: number;
+  private cursor = 0;
+  private totals = new Map<string, Totals>();
+  // Only committed receipts contribute to the breakdown. Resume from the
+  // append-only ledger on startup, then read just newly committed rows.
+  private attribution() {
+    for (const row of this.db
+      .prepare("select rowid,data from receipts where rowid>? order by rowid")
+      .iterate(this.cursor)) {
+      const r: Receipt = JSON.parse(String(row.data));
+      const { tf, scanner, side } = r;
+      const key = [tf, scanner, side].join("/");
+      const x = this.totals.get(key) ?? {
+        tf,
+        scanner,
+        side,
+        entries: 0,
+        closed: 0,
+        wins: 0,
+        fees: 0,
+        waived: 0,
+        net: 0,
+      };
+      x.fees += r.fee;
+      if (r.net === null) x.entries++;
+      else {
+        x.net += r.net;
+        x.closed++;
+        if (r.waived) x.waived++;
+        if (r.net > 0) x.wins++;
+      }
+      this.totals.set(key, x);
+      this.cursor = Number(row.rowid);
+    }
+    return [...this.totals.values()].map((row) => ({ ...row }));
+  }
   constructor(path: string, now = Date.now()) {
+    this.boot = now;
     this.db = new DatabaseSync(path);
     this.db
       .exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=2000;
@@ -176,7 +214,9 @@ export class PaperBook {
         ? "Paused"
         : !a.active || a.maxLev < 5
           ? "Contract restricted"
-          : now < r.at || r.at < this.s.start || now - r.at > 30000
+          : now < r.at ||
+              r.at < Math.max(this.s.start, this.boot) ||
+              now - r.at > 30000
             ? "Outside live window"
             : occupied
               ? "Symbol in use"
@@ -434,6 +474,7 @@ export class PaperBook {
       net,
       wins,
       fees,
+      totals: this.attribution(),
       available: this.free(),
       pending: this.s.pending.length,
       fills,

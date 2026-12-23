@@ -194,3 +194,68 @@ test("excess risk, historic entries, stale depth and pause never produce receipt
   assert.equal(x.signals.length, 4);
   book.db.close();
 });
+test("attribution survives restart, counts both fees once and never trades a missed close on startup", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "meme-actual-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "meme.db");
+  let book = new PaperBook(path, end - 100);
+  book.signal(a, r, { scanner: "EMA 9/21", side: "short", stop: 0.101 }, end);
+  book.depth(levels(end + 900), end + 1000, a);
+  const before = book.snapshot();
+  assert.equal(before.totals.length, 1);
+  assert.equal(before.totals[0].entries, 1);
+  assert.equal(before.totals[0].closed, 0);
+  book.control("close", book.s.positions[0].id, end + 1800);
+  book.depth(levels(end + 3000, 0.098), end + 3100, a);
+  const actual = book.snapshot();
+  assert.equal(actual.totals[0].net, actual.net);
+  assert.equal(actual.totals[0].fees, actual.fees);
+  assert.equal(actual.totals[0].wins, 1);
+  assert.equal(actual.totals[0].waived, 1);
+  assert.equal(before.totals[0].closed, 0);
+  book.db.close();
+  book = new PaperBook(path, end + 5000);
+  book.signal(
+    a,
+    r,
+    { scanner: "Fresh scanner", side: "short", stop: 0.101 },
+    end + 5500,
+  );
+  assert.equal(book.s.pending.length, 0);
+  assert.deepEqual(book.snapshot().totals, actual.totals);
+  book.db.close();
+});
+test("each scanner recognizes bullish and bearish setups across the full frame set", () => {
+  for (const tf of frames) {
+    const b = windowBars(candle(tf), tf, end);
+    for (const short of [false, true]) {
+      const reflect = (xs: typeof b) =>
+        short
+          ? xs.map((z) => ({
+              ...z,
+              open: 0.2 - z.open,
+              close: 0.2 - z.close,
+              high: 0.2 - z.low,
+              low: 0.2 - z.high,
+            }))
+          : xs;
+      const quote = short ? { ...q, bidQty: 3000, askQty: 10000 } : q;
+      const side = short ? "short" : "long";
+      const run = (xs: typeof b) =>
+        analyze(a, tf, reflect(xs), quote)
+          .triggers.filter((t) => t.side === side)
+          .map((t) => t.scanner);
+      const base = run(b);
+      for (const id of ["EMA 9/21", "Momentum", "Liquidity"])
+        assert.ok(base.includes(id), id + " " + tf + " " + side);
+      const sweep = b
+        .slice(0, -1)
+        .concat({ ...b.at(-1)!, low: 0.098, close: 0.0991 });
+      assert.ok(run(sweep).includes("Band reclaim"));
+      assert.deepEqual(
+        run(sweep.slice(0, -1).concat({ ...sweep.at(-1)!, volume: 0 })),
+        [],
+      );
+    }
+  }
+});

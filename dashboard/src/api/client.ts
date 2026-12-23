@@ -322,6 +322,15 @@ export const api = {
     }),
   deskStudy: (signal: AbortSignal) =>
     request<import('../../../shared/paperDesks').DeskStudy[]>('/paper/desks/study', { signal }),
+  deskMeme: (signal: AbortSignal) =>
+    request<import('../../../shared/meme').Desk>('/paper/desks/meme', { signal }),
+  memeBars: (symbol: string, tf: string, signal: AbortSignal) =>
+    request<{ bars: import('../../../shared/meme').Bar[] }>(
+      '/paper/desks/meme/chart?' + new URLSearchParams({ symbol, tf }),
+      { signal },
+    ),
+  memeControl: (action: 'pause' | 'resume' | 'close', id?: string) =>
+    post<{ ok: true }>('/paper/desks/meme/control', { action, id }),
   deskSolana: (signal: AbortSignal) =>
     request<import('../../../shared/paperDesks').SolanaView & { servedAt: number }>('/paper/desks/solana', {
       signal,
