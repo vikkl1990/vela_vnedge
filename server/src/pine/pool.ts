@@ -142,7 +142,7 @@ export interface PoolWorker {
 export { readingLegacy as legacyConditionTitles } from '../scanners/legacy.ts';
 import { readingLegacy } from '../scanners/legacy.ts';
 import { ScanSharing } from './sharing.ts';
-import { eligible as prefixEligible } from './ethPrefix.ts';
+import { eligible as prefixEligible, prefixLane } from './ethPrefix.ts';
 
 interface Pending {
   prefixCandidate?: boolean;
@@ -917,7 +917,7 @@ export class PinePool {
         backlog.set(tf, (backlog.get(tf) ?? 0) + 1);
       }
     const load = (tf: string) => (active.get(tf) ?? 0) / Math.sqrt(backlog.get(tf) ?? 1);
-    // One helper serves all frames. Stagger its clients to keep its 180ms
+    // Each helper serves all frames. Stagger its clients to keep its 180ms
     // deadline during a shared close. Give short checks another slot as
     // they finish, even while long HTF jobs are running on the other cores.
     // Never withhold a worker or let a lower priority pass an exposed job.
@@ -1080,8 +1080,14 @@ export class PinePool {
   private readPrepared() {
     const lookup = this.burst?.prepared;
     if (!lookup) return;
-    while (!this.reading.size && this.direct.length) {
-      const p = this.direct.shift()!;
+    // The services have independent heaps and sockets. Never queue a
+    // second lookup on the same socket owner or start an expiry clock
+    // for work still waiting in the pool.
+    while (this.reading.size < 2 && this.direct.length) {
+      const busy = new Set([...this.reading].map((p) => prefixLane(p.job.scannerId)));
+      const i = this.direct.findIndex((p) => !busy.has(prefixLane(p.job.scannerId)));
+      if (i < 0) return;
+      const [p] = this.direct.splice(i, 1);
       const at = Date.now();
       if (p.deadline !== undefined && at > p.deadline) {
         this.expiredLive++;
@@ -1172,7 +1178,7 @@ export class PinePool {
       const burstClose = this.live[0]?.ethClose?.at;
       const expanded =
         !!this.burst && !!burstClose && burstClose === this.collectedClose && burstClose % 900000 === 0;
-      // During frame collection the dispatcher and its single helper also
+      // During frame collection the dispatcher and its two helpers also
       // need CPU. Leave the cap in place until all frames have started
       // and two checks succeeded without a fallback. The original drain
       // and 400 ms timer still release it independently.

@@ -304,3 +304,25 @@ test('ETH preparation partitions reviewed studies across two bounded heaps and m
     assert.deepEqual({ ...fast, ms: 0 }, { ...full, ms: 0 });
   }
 });
+
+test('Gartley sees the real last close when evaluating the previous bar', async (t) => {
+  const reg = new ScannerRegistry();
+  installEthPaperSources(reg.all());
+  const scannerId = 'harmonic-gartley-engine';
+  const source = reg.get(scannerId)?.patched;
+  if (!source) return t.skip('Private script unavailable');
+  t.mock.timers.enable({ apis: ['Date'], now: close - 5000 });
+  const j = { ...make(), scannerId, source, tailBars: 3 };
+  const prior = { ...j, bars: make(close - 60000).bars };
+  const resume = await preparePrefix(prior, runJob),
+    revised = await preparePrefix(prior, runJob);
+  assert.ok(resume && revised);
+  t.mock.timers.tick(5000);
+  const fast = await resume(j),
+    full = await runJob(j);
+  assert.ok(fast?.ok && full.ok);
+  assert.deepEqual({ ...fast, ms: 0 }, { ...full, ms: 0 });
+  const bars = structuredClone(j.bars);
+  bars.at(-2)!.close++;
+  assert.equal(await revised({ ...j, bars }), null);
+});

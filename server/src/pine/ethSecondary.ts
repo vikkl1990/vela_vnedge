@@ -304,6 +304,60 @@ function secondary(id: string, expr: Expression) {
   };
 }
 
+// p815's generated slice re-runs the chart UI, all inputs and unrelated
+// studies on every 4h bar. Compile the exact author's stateful function
+// in isolation only for the pinned no-override program. Reuse code, never
+// Pine state. Retain the original slice if the compiler or source drifts.
+type IctContext = { params: Record<string, unknown> };
+type IctSlice = (c: IctContext) => Promise<void>;
+let cachedStructure: IctSlice | undefined;
+function structure(source: string): IctSlice | undefined {
+  if (cachedStructure) return cachedStructure;
+  try {
+    const body = source.slice(
+      source.indexOf('htfEngine(int'),
+      source.indexOf('float zoneAtr      = nz(ta.atr'),
+    );
+    const call = source.split('\n').find((l) => l.startsWith('[hTrend,'));
+    if (!body || !call) return;
+    const compact = [
+      '//@version=6',
+      'indicator("HTF")',
+      'int HTF_SCAN_BARS = 200',
+      'float THIN_ZONE_ATR = 0.1',
+      'htfInput = "240"',
+      'htfLenInput = 5',
+      'atrLenInput = 50',
+      'obMaxAtrInput = 1.5',
+      body,
+      call,
+      'plot(hTrend)',
+    ].join('\n');
+    const table = new Indicator(compact).prepare().ltfSlices;
+    const key = 'p38';
+    const fn = table && Reflect.get(table, key);
+    if (
+      typeof fn !== 'function' ||
+      createHash('sha256').update(String(fn)).digest('hex') !==
+        '9d4aacd6eb05aebeccc9ea65c0343fe873623bff37a41ea32617bde38b1564a9'
+    )
+      return;
+    cachedStructure = async (c) => {
+      // Keep exactly one enumerable history during PineTS's bar shift.
+      if (Object.hasOwn(c.params, 'p815')) {
+        c.params[key] = c.params.p815;
+        delete c.params.p815;
+      }
+      await fn(c);
+      c.params.p815 = c.params[key];
+      delete c.params[key];
+    };
+    return cachedStructure;
+  } catch {
+    return;
+  }
+}
+
 function matches(compiled: PreparedScript, plan: Plan) {
   const entries = Object.entries(compiled.ltfSlices ?? {});
   if (entries.length !== Object.keys(plan.params).length) return false;
@@ -348,10 +402,14 @@ export function quarterProgram(job: WorkerJob, program: Indicator | string) {
   view.prepare = (opts: Parameters<Indicator['prepare']>[0]) => {
     const full = program.prepare(opts);
     if (!matches(full, runtimePlan)) return full;
+    const htf =
+      job.scannerId === 'ict-structure-engine' && !Object.keys(job.inputs ?? {}).length
+        ? structure(job.source)
+        : undefined;
     const slices = Object.fromEntries(
       Object.entries(plan.params).map(([key, op]) => [
         key,
-        op === 'original' ? Reflect.get(full.ltfSlices!, key) : secondary(key, op),
+        op === 'original' ? (htf ?? Reflect.get(full.ltfSlices!, key)) : secondary(key, op),
       ]),
     );
     // The library types this as an array, but keys it by expression name.

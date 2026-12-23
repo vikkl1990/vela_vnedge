@@ -1714,3 +1714,64 @@ test('STRAT keeps its frame turn after two seconds without jumping exposure or m
   for (const w of workers) w.finish();
   assert.ok((await Promise.all(all)).every((x) => x.ok));
 });
+
+test('ETH reads one prepared result per independent helper concurrently', async (t) => {
+  const at = 1800000000000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const workers: FakeWorker[] = [];
+  const waiting: { job: WorkerJob; send: (r: WorkerResult | null) => void }[] = [];
+  const opts = { priority: 'live' as const, ethClose: { at, exposed: false } };
+  const pool = new PinePool(
+    12,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    12,
+    {
+      ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!,
+      programs: () => [],
+      prepared: (j) => new Promise((send) => waiting.push({ job: j, send })),
+    },
+  );
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+
+  const { ScannerRegistry } = await import('../scanners/registry.ts');
+  const { installEthPaperSources } = await import('../scanners/ethPaperSources.ts');
+  const reg = new ScannerRegistry();
+  installEthPaperSources(reg.all());
+  const scannerId = 'harmonic-gartley-engine',
+    source = reg.get(scannerId)?.patched;
+  if (!source) return t.skip('Private script unavailable');
+  const reads = [
+    preparedJob(at, '1m'),
+    preparedJob(at, '3m'),
+    { ...preparedJob(at, '5m'), scannerId, source },
+  ].map((j) => pool.run(j, opts));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(waiting.length, 2);
+  assert.notEqual(waiting[0].job.scannerId, waiting[1].job.scannerId);
+  assert.equal(pool.stats.preparedInFlight, 2);
+  const result = (j: WorkerJob) => ({
+    id: j.id,
+    ok: true,
+    ms: 9,
+    bars: j.bars.length,
+    lastBarTime: j.bars.at(-1)!.time,
+    alerts: [],
+    shapes: [],
+    plots: [],
+    labels: [],
+    warnings: 0,
+  });
+
+  for (const i of [0, 1, 2]) {
+    waiting[i].send(result(waiting[i].job));
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal((await Promise.all(reads)).filter((x) => x.ok).length, 3);
+  assert.equal(pool.stats.preparedInFlight, 0);
+});

@@ -148,7 +148,15 @@ test('ICT keeps its 4h function and exactly matches daily and weekly history in 
     assert.notEqual(original, fast);
     assert.deepEqual(Object.keys(original), Object.keys(fast));
     assert.equal(Reflect.get(fast, 'p815'), Reflect.get(original, 'p815'));
-    for (const key of ['p819', 'p823']) {
+    const defaults = { ...j, inputs: undefined };
+    const main = factory.get(defaults);
+    assert.ok(main instanceof Indicator);
+    const optimized = quarterProgram(defaults, main);
+    assert.ok(optimized instanceof Indicator);
+    const original4h = main.prepare().ltfSlices!;
+    const compact4h = optimized.prepare().ltfSlices!;
+    assert.notEqual(Reflect.get(original4h, 'p815'), Reflect.get(compact4h, 'p815'));
+    for (const key of ['p815', 'p819', 'p823']) {
       const data = toKlines(bars, 60);
       const run = async (table: typeof fast) => {
         const p = new PineTS(data, 'ETHUSD', '1', data.length);
@@ -157,9 +165,9 @@ test('ICT keeps its 4h function and exactly matches daily and weekly history in 
         assert.equal(typeof body, 'function');
         return (await p.runPretranspiled(body)).params[key];
       };
-      const a = await run(original);
+      const a = await run(key === 'p815' ? original4h : original);
       assert.ok(a.length >= data.length);
-      assert.deepEqual(await run(fast), a);
+      assert.deepEqual(await run(key === 'p815' ? compact4h : fast), a);
     }
   }
 });
