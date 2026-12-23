@@ -10,14 +10,35 @@ import { toKlines } from './provider.ts';
 // runs for a historical bar. A real provider
 // read beyond the primary series rejects a preparation even for a listed revision.
 const revisions = new Map([
+  ['trend-deviation-channel-zeiierman', 'e3f9a270e7d7643096bb1e9801894965a8422b6483e86bcedd3bdbf772083ddb'],
+  [
+    'kalman-supertrend-sentinel-v1-native',
+    '82ccdd5cceca258b5dbbb9fc3664c0219bc7712a7d4f80f76f1cc3d56af44449',
+  ],
+  ['vwap-range-breakout', '587aa2abd5eeadec48f0a914b2d7e93536103c55cb65b359b713b41d174a209f'],
+  ['false-breakout-expo', '064bc43ce2623459317f85268fbc8a1b05ebc50b281eb10baec167549a463053'],
+  ['volume-supertrend-ai-expo', 'a9cf039565546f0dfcd19a4f1df5b6ae9da0276ec9534f4e62fb2639bd806b61'],
+  ['trendcylinder-expo', '9e3e57ffd19cef10c7d989ce4c0fcb0b0ca1bd3779b6bfb41ca758710a9789ca'],
+  [
+    'adaptive-moving-average-ama-signals-zeiierman',
+    'c12b2deaa212d9e35cd57f2b0281ba33cc9000f1877425a96cc1803b17706b7f',
+  ],
+  ['trend-impulse-channels-zeiierman', 'b0794c2cad18b6d98e755af7188a1c0eac1f7469e3d4086465e05565b9e2c774'],
+  [
+    'bollinger-bands-forecast-with-signals-zeiierman',
+    '4f347753b4913bf1838398ba6fee1df7de038fc852575b73c7a4e09192208c49',
+  ],
+  ['supertrend-cluster-zeiierman', 'd8181c83c7c79834191c2f5bfcc57d4f44bdadf744d01fb0c836a775bce6a5b7'],
+  ['market-memory-average-zeiierman', '6f9c58c30493fae91c020136b4fd9d391ddbbe1fdb000d7a952fb788fcfa1e6b'],
+  ['smart-swing-vwap-zeiierman', '8ac129a5b33a655fc62196c90079335362f347c5f20955d1702715cc95e8be83'],
   ['htf-sweep-cisd-market', '8fc37d68737a75431feaee7a5c001a35a0e5b647cf5baa451087b3970d6f180a'],
   ['abcd-harmonic-projection', '0f00ca6421e9feb85cc0ea88ab4e7ad98670267bc32dc49dc09117778af9eec3'],
   ['pulse-trend-radar', 'efaad72aaf67726f04d74274c78b68e44f2f851ba348c8b13c2fd591a1820de8'],
   ['breakout-pattern-setup', 'e787086ba226649bcfa7537a9cbaa270b957f3ae26332c48d9f132814d105888'],
   ['precision-sniper', 'deb7f198f4e9a18ec297277549f4c8f64d90e708d01477c7165bd8d78a465ceb'],
   ['stealthtrail-supertrend', '6283d327b9af35e6161220551edfd77d81f949e94a88c33417fc64320220a649'],
-  ['adaptive-momentum-classifier', 'df658b00dbb828181da8f47f09a90e778e805d91c35a5229b7b7f08f2fded68e'],
-  ['adaptive-volatility-trend', '491214b28de5cd5f59387d8cca9db7f89a0a3b45a5492d57e71d93b673f098e0'],
+  ['adaptive-momentum-classifier', '83b4ef848449140aabb4f813bf98463f0805ecdc75c5da20afa7c55bc3b98668'],
+  ['adaptive-volatility-trend', 'ed522672f8d80cb0afc9dff495a787113aecc032405be3999feb157a4dbf858f'],
   [
     'structure-anchored-vwap-upstream-2-0',
     'd4f1854ade0e0dd4f36f27c8e929f40134ddf10d726ee9be1aa88cd1c729b082',
@@ -29,6 +50,25 @@ const revisions = new Map([
     'f0cb4eaa98a1099ce479179f4743a77b00a8224e57b31a6ef8420b94b24151df',
   ],
 ]);
+
+// Partition by program so every timeframe reuses the same compiled code.
+// The heavier ICT, STRAT and other external-data readers stay in the pool.
+const secondLane = new Set([
+  'kalman-supertrend-sentinel-v1-native',
+  'market-memory-average-zeiierman',
+  'smart-swing-vwap-zeiierman',
+  'trend-deviation-channel-zeiierman',
+  'adaptive-volatility-trend',
+  'adaptive-momentum-classifier',
+  'reaction-level-matrix-author-native',
+  'pulse-trend-radar',
+  'breakout-pattern-setup',
+  'precision-sniper',
+  'stealthtrail-supertrend',
+]);
+export function prefixLane(id: string) {
+  return secondLane.has(id) ? 1 : 0;
+}
 
 function gate<T>() {
   let resolve!: (v: T) => void;

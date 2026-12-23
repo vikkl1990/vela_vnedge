@@ -262,3 +262,37 @@ test('cold helper accepts only closed long-frame templates and still needs a rea
     assert.equal(await tryPrefix(job, path), null);
   }
 });
+
+import { jobSocket, secondarySocket, socketPath } from './ethPrefixClient.ts';
+import { ScannerRegistry } from '../scanners/registry.ts';
+import { installEthPaperSources } from '../scanners/ethPaperSources.ts';
+
+test('ETH preparation partitions reviewed studies across two bounded heaps and matches the cold result', async () => {
+  const reg = new ScannerRegistry();
+  installEthPaperSources(reg.all());
+  const sets = new Map<string, Set<string>>();
+  for (const scanner of reg.all()) {
+    if (scanner.status !== 'ok') continue;
+    const job = { ...make(), scannerId: scanner.id, source: scanner.patched };
+    if (!eligible(job, close)) continue;
+    assert.equal(eligible({ ...job, source: job.source + ' ' }, close), false);
+    const lane = jobSocket(job),
+      ids = sets.get(lane) ?? new Set<string>();
+    ids.add(job.scannerId);
+    sets.set(lane, ids);
+    assert.equal(jobSocket({ ...job, tf: '30m' }), lane);
+  }
+  assert.equal(sets.size, 2);
+  assert.ok(sets.get(socketPath)!.size <= 13 && sets.get(secondarySocket)!.size <= 13);
+  for (const id of ['adaptive-volatility-trend', 'market-memory-average-zeiierman', 'trendcylinder-expo']) {
+    const scanner = reg.get(id)!;
+    const j = { ...make(), scannerId: id, source: scanner.patched };
+    assert.ok(eligible(j, close));
+    const resume = await preparePrefix({ ...j, bars: make(close - 60000).bars }, runJob);
+    assert.ok(resume);
+    const fast = await resume(j),
+      full = await runJob(j);
+    assert.ok(fast?.ok && full.ok);
+    assert.deepEqual({ ...fast, ms: 0 }, { ...full, ms: 0 });
+  }
+});

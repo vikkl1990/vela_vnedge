@@ -1,10 +1,12 @@
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { serialize } from 'node:v8';
 import { TF_SECONDS } from '../config.ts';
 import { reconciled } from './ethRefresh.ts';
 import { eligible, preparePrefix } from './ethPrefix.ts';
-import { build, readPacket, socketPath, seedable } from './ethPrefixClient.ts';
+import { build, readPacket, socketPath, secondarySocket, seedable } from './ethPrefixClient.ts';
 import { runJob, type WorkerJob } from './worker.ts';
 
 type Resume = NonNullable<Awaited<ReturnType<typeof preparePrefix>>>;
@@ -12,6 +14,7 @@ type Slot = { due: number; job: WorkerJob; resume?: Resume };
 
 /** One rolling window per eligible scanner and timeframe, memory only. Never
  * accepts an order, reads the book, writes receipts or fetches exchange data. */
+const maxWindows = 65; // 13 programs per lane, each with at most five frames
 export class PrefixQueue {
   private slots = new Map<string, Slot>();
   private busy = false;
@@ -21,7 +24,7 @@ export class PrefixQueue {
     const due = job.bars.at(-1)!.time + 2 * TF_SECONDS[job.tf] * 1000;
     const existing = this.slots.get(key);
     if (existing && existing.due >= due) return existing.due === due;
-    if (!existing && this.slots.size >= 35) return false;
+    if (!existing && this.slots.size >= maxWindows) return false;
     this.slots.set(key, { job, due });
     console.log('seeded', key, due);
     return true;
@@ -34,7 +37,7 @@ export class PrefixQueue {
     const close = job.bars.at(-1)!.time + span;
     const prior = this.slots.get(key);
     if (prior && prior.due > close) return null;
-    if (prior || this.slots.size < 35) this.slots.set(key, { job, due: close + span });
+    if (prior || this.slots.size < maxWindows) this.slots.set(key, { job, due: close + span });
     if (prior?.due !== close || !prior.resume) return null;
     const out = await prior.resume(job);
     console.log(out ? 'matched' : 'fallback', key, close);
@@ -44,7 +47,7 @@ export class PrefixQueue {
   async prepare(now = Date.now()) {
     if (this.busy) return;
     const phase = now % 60000;
-    if (phase < 17000 || phase > 48000) return;
+    if (phase < 12000 || phase > 51500) return;
     let candidate: Slot | undefined;
     for (const [key, slot] of this.slots) {
       if (slot.due <= now) {
@@ -111,8 +114,21 @@ export function serve(queue: PrefixQueue) {
 
 if (import.meta.main) {
   if (!build) throw Error('Unsupported prefix worker build');
+  // Isolate both Pine heaps and keep a shared service lifetime. A lane
+  // failure resets the socket generation and restarts cold seeding.
+  const secondary = process.argv[2] === '--secondary';
+  if (!secondary) {
+    const child = spawn(
+      process.execPath,
+      [...process.execArgv, fileURLToPath(import.meta.url), '--secondary'],
+      { stdio: 'inherit' },
+    );
+    child.once('exit', () => process.exit(1));
+    child.once('error', () => process.exit(1));
+  }
+  const path = secondary ? secondarySocket : socketPath;
   const queue = new PrefixQueue();
-  rmSync(socketPath, { force: true });
-  serve(queue).listen(socketPath, () => console.log('ETH prefix ready', build));
+  rmSync(path, { force: true });
+  serve(queue).listen(path, () => console.log('ETH prefix ready', build, path));
   setInterval(() => void queue.prepare().catch(() => console.warn('Preparation failed')), 250);
 }
