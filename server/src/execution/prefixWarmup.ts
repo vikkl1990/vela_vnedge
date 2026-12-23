@@ -33,7 +33,11 @@ export function coldJobs(app: Source, tf: '3m' | '5m' | '15m' | '30m', now: numb
   const market = app.scanners.cachedMarketInfo(symbol);
   if (!market || !Number.isFinite(market.tickSize) || market.tickSize <= 0) return null;
   const bars = app.candles.get(symbol, tf, { closedOnly: true, limit: cfg.historyBars });
-  if (bars.length !== cfg.historyBars || bars.at(-1)?.time !== meta.lastClosedBarTime) return null;
+  if (
+    (bars.length !== cfg.historyBars && bars.length !== cfg.historyBars - 1) ||
+    bars.at(-1)?.time !== meta.lastClosedBarTime
+  )
+    return null;
   const jobs: WorkerJob[] = [];
   for (const s of app.registry.all()) {
     if (!app.scanners.isActive(s) || !app.scanners.runsOn(s.id, symbol, tf)) continue;

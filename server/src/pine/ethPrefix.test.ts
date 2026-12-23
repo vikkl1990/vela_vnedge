@@ -236,10 +236,18 @@ test('cold helper accepts only closed multi-minute templates and still needs a r
     active = false;
     assert.deepEqual(coldJobs(app, tf, now), []);
     active = true;
+    const original = job.bars;
+    job.bars = original.slice(2);
+    assert.equal(coldJobs(app, tf, now), null);
+    job.bars = original.filter((_, i) => i !== 20);
+    assert.deepEqual(coldJobs(app, tf, now), []);
+    job.bars = tf === '3m' || tf === '5m' ? original.slice(1) : original;
     const jobs = coldJobs(app, tf, now);
     assert.equal(jobs?.length, 1);
     const seed = jobs![0];
     assert.equal(seed.tailBars, 3);
+    assert.equal(seed.bars.length, job.bars.length);
+    assert.equal(eligible({ ...seed, bars: original.slice(1) }, due - step), false);
     assert.equal(eligible(seed, now), false);
     assert.equal(seedable(seed, due), false);
     assert.equal(seedable(seed, due - step - 1), false);
@@ -250,7 +258,7 @@ test('cold helper accepts only closed multi-minute templates and still needs a r
     actual.push({
       ...seed,
       id: 7,
-      bars: [...seed.bars.slice(1), { ...seed.bars[999], time: due - step, volume: 5000 }],
+      bars: [...original.slice(1), { ...original[999], time: due - step, volume: 5000 }],
     });
   }
   t.mock.timers.tick(100000);
