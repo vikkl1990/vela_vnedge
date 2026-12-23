@@ -55,6 +55,29 @@ for (const f of entries) {
     }
   }
   book.db.close();
+  // Decompose realised P&L against the simultaneous L2 book on each fill.
+  // Midpoint is only a benchmark. A taker cannot assume execution there.
+  const exposure = f.qty * a.cv,
+    sign = long ? 1 : -1;
+  const offer = x?.depth.asks[0].price,
+    buy = x?.depth.bids[0].price;
+  const midpointUSD = x
+    ? (sign * (offer + buy - ask - bid) * exposure) / 2
+    : null;
+  const halfSpreadsUSD = x ? ((ask - bid + offer - buy) * exposure) / 2 : null;
+  const sweepUSD = x
+    ? sign *
+      (f.price - (long ? ask : bid) + (long ? buy : offer) - x.price) *
+      exposure
+    : null;
+  const feesUSD = x ? f.fee + x.fee : null;
+  if (x) {
+    assert(sweepUSD >= -1e-8 && halfSpreadsUSD > 0);
+    assert(
+      Math.abs(x.net - (midpointUSD - halfSpreadsUSD - sweepUSD - feesUSD)) <
+        1e-7,
+    );
+  }
   rows.push({
     id: f.id,
     scanner: f.scanner,
@@ -68,10 +91,22 @@ for (const f of entries) {
     ask,
     distanceTicks,
     spreadATR: (ask - bid) / s.reading.atr,
+    signalPrice: s.reading.price,
+    liveQuote: (long ? bid >= s.reading.price : ask <= s.reading.price)
+      ? "continued"
+      : (long ? ask < s.reading.price : bid > s.reading.price)
+        ? "reversed"
+        : "in spread",
     entryFee: f.fee,
     reason: x?.reason ?? "Open",
+    exitUTC: x ? new Date(x.time).toISOString() : "",
+    signalToEntryMs: f.time - s.reading.at,
     exit: x?.price,
     exitFee: x?.fee,
+    midpointUSD,
+    halfSpreadsUSD,
+    sweepUSD,
+    feesUSD,
     net: x?.net,
     blocked,
     postUpdate: f.time >= Number(deployed),
@@ -98,6 +133,13 @@ const stats = (rows) => {
 };
 const prefix = (s, o) =>
   Object.fromEntries(Object.entries(o).map(([k, v]) => [s + "_" + k, v]));
+const costs = (r) =>
+  Object.fromEntries(
+    ["midpointUSD", "halfSpreadsUSD", "sweepUSD", "feesUSD"].map((k) => [
+      k,
+      +sum(r, k).toFixed(6),
+    ]),
+  );
 const result = [];
 for (const scanner of ["Momentum", "EMA 9/21", "Band reclaim", "Liquidity"])
   for (const side of ["short", "long"])
@@ -118,6 +160,10 @@ for (const scanner of ["Momentum", "EMA 9/21", "Band reclaim", "Liquidity"])
           (x) => x.status === "Stop already reached at entry",
         ).length,
         ...stats(r),
+        ...costs(r),
+        stops: r.filter((x) => x.reason === "Stop").length,
+        targets: r.filter((x) => x.reason === "Target").length,
+        timed: r.filter((x) => x.reason === "Time exit").length,
         ...prefix("validStop", stats(keep)),
         ...prefix(
           "alsoSpreadBelowATR_research",
@@ -141,7 +187,66 @@ assert(
   ) < 1e-7,
 );
 write("meme-scanner-side-frame", result);
+const research = [];
+const matched = rows.filter((x) => !x.blocked && x.net != null);
+for (const cell of result) {
+  const group = matched.filter(
+    (x) =>
+      x.tf === cell.tf && x.scanner === cell.scanner && x.side === cell.side,
+  );
+  for (const [name, g] of [
+    ["early", group.slice(0, Math.floor(group.length / 2))],
+    ["later", group.slice(Math.floor(group.length / 2))],
+    ["all", group],
+  ]) {
+    const retained = g.filter((x) => x.spreadATR < 1 - 1e-8);
+    const cut = g.filter((x) => x.spreadATR >= 1 - 1e-8);
+    research.push({
+      scanner: cell.scanner,
+      side: cell.side,
+      tf: cell.tf,
+      period: name,
+      ...stats(g),
+      ...prefix("underATR", stats(retained)),
+      ...prefix("excluded", stats(cut)),
+      excludedStops: cut.filter((x) => x.reason === "Stop").length,
+    });
+  }
+}
+write("meme-spread-study", research);
+const diagnostics = [];
+for (const r of result) {
+  const group = rows.filter(
+    (x) =>
+      x.tf === r.tf &&
+      x.scanner === r.scanner &&
+      x.side === r.side &&
+      x.net != null,
+  );
+  for (const field of ["reason", "liveQuote"]) {
+    for (const [category, v] of Map.groupBy(group, (x) => x[field]))
+      diagnostics.push({
+        scanner: r.scanner,
+        side: r.side,
+        tf: r.tf,
+        field,
+        category,
+        ...stats(v),
+        ...costs(v),
+      });
+  }
+}
+if (diagnostics.length) write("meme-attribution", diagnostics);
 const summary = {
+  cash: account.cash,
+  fills: fills.length,
+  statuses: Object.fromEntries(
+    [...Map.groupBy(signals, (x) => x.status)].map(([key, v]) => [
+      key,
+      v.length,
+    ]),
+  ),
+  ...costs(rows),
   at,
   actual: stats(rows),
   replayed: stats(rows.filter((x) => !x.blocked)),
@@ -151,7 +256,9 @@ const summary = {
   postEntries: sum(result, "postEntries"),
   postExits: sum(result, "postExit_closed"),
   liveStopRejects: sum(result, "liveStopRejects"),
-  momentum3mShort: result[1],
+  momentum3mShort: result.find(
+    (r) => r.scanner === "Momentum" && r.tf === "3m" && r.side === "short",
+  ),
 };
 console.log(JSON.stringify(summary));
 writeFileSync(

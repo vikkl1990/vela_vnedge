@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Paper desk review</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #0d141e;
+        color: #e0e8f2;
+        font:
+          14px/1.52 system-ui,
+          sans-serif;
+        margin: 0;
+      }
+      main {
+        max-width: 1350px;
+        margin: auto;
+        padding: 24px;
+      }
+      header,
+      .bar,
+      nav,
+      .filters {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-wrap: wrap;
+      }
+      .bar,
+      header {
+        justify-content: space-between;
+      }
+      h1 {
+        font-size: clamp(21px, 3vw, 32px);
+        margin: 4px 0;
+        letter-spacing: -0.6px;
+      }
+      p {
+        color: #aebfd4;
+        margin: 9px 0 16px;
+      }
+      strong {
+        color: #f4f7fc;
+      }
+      .label {
+        font-weight: 660;
+        font-size: 11px;
+        letter-spacing: 1.6px;
+        color: #67e4c9;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        border: 1px solid #324157;
+        border-radius: 7px;
+        padding: 8px 11px;
+        background: #152031;
+        color: #dce9f9;
+        max-width: 100%;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button:hover,
+      select:hover {
+        border-color: #82aecd;
+      }
+      button.on {
+        background: #23475b;
+        border-color: #75cbda;
+        color: #e4fbfc;
+      }
+      nav {
+        margin: 22px 0 18px;
+        gap: 6px;
+      }
+      section {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin: 18px 0;
+      }
+      article {
+        padding: 15px;
+        background: #162333;
+        border: 1px solid #24354a;
+        border-radius: 10px;
+      }
+      article b {
+        display: block;
+        font-size: clamp(18px, 2.6vw, 29px);
+        margin: 6px 0;
+        letter-spacing: -0.5px;
+        font-variant-numeric: tabular-nums;
+      }
+      small {
+        color: #a6bad2;
+      }
+      div.grid {
+        overflow: auto;
+        max-height: 58vh;
+        border: 1px solid #24354a;
+        border-radius: 9px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 13px;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        text-align: right;
+        padding: 10px 12px;
+        border-bottom: 1px solid #263242;
+      }
+      th {
+        background: #1a293b;
+        position: sticky;
+        top: 0;
+        color: #bdd3ed;
+        cursor: pointer;
+      }
+      th:first-child,
+      td:first-child,
+      th:nth-child(2),
+      td:nth-child(2) {
+        text-align: left;
+      }
+      tr:nth-child(even) {
+        background: #111c29;
+      }
+      tbody tr:hover {
+        background: #243349;
+      }
+      .pos {
+        color: #5edbb9;
+      }
+      .neg {
+        color: #ff938c;
+      }
+      footer {
+        color: #a4b5cd;
+        margin-top: 14px;
+        font-size: 12px;
+      }
+      @media (max-width: 720px) {
+        main {
+          padding: 14px;
+        }
+        section {
+          grid-template-columns: 1fr 1fr;
+        }
+        nav button {
+          flex: auto;
+        }
+        article {
+          padding: 11px;
+        }
+        button,
+        select,
+        input {
+          font-size: 13px;
+        }
+        th,
+        td {
+          padding: 9px;
+        }
+        .filters input {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <div class="label">VN EDGE &nbsp; / &nbsp; PAPER ONLY</div>
+          <h1>Execution review</h1>
+        </div>
+        <small id="asof"></small>
+      </header>
+      <nav id="tabs"></nav>
+      <div class="bar">
+        <div class="filters">
+          <select id="desk" aria-label="Desk">
+            <option>Meme</option>
+            <option>ETH</option>
+          </select>
+          <select id="tf" aria-label="Timeframe">
+            <option value="">All frames</option>
+            <option>1m</option>
+            <option>3m</option>
+            <option>5m</option>
+            <option>15m</option>
+            <option>30m</option>
+          </select>
+          <select id="side" aria-label="Side">
+            <option value="">Both sides</option>
+            <option value="long">Long</option>
+            <option value="short">Short</option>
+          </select>
+          <input
+            type="search"
+            id="query"
+            placeholder="Scanner or symbol"
+            aria-label="Scanner or symbol"
+          />
+          <button id="focus">3m Momentum shorts</button
+          ><button id="reset">Reset</button>
+        </div>
+        <button id="save">Export CSV</button>
+      </div>
+      <section id="stats"></section>
+      <p id="note"></p>
+      <div class="grid" tabindex="0" aria-label="Review data">
+        <table>
+          <thead id="headers"></thead>
+          <tbody id="body"></tbody>
+        </table>
+      </div>
+      <footer id="foot"></footer>
+    </main>
+    <script>
+      const d = __DATA__,
+        el = (id) => document.getElementById(id),
+        fmt = (x, n = 2) =>
+          Number(x).toLocaleString("en-US", {
+            maximumFractionDigits: n,
+            minimumFractionDigits: n,
+          }),
+        usd = (x) => (x < 0 ? "−" : "") + "$" + fmt(Math.abs(x)),
+        pct = (x) => fmt(x) + "%",
+        sum = (xs, k) => xs.reduce((a, b) => a + (+b[k] || 0), 0);
+      const tabs = {
+        performance: "Scanner results",
+        entry: "Meme entries",
+        fills: "Verified fills",
+        timings: "ETH queue",
+        study: "Candle study",
+      };
+      const label = {
+        liveQuote: "Quote at fill",
+        desk: "Desk",
+        scanner: "Scanner",
+        side: "Side",
+        tf: "Frame",
+        n: "Closed",
+        wins: "Wins",
+        wrPct: "Win rate",
+        feesUSD: "Fees $",
+        netUSD: "Net $",
+        open: "Open",
+        postEntries: "New entries",
+        postExit_n: "New exits",
+        postExit_closed: "New exits",
+        validStop_netUSD: "Valid stop $",
+        signals: "Triggers",
+        liveStopRejects: "Stop rejects",
+        symbol: "Market",
+        reason: "Event",
+        entry: "Entry",
+        exit: "Exit",
+        entryUTC: "Entry UTC",
+        net: "Net $",
+        midpointUSD: "Mid move $",
+        halfSpreadsUSD: "Spread $",
+        sweepUSD: "Sweep $",
+        blocked: "Invalid stop",
+        spreadATR: "Spread / ATR",
+        when: "Fill IST",
+        venue: "Market",
+        fee: "Fee $",
+        waived: "Waived",
+        qty: "Qty",
+        margin: "Margin $",
+        leverage: "Lev.",
+        price: "Fill",
+        order: "Order",
+        closeIST: "Close IST",
+        expected: "Due",
+        jobs: "Scans",
+        success: "OK",
+        queueP95ms: "P95 ms",
+        queueMaxMs: "Peak ms",
+        lastDeliveryMs: "Delivery ms",
+        hits: "Prepared",
+        misses: "Misses",
+        slowestQueued: "Last in queue",
+        fold: "Period",
+        variant: "Rule",
+        winPct: "Win rate",
+        stressNetUSD: "Stress $",
+        cutWinners: "Wins cut",
+        stopsRemoved: "Stops removed",
+        noTradeOrGap: "No path",
+        status: "Evidence",
+      };
+      let tab = "performance",
+        sort = "",
+        direction = 1,
+        rows = [],
+        cols = [];
+      el("asof").textContent =
+        "23 DEC 2026  ·  IST  /  Meme " +
+        d.memeCut.slice(7) +
+        "  ·  ETH " +
+        d.ethCut.slice(7);
+      const cell = (tr, tag, value) => {
+        const c = document.createElement(tag);
+        c.textContent = value;
+        tr.appendChild(c);
+        return c;
+      };
+      function card(k, v, h, tone = "") {
+        const a = document.createElement("article");
+        cell(a, "small", k);
+        cell(a, "b", v).className = tone;
+        cell(a, "small", h);
+        el("stats").appendChild(a);
+      }
+      function render() {
+        const isTime = tab === "timings",
+          meme = el("desk").value === "Meme",
+          q = el("query").value.toLowerCase().trim();
+        document.querySelector(".filters").hidden = isTime;
+        document.querySelector(".filters").style.display = isTime
+          ? "none"
+          : "flex";
+        el("desk").hidden = !["fills", "performance"].includes(tab);
+        for (const b of el("tabs").children)
+          b.className = b.dataset.name === tab ? "on" : "";
+        rows = d[tab].filter(
+          (r) =>
+            isTime ||
+            ((!r.desk || r.desk === el("desk").value) &&
+              (!el("tf").value || el("tf").value === r.tf) &&
+              (!el("side").value || el("side").value === r.side) &&
+              [r.scanner, r.symbol, r.venue].some((x) =>
+                (x || "").toLowerCase().includes(q),
+              )),
+        );
+        el("stats").replaceChildren();
+        let note = "";
+        if (tab === "performance" || tab === "entry") {
+          const entries = tab === "entry",
+            closed = entries ? rows.filter((r) => r.net !== "") : rows;
+          const n = entries ? closed.length : sum(rows, "n"),
+            wins = entries
+              ? closed.filter((r) => +r.net > 0).length
+              : sum(rows, "wins"),
+            net = sum(closed, entries ? "net" : "netUSD");
+          card(
+            "Closed trades",
+            n,
+            (entries ? rows.length - n : sum(rows, "open")) + " open positions",
+          );
+          card(
+            "Win rate",
+            n ? pct((100 * wins) / n) : "—",
+            wins + " positive after fees",
+          );
+          card(
+            "Net after fees",
+            n ? usd(net) : "—",
+            "Realized P&L only",
+            net > 0 ? "pos" : net < 0 ? "neg" : "",
+          );
+          card(
+            "Closed fees",
+            usd(sum(closed, "feesUSD")),
+            entries || meme
+              ? "Spread cost " + usd(sum(closed, "halfSpreadsUSD"))
+              : "Includes fill waivers",
+          );
+          if (entries) {
+            cols =
+              "symbol scanner tf side entryUTC entry exit reason net liveQuote midpointUSD halfSpreadsUSD sweepUSD feesUSD spreadATR blocked";
+            note =
+              "Entry and exit prices come from recorded book sweeps. Closed net equals the midpoint move minus both half-spreads, extra depth cost and fees. An invalid stop was already touched by the exit quote when the trade opened.";
+          } else {
+            cols =
+              "scanner side tf n wins wrPct netUSD feesUSD open postEntries " +
+              (meme
+                ? "postExit_closed signals liveStopRejects validStop_netUSD"
+                : "postExit_n");
+            note =
+              (meme
+                ? "Since 23 Dec 09:05 IST. Valid stop $ replays the recorded tickets without entries already at their stop. No replacement trades assumed."
+                : "Since 20 Dec 23:19 IST. Includes every assigned scanner and direction. No trading rule changed on ETH.") +
+              " New entries and exits count activity after " +
+              (meme ? d.memeStart : d.ethStart) +
+              " IST. Empty groups have no measured win rate.";
+          }
+        } else if (tab === "fills") {
+          cols =
+            "when venue scanner tf side reason price qty fee waived margin leverage order";
+          const n = rows.filter(
+            (r) => r.reason.toLowerCase() === "entry",
+          ).length;
+          card("Verified fills", rows.length, "Entry and exit receipts");
+          card("Entries", n, "Recorded orders");
+          card("Exits", rows.length - n, "Includes partial fills");
+          card(
+            "Charged fees",
+            usd(sum(rows, "fee")),
+            rows.filter((r) => r.waived.toLowerCase() === "true").length +
+              " exit fees waived",
+          );
+          note =
+            "Fills after " +
+            (meme ? d.memeStart : d.ethStart) +
+            " IST. Leverage and margin refer to the original entry. Fee waivers follow the Paper model. ETH received the second queue update at " +
+            d.last +
+            " IST.";
+        } else if (isTime) {
+          cols =
+            "closeIST expected jobs success queueP95ms queueMaxMs lastDeliveryMs hits misses slowestQueued tf";
+          const busy = rows.filter((x) => +x.expected === 190),
+            last = busy[0];
+          card("Last full close", last.closeIST.slice(-5), "India time");
+          card(
+            "Successful",
+            last.success + " / " + last.expected,
+            "All five frames",
+          );
+          card(
+            "Peak queue",
+            fmt(last.queueMaxMs / 1000, 3) + " s",
+            "Prior reference 20.315 s",
+          );
+          card(
+            "Last delivery",
+            fmt(last.lastDeliveryMs / 1000, 3) + " s",
+            "From candle close",
+          );
+          note =
+            "The first change started at " +
+            d.ethStart +
+            " IST and the independent timeout budgets started at " +
+            d.last +
+            " IST. Queue measures time until dispatch. Delivery also includes calculation and return. Fallbacks can still produce valid results.";
+        } else {
+          cols =
+            "scanner side tf fold variant n wins winPct netUSD stressNetUSD cutWinners stopsRemoved signals noTradeOrGap status";
+          card("Markets", "33", "Current Delta Meme universe");
+          card("History", "28 days", "Two chronological halves");
+          card("Entry delay", "1 minute", "Next printed open required");
+          card("Stress case", "5 bp / side", "No exit waiver");
+          note =
+            "Candle sensitivity study only. Overlapping signals share no purse. No historical L2 or quote-based Liquidity signals. The active rule requires six of the last 12 bars to trade. The 2 ATR rule caps the signal’s close-to-close move. Stress includes fees. Missing paths, no-volume prints and out-of-window exits are excluded.";
+        }
+        cols = cols.split(" ");
+        if (sort)
+          rows.sort(
+            (a, b) =>
+              direction *
+              (!isNaN(+a[sort]) && !isNaN(+b[sort])
+                ? Number(a[sort]) - Number(b[sort])
+                : String(a[sort]).localeCompare(String(b[sort]), undefined, {
+                    numeric: true,
+                  })),
+          );
+        else if (tab === "performance")
+          rows.sort((a, b) => b.n - a.n || a.netUSD - b.netUSD);
+        el("note").textContent = note;
+        const row = document.createElement("tr");
+        el("headers").replaceChildren(row);
+        for (const k of cols) {
+          const th = cell(
+            row,
+            "th",
+            (label[k] || k) + (k === sort ? (direction > 0 ? " ↑" : " ↓") : ""),
+          );
+          th.tabIndex = 0;
+          th.onclick = () => {
+            direction = sort === k ? -direction : 1;
+            sort = k;
+            render();
+          };
+          th.onkeydown = (e) => {
+            if (e.key === "Enter") th.click();
+          };
+        }
+        const frag = document.createDocumentFragment();
+        for (const r of rows) {
+          let tr = document.createElement("tr");
+          for (const k of cols) {
+            const val = r[k],
+              money = /USD$/.test(k) || ["net", "fee", "margin"].includes(k);
+            let x =
+              val === ""
+                ? "—"
+                : money
+                  ? fmt(val, k === "fee" ? 5 : 3)
+                  : k.endsWith("Pct")
+                    ? pct(val)
+                    : k === "spreadATR"
+                      ? fmt(val)
+                      : ["entry", "price", "exit"].includes(k)
+                        ? String(+Number(val).toPrecision(10))
+                        : k === "entryUTC"
+                          ? val.slice(11, 19)
+                          : val;
+            if (tab === "performance" && +r.n === 0 && money) x = "—";
+            const td = cell(tr, "td", x);
+            if (/net/i.test(k))
+              td.className = +val < 0 ? "neg" : +val > 0 ? "pos" : "";
+          }
+          frag.appendChild(tr);
+        }
+        el("body").replaceChildren(frag);
+        document.querySelector(".grid").scrollTop = 0;
+        el("foot").textContent =
+          rows.length +
+          " rows  ·  Select a column to sort  ·  USD  ·  Offline snapshot from separate Paper accounts";
+        if (!rows.length)
+          el("foot").textContent = "No records match these filters.";
+      }
+      function reset() {
+        for (const k of ["tf", "side", "query"]) el(k).value = "";
+        sort = "";
+        render();
+      }
+      for (const [key, title] of Object.entries(tabs)) {
+        const b = cell(el("tabs"), "button", title);
+        b.dataset.name = key;
+        b.onclick = () => {
+          tab = key;
+          sort = "";
+          if (key === "entry" || key === "study") el("desk").value = "Meme";
+          render();
+        };
+      }
+      for (const k of ["tf", "side", "desk", "query"])
+        el(k).oninput = () => {
+          if (k === "desk") el("query").value = "";
+          sort = "";
+          render();
+        };
+      el("reset").onclick = reset;
+      el("focus").onclick = () => {
+        el("desk").value = "Meme";
+        el("query").value = "Momentum";
+        el("side").value = "short";
+        el("tf").value = "3m";
+        sort = "";
+        render();
+      };
+      el("save").onclick = () => {
+        const text = [
+          cols,
+          ...rows.map((r) => cols.map((k) => JSON.stringify(r[k]))),
+        ]
+          .map((r) => r.join(","))
+          .join("\r\n");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+        a.download = "paper-" + tab + ".csv";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      };
+      render();
+    </script>
+  </body>
+</html>
