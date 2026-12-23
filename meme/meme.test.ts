@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { frames, type Asset, type Reading } from "../shared/meme.ts";
+import { markets, analyze, step, windowBars } from "./scanners.ts";
+import { executable, sweep, PaperBook, type Depth } from "./book.ts";
+const symbol = "DOGEUSD",
+  a: Asset = {
+    id: 3,
+    symbol,
+    tick: 0.00001,
+    cv: 10,
+    fee: 0.0005,
+    maintenance: 0.025,
+    active: true,
+    maxLev: 20,
+  };
+const end = 1800000000000;
+const q = {
+  bid: 0.09999,
+  ask: 0.1,
+  bidQty: 10000,
+  askQty: 3000,
+  turnover: 1e6,
+  at: end,
+  change: 0,
+};
+const levels = (time: number, bid = 0.09999): Depth => ({
+  symbol,
+  requested: time,
+  received: time + 100,
+  exchange: time + 50,
+  bids: [{ price: bid, size: 5000 }],
+  asks: [{ price: bid + 0.00001, size: 5000 }],
+});
+function candle(tf: (typeof frames)[number]) {
+  const bars = Array.from({ length: 90 }, (_, i) => ({
+    time: (end - (90 - i) * step(tf)) / 1000,
+    open: 0.099,
+    low: 0.0988,
+    high: i === 89 ? 0.1 : 0.0993,
+    close: i === 89 ? 0.1 : 0.099,
+    volume: i === 89 ? 400 : 60,
+  }));
+  return bars;
+}
+const r: Reading = analyze(a, "1m", windowBars(candle("1m"), "1m", end), q);
+test("Only live, tagged Delta meme perpetuals are admitted", () => {
+  const item = {
+    symbol,
+    contract_type: "perpetual_futures",
+    notional_type: "vanilla",
+    state: "live",
+    product_specs: { tags: ["meme"], only_reduce_only_orders_allowed: false },
+    trading_status: "operational",
+    contract_value: "10",
+    initial_margin: 5,
+    maintenance_margin: "2.5",
+    taker_commission_rate: "0.0005",
+    tick_size: 0.00001,
+    id: 3,
+  };
+  assert.deepEqual(
+    markets([
+      item,
+      { ...item, symbol: "ETHUSD" },
+      { ...item, contract_type: "call_options" },
+      { ...item, product_specs: {} },
+      { ...item, state: "expired" },
+    ]),
+    [a],
+  );
+});
+test("all five frames reject gaps, ignore forming bars and report confirmed triggers", () => {
+  for (const tf of frames) {
+    const b = candle(tf);
+    const closed = windowBars([...b, { ...b[0], time: end / 1000 }], tf, end);
+    assert.equal(closed.length, 90);
+    assert.ok(
+      analyze(a, tf, closed, q).triggers.some(
+        (x) => x.scanner === "Momentum" && x.side === "long",
+      ),
+    );
+    assert.throws(() =>
+      windowBars(
+        b.filter((_, i) => i !== 77),
+        tf,
+        end,
+      ),
+    );
+    const mirror = closed.map((z) => ({
+      ...z,
+      open: 0.2 - z.open,
+      high: 0.2 - z.low,
+      low: 0.2 - z.high,
+      close: 0.2 - z.close,
+    }));
+    assert.ok(
+      analyze(a, tf, mirror, q).triggers.some(
+        (x) => x.scanner === "Momentum" && x.side === "short",
+      ),
+    );
+  }
+});
+test("depth is executable only after latency with enough whole lots on the correct side", () => {
+  const d = levels(end);
+  assert.ok(executable(d, symbol, end, end + 100));
+  for (const x of [
+    { symbol: "BTCUSD" },
+    { requested: end - 1 },
+    { exchange: end - 1 },
+    { bids: d.asks },
+    { bids: [] },
+    { received: end + 200 },
+  ])
+    assert.ok(!executable({ ...d, ...x }, symbol, end, end + 100));
+  assert.ok(!executable(d, symbol, end, end + 4000));
+  assert.equal(sweep(d.asks, 5001), null);
+  assert.equal(
+    sweep(
+      [
+        { price: 3, size: 1 },
+        { price: 5, size: 2 },
+      ],
+      2,
+    )?.price,
+    4,
+  );
+});
+test("a stop survives restart, cannot reuse the triggering book, and posts a single verified exit", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "meme-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "book.db");
+  let book = new PaperBook(file, end - 1000);
+  const trigger = r.triggers[0];
+  for (let i = 0; i < 2; i++) book.signal(a, r, trigger, end);
+  assert.equal(book.s.pending.length, 1);
+  book.depth(levels(end), end + 100, a);
+  assert.equal(book.s.positions.length, 0);
+  book.depth(levels(end + 800), end + 900, a);
+  assert.equal(book.s.positions.length, 1);
+  assert.ok(book.free() < 950);
+  book.control("pause", "", end + 1000);
+  const stop = levels(end + 2100, 0.098);
+  book.depth(stop, end + 2200, a);
+  assert.equal(book.s.positions[0].intent?.reason, "Stop");
+  book.db.close();
+  book = new PaperBook(file, end + 2400);
+  book.depth(stop, end + 3100, a);
+  assert.equal(book.s.positions.length, 1);
+  book.depth(levels(end + 3200, 0.098), end + 3300, a);
+  const x = book.snapshot();
+  assert.equal(x.closed, 1);
+  assert.equal(x.fills.length, 2);
+  assert.ok(x.fills[0].waived);
+  assert.ok(x.paused);
+  assert.ok(Math.abs(x.cash - 1000 - x.net) < 1e-9);
+  book.db.close();
+});
+test("rollback leaves no partial receipt and late exits pay fees", () => {
+  const book = new PaperBook(":memory:", end - 100);
+  book.signal(a, r, { side: "short", scanner: "Short", stop: 0.101 }, end);
+  book.db.exec(
+    "create trigger abortInsert before insert on receipts begin select raise(abort,'abort');end",
+  );
+  assert.throws(() => book.depth(levels(end + 800), end + 900, a));
+  assert.equal(book.s.pending.length, 1);
+  assert.equal(book.s.cash, 1000);
+  book.db.exec("drop trigger abortInsert");
+  book.depth(levels(end + 1000), end + 1100, a);
+  assert.equal(book.s.positions.length, 1);
+  book.control("close", book.s.positions[0].id, end + 910000);
+  book.depth(levels(end + 911000, 0.098), end + 911100, a);
+  const x = book.snapshot();
+  assert.equal(x.closed, 1);
+  assert.ok(x.fills.every((f) => f.fee > 0 && !f.waived));
+  assert.ok(x.net > 0);
+  book.db.close();
+});
+test("excess risk, historic entries, stale depth and pause never produce receipts", () => {
+  const book = new PaperBook(":memory:", end);
+  book.signal(a, { ...r, at: end - 60000 }, r.triggers[0], end);
+  book.signal(a, r, { side: "long", scanner: "Risk", stop: 0.01 }, end);
+  book.depth(levels(end + 800), end + 900, a);
+  book.signal(a, r, { ...r.triggers[0], scanner: "Expired" }, end);
+  book.expire(end + 9000);
+  book.control("pause", "", end + 10000);
+  book.signal(a, r, r.triggers[0], end + 10500);
+  const x = book.snapshot();
+  assert.equal(x.fills.length, 0);
+  assert.equal(x.pending, 0);
+  assert.equal(x.signals.length, 4);
+  book.db.close();
+});

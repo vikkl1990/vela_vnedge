@@ -354,6 +354,12 @@ export class ApiServer {
         return;
       }
     }
+    const memeControl =
+      this.app?.ethScalpingOnly &&
+      this.app.db.readOnly &&
+      !this.options.controlOnly &&
+      req.method === 'POST' &&
+      url.pathname === '/api/paper/desks/meme/control';
     if (this.app?.ethScalpingOnly && !localAuthPath(url.pathname)) {
       const read = req.method === 'GET' || req.method === 'HEAD';
       const archived = /^\/api\/(incubator|validation|learn|ml|trackers|trade-monitor|backtest)(?:\/|$)/.test(
@@ -370,7 +376,8 @@ export class ApiServer {
       const controls = ['/api/risk/kill', '/api/risk/resume', '/api/ops/backup'];
       const paperControl =
         req.method === 'POST' &&
-        (url.pathname === '/api/paper/eth/scanner-entry' ||
+        (memeControl ||
+          url.pathname === '/api/paper/eth/scanner-entry' ||
           /^\/api\/positions\/\d+\/close$/.test(url.pathname));
       if ((read && (archived || outside)) || (!read && !controls.includes(url.pathname) && !paperControl)) {
         json(res, 409, { error: 'This operation is unavailable in the ETH scalping profile' }, req);
@@ -379,6 +386,7 @@ export class ApiServer {
     }
     if (
       this.options.forward &&
+      !memeControl &&
       !localAuthPath(url.pathname) &&
       (!['GET', 'HEAD'].includes(req.method ?? '') || engineReadRoutes.has(url.pathname))
     ) {

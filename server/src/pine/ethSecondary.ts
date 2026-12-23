@@ -1,3 +1,11 @@
+import { velaChartSource } from '../../../shared/velaAuthor.ts';
+const ictCompiled: Record<string, string> = {
+  '1m': 'ca11a094f7ff40b24f052812ae4181b7da7e85cf7e3e708d35e9eb1f46356d43',
+  '3m': '32c99832a82f387dca30e6d19dbc3334d89f451335a94709f300bd1e951dcdf2',
+  '5m': 'd24f2bfd4460f7446ab622983fd6c0a0bae4715bbc0b9930d86d3306cb256c6c',
+  '15m': '64ce45cb76083a58aa156fffcd8055f3960eaa985f3b46c9f688cab00e70af53',
+  '30m': 'ef03935eb7aa066f60db73f61457e8dee6e1bc2bd74bd0f90f472525364dc800',
+};
 import { createHash } from 'node:crypto';
 import { Indicator, type PreparedScript } from 'pinets';
 import { TF_SECONDS } from '../config.ts';
@@ -33,8 +41,8 @@ const plans = new Map<string, Plan>([
     'ict-structure-engine',
     {
       source: '51a714eaf705ead35053a0e3d2a0a0c126fcf5b6903cc1c20fd1d90498294cbe',
-      compiled: '15fdbbfa1995562d9dbb13f6c032410e95a47fd2501bd1263df229bdb65e271e',
-      params: { p816: 'original', p820: 'previousDays', p824: 'previousRange' },
+      compiled: 'ca11a094f7ff40b24f052812ae4181b7da7e85cf7e3e708d35e9eb1f46356d43',
+      params: { p815: 'original', p819: 'previousDays', p823: 'previousRange' },
     },
   ],
   [
@@ -324,7 +332,7 @@ export function quarterProgram(job: WorkerJob, program: Indicator | string) {
     !['1m', '3m', '5m', '15m', '30m'].includes(job.tf) ||
     at % span !== 0 ||
     job.bars.at(-1)!.time !== at - span ||
-    program.source !== job.source
+    program.source !== velaChartSource(job.scannerId, job.source, job.tf)
   )
     return program;
   const plan = plans.get(job.scannerId);
@@ -334,10 +342,12 @@ export function quarterProgram(job: WorkerJob, program: Indicator | string) {
     createHash('sha256').update(job.source).digest('hex') !== plan.source
   )
     return program;
+  const runtimePlan =
+    job.scannerId === 'ict-structure-engine' ? { ...plan, compiled: ictCompiled[job.tf] } : plan;
   const view: Indicator = Object.create(program);
   view.prepare = (opts: Parameters<Indicator['prepare']>[0]) => {
     const full = program.prepare(opts);
-    if (!matches(full, plan)) return full;
+    if (!matches(full, runtimePlan)) return full;
     const slices = Object.fromEntries(
       Object.entries(plan.params).map(([key, op]) => [
         key,

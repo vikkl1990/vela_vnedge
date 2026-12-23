@@ -10,7 +10,7 @@ const symbol = 'ETHUSD';
 
 /** Use only assigned, active readers and a ready closed series. No REST
  * reads, replay requests, signal delivery or watermark advances here. */
-export function coldJobs(app: Source, tf: '15m' | '30m', now: number): WorkerJob[] | null {
+export function coldJobs(app: Source, tf: '3m' | '5m' | '15m' | '30m', now: number): WorkerJob[] | null {
   const cfg = app.config.get();
   if (
     cfg.runtimeProfile !== 'eth-scalping' ||
@@ -62,6 +62,7 @@ export function startPrefixWarmup(app: Source) {
     busy = false,
     stopped = false;
   const done = new Set<string>();
+  const seeded = new Set<string>();
   async function poll() {
     const phase = Date.now() % 60000;
     if (stopped || busy || phase < 17000 || phase > 44000) return;
@@ -70,18 +71,22 @@ export function startPrefixWarmup(app: Source) {
     if (current !== generation) {
       generation = current;
       done.clear();
+      seeded.clear();
     }
-    if (done.size === 2) return;
+    if (done.size === 4) return;
     busy = true;
     try {
-      for (const tf of ['15m', '30m'] as const) {
+      for (const tf of ['5m', '3m', '15m', '30m'] as const) {
         if (done.has(tf)) continue;
         const jobs = coldJobs(app, tf, Date.now());
         if (!jobs?.length) continue;
         // One socket at a time. A failed or slow helper can wait for the
         // next idle interval. Natural close jobs always have precedence.
         for (const job of jobs) {
+          const key = job.scannerId + '/' + tf + '/' + job.bars.at(-1)!.time;
+          if (seeded.has(key)) continue;
           if (stopped || Date.now() % 60000 > 47000 || !(await seedPrefix(job))) return;
+          seeded.add(key);
         }
         done.add(tf);
       }
