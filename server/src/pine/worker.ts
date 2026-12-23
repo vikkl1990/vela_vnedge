@@ -8,7 +8,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { ledgerAlerts } from './strategyLedger.ts';
 import { pineLibraries } from './libraries.ts';
 import { PineTS } from 'pinets';
-import { quarterProgram } from './ethSecondary.ts';
+import { ictWorkerClock, quarterProgram } from './ethSecondary.ts';
 import { tryPrefix } from './ethPrefixClient.ts';
 import { marketProvider, WorkerPrograms } from './ethWorker.ts';
 import { type ProviderBar } from './provider.ts';
@@ -218,7 +218,7 @@ if (parentPort) {
   parentPort.on('message', async (job: WorkerJob) => {
     const prepared = job.prefixChecked ? null : await tryPrefix(job);
     if (prepared) parentPort!.postMessage({ ...prepared, prefixHit: true });
-    else parentPort!.postMessage(await runJob(job));
+    else parentPort!.postMessage(await ictWorkerClock(job, () => runJob(job)));
   });
   parentPort.postMessage({ id: -1, ok: true, ready: true, worker: workerData?.index });
 } else if (process.send) {
