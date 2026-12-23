@@ -1715,7 +1715,7 @@ test('STRAT keeps its frame turn after two seconds without jumping exposure or m
   assert.ok((await Promise.all(all)).every((x) => x.ok));
 });
 
-test('ETH reads one prepared result per independent helper concurrently', async (t) => {
+async function helperPair(t: import('node:test').TestContext) {
   const at = 1800000000000;
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
   const workers: FakeWorker[] = [];
@@ -1745,16 +1745,8 @@ test('ETH reads one prepared result per independent helper concurrently', async 
   installEthPaperSources(reg.all());
   const scannerId = 'harmonic-gartley-engine',
     source = reg.get(scannerId)?.patched;
-  if (!source) return t.skip('Private script unavailable');
-  const reads = [
-    preparedJob(at, '1m'),
-    preparedJob(at, '3m'),
-    { ...preparedJob(at, '5m'), scannerId, source },
-  ].map((j) => pool.run(j, opts));
-  await new Promise((r) => setImmediate(r));
-  assert.equal(waiting.length, 2);
-  assert.notEqual(waiting[0].job.scannerId, waiting[1].job.scannerId);
-  assert.equal(pool.stats.preparedInFlight, 2);
+  assert.ok(source);
+
   const result = (j: WorkerJob) => ({
     id: j.id,
     ok: true,
@@ -1768,10 +1760,72 @@ test('ETH reads one prepared result per independent helper concurrently', async 
     warnings: 0,
   });
 
+  const flush = () => new Promise((r) => setImmediate(r));
+  const run = (tf: string, secondary: boolean) =>
+    pool.run({ ...preparedJob(at, tf), ...(secondary ? { scannerId, source } : {}) }, opts);
+  const finish = async (reads: Promise<WorkerResult>[]) => {
+    workers.filter((w) => w.jobs.length).forEach((w) => w.finish());
+    assert.ok((await Promise.all(reads)).every((j) => j.ok));
+  };
+  return { pool, waiting, workers, flush, result, run, finish };
+}
+test('ETH reads one prepared result per independent helper concurrently', async (t) => {
+  const { pool, waiting, flush, result, run, finish } = await helperPair(t);
+  const reads = [run('1m', false), run('3m', false), run('5m', true)];
+  await flush();
+  assert.equal(waiting.length, 2);
+  assert.notEqual(waiting[0].job.scannerId, waiting[1].job.scannerId);
+  assert.equal(pool.stats.preparedInFlight, 2);
   for (const i of [0, 1, 2]) {
     waiting[i].send(result(waiting[i].job));
-    await new Promise((r) => setImmediate(r));
+    await flush();
   }
-  assert.equal((await Promise.all(reads)).filter((x) => x.ok).length, 3);
+  await finish(reads);
   assert.equal(pool.stats.preparedInFlight, 0);
+});
+
+test('four timeouts on one ETH helper do not disable its peer', async (t) => {
+  const { pool, waiting, flush, result, run, finish } = await helperPair(t);
+  const reads = ['1m', '3m', '5m', '15m', '30m'].map((tf) => run(tf, false));
+  await flush();
+  for (const i of [0, 1, 2, 3]) {
+    t.mock.timers.tick(180);
+    waiting[i].send(null);
+    await flush();
+  }
+  assert.equal(waiting.length, 4);
+  reads.push(run('1m', true));
+  await flush();
+  assert.equal(waiting.length, 5);
+  waiting[4].send(result(waiting[4].job));
+  await flush();
+  assert.equal(pool.stats.preparedHits, 1);
+  assert.equal(pool.stats.preparedFallbacks, 4);
+  await finish(reads);
+});
+
+test('late callbacks never consume the next read or the other ETH helper failure budget', async (t) => {
+  const { pool, waiting, workers, flush, result, run, finish } = await helperPair(t);
+  const reads = ['1m', '3m', '5m'].flatMap((tf) => [run(tf, false), run(tf, true)]);
+  await flush();
+  assert.equal(waiting.length, 2);
+  // Live trace: one turn delayed both callbacks by >400ms. Neither
+  // stale answer can be used. Both next jobs must still be checked.
+  t.mock.timers.tick(407);
+  waiting[0].send(result(waiting[0].job));
+  waiting[1].send(null);
+  await flush();
+  assert.equal(waiting.length, 4);
+  assert.equal(pool.stats.preparedFallbacks, 2);
+  assert.equal(pool.stats.preparedHits, 0);
+  assert.notEqual(waiting[2].job.scannerId, waiting[3].job.scannerId);
+  for (const i of [2, 3, 4, 5]) {
+    waiting[i].send(result(waiting[i].job));
+    await flush();
+  }
+  assert.equal(pool.stats.preparedHits, 4);
+  const full = workers.flatMap((w) => w.jobs);
+  assert.equal(full.length, 2);
+  assert.ok(full.every((j) => j.prefixChecked));
+  await finish(reads);
 });
