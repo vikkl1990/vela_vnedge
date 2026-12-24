@@ -11,6 +11,7 @@ import { TF_SECONDS, type AppConfig } from '../config.ts';
 import type { Db } from '../db.ts';
 import { logger } from '../log.ts';
 import type { AlertManager } from './alerts.ts';
+import { RESERVE_BYTES } from './backupSnapshot.ts';
 import type { WorkerTracker } from './workers.ts';
 
 const log = logger.scoped('monitor');
@@ -52,6 +53,8 @@ export interface MonitorDeps {
   /** Optional overrides for tests. */
   now?: () => number;
   diskFree?: (dir: string) => number | null;
+  /** Size of the journal a snapshot must copy (overridable for tests). */
+  journalBytes?: () => number | null;
 }
 
 export interface MonitorState {
@@ -94,7 +97,16 @@ export function diskFreeBytes(dir: string): number | null {
   }
 }
 
+export function fileBytes(file: string): number | null {
+  try {
+    return file === ':memory:' ? null : fs.statSync(file).size;
+  } catch {
+    return null;
+  }
+}
+
 export class Monitor {
+  private journalBytes: () => number | null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private now: () => number;
   private diskFree: (dir: string) => number | null;
@@ -107,6 +119,7 @@ export class Monitor {
     this.d = d;
     this.now = d.now ?? (() => Date.now());
     this.diskFree = d.diskFree ?? diskFreeBytes;
+    this.journalBytes = d.journalBytes ?? (() => fileBytes(d.db.file));
     this.startedAt = this.now();
     const peak = Number(d.db.kvGet<number>('ops.equityPeak') ?? 0);
     const peakResetAt = d.db.kvGet<number>('ops.equityPeakResetAt') ?? null;
@@ -356,6 +369,19 @@ export class Monitor {
         now,
       );
     else if (st.diskFreeMb !== null) await a.clear('disk.low', undefined, now);
+    // The snapshot refuses to start without the journal's size plus its reserve. `diskLowMb` is far
+    // below that, so say so before the nightly run rather than after it has silently stopped.
+    const journal = this.journalBytes();
+    if (free !== null && journal !== null) {
+      const needMb = Math.ceil((journal + RESERVE_BYTES) / 1024 / 1024);
+      if (free < journal + RESERVE_BYTES)
+        await a.raise(
+          'backup.space',
+          `🔴 The next backup cannot run: ${st.diskFreeMb} MB free, ${needMb} MB needed (journal plus reserve)`,
+          now,
+        );
+      else await a.clear('backup.space', undefined, now);
+    }
 
     // 7. database errors since the last evaluation
     if (this.d.db.errors > st.dbErrorsSeen) {

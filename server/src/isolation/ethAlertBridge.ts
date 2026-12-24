@@ -12,6 +12,7 @@ export const conditions = new Map([
   ['candles.stale', 'Stale candle data'],
   ['process.memory', 'High process memory usage'],
   ['disk.low', 'Low disk space'],
+  ['backup.space', 'Not enough disk space for the next backup'],
   ['db.errors', 'Database errors'],
   ['feed.disconnected', 'Market feed disconnected'],
 ]);
