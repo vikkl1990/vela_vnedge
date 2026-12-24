@@ -30,6 +30,8 @@ export interface EthScannerPaperConfig {
   independentSides?: boolean;
   /** Preserve one minimum whole-contract ticket for the unrepresented side. */
   reserveOpposite?: boolean;
+  /** Decision 365: each scalping frame may commit at most an equal share of the wallet. Off by default. */
+  frameLanes?: boolean;
   minMarginUsd: number;
   maxMarginUsd: number;
   minLeverage: number;
@@ -1348,6 +1350,11 @@ export function validateConfig(c: AppConfig): string[] {
         (e.reserveOpposite && (!e.independentSides || c.runtimeProfile !== 'eth-scalping')))
     )
       errs.push('ethScannerPaper.reserveOpposite requires independent ETH Paper');
+    if (
+      e?.frameLanes !== undefined &&
+      (typeof e.frameLanes !== 'boolean' || (e.frameLanes && c.runtimeProfile !== 'eth-scalping'))
+    )
+      errs.push('ethScannerPaper.frameLanes requires the ETH scalping Paper profile');
     if (e?.skipAtrAndChop !== undefined && typeof e.skipAtrAndChop !== 'boolean')
       errs.push('ethScannerPaper.skipAtrAndChop must be boolean');
     if (

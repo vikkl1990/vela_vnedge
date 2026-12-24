@@ -76,7 +76,13 @@ import {
 import { alignmentRule, alignmentRefusal } from './entryAlignment.ts';
 import { createReclaim, advanceReclaim, type ReclaimState } from './reclaim.ts';
 import { selectiveReclaimRule, trialRiskConfig, expansionRatio } from './selectiveEntry.ts';
-import { ethWallet, isEthTerminalTp3, opposingEthOrder, oppositeTicketRefusal } from './ethPortfolio.ts';
+import {
+  ethFrameLane,
+  ethWallet,
+  isEthTerminalTp3,
+  opposingEthOrder,
+  oppositeTicketRefusal,
+} from './ethPortfolio.ts';
 import { confirmed, released, type Evaluation, type Subject } from '../research/ethAgentPolicy.ts';
 import { spentEthEntry } from './ethEntryIdentity.ts';
 import { protectEntry, scannerEntryConfig } from './entryProtection.ts';
@@ -91,6 +97,7 @@ import {
   ethScannerPaperFor,
   scopeEthScannerPaper,
   isEthScalpCell,
+  ETH_SCANNER_PAPER_FRAMES,
   TF_SECONDS,
   type AppConfig,
   type ExitMode,
@@ -1687,7 +1694,29 @@ export class PaperEngine extends EventEmitter {
         replacing,
       ),
       independentSides: this.independentEthSides(),
+      ...(this.ethFrameLanes()
+        ? {
+            frames: Object.fromEntries(
+              ETH_SCANNER_PAPER_FRAMES.map((tf) => [tf, this.ethFrameLane(tf, replacing)]),
+            ),
+          }
+        : {}),
     };
+  }
+  private ethFrameLanes() {
+    return this.book === 0 && this.cfgRef().ethScannerPaper?.frameLanes === true;
+  }
+  private ethFrameLane(tf: string, replacing?: number) {
+    const wallet = this.initialEquity + this.realizedPnl();
+    return ethFrameLane(
+      this.open.values(),
+      this.pending.values(),
+      wallet,
+      wallet + this.unrealizedPnl(),
+      tf,
+      ETH_SCANNER_PAPER_FRAMES.length,
+      replacing,
+    );
   }
   private independentEthSides() {
     const c = this.cfgRef();
@@ -3082,12 +3111,18 @@ export class PaperEngine extends EventEmitter {
       reservations.reduce((a, r) => a + r.margin, 0);
     const wallet =
       portfolio?.wallet ?? (this.book === 0 ? this.initialEquity + this.realizedPnl() : this.initialEquity);
-    return sizeContracts(
+    // Decision 365: a frame's lane only narrows the wallet. It never lends one frame another's share.
+    const lane =
+      portfolio && cell && isEthScalpCell(cell) && this.ethFrameLanes()
+        ? this.ethFrameLane(cell.tf, replacing)
+        : undefined;
+    const laneBinds = !!lane && lane.available < portfolio!.available;
+    const sized = sizeContracts(
       price,
       sl,
       {
         equity: this.equity(),
-        availableMargin: portfolio?.available ?? wallet - reservedMargin,
+        availableMargin: laneBinds ? lane.available : (portfolio?.available ?? wallet - reservedMargin),
         contractValue: market.contractValue,
         tickSize: market.tickSize,
         maintenanceMarginPct: market.maintenanceMarginPct,
@@ -3100,6 +3135,19 @@ export class PaperEngine extends EventEmitter {
       portfolio?.committedNotional ?? openNotional,
       score,
     );
+    if (!laneBinds || lane.available >= (cfg.ethScannerPaper?.minMarginUsd ?? 0)) return sized;
+    const laneLimit =
+      cell!.tf +
+      ' margin lane is full (' +
+      lane.committed.toFixed(2) +
+      ' of its ' +
+      lane.cap.toFixed(2) +
+      ' USD share committed)';
+    return {
+      ...sized,
+      laneLimit,
+      ...(sized.qty < 1 && /margin/.test(sized.reason ?? '') ? { reason: laneLimit } : {}),
+    };
   }
 
   private oppositeHeadroom(
@@ -3145,7 +3193,9 @@ export class PaperEngine extends EventEmitter {
     ) {
       return null;
     }
-    return `risk or available margin cannot fund the $${bounds.minMarginUsd} scanner minimum`;
+    return (
+      size.laneLimit ?? `risk or available margin cannot fund the $${bounds.minMarginUsd} scanner minimum`
+    );
   }
 
   private capReserved(pe: PendingEntry, size: ReturnType<typeof sizeContracts>) {

@@ -74,6 +74,33 @@ export function ethWallet(
   };
 }
 
+/** Decision 365: an optional equal share of the wallet per scalping frame. The share is derived
+ * from the same durable book as the wallet, so it survives rollback and restart, and it only ever
+ * narrows what the whole wallet would allow. A frame over its share admits nothing until it drains. */
+export function ethFrameLane(
+  open: Iterable<Position>,
+  pending: Iterable<PendingEntry>,
+  wallet: number,
+  equity: number,
+  tf: string,
+  frames: number,
+  replacing?: number,
+) {
+  const cap = Math.max(0, Math.min(wallet, equity)) / frames;
+  const lane = ethWallet(
+    [...open].filter((p) => p.symbol === 'ETHUSD' && p.tf === tf),
+    [...pending].filter((p) => p.symbol === 'ETHUSD' && p.tf === tf),
+    cap,
+    cap,
+    replacing,
+  );
+  return {
+    cap,
+    committed: lane.openMargin + lane.pendingMargin + lane.pendingFees,
+    available: lane.available,
+  };
+}
+
 // This exact author revision sets posDir to zero and emits TP3 HIT, while
 // publishing only SL at text entry. Other adapters' numbered
 // milestones have no such guarantee. A new source requires a fresh review.

@@ -389,7 +389,15 @@ export function sizeContracts(
   s: SizingInputs,
   openNotional = 0,
   score?: number,
-): { qty: number; riskAmount: number; leverage: number; marginLeverage: number; reason?: string } {
+): {
+  qty: number;
+  riskAmount: number;
+  leverage: number;
+  marginLeverage: number;
+  reason?: string;
+  /** Set by the engine when a frame's margin lane, not the wallet, cannot fund the minimum ticket. */
+  laneLimit?: string;
+} {
   // the exchange's ceiling for this market caps whatever the config allows; its maintenance sets the liquidation distance
   const maxLeverage = Math.min(s.cfg.maxLeverage, s.maxLeverage ?? Infinity);
   const maint = s.maintenanceMarginPct ?? s.cfg.maintenanceMarginPct;

@@ -8876,3 +8876,21 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Validation.** After the restart, `systemctl show vnedge-api` reports the new limits; `memory.events` is watched for new `high` events with a board open.
 
 **Revisit if** `memory.high` events return at the new limit (look at what the API process retains before raising it again), or the VM's free memory falls enough that 2.5 GB for reporting competes with execution.
+
+## 365 — Optional per-frame margin lanes for ETH Paper, and an alert when the next backup cannot fit (2026-12-24)
+
+**Problem.** The ETH desk is meant to execute continuously on each of its five frames, but all frames draw on one wallet. Over 21–23 December, 69–78% of entry signals on every frame were refused for margin (1m: 1,991 of 2,889; 30m: 62 of 80). At the time of review 11 positions held 568 of a 584 USD wallet, five of them on 5m, the oldest 25 hours old; one frame's resting positions decided what every other frame could do. Separately, the data volume reached 6 GB free while `ops.diskLowMb` is 500: a snapshot needs the journal's size plus a 2 GiB reserve (about 7 GB), so the nightly backup would have refused to start with no alert active.
+
+**Change.**
+
+- `ethScannerPaper.frameLanes` (boolean, default off, ETH scalping Paper profile only). When on, each of the five frames may commit at most one fifth of `min(wallet, equity)` as open margin, pending margin and reserved entry fees. The lane is computed by `ethFrameLane` from the same durable book as the wallet (`ethWallet`), so it holds through rollback and restart. It only narrows what the wallet allows: an entry gets `min(wallet available, lane available)`, and no frame borrows another's share. A frame already over its share admits nothing until it drains; nothing is closed to make room.
+- A refusal caused by the lane says so: `1m margin lane is full (150.18 of its 200.00 USD share committed)`, in place of the generic margin message. `GET /api/risk` adds `ethPortfolio.frames` (cap, committed, available per frame) when lanes are on.
+- The ops monitor raises `backup.space` when free space is below the journal's size plus the snapshot reserve, and clears it when there is room again. The ETH alert bridge forwards it.
+
+**What it does not do.** With the option off, sizing and every refusal are exactly as before. It does not add capital, lower the 50 USD minimum ticket, change fees, stops, targets, the opposite-side reserve or any risk limit, and it does not close or resize an open position. With today's wallet a lane holds two minimum tickets, so lanes make the frames independent; they do not make the desk admit more in total. It does not prune or move backups.
+
+**Known cost.** Margin a quiet frame is not using is not available to a busy one. The lane is recomputed on each sizing call (one pass over open and pending positions).
+
+**Validation.** `server/src/paper/ethScannerPaper.test.ts`: on a 1,000 USD wallet the 1m frame takes three tickets and refuses the fourth with the lane named while 3m, 5m, 15m and 30m still accept; the lanes are identical after a restart; with the option off the same order is admitted. `server/test/alerts.test.ts`: 6 GiB free with a 5 GiB journal raises `backup.space` and not `disk.low`; 8 GiB clears it. Not yet enabled or observed on the VM.
+
+**Revisit if** frames should have unequal shares (weights instead of a boolean), a frame regularly sits full while others are idle, or the wallet is resized so that a lane cannot hold one minimum ticket.
