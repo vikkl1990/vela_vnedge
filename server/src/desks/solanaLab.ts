@@ -45,10 +45,35 @@ export function screen(
       x.pool === r.id && x.mint === r.mint && x.slot <= r.slot && x.at <= r.requested && at - x.at < 180000,
   );
   const latest = recent.at(-1);
-  const hold = recent.findLast((x) => x.largestTenPct != null);
+  const hold = recent.findLast((x) => {
+    if (x.largestTenPct == null) return false;
+    const proof = x.holderProof;
+    // Preserve historic research replay. New observations with LP evidence
+    // must carry a verified holder sample for this exact pool state.
+    if (!proof) return !r.lp;
+    return (
+      proof.source === 'moltnode.ag' &&
+      proof.supply === r.supply &&
+      proof.creator === r.creator &&
+      proof.assetVault === r.assetVault &&
+      proof.quoteVault === r.quoteVault &&
+      proof.indexSlot <= proof.slot &&
+      proof.slot <= x.slot &&
+      proof.at <= x.at &&
+      at - proof.at < 180000 &&
+      proof.accounts >= 1 &&
+      proof.accounts <= 20 &&
+      Number.isSafeInteger(x.sampleOwners) &&
+      x.sampleOwners! <= proof.accounts &&
+      typeof x.creatorInSample === 'boolean' &&
+      x.largestTenPct >= 0 &&
+      /^[0-9a-f]{64}$/.test(proof.hash)
+    );
+  });
   const check = latest
     ? {
         ...latest,
+        ...(r.lp ? { holderProof: hold?.holderProof } : {}),
         largestTenPct: hold?.largestTenPct ?? null,
         creatorInSample: hold?.creatorInSample ?? null,
         sampleOwners: hold?.sampleOwners ?? null,
@@ -71,22 +96,24 @@ export function screen(
     r.reason ??
     (mark === null
       ? 'No round trip'
-      : check?.largestTenPct == null ||
-          !Number.isFinite(check.largestTenPct) ||
-          check.creatorInSample == null ||
-          check.sampleOwners == null
-        ? 'Holders unknown'
-        : check.sampleOwners < 10 || check.largestTenPct > 40
-          ? 'Concentrated sample'
-          : check.creatorInSample
-            ? 'Creator in large accounts'
-            : !Number.isFinite(r.lpBurn) || r.lpBurn < 90
-              ? 'LP burn unconfirmed'
-              : buyers < 2
-                ? 'Buyer diversity unconfirmed'
-                : !pressure
-                  ? 'Waiting for inflow'
-                  : 'Candidate');
+      : r.lp && r.lpBurn < 90
+        ? 'LP burn below 90%'
+        : check?.largestTenPct == null ||
+            !Number.isFinite(check.largestTenPct) ||
+            check.creatorInSample == null ||
+            check.sampleOwners == null
+          ? 'Holders unknown'
+          : check.sampleOwners < 10 || check.largestTenPct > 40
+            ? 'Concentrated sample'
+            : check.creatorInSample
+              ? 'Creator in large accounts'
+              : !Number.isFinite(r.lpBurn) || r.lpBurn < 90
+                ? 'LP burn unconfirmed'
+                : buyers < 2
+                  ? 'Buyer diversity unconfirmed'
+                  : !pressure
+                    ? 'Waiting for inflow'
+                    : 'Candidate');
   return { ...r, inflow, pressure, mark, gate, buyers, check };
 }
 type Ticket = { row: Seen; reason: string };

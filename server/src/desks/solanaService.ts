@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discover, sample, inspect, launches, type Pool, type Diligence } from './solanaFeed.ts';
+import { expandUniverse, Reviews, watchPools, type Universe } from './solanaDiscovery.ts';
 import { SpotLab, type Event } from './solanaLab.ts';
 
 export function journal(dir: string, now = Date.now) {
@@ -67,16 +68,25 @@ export function journal(dir: string, now = Date.now) {
 }
 export async function observeDesk(dir: string, cycles = Infinity) {
   const { lab, paper, control, append, close } = journal(dir);
-  let list: Pool[] = [],
+  let universe: Universe = { list: [], priority: [] },
+    refreshing = false,
+    expanding = false,
+    lastExpansion = 0,
+    reviewing = false,
     lastList = 0,
     errors = 0,
     seq = 0,
-    details: Diligence[] = [],
-    nextHolders = 0;
+    details: Diligence[] = [];
+  const reviews = new Reviews();
   let newPools: Awaited<ReturnType<typeof launches>> | null = null;
   const runtime = process.env.SOLANA_VIEW_DIR ?? dir;
   const publish = () => {
-    const view = { ...lab.view(), mode: 'paper', paper: paper.snapshot(lab.rows), newPools };
+    const view = {
+      ...lab.view(),
+      mode: 'paper',
+      paper: paper.snapshot(lab.rows),
+      newPools: newPools && newPools.at <= lab.at ? newPools : null,
+    };
     const path = join(runtime, 'solana.json');
     writeFileSync(path + '.next', JSON.stringify(view), { mode: 0o640 });
     renameSync(path + '.next', path);
@@ -90,12 +100,54 @@ export async function observeDesk(dir: string, cycles = Infinity) {
     while (seq < cycles) {
       let event: Event;
       try {
-        if (Date.now() - lastList > 120000) {
+        if (!refreshing && Date.now() - lastList > 120000) {
           lastList = Date.now();
-          // An unavailable discovery endpoint must not interrupt observations of held assets.
-          const next = await discover().catch(() => []);
-          if (next.length) list = next;
-          newPools = await launches().catch(() => null);
+          refreshing = true;
+          const refresh = discover()
+            .then((seed) => {
+              if (!seed.length) return;
+              const ids = new Set(seed.map((p) => p.id));
+              universe = {
+                ...universe,
+                list: [
+                  ...seed.map(({ id, name }) => ({ id, name })),
+                  ...universe.list.filter((p) => !ids.has(p.id)),
+                ].slice(0, 700),
+              };
+              if (!expanding && Date.now() - lastExpansion > 600000 && cycles === Infinity) {
+                lastExpansion = Date.now();
+                expanding = true;
+                void expandUniverse(seed)
+                  .then((next) => {
+                    if (next.list.length) universe = next;
+                    console.info(
+                      'Solana discovery',
+                      next.list.length,
+                      'direct burn and reserve verified',
+                      next.priority.length,
+                    );
+                  })
+                  .catch(() => {
+                    console.warn('Solana discovery sweep incomplete, retaining previous selection');
+                    lastExpansion = Date.now() - 360000;
+                  })
+                  .finally(() => {
+                    expanding = false;
+                  });
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              refreshing = false;
+            });
+          void launches()
+            .then((p) => {
+              newPools = p;
+            })
+            .catch(() => {
+              newPools = null;
+            });
+          if (!universe.list.length && !paper.held && !paper.pending) await refresh;
         }
         const watch = new Map<string, Pool>();
         for (const t of [paper, lab.baseline, lab.candidate]) {
@@ -103,24 +155,18 @@ export async function observeDesk(dir: string, cycles = Infinity) {
           if (item)
             watch.set(item.id, {
               id: item.id,
-              name: list.find((p) => p.id === item.id)?.name ?? item.id.slice(0, 7),
+              name: universe.list.find((p) => p.id === item.id)?.name ?? item.id.slice(0, 7),
             });
         }
-        const rotation = Math.floor(seq / 12);
-        for (const p of [
-          ...list.slice(0, 7),
-          ...list.slice(7 + ((rotation * 5) % Math.max(1, list.length - 7))),
-          ...list,
-        ]) {
-          if (watch.size >= 12) break;
-          watch.set(p.id, p);
-        }
-        const batch = await sample([...watch.values()], lab.slot + 1);
-        batch.discovered = list.length;
-        event = { batch, details: details.filter((x) => x.at <= batch.at && x.slot <= batch.slot) };
+        const watched = watchPools(universe, [...watch.values()], Math.floor(seq / 12));
+        const batch = await sample(watched, lab.slot + 1);
+        batch.discovered = universe.list.length;
+        const ready = details.filter((x) => x.at <= batch.at && x.slot <= batch.slot);
+        event = { batch, details: ready };
+        details = details.filter((x) => !ready.includes(x) && x.at >= batch.at - 180000);
       } catch (e) {
         console.warn('Solana discovery paused', String((e as Error).message).slice(0, 100));
-        if (!list.length) lastList = 0;
+        if (!universe.list.length) lastList = 0;
         if (++seq >= cycles) break;
         await sleep(Math.min(90000, 10000 * 2 ** Math.min(++errors, 4)));
         continue;
@@ -132,16 +178,25 @@ export async function observeDesk(dir: string, cycles = Infinity) {
         console.info('Solana pools', lab.slot, lab.rows.length, lab.baseline.closed, lab.candidate.closed);
       errors = 0;
       if (++seq >= cycles) break;
-      details = [];
-      const available = lab.rows.filter((x) => !x.reason);
-      const eligible = available.filter((r) => r.lpBurn >= 90);
-      const priority = eligible.length ? eligible : available;
-      const focus = priority.find((r) => r.pressure) ?? priority[seq % priority.length];
-      if (focus) {
-        const holders = Date.now() >= nextHolders;
-        const review = await inspect(focus, holders).catch(() => null);
-        if (review) details = [review];
-        if (holders) nextHolders = Date.now() + (review?.sampleOwners != null ? 15000 : 120000);
+      if (!reviewing) {
+        const { focus, holder } = reviews.choose(lab.rows, universe.priority, Date.now());
+        const jobs: Promise<Diligence>[] = [];
+        if (holder) jobs.push(inspect(holder, true));
+        if (focus && focus.id !== holder?.id) jobs.push(inspect(focus, false));
+        // A slow indexer cannot stall pool observations, stops or exits.
+        reviewing = true;
+        void Promise.allSettled(jobs)
+          .then((results) => {
+            for (const result of results)
+              if (result.status === 'fulfilled') {
+                const d = result.value;
+                if (d.holderError) console.warn('Solana holder check', d.pool, d.holderError);
+                details.push(d);
+              }
+          })
+          .finally(() => {
+            reviewing = false;
+          });
       }
       await sleep(9000);
     }

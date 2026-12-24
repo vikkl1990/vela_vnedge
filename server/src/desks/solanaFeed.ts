@@ -50,6 +50,7 @@ export type Observation = {
   decimals: number;
   fee: number;
   lpBurn: number;
+  lp?: { mint: string; counter: string; issued: string; remaining: string };
   opened: number;
   hash: string;
   reason: string | null;
@@ -98,6 +99,18 @@ function mint(a: Account | null, d: number) {
     freeze: b.readUInt32LE(46) !== 0,
   };
 }
+// Only the same-slot pool counter and SPL mint supply can prove removal.
+// API burnPercent can also represent locked LP that is still outstanding.
+export function lpEvidence(id: string, counter: bigint, remaining: bigint) {
+  // Raydium initialize_pool mints liquidity - 100 atoms. The withheld
+  // bootstrap units were never in circulation and cannot be burned.
+  const issued = counter - 100n;
+  assert(issued >= 0n && remaining >= 0n && remaining <= issued, 'Invalid LP supply');
+  return {
+    lpBurn: issued ? Number(((issued - remaining) * 10000n) / issued) / 100 : 0,
+    lp: { mint: id, counter: String(counter), issued: String(issued), remaining: String(remaining) },
+  };
+}
 export function decode(
   pool: Pool,
   refs: Address,
@@ -144,7 +157,7 @@ export function decode(
   const lp = mint(get(refs.lp), b[330]),
     issued = b.readBigUInt64LE(333);
   assert(issued >= lp.supply && issued > 0n && token.supply >= balances[1 - q], 'Invalid supply');
-  const lpBurn = Number(((issued - lp.supply) * 10000n) / issued) / 100;
+  const removal = lpEvidence(refs.lp, issued, lp.supply);
   const usd = balances[q],
     units = balances[1 - q];
   const hash = createHash('sha256')
@@ -171,7 +184,7 @@ export function decode(
     supply: String(token.supply),
     decimals,
     fee,
-    lpBurn,
+    ...removal,
     opened,
     hash,
     reason,
@@ -189,12 +202,7 @@ async function getJSON(url: string, body?: unknown) {
   return response.json() as Promise<any>;
 }
 async function rpc(
-  method:
-    | 'getMultipleAccounts'
-    | 'getTokenLargestAccounts'
-    | 'getSignaturesForAddress'
-    | 'getTransaction'
-    | 'getBlockTime',
+  method: 'getMultipleAccounts' | 'getSignaturesForAddress' | 'getTransaction' | 'getBlockTime',
   params: unknown[],
 ) {
   const read = () =>
@@ -221,16 +229,20 @@ async function multi(ids: string[], minContextSlot: number) {
   assert(Number.isSafeInteger(slot) && slot >= minContextSlot && ids.length === result.value.length);
   return { slot, accounts: new Map<string, Account | null>(ids.map((id, i) => [id, result.value[i]])) };
 }
-export async function discover() {
+export async function discover(sort: 'volume24h' | 'liquidity' = 'volume24h', page = 1) {
   const r = await getJSON(
-    'https://api-v3.raydium.io/pools/info/mint?mint1=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&poolType=standard&poolSortField=volume24h&sortType=desc&pageSize=100&page=1',
+    'https://api-v3.raydium.io/pools/info/mint?mint1=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&poolType=standard&poolSortField=' +
+      sort +
+      '&sortType=desc&pageSize=100&page=' +
+      page,
   );
   assert(r.success && Array.isArray(r.data.data));
-  const pools: Pool[] = [];
+  const pools: (Pool & { volume: number })[] = [];
   for (const p of r.data.data)
     if (
       p.programId === PROGRAM &&
       valid(p.id) &&
+      [p.mintA?.address, p.mintB?.address].includes(USDC) &&
       p.mintA?.programId === TOKEN &&
       p.mintB?.programId === TOKEN
     ) {
@@ -239,7 +251,12 @@ export async function discover() {
         String(asset.symbol || '')
           .replace(/[^A-Za-z0-9._-]/g, '')
           .slice(0, 14) || p.id.slice(0, 6);
-      if (!pools.some((x) => x.id === p.id)) pools.push({ id: p.id, name });
+      if (!pools.some((x) => x.id === p.id))
+        pools.push({
+          id: p.id,
+          name,
+          volume: Number.isFinite(p.day?.volume) ? Math.max(0, p.day.volume) : 0,
+        });
     }
   return pools;
 }
@@ -308,35 +325,116 @@ export type Diligence = {
   signature: string | null;
   flow: 'buy' | 'sell' | 'unknown';
   wallet: string | null;
+  holderProof?: {
+    source: 'moltnode.ag';
+    indexSlot: number;
+    slot: number;
+    at: number;
+    supply: string;
+    creator: string;
+    assetVault: string;
+    quoteVault: string;
+    accounts: number;
+    hash: string;
+  };
+  holderError?: string;
 };
-async function holders(row: Observation) {
-  const h = await rpc('getTokenLargestAccounts', [row.mint, { commitment: 'confirmed' }]);
-  const list: string[] = h.value.map((v: { address: string }) => v.address);
+type Indexed = { address: string; amount: string; decimals: number };
+// Some providers return up to 100. Preserve the original largest-20 sample,
+// validate ordering and addresses, and re-read every sampled account on mainnet.
+export function holderIndex(row: Observation, h: { context: { slot: number }; value: Indexed[] }) {
   assert(
-    list.length > 0 && list.length <= 20 && new Set(list).size === list.length && h.context.slot >= row.slot,
+    Number.isSafeInteger(h?.context?.slot) && h.context.slot >= row.slot && h.context.slot <= row.slot + 80,
+    'Holder index slot',
   );
+  assert(Array.isArray(h.value) && h.value.length > 0 && h.value.length <= 100, 'Incomplete holder list');
+  const keys = new Set<string>();
+  let prior = BigInt(row.supply);
+  for (const x of h.value) {
+    assert(
+      valid(x.address) &&
+        !keys.has(x.address) &&
+        x.decimals === row.decimals &&
+        typeof x.amount === 'string' &&
+        /^\d{1,20}$/.test(x.amount),
+      'Malformed holder list',
+    );
+    keys.add(x.address);
+    const amount = BigInt(x.amount);
+    assert(amount <= prior, 'Unordered holder list');
+    prior = amount;
+  }
+  const top = h.value.slice(0, 20);
+  const list = top.map((x) => x.address);
+  assert(
+    list.includes(row.assetVault) || (top.length === 20 && BigInt(top[19].amount) >= BigInt(row.units)),
+    'Missing pool vault',
+  );
+  return list;
+}
+export async function holders(row: Observation) {
+  // Solana's shared mainnet endpoint disables this indexed method. Only a
+  // public mint is sent to the indexer. All balances come from the primary RPC.
+  const index = await getJSON('https://moltnode.ag/solana', {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'getTokenLargestAccounts',
+    params: [row.mint, { commitment: 'confirmed' }],
+  });
+  assert(index.id === 1 && !index.error && index.result, 'Holder index unavailable');
+  const h = index.result;
+  const list = holderIndex(row, h);
   const { accounts, slot } = await multi([...list, row.mint, row.id], h.context.slot);
+  assert(slot - h.context.slot <= 80 && Date.now() - row.at < 30000, 'Stale holder snapshot');
   const b = binary(accounts.get(row.id) ?? null, PROGRAM, 637, 'PoolState');
   const refs = addresses(row.id, b);
+  const q = refs.mint0 === USDC ? 0 : 1;
+  assert(
+    [refs.mint0, refs.mint1][q] === USDC &&
+      [refs.mint1, refs.mint0][q] === row.mint &&
+      refs.creator === row.creator &&
+      [refs.vault0, refs.vault1][q] === row.quoteVault &&
+      [refs.vault1, refs.vault0][q] === row.assetVault,
+    'Holder pool changed',
+  );
   const supply = mint(accounts.get(row.mint) ?? null, row.decimals).supply;
   assert(supply === BigInt(row.supply) && supply > 0n);
   const owners = new Map<string, bigint>();
+  let sampled = 0n;
   for (const address of list) {
-    if ([refs.vault0, refs.vault1].includes(address)) continue;
     const a = binary(accounts.get(address) ?? null, TOKEN, 165);
-    assert(key(a, 0) === row.mint);
+    assert(key(a, 0) === row.mint && (a[108] === 1 || a[108] === 2), 'Holder account mismatch');
+    const amount = a.readBigUInt64LE(64);
+    sampled += amount;
+    if (address === row.assetVault || !amount) continue;
     const owner = key(a, 32);
-    owners.set(owner, (owners.get(owner) ?? 0n) + a.readBigUInt64LE(64));
+    owners.set(owner, (owners.get(owner) ?? 0n) + amount);
   }
   const sum = [...owners.values()]
     .sort((a, b) => (a > b ? -1 : a === b ? 0 : 1))
     .slice(0, 10)
     .reduce((a, b) => a + b, 0n);
-  assert(sum <= supply);
+  assert(sampled <= supply, 'Invalid holder balances');
+  const hash = createHash('sha256')
+    .update(JSON.stringify([h.context.slot, slot, row.mint, row.id, ...accounts]))
+    .digest('hex');
   return {
     slot,
+    holderProof: {
+      source: 'moltnode.ag' as const,
+      indexSlot: h.context.slot,
+      slot,
+      at: Date.now(),
+      supply: row.supply,
+      creator: row.creator,
+      assetVault: row.assetVault,
+      quoteVault: row.quoteVault,
+      accounts: list.length,
+      hash,
+    },
     sampleOwners: owners.size,
-    largestTenPct: Number((sum * 10000n) / supply) / 100,
+    // Round toward risk so a value just over 40% cannot be admitted by truncation.
+    largestTenPct: Number((sum * 10000n + supply - 1n) / supply) / 100,
     creatorInSample: owners.has(row.creator),
   };
 }
@@ -357,8 +455,10 @@ export async function inspect(row: Observation, checkHolders = true): Promise<Di
     try {
       Object.assign(detail, await holders(row));
       detail.at = Date.now();
-    } catch {
-      /* Unknown is never a pass */
+    } catch (error) {
+      detail.holderError = String((error as Error).message)
+        .split('\n')[0]
+        .slice(0, 80);
     }
   const slot = detail.slot;
   try {
