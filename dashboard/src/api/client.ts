@@ -359,7 +359,7 @@ export const api = {
   ethDisplayDepth: () => get<import('./ethPaper').EthDisplayDepth>('/paper/eth/depth'),
   ethPaperAllocations: () =>
     get<{ rows: import('./ethPaper').EthPaperAllocation[] }>('/paper/eth/allocations'),
-  ethPaperDecisions: (q: import('./ethPaper').EthPaperQuery & { outcome?: 'rejected' }) =>
+  ethPaperDecisions: (q: import('./ethPaper').EthPaperQuery & { outcome?: 'rejected' | 'trades' }) =>
     get<import('./ethPaper').EthReportPage<Signal>>(`/paper/eth/decisions${qs(q)}`),
   ethPaperGates: (q: import('./ethPaper').EthPaperQuery) =>
     get<import('./ethPaper').EthReportPage<import('./ethPaper').EthGateReceipt>>(`/paper/eth/gates${qs(q)}`),

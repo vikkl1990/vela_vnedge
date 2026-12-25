@@ -182,6 +182,11 @@ function Closed({ tf, scanner }: Scope) {
               <Link to={trade(tf, r.scannerId, r.id)}>Trade #{r.id}</Link>
             </li>
           ))}
+          {(closed.data?.total ?? 0) > rows.length && (
+            <li className="small muted">
+              Latest {rows.length} of {closed.data!.total} closed in 24h. The journal has the rest.
+            </li>
+          )}
         </ul>
       )}
     </QueryState>

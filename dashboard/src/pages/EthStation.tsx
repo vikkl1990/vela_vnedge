@@ -120,10 +120,12 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
   const canChange = !['account', 'scanners', 'chart', 'journal', 'control', 'market', 'agents'].includes(view)
   const now = useNow(60_000)
   function href(id: string) {
-    if (id === 'journal' && view === 'performance') {
+    if (id === 'journal' && (view === 'performance' || (report && params.get('date')))) {
       const date = params.get('date') || new Date(now + 330 * 60_000).toISOString().slice(0, 10)
       return dailyJournalLink({ date, tf: aggregate ? undefined : tf, scanner })
     }
+    if (id === 'journal' && view === 'decisions' && params.get('date'))
+      return dailyJournalLink({ date: params.get('date')!, tf, scanner })
     const link = ethLink(id, tf, id === 'scanners' ? undefined : scanner, params.get('date'))
     if (id === 'fills' || id === 'performance') {
       if (aggregate) return link.replace('&frames=selected', '')

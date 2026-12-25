@@ -736,7 +736,7 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
           trades and {tradeRows.length} of {closedTrades.data?.pages[0]?.total ?? '…'} closed {displayedBook}{' '}
           trades
           {ethPaper ? (
-            ' loaded. B = Paper entry · P = partial exit · X = final exit. Live decisions appear on confirmed candles. Fills use execution times.'
+            ` loaded. Fills: B = Paper entry · P = partial exit · X = final exit, over the trade window above. Decisions: E = opened · × = rejected · … = pending · ↩ = exit signal, ${signalHistory ? 'latest 100 per scanner' : 'last 24 hours, latest 100 per scanner'}, on confirmed candles. Fills use execution times.`
           ) : (
             <>
               {comparisonActive ? ' for this exact cohort' : ''} loaded, including reset archives. B = bot

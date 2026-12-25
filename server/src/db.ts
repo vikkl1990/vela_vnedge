@@ -636,6 +636,7 @@ export class Db {
       tf?: string;
       positionId?: number;
       kind?: string;
+      kinds?: string[];
       side?: string;
       since?: number;
       until?: number;
@@ -663,6 +664,10 @@ export class Db {
     if (opts.kind) {
       where.push('kind = ?');
       params.push(opts.kind);
+    }
+    if (opts.kinds?.length) {
+      where.push(`kind IN (${opts.kinds.map(() => '?').join(',')})`);
+      params.push(...opts.kinds);
     }
     if (opts.side) {
       where.push('side = ?');

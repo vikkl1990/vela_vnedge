@@ -486,21 +486,45 @@ export function TradeJournal({
                 </label>
                 <label className="jf-wide">
                   Scanner
-                  <input
-                    className="input"
-                    aria-label="Journal scanner"
-                    list="journal-scanners"
-                    value={f.scanner}
-                    onChange={(e) => update({ scanner: e.target.value })}
-                    placeholder="All scanners; search name / ID"
-                  />
-                  <datalist id="journal-scanners">
-                    {scanners.data?.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </datalist>
+                  {fixedSymbol === 'ETHUSD' ? (
+                    // The filter matches an exact ID and is the workspace focus: choose, never type.
+                    <select
+                      className="select"
+                      aria-label="Journal scanner"
+                      value={f.scanner}
+                      onChange={(e) => update({ scanner: e.target.value })}
+                    >
+                      <option value="">All scanners</option>
+                      {f.scanner && !scanners.data?.some((s) => s.id === f.scanner) && (
+                        <option value={f.scanner}>{f.scanner}</option>
+                      )}
+                      {[...(scanners.data ?? [])]
+                        .sort((a, b) => a.name.localeCompare(b.name))
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    <>
+                      <input
+                        className="input"
+                        aria-label="Journal scanner"
+                        list="journal-scanners"
+                        value={f.scanner}
+                        onChange={(e) => update({ scanner: e.target.value })}
+                        placeholder="All scanners; pick a name or enter an exact ID"
+                      />
+                      <datalist id="journal-scanners">
+                        {scanners.data?.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </datalist>
+                    </>
+                  )}
                 </label>
                 {f.period === 'custom' && (
                   <>

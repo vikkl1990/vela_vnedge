@@ -977,8 +977,9 @@ export class ScannerEngine extends EventEmitter {
   }> {
     return this.db.all<any>(
       `SELECT scanner_id scannerId, symbol, tf, SUM(outcome='ok') ok, SUM(outcome='failed') failed, SUM(outcome='skipped') skipped,
-      MAX(CASE WHEN outcome!='ok' THEN at END) lastFailAt, (SELECT error FROM scanner_run_log l2 WHERE l2.scanner_id=l.scanner_id AND l2.symbol=l.symbol AND l2.tf=l.tf AND l2.outcome!='ok' ORDER BY at DESC LIMIT 1) lastError
+      MAX(CASE WHEN outcome!='ok' THEN at END) lastFailAt, (SELECT error FROM scanner_run_log l2 WHERE l2.scanner_id=l.scanner_id AND l2.symbol=l.symbol AND l2.tf=l.tf AND l2.outcome!='ok' AND l2.at >= ? ORDER BY at DESC LIMIT 1) lastError
       FROM scanner_run_log l WHERE at >= ? GROUP BY scanner_id, symbol, tf ORDER BY (SUM(outcome!='ok')) DESC, scanner_id`,
+      Date.now() - hours * 3600_000,
       Date.now() - hours * 3600_000,
     );
   }

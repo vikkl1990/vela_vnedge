@@ -271,3 +271,28 @@ test('isolated ETH GET runs without a browser, cannot request a different market
   assert.equal(client.onFrame, observer);
   assert.throws(() => call('?tf=1m'), /Waiting/);
 });
+
+test("a busy lane cannot push a slower frame's latest fill out of the ledger", (t) => {
+  const { w, signal, ledger } = fixture(t);
+  // The 5m entry signal is older than 24h and its fill sits behind more than 80 later orders.
+  signal(1, now - 25 * 3600_000, '5m', 30);
+  w.run(
+    `INSERT INTO positions(id,status,scanner_id,scanner_name,symbol,tf,side,qty,qty_open,contract_value,entry_price,entry_at,signal_id,bt,fees,realized_pnl,fills) VALUES(30,'closed',?,'Script','ETHUSD','5m','long',1,0,1,101,?,1,0,0.2,1,'{}')`,
+    scanner,
+    now - 25 * 3600_000,
+  );
+  const order = (id: number, at: number, position: number, symbol: string) =>
+    w.run(
+      `INSERT INTO orders(id,at,position_id,scanner_id,symbol,side,qty,price,fee,reason,bt,price_source,quote_at) VALUES(?,?,?,?,?,'sell',1,102,0.1,'tp3',0,'depth',?)`,
+      id,
+      at,
+      position,
+      scanner,
+      symbol,
+      at - 50,
+    );
+  order(1, now - 12 * 3600_000, 30, 'ETHUSD');
+  assert.ok(ledger().decisions.some((d) => d.id === 1));
+  for (let id = 2; id < 120; id++) order(id, now - 3600_000 + id, 999, 'BTCUSD');
+  assert.equal(ledger().decisions.find((d) => d.id === 1)?.position, 30);
+});

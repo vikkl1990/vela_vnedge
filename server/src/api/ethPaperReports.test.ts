@@ -142,6 +142,14 @@ test('Paper reports bound trades, fees, signals and gate receipts to ETH, timefr
   assert.equal(waived.feeWaived, true);
   assert.equal(call('decisions', query + '&outcome=rejected').rows.length, 1);
   assert.equal(call('decisions').rows.length, 2);
+  const shown = call('decisions', query).rows[0];
+  db.run("UPDATE signals SET kind='info' WHERE id=?", shown.id);
+  assert.equal(call('decisions', query).rows.length, 2);
+  assert.deepEqual(
+    call('decisions', query + '&outcome=trades').rows.map((r: any) => r.kind === 'info'),
+    [false],
+  );
+  db.run('UPDATE signals SET kind=? WHERE id=?', shown.kind, shown.id);
   assert.deepEqual(call('gates').rows, [
     {
       id: 1,

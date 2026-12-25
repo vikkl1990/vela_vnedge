@@ -152,5 +152,5 @@ export function ethLifecycle(db: Db, tf: string, scanner?: string, now = Date.no
       if (s.qty > 0 && qty(true) === s.qty && qty(false) === s.qty) row.net = s.realized - s.fees;
     }
   }
-  return { at: now, tf, rows: recent };
+  return { at: now, tf, rows: recent, omitted: rows.length - recent.length, more: decisions.length >= 160 };
 }

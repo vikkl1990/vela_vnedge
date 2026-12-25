@@ -617,8 +617,14 @@ export function EthOperations({ tf }: { tf: string }) {
                         key: 'entry',
                         header: 'Entry control',
                         render: (row) => (
-                          <Pill tone={row.paused ? 'warn' : 'neutral'}>
-                            {row.paused ? 'Paused' : 'Enabled'}
+                          <Pill tone={row.paused || risk.data?.halted ? 'warn' : 'neutral'}>
+                            {risk.data?.halted
+                              ? 'Account halted'
+                              : row.paused
+                                ? 'Paused'
+                                : row.scheduled
+                                  ? 'Enabled'
+                                  : 'Enabled · not running'}
                           </Pill>
                         ),
                       },

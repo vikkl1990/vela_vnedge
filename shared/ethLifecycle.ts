@@ -31,4 +31,11 @@ export type EthLifecycleRow = {
   }[];
   net: number | null;
 };
-export type EthLifecycle = { at: number; tf: string; rows: EthLifecycleRow[] };
+export type EthLifecycle = {
+  at: number;
+  tf: string;
+  rows: EthLifecycleRow[];
+  /** Decisions in the last 24h that are older than the rows returned; `more` when the read itself hit its cap. */
+  omitted?: number;
+  more?: boolean;
+};
