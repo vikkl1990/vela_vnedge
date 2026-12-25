@@ -342,6 +342,14 @@ export class PinePool {
       !(this.rssReader() < this.memoryGuardBytes * 0.8)
     )
       return;
+    // Account for the actual number of full readers instead of assuming
+    // the original four jobs per lane. Only consider the last completed
+    // one-minute wave. Extra lanes remain reserved for a quarter close.
+    const fullReaders = [...this.recentMinute.values()].filter((r) => r.at === this.collectedClose).length;
+    const dueFrames = next % 1800000 === 0 ? 5 : 4;
+    const needed = early
+      ? ETH_BURST_RUNS
+      : Math.max(ETH_BURST_RUNS, Math.ceil((fullReaders * dueFrames) / this.size));
     const candidate = this.workers
       // Compiling source on a replacement thread still discards its optimized
       // Pine runtime. Keep a healthy worker with room for the next wave. A
@@ -353,7 +361,7 @@ export class PinePool {
             ? w.index < burst.base &&
               w.runs > 0 &&
               w.runs + ETH_PRE_CLOSE_RUNS + ETH_BURST_RUNS > this.maxRuns
-            : w.runs === (w.preparedRuns ?? 0) || w.runs + ETH_BURST_RUNS > this.maxRuns),
+            : w.runs === (w.preparedRuns ?? 0) || w.runs + needed > this.maxRuns),
       )
       .sort((a, b) => b.runs - a.runs)[0];
     if (!candidate) return;
@@ -1260,8 +1268,25 @@ export class PinePool {
       }
       p.onDispatch?.();
       try {
+        // Reader optimization and burst capacity are independent. Non-quarter
+        // closes still use the base lanes. Only tag a current, full live job.
+        const aligned =
+          this.burst &&
+          p.priority === 'live' &&
+          !p.prefixCandidate &&
+          p.ethClose?.at === this.collectedClose &&
+          p.job.symbol === 'ETHUSD' &&
+          p.job.tailBars === 3 &&
+          p.job.bars.length === 1000 &&
+          p.job.bars.at(-1)!.time + TF_SECONDS[p.job.tf] * 1000 === this.collectedClose;
         const quarter = expanded && p.ethClose?.at === burstClose && p.live && !p.prefixCandidate;
-        slot.w.postMessage(quarter ? { ...p.job, ethQuarterClose: burstClose } : p.job);
+        slot.w.postMessage(
+          quarter
+            ? { ...p.job, ethQuarterClose: burstClose }
+            : aligned && this.collectedClose % 900000 !== 0
+              ? { ...p.job, ethLiveClose: this.collectedClose }
+              : p.job,
+        );
       } catch (e) {
         this.retire(slot, `worker dispatch failed: ${String(e)}`);
       }

@@ -378,23 +378,34 @@ function matches(compiled: PreparedScript, plan: Plan) {
   return hash.digest('hex') === plan.compiled;
 }
 
+// The pool attaches a close only to a real ETH Paper bar. Same expression
+// pins for single-frame and shared closes, never a forming window or chart.
+function verifiedClose(job: WorkerJob) {
+  const at = job.ethQuarterClose ?? job.ethLiveClose;
+  const span = TF_SECONDS[job.tf] * 1000;
+  return (
+    !!at &&
+    Number.isSafeInteger(at) &&
+    at > 0 &&
+    (job.ethQuarterClose === undefined || at % 900000 === 0) &&
+    (job.ethLiveClose === undefined || job.ethQuarterClose === undefined) &&
+    ['1m', '3m', '5m', '15m', '30m'].includes(job.tf) &&
+    at % span === 0 &&
+    job.bars.length === 1000 &&
+    job.bars.at(-1)?.time === at - span
+  );
+}
+
 /** Give this run a private view of the prepared script. Neither the shared
  * Indicator nor its compiled primary or secondary code is mutated. */
 export function quarterProgram(job: WorkerJob, program: Indicator | string) {
-  const at = job.ethQuarterClose,
-    span = TF_SECONDS[job.tf] * 1000;
   if (
-    !at ||
-    at % 900000 !== 0 ||
+    !verifiedClose(job) ||
     job.symbol !== 'ETHUSD' ||
     !(program instanceof Indicator) ||
     job.footprints ||
     job.ledger ||
     job.tailBars !== 3 ||
-    job.bars.length !== 1000 ||
-    !['1m', '3m', '5m', '15m', '30m'].includes(job.tf) ||
-    at % span !== 0 ||
-    job.bars.at(-1)!.time !== at - span ||
     program.source !== velaChartSource(job.scannerId, job.source, job.tf)
   )
     return program;
@@ -435,8 +446,7 @@ export async function ictWorkerClock<T>(job: WorkerJob, run: () => Promise<T>): 
   if (
     job.scannerId !== 'ict-structure-engine' ||
     job.symbol !== 'ETHUSD' ||
-    !job.ethQuarterClose ||
-    job.ethQuarterClose % 900000 !== 0 ||
+    !verifiedClose(job) ||
     job.ledger ||
     job.footprints ||
     job.tailBars !== 3 ||

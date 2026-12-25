@@ -1829,3 +1829,50 @@ test('late callbacks never consume the next read or the other ETH helper failure
   assert.ok(full.every((j) => j.prefixChecked));
   await finish(reads);
 });
+
+test('only current full ETH Paper windows on ordinary live minutes receive the reader tag', async (t) => {
+  const at = 1800000000000 + 60000;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: at });
+  const workers: FakeWorker[] = [];
+  const pool = new PinePool(
+    12,
+    90000,
+    () => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    12,
+    { ...ethBurstBudget(8, 1024, 8, 10 * 1024 ** 3)!, programs: () => [] },
+  );
+  t.after(() => pool.stop());
+  workers.forEach((w) => w.ready());
+  const bars = Array.from({ length: 1000 }, (_, i) => ({
+    time: at - (1000 - i) * 60000,
+    open: 10,
+    high: 11,
+    low: 9,
+    close: 10,
+    volume: 1,
+  }));
+  const full = { ...job, symbol: 'ETHUSD', tailBars: 3, bars };
+  const live = { priority: 'live' as const, ethClose: { at, exposed: false } };
+  for (const [i, run] of [
+    () => pool.run(full, live),
+    () => pool.run({ ...full, bars: bars.slice(1) }, live),
+    () => pool.run({ ...full, bars: bars.map((b) => ({ ...b, time: b.time - 60000 })) }, live),
+    () => pool.run(full, { priority: 'live' }),
+    () => pool.run(full),
+  ].entries()) {
+    const prev = workers.map((w) => w.jobs.length);
+    const task = run();
+    await new Promise((r) => setImmediate(r));
+    const index = workers.findIndex((w, n) => w.jobs.length > prev[n]);
+    assert.ok(index >= 0 && index < 8);
+    const sent = workers[index].jobs.at(-1)!;
+    assert.equal(sent.ethLiveClose, i === 0 ? at : undefined);
+    assert.equal(sent.ethQuarterClose, undefined);
+    workers[index].finish();
+    assert.ok((await task).ok);
+  }
+});

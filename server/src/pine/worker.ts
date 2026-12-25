@@ -17,6 +17,7 @@ import { TF_SECONDS, TF_TO_PINE } from '../config.ts';
 import type { FlowMinute } from '../orderflow/store.ts';
 
 export interface WorkerJob {
+  ethLiveClose?: number; // Aligned non-quarter ETH Paper close, never a background or replay job.
   ethQuarterClose?: number; // Set by the ETH Paper pool only for full live quarter-hour jobs.
   prefixChecked?: true; // The ETH dispatcher already attempted this exact job.
   id: number;

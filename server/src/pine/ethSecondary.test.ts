@@ -242,3 +242,25 @@ test('isolated ICT job reuses only the pinned formatter and preserves both New Y
       assert.equal(Intl.DateTimeFormat, Native);
     });
 });
+
+test('aligned non-quarter closes use the same verified slices and reject stale or conflicting windows', () => {
+  const j = job(strat);
+  j.ethQuarterClose = undefined;
+  j.ethLiveClose = at + 60000;
+  j.bars = bars.map((b) => ({ ...b, time: b.time + 60000 }));
+  const original = new Indicator(j.source);
+  const view = quarterProgram(j, original);
+  assert.ok(view instanceof Indicator && view !== original);
+  assert.notEqual(view.prepare().ltfSlices, original.prepare().ltfSlices);
+  for (const change of [
+    { bars },
+    { bars: j.bars.slice(1) },
+    { ethQuarterClose: at },
+    { ethLiveClose: at + 60001 },
+    { source: j.source + '\n// changed' },
+    { ledger: true },
+    { tailBars: 2 },
+    { tf: '3m' },
+  ])
+    assert.equal(quarterProgram({ ...j, ...change }, original), original);
+});
