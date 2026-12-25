@@ -164,7 +164,7 @@ export default function EthScalping() {
     <div className="page eth-workspace">
       <PageHeader
         title="ETH scalping"
-        subtitle="ETHUSD on the 1m to 30m scalping frames. Numbers come from the Paper book unless a view names another."
+        subtitle="ETHUSD from 1m to 4h. Numbers come from the Paper book unless a view names another."
         meta={<Pill tone="muted">{symbol}</Pill>}
         actions={
           framed.includes(view) && (

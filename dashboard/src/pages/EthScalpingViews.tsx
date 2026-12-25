@@ -514,7 +514,16 @@ export function EthOperations({ tf }: { tf: string }) {
                       ? 'Long and short run independently per scanner and timeframe'
                       : 'First funded direction across all frames'}
                 </Fact>
-                <Fact label="Fill evidence">Depth at or after order readiness</Fact>
+                <Fact label="Entry orders">
+                  {sizing?.limitEntry?.frames.length
+                    ? `Resting limit on ${sizing.limitEntry.frames.join(', ')}, cancelled unfilled after ${Math.round(sizing.limitEntry.waitMs / 1000)} s. Market order on the other frames.`
+                    : 'Market order on every frame'}
+                </Fact>
+                <Fact label="Fill evidence">
+                  {sizing?.limitEntry?.frames.length
+                    ? 'Market: depth at or after order readiness. Limit: a public trade through the limit price.'
+                    : 'Depth at or after order readiness'}
+                </Fact>
                 <Fact label="ML RSI">
                   {Object.entries(config.data?.scanners ?? {}).some(
                     ([id, s]) => id.startsWith('machine-learning-rsi') && s.enabled,

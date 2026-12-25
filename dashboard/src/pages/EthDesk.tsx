@@ -2,7 +2,7 @@ import { triggerDetail } from '../lib/ethTrigger'
 import { lazy, Suspense, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract } from '../../../shared/willyContracts'
-import { usePositions } from '../api/queries'
+import { useConfig, usePositions } from '../api/queries'
 import { useEthLiveBoard } from '../api/useEthLiveBoard'
 import { useEthJournal } from '../api/useEthJournal'
 import { Loading, Time, ToggleGroup } from '../components/kit'
@@ -19,6 +19,7 @@ type Scope = { tf: string; scanner?: string }
 
 function Metrics({ tf, scanner }: Scope) {
   const closed = useEthJournal(tf, 'closed', scanner)
+  const limit = useConfig().data?.ethScannerPaper?.limitEntry
   const positions = usePositions()
   const rows = positions.isSuccess
     ? positions.data.filter(
@@ -54,6 +55,11 @@ function Metrics({ tf, scanner }: Scope) {
       </dl>
       {/* Open figures and 24h figures are separate reads: state when each was taken. */}
       <p className="station-asof" aria-label="Figures read at">
+        <span>
+          {limit?.frames.includes(tf)
+            ? `Entries on ${tf}: resting limit, cancelled unfilled after ${Math.round(limit.waitMs / 1000)} s`
+            : `Entries on ${tf}: market order`}
+        </span>
         {scanner && <span>Showing {nameOf(scanner)} only</span>}
         <span className={positions.isError ? 'loss' : ''}>
           Open positions{' '}

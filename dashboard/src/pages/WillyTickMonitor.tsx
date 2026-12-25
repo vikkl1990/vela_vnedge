@@ -1,3 +1,4 @@
+import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { willyContract } from '../../../shared/willyContracts'
@@ -11,7 +12,7 @@ import { Time } from '../components/kit'
 import { ethLink } from '../lib/ethWorkspace'
 import { fmtRecordedPrice as px } from '../lib/format'
 
-const frames = ['1m', '3m', '5m', '15m', '30m']
+const frames = ETH_SCALPING_FRAMES
 function name(id: string) {
   const c = willyContract(id)
   return (c?.name ?? id) + (id.endsWith('-atr-maker') ? ' · maker' : '')

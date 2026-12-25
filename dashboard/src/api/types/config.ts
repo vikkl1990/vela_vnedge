@@ -147,6 +147,8 @@ export interface Config {
     minLeverage: number
     maxLeverage: number
     skipAtrAndChop?: boolean
+    /** Frames whose entries rest as a post-only limit, and how long an unfilled one waits. */
+    limitEntry?: { frames: string[]; waitMs: number }
   }
   symbols: string[]
   universe?: { mode: 'list' | 'top' | 'all'; top: number; exclude: string[] }

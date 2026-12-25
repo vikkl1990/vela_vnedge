@@ -1,3 +1,4 @@
+import { ETH_FRAMES } from '../../../shared/ethFrames'
 /** Delta timeframe strings (API) ⇄ Vela/TradingView timeframe strings. */
 
 export const DELTA_TIMEFRAMES = ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '1d'] as const
@@ -55,5 +56,7 @@ export function tfMs(tf: string): number {
 /** The frames view's default: the four timeframes a scanner is usually read on. */
 export const FRAME_PRESET = ['15m', '1h', '4h', '1d']
 
-/** The ETH scalping workspace reads a script on these five frames. */
-export const ETH_SCALPING_FRAMES = ['1m', '3m', '5m', '15m', '30m']
+/** Every frame the ETH desk scans and trades: the scalping frames plus 1h and 4h. Shared with the server. */
+export const ETH_SCALPING_FRAMES: string[] = [...ETH_FRAMES]
+/** The frames view opens on these five; seven charts at once is more than a screen or a browser handles well. */
+export const ETH_FRAMES_VIEW_DEFAULT = ['1m', '3m', '5m', '15m', '30m']

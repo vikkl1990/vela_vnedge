@@ -59,7 +59,7 @@ export function OrderFlowPanel({ symbol }: { symbol: string }) {
           value={tf}
           onChange={(e) => setTf(e.target.value)}
         >
-          {['1m', '5m', '15m', '1h', '4h'].map((t) => (
+          {['1m', '3m', '5m', '15m', '30m', '1h', '4h'].map((t) => (
             <option key={t}>{t}</option>
           ))}
         </select>

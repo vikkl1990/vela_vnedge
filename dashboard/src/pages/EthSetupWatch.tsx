@@ -1,3 +1,4 @@
+import { tfMs } from '../lib/timeframes'
 import { WillyTickMonitor } from './WillyTickMonitor'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -163,7 +164,7 @@ export function EthSetupWatch({
       <div className={'watch-grid' + (compact ? ' compact' : '')}>
         {frames.map((f) => {
           const w = f.watch
-          const higher = parseInt(f.tf) > parseInt(tf)
+          const higher = tfMs(f.tf) > tfMs(tf)
           const alignment =
             higher && w && focus && focus.nextClose > now && w.nextClose > now
               ? w.long === focus.long

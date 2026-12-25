@@ -8894,3 +8894,31 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Validation.** `server/src/paper/ethScannerPaper.test.ts`: on a 1,000 USD wallet the 1m frame takes three tickets and refuses the fourth with the lane named while 3m, 5m, 15m and 30m still accept; the lanes are identical after a restart; with the option off the same order is admitted. `server/test/alerts.test.ts`: 6 GiB free with a 5 GiB journal raises `backup.space` and not `disk.low`; 8 GiB clears it. Not yet enabled or observed on the VM.
 
 **Revisit if** frames should have unequal shares (weights instead of a boolean), a frame regularly sits full while others are idle, or the wallet is resized so that a lane cannot hold one minimum ticket.
+
+## 366 — Post-only limit entries on named ETH Paper frames (2026-12-25)
+
+**Why.** On 52 days of Delta's published trade tape, fees were about 90% of the ETH desk's replayed loss, and 30m with resting limit entries was the only setup near break-even on both the selection period and the held-out weeks. The desk entered every trade as a taker.
+
+**What it does.** `ethScannerPaper.limitEntry: { frames, waitMs }`. On the named frames an entry from flat rests one tick passive of the executable quote and is charged the maker fee. It fills whole, and only when a fresh public trade prints through its price; a print at the price is not a fill. It is cancelled unfilled after `waitMs`. At the fill it meets the same vetoes as a market entry: desk policy, side slot, intact scanner levels, the risk gate, margin bounds, the opposite-side reserve and depth. Frames not named keep the market entry, and so do reversals.
+
+**What it does not do.** It does not lower any fee rate, and exits are unchanged (stops and targets still pay as before). It does not fill from a candle's low or high, from a mark, or in slices. It does not chase: an unfilled order is a missed trade.
+
+**Known cost.** Missed trades: on the tape replay about a quarter of 15m and 30m signals never traded through the resting price in 30 s. Fills skew to moments when price is moving against the entry, so gross results of filled trades are worse than the same signals taken at market.
+
+**Validation.** `server/src/paper/ethScannerPaper.test.ts`: a 15m entry rests at 99.99 against a 100 ask and reserves margin; a print at 99.99 does not fill it and a second signal cannot stack an order; a print at 99.98 fills the whole order at 99.99 with the maker fee and a `maker` evidence row; an unfilled order is cancelled after the wait, releases its margin and a later print cannot revive it; a frame not named still opens at market depth; invalid frame lists and waits are rejected. Not yet enabled or observed on the VM.
+
+**Revisit if** the fill rate is far from the replay's, filled trades are consistently worse than market entries on the same signals, or partial fills become worth modelling.
+
+## 367 — The ETH desk opens 1h and 4h (2026-12-25)
+
+**Why.** 202 of one author's 243 published scripts are published on 1h to 1D, and the desk refused every candle above 30m. A round-trip fee is a small part of a typical move at those frames and nearly the whole stop at 1m.
+
+**What it does.** One shared list, `shared/ethFrames.ts`, is the desk's frames for the engine, the API gates, the agents, the ledger and the dashboard: 1m, 3m, 5m, 15m, 30m, 1h, 4h. A margin lane (decision 365) now exists only for frames with a scanner assigned, so the two new frames take no share until scanners run there. The worker pool's close-time burst remains budgeted for the five scalping frames; 1h and 4h jobs run as ordinary live work. Hour labels are no longer parsed as minutes in the agent indicators and tuning.
+
+**What it does not do.** It assigns no scanner to 1h or 4h: that is configuration (`timeframes`, `incubator.paperOnlyCells`, and each scanner's `pairs`). The prepared-result and prefix helpers still serve only the scalping frames. STRAT Trap is not supported on 1h or 4h (its alert check is identity-pinned). The stored comparison studies remain five-frame.
+
+**Known cost.** The build refuses to start on a configuration whose `timeframes` and paper-only cells do not list all seven frames, so code and configuration must change together. Trades on 1h and 4h will usually outlast the 30-minute closing-fee waiver and can cross a funding settlement, so their net figures are not comparable with the scalping frames'.
+
+**Validation.** Server suite: the updated ETH Paper, profile, reports, agents, frame-timing and monitor tests pass; the six failures that remain (worker-pool helpers, ICT formatter, runtime identities) fail identically without this change. Dashboard: `e2e/ethFrames.spec.ts` checks the seven-frame picker and the entry-style line on desktop and phone. Not yet deployed.
+
+**Revisit if** an hourly close visibly delays the scalping frames' scans, or lanes should be weighted instead of equal.
