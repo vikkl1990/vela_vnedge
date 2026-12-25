@@ -38,6 +38,7 @@ import { EthJournal, EthOperations, EthResearch } from './EthScalpingViews'
 import '../styles/pages/ethScalping.css'
 
 const LiveTerminal = lazy(() => import('../terminal/LiveTerminal'))
+const EthAccount = lazy(() => import('./PaperDesks').then(({ EthAccount }) => ({ default: EthAccount })))
 const EthAgents = lazy(() => import('./EthAgents'))
 const EthMarketScanner = lazy(() => import('./EthMarketScanner'))
 const EthScannerDirectory = lazy(() => import('./EthScannerDirectory'))
@@ -54,6 +55,7 @@ const EthPerformance = lazy(() =>
 const EthChart = lazy(() => import('./ChartPage').then(({ ChartPage }) => ({ default: ChartPage })))
 const views = [
   ['overview', 'Overview'],
+  ['account', 'Account'],
   ['agents', 'Agents'],
   ['control', 'Live terminal'],
   ['market', 'Market scanner'],
@@ -89,6 +91,7 @@ export default function EthScalping() {
     ? views.filter(([id]) => id !== 'research')
     : views.filter(
         ([id]) =>
+          id !== 'account' &&
           id !== 'scanners' &&
           id !== 'lifecycle' &&
           id !== 'agents' &&
@@ -106,6 +109,11 @@ export default function EthScalping() {
       {view === 'scanners' && ethOnly && (
         <Suspense fallback={<Loading kind="cards" rows={3} label="Loading all scanners" />}>
           <EthScannerDirectory tf={tf} />
+        </Suspense>
+      )}
+      {view === 'account' && ethOnly && (
+        <Suspense fallback={<Loading kind="cards" rows={2} label="Loading the ETH account" />}>
+          <EthAccount tf={tf} />
         </Suspense>
       )}
       {view === 'lifecycle' && <EthSignalsPage tf={tf} />}

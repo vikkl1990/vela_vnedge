@@ -128,8 +128,10 @@ test('Separate Paper desks switch timeframe, show only checked receipts and expi
     ).toBe(true)
   }
   const nav = page.getByRole('navigation', { name: 'Trading desks' })
-  const workspace = nav.getByRole('link', { name: 'Workspace', exact: true })
   const eth = nav.getByRole('link', { name: 'ETH Paper' })
+  const account = page
+    .getByRole('navigation', { name: 'ETH workspace' })
+    .getByRole('link', { name: 'Account' })
   const sol = nav.getByRole('link', { name: 'Solana Paper' })
   const origin = '/eth-scalping?tf=5m'
   async function linksFit() {
@@ -139,10 +141,11 @@ test('Separate Paper desks switch timeframe, show only checked receipts and expi
         return [r.left, r.right, r.top, innerWidth, r.bottom]
       }),
     )
-    expect(bounds).toHaveLength(4)
+    expect(bounds).toHaveLength(3)
     await expect(nav.getByRole('link', { name: 'Meme Paper' })).toHaveAttribute('href', '/desks/meme')
     for (const [i, [left, right, top, width]] of bounds.entries()) {
-      const columns = width <= 510 ? 2 : 4
+      void width
+      const columns = 3
       expect(top).toBe(bounds[i - (i % columns)][2])
       expect(left).toBeGreaterThanOrEqual(i % columns ? bounds[i - 1][1] : 0)
       if (i >= columns) expect(top).toBeGreaterThanOrEqual(bounds[i - columns][4])
@@ -150,12 +153,12 @@ test('Separate Paper desks switch timeframe, show only checked receipts and expi
     }
   }
   await page.goto(origin)
-  await expect(workspace).toHaveAttribute('aria-current', 'page')
-  await expect(eth).toBeInViewport()
+  await expect(eth).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('link', { name: 'Workspace' })).toHaveCount(0)
   await expect(sol).toBeInViewport()
   await linksFit()
   await expect(page.getByRole('button', { name: 'Pause entries' })).toBeVisible()
-  await expect(eth).toHaveAttribute('href', '/desks/eth?tf=5m')
+  await expect(eth).toHaveAttribute('href', /^\/eth-scalping\?tf=5m(&|$)/)
   await expect(sol).toHaveAttribute('href', '/desks/solana')
   await sol.click()
   await expect(sol).toHaveAttribute('aria-current', 'page')
@@ -163,17 +166,24 @@ test('Separate Paper desks switch timeframe, show only checked receipts and expi
   await expect(page.getByRole('button', { name: 'Pause entries' })).toHaveCount(0)
   await expect(page).toHaveTitle(/Solana Paper/)
   await linksFit()
+  // The desk link returns to the view and frame that were left, and Account is a view of the same workspace.
   await eth.click()
   await expect(eth).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByText('Signal decisions · 5m')).toBeVisible()
-  await expect(page).toHaveTitle(/ETH Paper/)
-  await workspace.click()
   await expect(page).toHaveURL(
     (url) => url.pathname === '/eth-scalping' && url.searchParams.get('tf') === '5m',
   )
-  await eth.click()
+  await account.click()
+  await expect(account).toHaveAttribute('aria-current', 'page')
+  await expect(eth).toHaveAttribute('aria-current', 'page')
   await expect(page.getByText('Signal decisions · 5m')).toBeVisible()
-  await page.goto('/desks/eth')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Account')
+  await expect(page).toHaveTitle(/Account · ETHUSD 5m/)
+  await expect(page.getByRole('button', { name: 'Pause entries' })).toBeVisible()
+  // The former standalone address lands on the same view.
+  await page.goto('/desks/eth?tf=1m')
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/eth-scalping/account' && url.searchParams.get('tf') === '1m',
+  )
   await expect(page.getByText('CHIEF reading 1m')).toBeVisible()
   await page.getByLabel('Study timeframe and scanner').selectOption(scanner + ' / 1m')
   await expect(page.getByText('Scanner only')).toBeVisible()
@@ -207,7 +217,7 @@ test('Separate Paper desks switch timeframe, show only checked receipts and expi
   await expect(page.locator('.pd-node')).toHaveCount(0)
   await expect(page.getByText(/891|Open margin|Pause entries/)).toHaveCount(0)
   await fits()
-  await expect(eth).toHaveAttribute('href', '/desks/eth?tf=30m')
+  await expect(eth).toHaveAttribute('href', /^\/eth-scalping\/account\?tf=30m(&|$)/)
   await eth.click()
   await expect(page.getByText('Signal decisions · 30m')).toBeVisible()
   await sol.click()
@@ -251,7 +261,18 @@ test('A quiet ETH timeframe shows the whole book, the margin shortfall and the l
         halted: false,
         day: { tripped: false },
         week: { tripped: false },
-        ethPortfolio: { available, openMargin: 712.83, pendingMargin: 0 },
+        // The workspace's account ribbon reads the same snapshot, so the mock carries the whole portfolio.
+        ethPortfolio: {
+          available,
+          openMargin: 712.83,
+          pendingMargin: 0,
+          pendingFees: 0,
+          wallet: 719.27,
+          gross: 25122.6,
+          net: -25122.6,
+          long: 0,
+          short: 25122.6,
+        },
       },
     }),
   )

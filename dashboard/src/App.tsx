@@ -18,7 +18,6 @@ import { EthPriceAlertProvider } from './components/EthPriceAlerts'
 import { RouteScroll } from './components/RouteScroll'
 import './styles/pages/ethOnly.css'
 import './styles/pages/ethStation.css'
-import { ETH_SCALPING_FRAMES } from './lib/timeframes'
 import { BookProvider } from './lib/bookScope'
 import { canonicalPath, HUB_ROUTES } from './lib/routeHubs'
 
@@ -97,7 +96,7 @@ function RuntimeRoutes() {
     )
   if (
     config.data?.runtimeProfile === 'eth-scalping' &&
-    ['/', '/platform', '/desks/eth', '/desks/solana', '/desks/meme'].includes(pathname)
+    ['/', '/platform', '/desks/solana', '/desks/meme'].includes(pathname)
   )
     return (
       <EthPriceAlertProvider>
@@ -108,7 +107,7 @@ function RuntimeRoutes() {
           ) : pathname === '/desks/meme' ? (
             <MemeDesk />
           ) : (
-            <PaperDesks key={pathname} solana={pathname === '/desks/solana'} />
+            <PaperDesks />
           )}
         </Suspense>
       </EthPriceAlertProvider>
@@ -133,6 +132,8 @@ function RuntimeRoutes() {
             <Route path="daily" element={<PaperShortcut view="performance" />} />
             <Route path="analytics/daily" element={<PaperShortcut view="performance" />} />
             <Route path="monitor" element={<PaperShortcut view="operations" />} />
+            {/* The former standalone ETH Paper page is the workspace's Account view. */}
+            <Route path="desks/eth" element={<PaperShortcut view="account" />} />
             <Route path="profile" element={<Profile />} />
             <Route
               path="users"
@@ -213,7 +214,6 @@ function PaperHeader({ status, children }: { status?: ReactNode; children?: Reac
   const auth = useAuth()
   const { pathname, search, state } = useLocation()
   const inWorkspace = pathname === '/eth-scalping' || pathname.startsWith('/eth-scalping/')
-  const isEth = pathname === '/desks/eth'
   const isMeme = pathname === '/desks/meme'
   const isSolana = pathname === '/desks/solana'
   const workspace = inWorkspace
@@ -221,9 +221,6 @@ function PaperHeader({ status, children }: { status?: ReactNode; children?: Reac
     : typeof state?.workspace === 'string' && /^\/eth-scalping(?:[/?]|$)/.test(state.workspace)
       ? state.workspace
       : '/eth-scalping'
-  const tf = isSolana || isMeme ? state?.ethFrame : new URLSearchParams(search).get('tf')
-  const ethFrame = ETH_SCALPING_FRAMES.includes(tf) ? tf : inWorkspace ? '15m' : null
-  const ethPath = '/desks/eth' + (ethFrame ? '?tf=' + ethFrame : '')
   return (
     <header className="eth-only-toolbar" aria-label="Paper workspace">
       <div className="eth-only-title">
@@ -245,16 +242,14 @@ function PaperHeader({ status, children }: { status?: ReactNode; children?: Reac
         {status}
       </div>
       <nav className="paper-desk-nav" aria-label="Trading desks">
-        <Link to={workspace} title="ETH Scalper" aria-current={inWorkspace ? 'page' : undefined}>
-          Workspace
-        </Link>
-        <Link to={ethPath} state={{ workspace }} aria-current={isEth ? 'page' : undefined}>
+        {/* One link per desk. Returning to ETH restores the view and timeframe that were left. */}
+        <Link to={workspace} title="ETH scalping desk" aria-current={inWorkspace ? 'page' : undefined}>
           ETH Paper
         </Link>
-        <Link to="/desks/meme" state={{ workspace, ethFrame }} aria-current={isMeme ? 'page' : undefined}>
+        <Link to="/desks/meme" state={{ workspace }} aria-current={isMeme ? 'page' : undefined}>
           Meme Paper
         </Link>
-        <Link to="/desks/solana" state={{ workspace, ethFrame }} aria-current={isSolana ? 'page' : undefined}>
+        <Link to="/desks/solana" state={{ workspace }} aria-current={isSolana ? 'page' : undefined}>
           Solana Paper
         </Link>
       </nav>
