@@ -40,6 +40,12 @@ export interface EthScannerPaperConfig {
   skipAtrAndChop?: boolean;
   /** ETH isolated-margin liquidation commission, percent of notional before GST. */
   liquidationFeePct?: number;
+  /**
+   * Decision 366: on these frames an entry from flat rests as a post-only limit one tick passive of the
+   * executable quote and pays the maker fee. It fills only when a later public trade prints through its
+   * price, in full, and is cancelled unfilled after `waitMs`. Other frames keep the market entry.
+   */
+  limitEntry?: { frames: string[]; waitMs: number };
 }
 
 export interface PaperConfig {
@@ -1151,10 +1157,17 @@ export function scopeEthScannerPaper(
   const bounds = ethScannerPaperFor(cfg, cell, book);
   if (!bounds) return paper;
   const history = paper.marginLeverage;
+  const tfMs = (TF_SECONDS[cell.tf] ?? 0) * 1000;
+  const rest = !!bounds.limitEntry?.frames.includes(cell.tf) && tfMs > 0;
   return {
     ...paper,
+    limitEntry: rest
+      ? { enabled: true, tfs: [cell.tf], atr: 0, bars: bounds.limitEntry!.waitMs / tfMs, books: ['account'] }
+      : undefined,
     ethScannerPaper: {
       ...bounds,
+      // Present on the scoped policy only where this cell's entries rest.
+      limitEntry: rest ? bounds.limitEntry : undefined,
       wholeContractBounds: true,
       targetFillModel: 'shared-print-v1',
       ...(cfg.runtimeProfile === 'eth-scalping' ? { executionModel: 'coordinated-depth-v1' as const } : {}),
@@ -1355,6 +1368,22 @@ export function validateConfig(c: AppConfig): string[] {
       (typeof e.frameLanes !== 'boolean' || (e.frameLanes && c.runtimeProfile !== 'eth-scalping'))
     )
       errs.push('ethScannerPaper.frameLanes requires the ETH scalping Paper profile');
+    const le = e?.limitEntry;
+    if (
+      le !== undefined &&
+      (c.runtimeProfile !== 'eth-scalping' ||
+        !le ||
+        !Array.isArray(le.frames) ||
+        !le.frames.length ||
+        new Set(le.frames).size !== le.frames.length ||
+        !le.frames.every((tf) => ETH_SCANNER_PAPER_FRAMES.includes(tf)) ||
+        !Number.isSafeInteger(le.waitMs) ||
+        le.waitMs < 1000 ||
+        le.frames.some((tf) => le.waitMs > TF_SECONDS[tf] * 1000))
+    )
+      errs.push(
+        'ethScannerPaper.limitEntry needs distinct ETH Paper frames and a wait of 1 s up to one candle of each',
+      );
     if (e?.skipAtrAndChop !== undefined && typeof e.skipAtrAndChop !== 'boolean')
       errs.push('ethScannerPaper.skipAtrAndChop must be boolean');
     if (

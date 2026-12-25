@@ -311,6 +311,8 @@ export interface PendingEntry {
     tp?: number[];
     bars: number;
     quoteAnchor?: number;
+    /** Decision 366: an ETH Paper post-only entry. Filled whole from a fresh public print through its price. */
+    ethPaper?: true;
     feeAware?: true;
   };
   /** Decision 186: a reversal's held position, closed only when this entry fills (a cancelled reversal keeps it). */
@@ -2450,12 +2452,14 @@ export class PaperEngine extends EventEmitter {
       this.limitEntryAllowed?.() === false
     )
       return refused('execution adapter cannot honor resting maker entry; market substitution disabled');
+    // Decision 366: the ETH desk rests at the quote, so it needs no ATR to place the order.
+    const ethRest = !!cfg.ethScannerPaper?.limitEntry && this.book === 0 && !planned;
     let willRestLimit = !!(
       le?.enabled &&
       !replacing &&
       le.tfs.includes(ctx.tf) &&
       le.books.includes(this.book === 0 ? 'account' : 'shadow') &&
-      (ctx.atr ?? 0) > 0 &&
+      ((ctx.atr ?? 0) > 0 || ethRest) &&
       tfMs > 0 &&
       (this.limitEntryAllowed?.() ?? true)
     );
@@ -2463,7 +2467,7 @@ export class PaperEngine extends EventEmitter {
     const quoted = this.entryPrice(ctx.symbol, ev.side === 'long' ? 'buy' : 'sell', reference, cfg, ctx.at);
     if ('reject' in quoted) return refused(`unpriceable: ${quoted.reject}`);
     // Admit a resting order at its intended price, not at a market price it will never pay.
-    const quoteAnchor = willRestLimit && !planned && quoteMakerCell(cfg, ctx);
+    const quoteAnchor = willRestLimit && !planned && (ethRest || quoteMakerCell(cfg, ctx));
     if (quoteAnchor && !quoted.quoted)
       return refused('unpriceable: quote-anchored maker entry requires a fresh executable quote');
     const limitReference = quoteAnchor ? quoted.price : reference;
@@ -2476,7 +2480,7 @@ export class PaperEngine extends EventEmitter {
         ev.side!,
         planned?.price ?? limitReference,
         planned ? 0 : limitOffset,
-        ctx.atr!,
+        ctx.atr ?? 0,
         tick,
         quoted.quoted ? quoted.price : undefined,
       );
@@ -2680,7 +2684,8 @@ export class PaperEngine extends EventEmitter {
       });
       if (g?.reject) return refused(`risk ${g.reject}`);
     }
-    if (cfg.ethScannerPaper && entryContext.source !== 'depth')
+    // A resting entry takes no liquidity: it is admitted at its own price and checked against fresh depth below.
+    if (cfg.ethScannerPaper && entryContext.source !== 'depth' && !(willRestLimit && ethRest))
       return refused('fresh execution depth unavailable');
     const marginBlock = this.scannerMarginRefusal(cfg, size, price, ctx.market.contractValue);
     if (marginBlock) return refused(marginBlock);
@@ -2790,6 +2795,7 @@ export class PaperEngine extends EventEmitter {
           bars,
           ...(feeAwareExpiry !== undefined ? { feeAware: true } : {}),
           ...(quoteAnchor ? { quoteAnchor: quoted.price } : {}),
+          ...(ethRest ? { ethPaper: true as const } : {}),
         },
       };
       this.pending.set(id, pe);
@@ -2810,7 +2816,9 @@ export class PaperEngine extends EventEmitter {
       const limitDescription =
         feeAwareExpiry !== undefined
           ? `post-only fee fallback, rests ${Math.round((feeAwareExpiry - ctx.at) / 1000)}s`
-          : `${off} ATR back from ${quoteAnchor ? 'quote ' : 'signal '}${limitReference}, rests ${bars} bars`;
+          : ethRest
+            ? `post-only at the quote, rests ${Math.round((bars * tfMs) / 1000)}s`
+            : `${off} ATR back from ${quoteAnchor ? 'quote ' : 'signal '}${limitReference}, rests ${bars} bars`;
       this.logInfo(
         `${this.book ? 'INCUBATOR ' : ''}LIMIT ${pe.side.toUpperCase()} ${pe.symbol} ${pe.tf} @ ${limitPrice} (${limitDescription}) [${ctx.scannerId}]`,
       );
@@ -2819,9 +2827,11 @@ export class PaperEngine extends EventEmitter {
         reason:
           feeAwareExpiry !== undefined
             ? `fee-aware post-only limit at ${limitPrice}`
-            : planned
-              ? `reclaim trial: maker limit at ${limitPrice}, expires in ${Math.round((planned.expiresAt - ctx.at) / 60_000)} minutes`
-              : `resting limit at ${limitPrice}, ${off} ATR back${quoteAnchor ? ' from executable quote' : ''}, for ${bars} ${ctx.tf} bars`,
+            : ethRest
+              ? `post-only limit at ${limitPrice}, cancelled unfilled after ${Math.round((bars * tfMs) / 1000)} s`
+              : planned
+                ? `reclaim trial: maker limit at ${limitPrice}, expires in ${Math.round((planned.expiresAt - ctx.at) / 60_000)} minutes`
+                : `resting limit at ${limitPrice}, ${off} ATR back${quoteAnchor ? ' from executable quote' : ''}, for ${bars} ${ctx.tf} bars`,
         pendingId: id,
         closed,
       };
@@ -3454,6 +3464,8 @@ export class PaperEngine extends EventEmitter {
   }
 
   private partialMakerModel(pe: PendingEntry) {
+    // An ETH Paper limit fills whole or not at all: a slice could sit below the desk's minimum margin.
+    if (pe.limit?.ethPaper) return false;
     return (
       tickDepthMaker(this.makerModel(pe)) ||
       (this.causalExits &&
@@ -3482,6 +3494,8 @@ export class PaperEngine extends EventEmitter {
   private makerTape(pe: PendingEntry, cfg = this.configFor(pe)) {
     if (this.cfgRef().execution.mode !== 'paper' || this.executionIntent) return false;
     if (pe.limit?.feeAware) return this.feeAwareEligible(pe, cfg);
+    // Fresh public prints only, never a candle's low or high.
+    if (pe.limit?.ethPaper) return this.book === 0;
     if (pe.executionPlan?.makerFill) return this.book === 2 && tickDepthMaker(pe.executionPlan.makerFill);
     return !!cfg.makerTapeCells?.length && makerTapeCell(cfg, pe);
   }
@@ -3556,7 +3570,8 @@ export class PaperEngine extends EventEmitter {
       this.cancelPending(pe.id, hold);
       return null;
     }
-    if (ethScannerPaperFor(this.cfgRef(), pe, this.book)) {
+    const ethLive = ethScannerPaperFor(this.cfgRef(), pe, this.book);
+    if (ethLive ? !pe.limit?.ethPaper || !ethLive.limitEntry?.frames.includes(pe.tf) : pe.limit?.ethPaper) {
       this.cancelPending(pe.id, 'ETH scanner Paper policy replaced the resting entry');
       return null;
     }
@@ -3621,6 +3636,25 @@ export class PaperEngine extends EventEmitter {
     }
     if (pe.limit && this.limitEntryAllowed?.() === false)
       return cancel('execution adapter cannot honor resting maker entry');
+    if (L.ethPaper) {
+      // The same vetoes a market entry meets at its fill (decision 366).
+      const blocked = this.scannerPaperEntryRefusal(pe, cfg);
+      if (blocked) return cancel(blocked);
+      if (!cfg.ethScannerPaper?.limitEntry)
+        return cancel('ETH scanner Paper policy replaced the resting entry');
+      if (observation.kind !== 'trade') {
+        // Only a public print can fill it; anything else leaves the order resting.
+        this.pending.set(pe.id, pe);
+        return null;
+      }
+      if (cfg.ethScannerPaper.independentSides) {
+        if (this.findOpen(pe.scannerId, pe.symbol, pe.tf, pe.side))
+          return cancel('ETH position already open on this side');
+      } else {
+        const conflict = opposingEthOrder(this.open.values(), this.pending.values(), pe.side, undefined);
+        if (conflict) return cancel(conflict);
+      }
+    }
     const alignment = this.alignmentBlock(pe, pe.side, at);
     if (alignment) return cancel(alignment);
     // decision 190: expiry is part of the fill, judged on the exchange's event time; a message that arrives more than
@@ -3653,6 +3687,19 @@ export class PaperEngine extends EventEmitter {
     if ('error' in levels) return cancel(`limit filled past its levels (${levels.error})`);
     if (L.feeAware && !intactNativeLevels(pe.side, L.price, L.sl, L.tp ?? [], pe.market.tickSize, levels))
       return cancel('scanner stop or targets changed before maker fill');
+    if (
+      L.ethPaper &&
+      !intactNativeLevels(
+        pe.side,
+        L.price,
+        L.sl,
+        L.tp ?? [],
+        pe.market.tickSize,
+        levels,
+        pe.policy?.exitMode === 'levels',
+      )
+    )
+      return cancel('limit price crossed or changed the scanner stop or targets');
     // a maker entry crosses no spread; the exit still pays it, as checkRiskVsFees counts
     const feeErr = this.feeCheck(
       [
@@ -3682,6 +3729,7 @@ export class PaperEngine extends EventEmitter {
         price: L.price,
         sl: levels.sl,
         at,
+        ...(cfg.ethScannerPaper?.skipAtrAndChop ? { skipAtrAndChop: true } : {}),
         replacing: held?.id,
       });
       if (g.reject) return cancel(`risk ${g.reject}`);
@@ -3712,6 +3760,12 @@ export class PaperEngine extends EventEmitter {
     }
     size = this.capReserved(pe, size);
     if (size.qty < 1) return cancel(size.reason ?? 'size');
+    if (L.ethPaper) {
+      const marginBlock = this.scannerMarginRefusal(cfg, size, L.price, pe.market.contractValue);
+      if (marginBlock) return cancel(marginBlock);
+      const reserveBlock = this.oppositeHeadroom(cfg, pe.side, size, L.price, pe.market.contractValue, at);
+      if (reserveBlock) return cancel(reserveBlock);
+    }
     const evidence: EntryFillEvidence = {};
     let makerDepth: ReturnType<typeof makerDepthEvidence> = null;
     if (strict) {
