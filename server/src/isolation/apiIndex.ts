@@ -13,7 +13,11 @@ const client = new EngineClient(socket);
 // Do not inherit execution credentials into this process or its disposable bootstrap.
 for (const key of Object.keys(process.env))
   if (/DELTA.*(KEY|SECRET)|TELEGRAM.*(TOKEN|CHAT)/i.test(key)) delete process.env[key];
-const bootstrap = await client.get('/internal/bootstrap');
+// Execution may still be starting. Wait for its control socket instead of exiting on the first refusal.
+const bootstrap = await client.getWhenReady('/internal/bootstrap').catch((error) => {
+  console.error('Isolated API could not reach execution within 120 s: ' + (error?.message ?? error));
+  process.exit(1);
+});
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'vnedge-report-'));
 process.env.VNEDGE_DATA_DIR = temporary;
 process.env.VNEDGE_WORKERS = '1';

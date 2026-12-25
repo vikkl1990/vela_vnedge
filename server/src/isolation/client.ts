@@ -40,6 +40,20 @@ export class EngineClient {
     if (result.status !== 200) throw unavailable(`Execution mirror input unavailable (${result.status})`);
     return JSON.parse(result.body.toString('utf8'));
   }
+  /** Startup only. The engine and this API are restarted together, so the control socket may not
+   * be listening yet (or may answer 503 while execution recovers). Wait for it within a bound;
+   * exiting here only made systemd restart the dashboard until execution was up. */
+  async getWhenReady(path: string, timeoutMs = 120_000, intervalMs = 1000): Promise<any> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      try {
+        return await this.get(path);
+      } catch (error) {
+        if (this.closed || Date.now() + intervalMs > deadline) throw error;
+      }
+      await delay(intervalMs);
+    }
+  }
   private send(
     method: string,
     path: string,

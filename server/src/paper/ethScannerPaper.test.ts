@@ -1384,3 +1384,49 @@ test('opposite headroom is reversible and never turns scarce cash into collatera
   assert.equal(f.paper.openPositions().length, 2);
   assert.ok(f.paper.ethPortfolio().available < 50);
 });
+
+test('frame lanes stop one timeframe taking the whole ETH wallet, name the lane and survive restart', async (t) => {
+  const f = independentFixture(t);
+  assert.equal(f.paper.ethPortfolio().frames, undefined, 'lanes are off unless configured');
+  f.cfg.ethScannerPaper!.frameLanes = true;
+  assert.ok(!validateConfig(f.cfg).some((e) => /frameLanes/.test(e)));
+  await f.prepare();
+  // A 1,000 USD wallet over five frames is 200 USD each; a minimum ticket is 50 USD plus its fee.
+  assert.equal(f.paper.ethPortfolio().frames!['1m'].cap, 200);
+  const taken: string[] = [];
+  let refusal = '';
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
+    const d = f.submit(id, 'long', T, '1m');
+    if (d.action !== 'pending') {
+      refusal = d.reason ?? '';
+      break;
+    }
+    taken.push(id);
+  }
+  assert.equal(taken.length, 3, refusal);
+  assert.match(refusal, /^1m margin lane is full \(1\d\d\.\d\d of its 200\.00 USD share committed\)$/);
+  const lanes = f.paper.ethPortfolio().frames!;
+  assert.ok(lanes['1m'].committed > 150 && lanes['1m'].available < 50);
+  assert.equal(lanes['3m'].committed, 0);
+  // The wallet itself still has room: every other frame keeps executing.
+  assert.ok(f.paper.ethPortfolio().available > 800);
+  for (const tf of ['3m', '5m', '15m', '30m']) assert.equal(f.submit('a', 'long', T, tf).action, 'pending');
+  await f.tick();
+  assert.equal(f.paper.openPositions().length, 7);
+  assert.match(f.submit('g', 'short', T + 300, '1m').reason!, /1m margin lane is full/);
+  const restored = new PaperEngine(f.db, () => f.cfg, { now: () => T + 310 });
+  assert.deepEqual(restored.ethPortfolio().frames, f.paper.ethPortfolio().frames);
+  // Without lanes the same order is admitted, as before this option existed.
+  f.cfg.ethScannerPaper!.frameLanes = false;
+  assert.equal(f.submit('g', 'short', T + 300, '1m').action, 'pending');
+});
+
+test('frame lanes are an ETH scalping Paper option only', (t) => {
+  const f = fixture(t);
+  f.cfg.ethScannerPaper!.frameLanes = true;
+  assert.ok(
+    validateConfig(f.cfg).includes('ethScannerPaper.frameLanes requires the ETH scalping Paper profile'),
+  );
+  f.cfg.ethScannerPaper!.frameLanes = false;
+  assert.ok(!validateConfig(f.cfg).some((e) => /frameLanes/.test(e)));
+});

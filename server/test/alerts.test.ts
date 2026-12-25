@@ -127,7 +127,8 @@ function monitorFixture() {
   });
   const series = { symbol: 'BTCUSD', tf: '5m', loaded: true, lastBarTime: 0, lastClosedAt: 0, loadedAt: 0 };
   let now = 10 * 60_000,
-    disk: number | null = 100 * 1024 * 1024 * 1024;
+    disk: number | null = 100 * 1024 * 1024 * 1024,
+    journal: number | null = null;
   const mon = new Monitor({
     cfg: () => cfg,
     db,
@@ -140,6 +141,7 @@ function monitorFixture() {
     candles: { tracked: () => [series] },
     now: () => now,
     diskFree: () => disk,
+    journalBytes: () => journal,
   });
   const tick = async (ms: number) => {
     now += ms;
@@ -159,6 +161,9 @@ function monitorFixture() {
     tick,
     setDisk: (v: number | null) => {
       disk = v;
+    },
+    setJournal: (v: number | null) => {
+      journal = v;
     },
     time: () => now,
   };
@@ -248,6 +253,23 @@ test('worker crash loop, queue depth, drawdown, stale bars, disk and db errors',
   f.setDisk(10 * 1024 * 1024 * 1024);
   await f.tick(1000);
   assert.equal(f.m.isActive('disk.low'), false, 'line 124: disk.low should be false');
+  // The nightly snapshot needs the journal's size plus a 2 GiB reserve, far above diskLowMb.
+  const GiB = 1024 * 1024 * 1024;
+  assert.equal(f.m.isActive('backup.space'), false, 'an unknown journal size raises nothing');
+  f.setJournal(5 * GiB);
+  f.setDisk(6 * GiB);
+  await f.tick(1000);
+  assert.equal(f.m.isActive('disk.low'), false, '6 GiB free is not low disk');
+  assert.equal(f.m.isActive('backup.space'), true, '6 GiB free cannot hold a 5 GiB journal and its reserve');
+  assert.match(f.sent.at(-1)!, /next backup cannot run: 6144 MB free, 7168 MB needed/);
+  f.setDisk(null);
+  await f.tick(1000);
+  assert.equal(f.m.isActive('backup.space'), true, 'unknown free space keeps the last state');
+  f.setDisk(8 * GiB);
+  await f.tick(1000);
+  assert.equal(f.m.isActive('backup.space'), false, '8 GiB free is enough again');
+  f.setJournal(null);
+  f.setDisk(10 * GiB);
   // db errors
   assert.throws(() => f.db.run('SELECT * FROM nope'));
   assert.equal(f.db.errors, 1);

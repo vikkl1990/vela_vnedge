@@ -410,6 +410,8 @@ export interface RiskState {
     net: number
     long: number
     short: number
+    /** Present only with per-frame margin lanes (decision 365). */
+    frames?: Record<string, { cap: number; committed: number; available: number }>
   }
   ethCooldown?: { until: number; positionId: number; scannerName: string }
   equity: number
