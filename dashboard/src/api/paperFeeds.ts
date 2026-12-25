@@ -24,7 +24,7 @@ export function useDeskSnapshot(desk: 'eth' | 'solana', now: number) {
     retry: false,
     refetchInterval: desk === 'eth' ? 3000 : 6000,
   })
-  const view = q.isSuccess && Math.max(now, q.dataUpdatedAt) < q.data.expires ? q.data.d : null
+  const view = q.data && Math.max(now, q.dataUpdatedAt) < q.data.expires ? q.data.d : null
   return { view, isError: q.isError, isPending: q.isPending }
 }
 export function useMemeSnapshot(clock: number) {

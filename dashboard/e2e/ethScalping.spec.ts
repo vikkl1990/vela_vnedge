@@ -1562,7 +1562,7 @@ test('one scanner links the ETH close, recorded fill, Vela and reports without c
   await page.goto('/eth-scalping?tf=5m')
   const context = page.getByRole('region', { name: 'ETH scanner context' })
   const nav = page.getByRole('navigation', { name: 'ETH workspace' })
-  await expect(context.getByText('Close $1,453.5')).toBeVisible()
+  await expect(context.getByText('Last closed bar $1,453.5')).toBeVisible()
   await expect(page).toHaveTitle(/Paper desk · ETHUSD 5m/)
   const plot = page.locator('.desk-vela .vela-container canvas').first()
   await expect(plot).toBeVisible()

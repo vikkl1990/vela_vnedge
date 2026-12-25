@@ -249,6 +249,8 @@ function Decision({ r }: { r: Ranked }) {
     </details>
   )
 }
+/** The account and positions poll every 10 s; allow one missed poll before calling them unavailable. */
+const FRESH_MS = 25_000
 function DeskActivity({
   rows,
   tf,
@@ -274,7 +276,7 @@ function DeskActivity({
     undefined,
   )
   const open =
-    positions.isSuccess && now - positions.dataUpdatedAt < 10000
+    positions.isSuccess && now - positions.dataUpdatedAt < FRESH_MS
       ? positions.data.filter((p) => p.symbol === 'ETHUSD' && p.qtyOpen > 0)
       : null
   // Minimum taker cash only. Do not promise an order fits without the
@@ -306,29 +308,39 @@ function DeskActivity({
   const marketBlocked =
     marketFloor != null && available != null && Number.isFinite(available) && available + 1e-8 < marketFloor
   const paused = limits?.halted || limits?.day?.tripped || limits?.week?.tripped
+  const lane = capital?.frames?.[tf]
+  const laneFull =
+    !!lane && min != null && Number.isFinite(min) && min > 0 && lane.available + 1e-8 < min && !blocked
   return (
     <>
       <section className="pd-panel pd-activity" aria-label="ETH Paper activity">
         <div className="pd-title">
-          <strong className={paused || blocked || marketBlocked ? 'pd-caution' : ''}>
+          <strong className={paused || blocked || marketBlocked || laneFull ? 'pd-caution' : ''}>
             {paused
               ? 'New entries paused by risk controls'
               : blocked
                 ? 'New entries blocked by margin'
                 : marketBlocked
                   ? 'Market entries blocked by margin'
-                  : capital
-                    ? 'Paper account · All timeframes'
-                    : 'Checking available margin'}
+                  : laneFull
+                    ? 'New ' + tf + ' entries blocked: its margin share is full'
+                    : capital
+                      ? 'Paper account · All timeframes'
+                      : 'Checking available margin'}
           </strong>
-          {marketBlocked ? (
+          {blocked ? (
+            <span>
+              {money(available)} available · {money(min)} minimum · Need {money(min - available)} more
+            </span>
+          ) : marketBlocked ? (
             <span>
               {money(available)} available · Market orders need at least {money(marketFloor)} including the
               entry fee. Whole contracts can require more.
             </span>
-          ) : blocked ? (
+          ) : lane ? (
             <span>
-              {money(available)} available · {money(min)} minimum · Need {money(min - available)} more
+              {tf} margin share · {money(lane.committed)} of {money(lane.cap)} committed ·{' '}
+              {money(Math.max(0, lane.available))} free
             </span>
           ) : null}
         </div>
@@ -389,6 +401,11 @@ function DeskActivity({
               <strong>{f}</strong>
               <small>{x ? x.live + '/' + x.assigned + ' live' : 'Checking'}</small>
               {open && <small>{open.filter((p) => p.tf === f).length} open</small>}
+              {capital?.frames?.[f] && (
+                <small>
+                  {money(capital.frames[f].committed)} of {money(capital.frames[f].cap)}
+                </small>
+              )}
             </button>
           )
         })}
@@ -437,7 +454,7 @@ function Eth({ tf }: { tf: string }) {
   if (q.view?.desk !== 'eth') return <>{loading(q.isError, q.isPending)}</>
   const d = q.view,
     a = agents.isSuccess && Math.max(now, agents.dataUpdatedAt) < agents.data.expires ? agents.data.d : null
-  const limits = risk.isSuccess && now - risk.dataUpdatedAt < 10000 ? risk.data : null
+  const limits = risk.isSuccess && now - risk.dataUpdatedAt < FRESH_MS ? risk.data : null
   const capital = limits?.ethPortfolio
   const filtered = d.rows.filter(
     (r) =>

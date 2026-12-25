@@ -183,7 +183,7 @@ export function EthForming({ tf, ids, focus }: { tf: string; ids: string[]; focu
             )
           ) : latest ? (
             <>
-              {valid.length}/{active.length} checked · {fmtRecordedPrice(latest.price)} ·{' '}
+              Browser preview {valid.length}/{active.length} · at ${fmtRecordedPrice(latest.price)} ·{' '}
               <Time t={latest.at} />
             </>
           ) : (
@@ -225,7 +225,8 @@ export function EthForming({ tf, ids, focus }: { tf: string; ids: string[]; focu
           )}
           <span>
             {latest && !alerts.length ? 'No current alert · ' : ''}
-            Provisional script alerts can change. Paper waits for the close.
+            Re-run in this browser on the forming bar, one script at a time. It can change; Paper acts only on
+            the engine's scan at the close.
           </span>
         </div>
       )}

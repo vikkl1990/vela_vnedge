@@ -34,7 +34,7 @@ import {
   shownJournalBook,
   updateJournalFilters,
 } from '../lib/journalFilters'
-import { DELTA_TIMEFRAMES } from '../lib/timeframes'
+import { DELTA_TIMEFRAMES, ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { useNow } from '../lib/useNow'
 
 const JOURNAL_PAGE_SIZE = 10
@@ -434,7 +434,10 @@ export function TradeJournal({
                     onChange={(e) => update({ tf: e.target.value })}
                   >
                     <option value="">All timeframes</option>
-                    {[...new Set([...DELTA_TIMEFRAMES, ...(f.tf ? [f.tf] : [])])].map((s) => (
+                    {(fixedSymbol === 'ETHUSD'
+                      ? ETH_SCALPING_FRAMES
+                      : [...new Set([...DELTA_TIMEFRAMES, ...(f.tf ? [f.tf] : [])])]
+                    ).map((s) => (
                       <option key={s}>{s}</option>
                     ))}
                   </select>
