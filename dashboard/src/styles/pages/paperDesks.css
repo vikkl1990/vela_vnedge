@@ -16,6 +16,12 @@
 .pd-sol {
   --pd-ink: var(--gain);
 }
+/* Inside the ETH workspace the station already supplies the page width and gutters. */
+.pd-embedded {
+  margin: 0;
+  padding: 0;
+  max-width: none;
+}
 .pd-root :is(h1, h2, p) {
   margin: 0;
 }

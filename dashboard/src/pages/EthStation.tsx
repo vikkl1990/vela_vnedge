@@ -14,9 +14,10 @@ import { EthContext } from './EthContext'
 
 const groups = [
   [
-    'Workspace',
+    'Desk',
     [
       ['overview', 'Paper desk', 'Desk', 'M3 4h18v16H3z M3 9h18 M15 9v11'],
+      ['account', 'Account', 'Account', 'M3 6h18v13H3z M3 10h18 M16 14.5h2'],
       ['scanners', 'All scanners', 'Scans', 'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z'],
       [
         'agents',
@@ -115,7 +116,8 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
   const report = view === 'fills' || view === 'performance'
   const aggregate = report && params.get('frames') !== 'selected'
   const context = view === 'willy' || view === 'chart'
-  const canChange = !['scanners', 'chart', 'journal', 'control', 'market', 'agents'].includes(view)
+  // The Account view picks its frame from its own per-frame activity row.
+  const canChange = !['account', 'scanners', 'chart', 'journal', 'control', 'market', 'agents'].includes(view)
   const now = useNow(60_000)
   function href(id: string) {
     if (id === 'journal' && view === 'performance') {

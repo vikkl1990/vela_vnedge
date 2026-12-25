@@ -142,7 +142,7 @@ export default function Platform() {
             }
           >
             <Link to="/eth-scalping">ETH Scalper ↗</Link>
-            <Link to="/desks/eth">Agents ↗</Link>
+            <Link to="/eth-scalping/account">Account ↗</Link>
           </AccountPanel>
           <AccountPanel
             desk="Meme"

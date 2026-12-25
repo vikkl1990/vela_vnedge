@@ -414,11 +414,9 @@ async function fetchEthRoles(tf: string, signal: AbortSignal) {
   return { d, expires: start + 5000 - (d.servedAt - d.at) }
 }
 
-function Eth() {
+function Eth({ tf }: { tf: string }) {
   const [params, setParams] = useSearchParams()
   const { state } = useLocation()
-  const selected = params.get('tf') || ''
-  const tf = ETH_SCALPING_FRAMES.includes(selected) ? selected : '1m'
   const [side, setSide] = useState('both')
   const [mode, setMode] = useState('recent')
   const now = useNow(1000)
@@ -436,16 +434,7 @@ function Eth() {
     retry: false,
     refetchInterval: 2000,
   })
-  if (q.view?.desk !== 'eth')
-    return (
-      <>
-        <div className="pd-title">
-          <h1>ETHUSD scalping</h1>
-          <Link to={ethLink('scanners', tf)}>All scanners ↗</Link>
-        </div>
-        {loading(q.isError, q.isPending)}
-      </>
-    )
+  if (q.view?.desk !== 'eth') return <>{loading(q.isError, q.isPending)}</>
   const d = q.view,
     a = agents.isSuccess && Math.max(now, agents.dataUpdatedAt) < agents.data.expires ? agents.data.d : null
   const limits = risk.isSuccess && now - risk.dataUpdatedAt < 10000 ? risk.data : null
@@ -466,8 +455,6 @@ function Eth() {
   return (
     <>
       <div className="pd-title">
-        <h1>ETHUSD scalping</h1>
-        <Link to={ethLink('scanners', tf)}>All scanners ↗</Link>
         <span>Paper · Independent sides · {clock(d.at)} IST</span>
       </div>
       <Stats
@@ -890,9 +877,21 @@ function Solana() {
     </>
   )
 }
-export default function PaperDesks({ solana }: { solana: boolean }) {
+/** The ETH account inside the ETH workspace, which supplies the page title, heading and navigation. */
+export function EthAccount({ tf }: { tf: string }) {
+  return (
+    <div className="pd-root pd-eth pd-embedded">
+      <Eth tf={tf} />
+    </div>
+  )
+}
+export default function PaperDesks() {
   useEffect(() => {
-    document.title = (solana ? 'Solana Paper' : 'ETH Paper') + ' · VN EDGE'
-  }, [solana])
-  return <main className={'pd-root ' + (solana ? 'pd-sol' : 'pd-eth')}>{solana ? <Solana /> : <Eth />}</main>
+    document.title = 'Solana Paper · VN EDGE'
+  }, [])
+  return (
+    <main className="pd-root pd-sol">
+      <Solana />
+    </main>
+  )
 }
