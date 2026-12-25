@@ -48,6 +48,11 @@ export function EthContext({ tf, view }: { tf: string; view: string }) {
   const ids = rows.map((r) => r.scannerId)
   if (id && !match) ids.unshift(id)
   const name = (s: string) => willyContract(s)?.name ?? s
+  const publication = id ? willyContract(id)?.publication : undefined
+  const reader =
+    !match && publication
+      ? rows.find((r) => willyContract(r.scannerId)?.publication === publication)
+      : undefined
   const outcome = match?.decisions[0]
   const fill = match?.lastFill
   const liveCount = rows.filter((r) => r.source === 'live').length
@@ -60,7 +65,9 @@ export function EthContext({ tf, view }: { tf: string; view: string }) {
     : !id
       ? liveCount + ' / ' + rows.length + ' scanned at close'
       : !match
-        ? 'Not assigned on ' + tf
+        ? reader
+          ? 'Chart preview · Paper reads ' + name(reader.scannerId)
+          : 'Not assigned on ' + tf
         : !match.source
           ? 'Waiting for scan'
           : match.source === 'live'

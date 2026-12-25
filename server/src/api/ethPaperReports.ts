@@ -307,7 +307,8 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
   add('GET', '/api/paper/eth/decisions', (_params, url) => {
     const range = reportWindow(app, url.searchParams);
     required(range.tf, 'A timeframe is required for scanner decisions');
-    const rejectedOnly = url.searchParams.get('outcome') === 'rejected';
+    const outcome = url.searchParams.get('outcome');
+    const rejectedOnly = outcome === 'rejected';
     const rows = app.db.signals({
       symbol: SYMBOL,
       tf: range.tf,
@@ -316,6 +317,8 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
       until: range.to,
       rejectedOnly,
       ...(rejectedOnly ? { kind: 'entry' } : {}),
+      // Context rows share the page cap; this view keeps only what was decided.
+      ...(outcome === 'trades' ? { kinds: ['entry', 'exit'] } : {}),
       limit: PAGE_ROWS + 1,
     });
     return { rows: rows.slice(0, PAGE_ROWS), truncated: rows.length > PAGE_ROWS };

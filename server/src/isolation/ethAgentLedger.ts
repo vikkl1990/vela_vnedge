@@ -165,6 +165,12 @@ export function readAgentLedger(db: Db, cells: Assignment[], now: number) {
       UNION SELECT signal_id FROM positions WHERE status IN ('open','pending') AND bt=0 AND symbol='ETHUSD'
       UNION SELECT p.signal_id FROM orders o JOIN positions p ON p.id=o.position_id AND p.bt=o.bt
         WHERE o.id>(SELECT max(id)-80 FROM orders) AND o.bt=0 AND o.symbol='ETHUSD' AND o.at>=? AND o.at<=?
+      -- A busy 1m lane must not push a slower frame's latest fill out of the order tail above.
+      UNION SELECT p.signal_id FROM positions p WHERE p.bt=0 AND p.id IN (
+        SELECT (SELECT o.position_id FROM orders o JOIN positions q ON q.id=o.position_id AND q.bt=o.bt
+          WHERE o.bt=0 AND o.symbol='ETHUSD' AND o.reason<>'funding' AND o.at>=? AND o.at<=? AND q.tf=f.tf
+          ORDER BY o.at DESC,o.id DESC LIMIT 1)
+        FROM (SELECT column1 tf FROM (VALUES ('1m'),('3m'),('5m'),('15m'),('30m'))) f)
     )
     SELECT s.id,s.at,s.scanner_id scanner,s.tf,s.side,s.price,s.sl stop,substr(s.action,1,300) action,
       p.id position,p.status,p.qty,p.qty_open open,p.entry_at entryAt,p.entry_price entryPrice,
@@ -176,6 +182,8 @@ export function readAgentLedger(db: Db, cells: Assignment[], now: number) {
     WHERE s.symbol='ETHUSD' AND s.kind='entry' AND s.side IN ('long','short') AND s.at<=?
     ORDER BY s.at DESC,s.id DESC`,
       now - 86400000,
+      now - 86400000,
+      now,
       now - 86400000,
       now,
       now,

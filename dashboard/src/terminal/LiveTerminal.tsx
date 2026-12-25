@@ -140,10 +140,13 @@ export default function LiveTerminal() {
   }
   const [show, setShow] = useState(settings)
   const [setup, toggle] = useState(false)
+  // `tf` belongs to the workspace shell. The extra ETH chart keeps its own frame so picking 1h here
+  // cannot move the desk, or hand the shell a frame Paper does not trade.
   const tf = frames.find((f) => f === params.get('tf')) ?? '15m'
-  const setTf = (frame: Frame) => {
+  const ethFrame = frames.find((f) => f === params.get('chartTf')) ?? tf
+  const setEthFrame = (frame: Frame) => {
     const next = new URLSearchParams(params)
-    next.set('tf', frame)
+    next.set('chartTf', frame)
     update(next, { replace: true })
   }
   const focus = focusId(params)
@@ -372,7 +375,7 @@ export default function LiveTerminal() {
                   </div>
                 </section>
               )}
-              {show.extra && chart('eth', tf, setTf)}
+              {show.extra && chart('eth', ethFrame, setEthFrame)}
             </div>
             {show.books && (
               <div className="tm-card tm-books">

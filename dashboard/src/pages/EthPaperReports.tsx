@@ -102,7 +102,8 @@ function usePaperReport(tf: string, report: Report) {
             value={params.get('mode') || 'all'}
             onChange={(e) => set('mode', e.target.value)}
           >
-            <option value="all">All decisions</option>
+            <option value="all">All decisions and context</option>
+            <option value="trades">Entries and exits only</option>
             <option value="rejected">Rejected entries</option>
             <option value="gates">Gate receipts</option>
           </select>
@@ -127,7 +128,11 @@ export function EthPaperDecisions({ tf }: { tf: string }) {
   })
   const signals = useQuery({
     queryKey: ['eth-paper', 'decisions', mode, q],
-    queryFn: () => api.ethPaperDecisions({ ...q, outcome: mode === 'rejected' ? 'rejected' : undefined }),
+    queryFn: () =>
+      api.ethPaperDecisions({
+        ...q,
+        outcome: mode === 'rejected' || mode === 'trades' ? mode : undefined,
+      }),
     enabled: mode !== 'gates',
     refetchInterval: 45_000,
   })
@@ -448,6 +453,11 @@ export function EthPaperPerformance({ tf }: { tf: string }) {
     <Section variant="panel" title="Daily Paper P&L" hint="ETHUSD · by closing date in IST">
       <div className="stack">
         {toolbar}
+        <p className="small muted">
+          A trade counts in full on the day its last leg closes, including profit and fees from partial exits
+          on earlier days. Orders &amp; fills lists each leg on the day it filled, so the two differ on those
+          days.
+        </p>
         <QueryState {...performance} data={performance.data} onRetry={() => performance.refetch()}>
           {(report) => (
             <>

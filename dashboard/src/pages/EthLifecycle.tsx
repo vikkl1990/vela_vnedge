@@ -114,6 +114,13 @@ export function EthLifecycle({
               {expanded ? 'Show fewer' : 'Show ' + rows.length + ' recent decisions'}
             </button>
           )}
+          {(full || expanded) && (q.data?.omitted || q.data?.more) ? (
+            <p className="small muted">
+              Latest {rows.length} of {rows.length + (q.data?.omitted ?? 0)}
+              {q.data?.more ? '+' : ''} decisions in 24h.{' '}
+              <Link to={ethLink('decisions', tf, scanner)}>See all ↗</Link>
+            </p>
+          ) : null}
         </>
       ) : (
         <div className="life-quiet">

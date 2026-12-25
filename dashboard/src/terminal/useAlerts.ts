@@ -59,7 +59,8 @@ export function useAlerts(
     if (!now || before.current.time === now) return
     const prev = before.current
     const fresh = now - prev.time <= 5000 && now >= prev.time
-    const current: typeof prev = { time: now, prices: {}, leaders: {} }
+    // Keep each market's last price through a gap, so a level crossed while the feed was away still fires.
+    const current: typeof prev = { time: now, prices: { ...prev.prices }, leaders: {} }
     const ids = new Set<string>(),
       events: Notice[] = []
     for (const { m, price, samples } of rows) {
@@ -67,7 +68,7 @@ export function useAlerts(
       const ticks = samples.length ? samples : [price]
       current.prices[m] = ticks.at(-1)
       const last = prev.prices[m]
-      if (!fresh || !last || !cfg.enabled) continue
+      if (!last || !cfg.enabled) continue
       for (const a of cfg.prices) {
         if (a.fired || a.m !== m) continue
         if (
