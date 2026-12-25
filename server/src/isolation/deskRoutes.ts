@@ -1,4 +1,4 @@
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { registerMeme, sendControl } from './memeRoutes.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
@@ -9,6 +9,7 @@ import { readAgentLedger } from './ethAgentLedger.ts';
 import { attachCalls } from './ethAgentJournal.ts';
 import { openProtection } from './ethProtection.ts';
 import { lanes, queue } from '../desks/ethRanking.ts';
+import { platformBook } from './platformBook.ts';
 
 function load(file: string | undefined) {
   assert(file && file.startsWith('/') && statSync(file).size < 256000);
@@ -184,6 +185,19 @@ export const deskRoutes: Extension = (add, app) => {
     }
   };
   add('GET', '/api/paper/desks/solana', solana);
+  // One read-only book across the desks. A desk that cannot be read is reported, never guessed.
+  add('GET', '/api/paper/platform/book', (_, url) => {
+    allowed();
+    const view = process.env.VNEDGE_SOLANA_VIEW;
+    return platformBook(
+      app.db,
+      {
+        meme: process.env.VNEDGE_MEME_HISTORY ?? '/run/vnedge-meme-paper/history.json',
+        solana: view ? join(dirname(view), 'solana-history.json') : undefined,
+      },
+      url.searchParams,
+    );
+  });
   add('POST', '/api/paper/desks/solana/control', (_, __, body) => {
     const { paper } = solana();
     if (!paper) throw refused();

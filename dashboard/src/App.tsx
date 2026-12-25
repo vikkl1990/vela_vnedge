@@ -34,6 +34,7 @@ function pageDefault(load: () => Promise<{ default: ComponentType }>) {
 const Terminal = page(() => import('./pages/Terminal'), 'Terminal')
 const Platform = lazy(() => import('./pages/Platform'))
 const MemeDesk = lazy(() => import('./pages/MemeDesk'))
+const PlatformBook = lazy(() => import('./pages/PlatformBook'))
 const PaperDesks = lazy(() => import('./pages/PaperDesks'))
 const EthScalping = pageDefault(() => import('./pages/EthScalping'))
 const Profile = pageDefault(() => import('./pages/Profile'))
@@ -96,7 +97,9 @@ function RuntimeRoutes() {
     )
   if (
     config.data?.runtimeProfile === 'eth-scalping' &&
-    ['/', '/platform', '/desks/solana', '/desks/meme'].includes(pathname)
+    ['/', '/platform', '/desks/solana', '/desks/meme', '/book/journal', '/book/performance'].includes(
+      pathname,
+    )
   )
     return (
       <EthPriceAlertProvider>
@@ -104,6 +107,8 @@ function RuntimeRoutes() {
         <Suspense fallback={<Loading kind="cards" rows={2} label="Loading Paper desks" />}>
           {pathname === '/' || pathname === '/platform' ? (
             <Platform />
+          ) : pathname === '/book/journal' || pathname === '/book/performance' ? (
+            <PlatformBook view={pathname === '/book/journal' ? 'journal' : 'performance'} />
           ) : pathname === '/desks/meme' ? (
             <MemeDesk />
           ) : (
@@ -237,6 +242,22 @@ function PaperHeader({ status, children }: { status?: ReactNode; children?: Reac
           aria-current={pathname === '/' || pathname === '/platform' ? 'page' : undefined}
         >
           Platform
+        </Link>
+        <Link
+          className="station-platform"
+          to="/book/journal"
+          title="Closed trades across all three desks"
+          aria-current={pathname === '/book/journal' ? 'page' : undefined}
+        >
+          Journal
+        </Link>
+        <Link
+          className="station-platform"
+          to="/book/performance"
+          title="Daily and per-strategy results across all three desks"
+          aria-current={pathname === '/book/performance' ? 'page' : undefined}
+        >
+          Performance
         </Link>
         <Pill tone="accent">Paper</Pill>
         {status}

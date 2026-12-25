@@ -177,6 +177,22 @@ test("rollback leaves no partial receipt and late exits pay fees", () => {
   assert.equal(x.closed, 1);
   assert.ok(x.fills.every((f) => f.fee > 0 && !f.waived));
   assert.ok(x.net > 0);
+  // The shared book gets one closed trade with both legs' fees, and the same net as the account.
+  const h = book.history(end + 912000);
+  assert.equal(h.trades.length, 1);
+  const [trade] = h.trades;
+  assert.equal(trade.net, x.net);
+  assert.ok(Math.abs(trade.fees! - x.fees) < 1e-12);
+  assert.equal(trade.side, "short");
+  assert.ok(trade.entryAt < trade.exitAt && trade.entryPrice! > trade.exitPrice!);
+  assert.ok(trade.r! > 0);
+  assert.deepEqual(
+    h.days.map((d) => [d.closed, d.wins, d.net]),
+    [[1, 1, x.net]],
+  );
+  assert.equal(book.history(end + 913000).trades.length, 1);
+  assert.equal(book.history(end + 40 * 86400000).trades.length, 0);
+  assert.equal(book.history(end + 40 * 86400000).days.length, 1);
   book.db.close();
 });
 test("excess risk, historic entries, stale depth and pause never produce receipts", () => {

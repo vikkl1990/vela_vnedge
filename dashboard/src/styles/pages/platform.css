@@ -357,3 +357,34 @@
     padding: 0 12px 10px;
   }
 }
+
+.pf-today {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px 22px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.pf-today > div {
+  display: grid;
+  gap: 2px;
+}
+.pf-today > div:first-child b {
+  font-size: 22px;
+}
+.pf-today span,
+.pf-today small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pf-today b {
+  font-variant-numeric: tabular-nums;
+}
+.pf-today nav {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}

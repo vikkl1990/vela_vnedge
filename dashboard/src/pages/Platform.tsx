@@ -1,4 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { combined, deskName, useBook } from '../lib/platformBook'
+import { istDate } from '../../../shared/platformBook'
+import { fmtMoney, fmtPnlUsd } from '../lib/format'
 import { Link } from 'react-router-dom'
 import { useDeskSnapshot, useMemeSnapshot } from '../api/paperFeeds'
 import { usePositions, useRisk, useHealth, useStats } from '../api/queries'
@@ -53,6 +56,44 @@ function AccountPanel({
         {at && controls}
       </div>
       <small>{at ? 'Updated ' + clock(at) + ' IST' : 'Snapshot unavailable'}</small>
+    </section>
+  )
+}
+
+/** One total for the IST day across the three desks, from the same book the Journal and Performance pages read. */
+function TodayRow({ now }: { now: number }) {
+  const date = istDate(now)
+  const book = useBook({ from: date, to: date, limit: 1 })
+  const all = book.data ? combined(book.data.desks) : null
+  const stale = book.isError || (book.dataUpdatedAt > 0 && now - book.dataUpdatedAt > 60_000)
+  return (
+    <section className="pf-today" aria-label="Today across all desks">
+      <div>
+        <span>Today · IST · all desks</span>
+        <b className={!all ? '' : all.net > 0 ? 'gain' : all.net < 0 ? 'loss' : ''}>
+          {all ? fmtPnlUsd(all.net) : book.isError ? 'Unavailable' : '…'}
+        </b>
+        <small>
+          {all
+            ? `${all.closed} closed · ${all.wins} won · fees $${fmtMoney(all.fees, 2)}` +
+              (all.missing.length ? ` · without ${all.missing.join(', ')}` : '') +
+              (stale ? ' · not updating' : '')
+            : 'Net after fees, USDC counted as USD'}
+        </small>
+      </div>
+      {book.data?.desks.map((d) => (
+        <div key={d.desk}>
+          <span>{deskName[d.desk]}</span>
+          <b className={!d.ok ? '' : d.net > 0 ? 'gain' : d.net < 0 ? 'loss' : ''}>
+            {d.ok ? fmtPnlUsd(d.net) : 'Unavailable'}
+          </b>
+          <small>{d.ok ? `${d.closed} closed · ${d.wins} won` : 'Not in the total'}</small>
+        </div>
+      ))}
+      <nav>
+        <Link to="/book/journal">Journal ↗</Link>
+        <Link to="/book/performance">Performance ↗</Link>
+      </nav>
     </section>
   )
 }
@@ -215,6 +256,7 @@ export default function Platform() {
             <Link to="/desks/solana">Solana terminal ↗</Link>
           </AccountPanel>
         </div>
+        <TodayRow now={now} />
         {unknown.length > 0 && (
           <div className="pf-warn" role="status">
             Partial view · Waiting for {unknown.join(', ')} data. Missing balances and positions stay unknown.
