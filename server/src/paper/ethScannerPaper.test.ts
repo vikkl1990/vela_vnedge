@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { FocusedReplay } from '../research/focusedReplay.ts';
 import { readReplay } from '../research/replayArchive.ts';
 import { Db } from '../db.ts';
-import { DEFAULT_CONFIG, validateConfig } from '../config.ts';
+import { DEFAULT_CONFIG, ETH_SCANNER_PAPER_FRAMES, validateConfig } from '../config.ts';
 import { EntryDepthGate, wireEntryDepth } from '../risk/entryDepth.ts';
 import { RiskManager } from '../risk/manager.ts';
 import { PaperEngine, type MarketInfo } from './engine.ts';
@@ -23,7 +23,7 @@ function fixture(t: TestContext, scannerId = cell.scannerId) {
   t.after(() => db.db.close());
   const cfg = structuredClone(DEFAULT_CONFIG);
   cfg.ethScannerPaper = { minMarginUsd: 50, maxMarginUsd: 100, minLeverage: 5, maxLeverage: 50 };
-  cfg.incubator.paperOnlyCells = ['1m', '3m', '5m', '15m', '30m'].map((tf) => ({ symbol: 'ETHUSD', tf }));
+  cfg.incubator.paperOnlyCells = ETH_SCANNER_PAPER_FRAMES.map((tf) => ({ symbol: 'ETHUSD', tf }));
   cfg.scanners[scannerId] = {
     enabled: true,
     symbols: [cell.symbol],
@@ -172,7 +172,7 @@ test('ETH mode preserves depth, stop and portfolio vetoes and stays out of other
   assert.equal(btc.paper.ethScannerPaper, undefined);
   assert.equal(btc.paper.minRiskFeeRatio, 6);
   assert.equal(btc.paper.trailAfterR, 0.5);
-  assert.equal(f.paper.policyForCell({ ...cell, tf: '1h' }).paper.ethScannerPaper, undefined);
+  assert.equal(f.paper.policyForCell({ ...cell, tf: '2h' }).paper.ethScannerPaper, undefined);
 
   f.event.sl = undefined;
   assert.match(f.enter().reason!, /did not publish a stop/);
@@ -278,7 +278,7 @@ test('Willy ETH skips ATR and chop at admission and when a pending fill gets fre
   assert.match(risk.gate(req).reject!, /regime: choppy/);
   f.cfg.ethScannerPaper!.skipAtrAndChop = true;
   assert.match(risk.gate(req).reject!, /regime: choppy/, 'existing policies retain their gates');
-  for (const outside of [{ scannerId: 'unknown' }, { symbol: 'BTCUSD' }, { tf: '1h' }]) {
+  for (const outside of [{ scannerId: 'unknown' }, { symbol: 'BTCUSD' }, { tf: '2h' }]) {
     assert.match(risk.gate({ ...req, ...outside, skipAtrAndChop: true }).reject!, /regime: choppy/);
   }
   const saturday = Date.UTC(2027, 0, 16);
@@ -1391,7 +1391,18 @@ test('frame lanes stop one timeframe taking the whole ETH wallet, name the lane 
   f.cfg.ethScannerPaper!.frameLanes = true;
   assert.ok(!validateConfig(f.cfg).some((e) => /frameLanes/.test(e)));
   await f.prepare();
-  // A 1,000 USD wallet over five frames is 200 USD each; a minimum ticket is 50 USD plus its fee.
+  // Decision 367: a frame takes a share only when a scanner is assigned to it. One assigned frame is the whole wallet.
+  assert.deepEqual(Object.keys(f.paper.ethPortfolio().frames!), ['15m']);
+  assert.equal(f.paper.ethPortfolio().frames!['15m'].cap, 1000);
+  f.cfg.scanners.lanes = {
+    enabled: true,
+    symbols: null,
+    timeframes: null,
+    exitMode: 'both',
+    pairs: ['1m', '3m', '5m', '15m', '30m'].map((tf) => ({ symbol: 'ETHUSD', tf })),
+  };
+  assert.equal(Object.keys(f.paper.ethPortfolio().frames!).length, 5);
+  // A 1,000 USD wallet over five assigned frames is 200 USD each; a minimum ticket is 50 USD plus its fee.
   assert.equal(f.paper.ethPortfolio().frames!['1m'].cap, 200);
   const taken: string[] = [];
   let refusal = '';
@@ -1429,4 +1440,111 @@ test('frame lanes are an ETH scalping Paper option only', (t) => {
   );
   f.cfg.ethScannerPaper!.frameLanes = false;
   assert.ok(!validateConfig(f.cfg).some((e) => /frameLanes/.test(e)));
+});
+
+test('decision 366: named frames rest a post-only limit that only a trade through its price can fill, whole, as a maker', async (t) => {
+  const f = fixture(t);
+  f.cfg.ethScannerPaper!.limitEntry = { frames: ['15m'], waitMs: 30_000 };
+  let now = T;
+  const step = async (ms: number) => {
+    f.advance(ms);
+    now += ms;
+    await f.prepare();
+  };
+  const print = (price: number, id: string, qty = 5) =>
+    f.paper.onTrade('ETHUSD', price, qty, now, now, id, 'sell');
+  await f.prepare();
+  const placed = f.enter();
+  assert.equal(placed.action, 'pending', placed.reason);
+  assert.match(placed.reason ?? '', /post-only limit at 99\.99, cancelled unfilled after 30 s/);
+  assert.equal(f.paper.openPositions().length, 0);
+  // The order is counted against the wallet while it rests.
+  const resting = f.paper.ethPortfolio();
+  assert.ok(resting.pendingMargin >= 50 && resting.available < resting.wallet);
+
+  // A print at the limit proves nothing about the queue; a second identical signal cannot stack an order.
+  await step(1000);
+  print(99.99, 'touch');
+  assert.equal(f.paper.openPositions().length, 0);
+  assert.match(f.enter().reason ?? '', /pending/);
+
+  // A print through it fills the whole order at its own price, as a maker.
+  await step(1000);
+  print(99.98, 'through', 1);
+  const [pos] = f.paper.openPositions();
+  assert.ok(pos, 'filled');
+  assert.equal(pos.entryPrice, 99.99);
+  assert.equal(pos.slOriginal, f.event.sl);
+  assert.deepEqual(pos.tp, f.event.tp);
+  // Whole contracts at the limit price: the smallest ticket at or above the $50 minimum.
+  const margin = (pos.qty * pos.entryPrice * pos.contractValue) / pos.marginLeverage!;
+  assert.ok(margin >= 50 && margin < 50 + (99.99 * pos.contractValue) / pos.marginLeverage!, String(margin));
+  const makerFee = (99.99 * pos.qty * pos.contractValue * 0.02 * 1.18) / 100;
+  assert.ok(Math.abs(pos.fees - makerFee) < 1e-9, `maker fee ${pos.fees} vs ${makerFee}`);
+  const evidence = f.db.get<{ role: string; source: string }>(
+    'SELECT role,source FROM entry_fill_evidence WHERE position_id=?',
+    pos.id,
+  );
+  assert.equal(evidence?.role, 'maker');
+});
+
+test('decision 366: an unfilled limit is cancelled after its wait, and other frames still enter at market', async (t) => {
+  const f = fixture(t);
+  f.cfg.ethScannerPaper!.limitEntry = { frames: ['30m'], waitMs: 30_000 };
+  await f.prepare();
+  // 15m is not named: the market entry at observed depth is unchanged.
+  const market = f.enter();
+  assert.equal(market.action, 'opened', market.reason);
+  assert.equal(market.position!.entryPrice, 100);
+
+  const g = fixture(t);
+  g.cfg.ethScannerPaper!.limitEntry = { frames: ['15m'], waitMs: 30_000 };
+  await g.prepare();
+  assert.equal(g.enter().action, 'pending');
+  // Price walks away; nothing trades through 99.99.
+  g.advance(10_000);
+  await g.prepare();
+  g.paper.onTrade('ETHUSD', 100.2, 5, T + 10_000, T + 10_000, 'away', 'buy');
+  assert.equal(g.paper.openPositions().length, 0);
+  g.advance(21_000);
+  g.paper.housekeeping();
+  assert.equal(g.paper.openPositions().length, 0);
+  assert.equal(g.db.get<{ n: number }>("SELECT count(*) n FROM positions WHERE status='pending'")!.n, 0);
+  assert.equal(g.paper.ethPortfolio().pendingMargin, 0);
+  // A late print through the old price cannot revive it.
+  g.paper.onTrade('ETHUSD', 99.9, 5, T + 31_500, T + 31_500, 'late', 'sell');
+  assert.equal(g.paper.openPositions().length, 0);
+});
+
+test('decision 366: limit frames must be ETH Paper frames with a wait no longer than one candle', () => {
+  const base = () => {
+    const cfg = structuredClone(DEFAULT_CONFIG);
+    cfg.runtimeProfile = 'eth-scalping';
+    cfg.ethScannerPaper = { minMarginUsd: 50, maxMarginUsd: 100, minLeverage: 5, maxLeverage: 50 };
+    return cfg;
+  };
+  const errors = (limitEntry: unknown) => {
+    const cfg = base();
+    (cfg.ethScannerPaper as any).limitEntry = limitEntry;
+    return validateConfig(cfg).filter((e) => e.includes('limitEntry'));
+  };
+  assert.deepEqual(errors({ frames: ['15m', '30m'], waitMs: 30_000 }), []);
+  for (const bad of [
+    { frames: [], waitMs: 30_000 },
+    { frames: ['2h'], waitMs: 30_000 },
+    { frames: ['15m', '15m'], waitMs: 30_000 },
+    { frames: ['1m'], waitMs: 61_000 },
+    { frames: ['15m'], waitMs: 500 },
+    { frames: ['15m'] },
+  ])
+    assert.equal(errors(bad).length, 1, JSON.stringify(bad));
+  const other = structuredClone(DEFAULT_CONFIG);
+  other.ethScannerPaper = {
+    minMarginUsd: 50,
+    maxMarginUsd: 100,
+    minLeverage: 5,
+    maxLeverage: 50,
+    limitEntry: { frames: ['15m'], waitMs: 30_000 },
+  };
+  assert.equal(validateConfig(other).filter((e) => e.includes('limitEntry')).length, 1);
 });

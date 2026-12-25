@@ -93,7 +93,7 @@ function fixture(t: TestContext) {
 
 test('ETH only admits a real current close once and shows its decisions separately from Paper fills', async (t) => {
   const x = fixture(t);
-  assert.throws(() => x.board('1h'), /scalping timeframe/);
+  assert.throws(() => x.board('2h'), /scalping timeframe/);
   assert.deepEqual(x.board('3m').rows, []);
   assert.equal(x.board().rows[0].source, null);
   await x.fire(false);

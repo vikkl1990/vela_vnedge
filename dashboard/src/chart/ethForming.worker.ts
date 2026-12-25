@@ -118,7 +118,8 @@ async function preview(o: Observation) {
           series = fourBarFrames(bars, tfMs(tf))
         } else if (![...DELTA_TIMEFRAMES, '1w', '1M', '3M'].includes(other)) {
           throw Error('Unsupported frame')
-        } else if (!['1m', '3m', '5m', '15m', '30m'].includes(other)) {
+        } else if (other !== tf && !['1m', '3m', '5m', '15m', '30m'].includes(other)) {
+          // A higher frame is context; the chart's own frame, whatever it is, uses its own bars.
           series = await context(other, at)
         } else if (other !== tf) {
           let saved = cache.get(other)

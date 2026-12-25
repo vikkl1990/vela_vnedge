@@ -1,3 +1,4 @@
+import { ETH_FRAME_MS } from '../../../shared/ethFrames.ts';
 import type { Bar } from '../data/candleStore.ts';
 import type { IndicatorFrame, TradeIndicators } from '../../../shared/ethAgents.ts';
 
@@ -8,13 +9,15 @@ export const windows = new Map([
   ['5m', '15m'],
   ['15m', '30m'],
   ['30m', '15m'],
+  ['1h', '4h'],
+  ['4h', '1h'],
 ]);
 const length = 40;
 type Side = 'long' | 'short';
 export type Observation = { symbol: string; tf: string; receivedAt: number; historical?: boolean; bar: Bar };
 type Point = { bar: Bar; receivedAt: number; seeded: boolean };
 type Series = { points: Point[]; frame?: IndicatorFrame };
-const duration = (tf: string) => parseInt(tf, 10) * 60000;
+const duration = (tf: string) => ETH_FRAME_MS[tf] ?? parseInt(tf, 10) * 60000;
 const valid = (b: Bar, ms: number) =>
   Number.isSafeInteger(b.time) &&
   b.time > 0 &&

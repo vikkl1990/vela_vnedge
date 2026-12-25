@@ -1,4 +1,5 @@
 // Candidate decision logic for paired ETH Paper research. No release or order authority.
+import { ETH_FRAME_MS } from '../../../shared/ethFrames.ts';
 import type { PaperConfig } from '../config.ts';
 import { priceExit, type ExitBook } from '../paper/exitExecution.ts';
 import { fillExit, type Position } from '../paper/logic.ts';
@@ -32,7 +33,7 @@ export function entryPattern(s: Subject, a: Evaluation, rule: Tuning['entry']) {
   )
     return false;
   for (const f of [v.signal, v.context]) {
-    const ms = parseInt(f.tf, 10) * 60000;
+    const ms = ETH_FRAME_MS[f.tf] ?? parseInt(f.tf, 10) * 60000;
     if (f.closedAt !== Math.floor(a.at / ms) * ms || !(f.receivedAt >= f.closedAt && f.receivedAt < a.at))
       return false;
   }

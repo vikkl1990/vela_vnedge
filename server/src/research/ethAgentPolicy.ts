@@ -1,3 +1,4 @@
+import { ETH_FRAME_MS } from '../../../shared/ethFrames.ts';
 import type { ExitBook } from '../paper/exitExecution.ts';
 import type { IntrabarFlowSnapshot } from '../orderflow/intrabar.ts';
 
@@ -20,13 +21,7 @@ export const comparisons = [
   'reversal',
   'history',
 ] as const;
-export const spans: Readonly<Record<string, number>> = Object.freeze({
-  '1m': 60000,
-  '3m': 180000,
-  '5m': 300000,
-  '15m': 900000,
-  '30m': 1800000,
-});
+export const spans: Readonly<Record<string, number>> = ETH_FRAME_MS;
 type Side = 'long' | 'short';
 export type Vote = {
   id: number;

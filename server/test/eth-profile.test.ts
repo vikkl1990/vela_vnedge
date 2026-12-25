@@ -15,7 +15,10 @@ test('the ETH runtime projection preserves settings and only schedules allocated
     freshDepth: true,
     maxBookCostPct: 0.25,
   };
-  before.incubator.paperOnlyCells = ['1m', '3m', '5m', '15m', '30m'].map((tf) => ({ symbol: 'ETHUSD', tf }));
+  before.incubator.paperOnlyCells = ['1m', '3m', '5m', '15m', '30m', '1h', '4h'].map((tf) => ({
+    symbol: 'ETHUSD',
+    tf,
+  }));
   const scanner = { enabled: true, symbols: null, timeframes: null, exitMode: 'both' as const };
   before.scanners = {
     'reaction-level-matrix': {
@@ -23,6 +26,7 @@ test('the ETH runtime projection preserves settings and only schedules allocated
       pairs: [
         { symbol: 'ETHUSD', tf: '15m' },
         { symbol: 'ETHUSD', tf: '1h' },
+        { symbol: 'ETHUSD', tf: '2h' },
         { symbol: 'BTCUSD', tf: '15m' },
       ],
     },
@@ -37,7 +41,11 @@ test('the ETH runtime projection preserves settings and only schedules allocated
   assert.deepEqual(next.ethScannerPaper, before.ethScannerPaper);
   assert.equal(next.incubator.enabled, false);
   assert.equal(next.scanners.macd.enabled, false);
-  assert.deepEqual(next.scanners['reaction-level-matrix'].pairs, [{ symbol: 'ETHUSD', tf: '15m' }]);
+  // 1h is a desk frame since decision 367; 2h and other markets are still dropped.
+  assert.deepEqual(next.scanners['reaction-level-matrix'].pairs, [
+    { symbol: 'ETHUSD', tf: '15m' },
+    { symbol: 'ETHUSD', tf: '1h' },
+  ]);
   assert.deepEqual(validateConfig(next), []);
   next.scanners.macd.enabled = true;
   assert.match(validateConfig(next).join('; '), /scanner macd: ETH scalping profile/);

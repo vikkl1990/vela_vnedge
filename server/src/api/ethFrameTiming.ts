@@ -44,7 +44,7 @@ export function ethFrameTiming(db: Db, cfg: AppConfig, at = Date.now()): EthFram
     return { tf, span, closeAt: Math.floor(at / span) * span, ids: new Set(assignedReaders(cfg, tf)) };
   });
   const closes = [...new Set(frames.map((f) => f.closeAt))];
-  // The indexed completed_at range bounds the read to at most one half hour.
+  // The indexed completed_at range bounds the read to the longest frame's candle (four hours).
   // A timing alone cannot distinguish live work from recovery or a warm-up.
   const rows = db.all<Clock>(
     `SELECT t.tf,t.scanner_id id,t.bar_closed_at closeAt,r.bar_time barTime,t.requested_at requested,

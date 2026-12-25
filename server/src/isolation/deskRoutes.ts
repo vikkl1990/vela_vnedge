@@ -8,7 +8,7 @@ import { assignedReaders } from '../api/ethFrameTiming.ts';
 import { readAgentLedger } from './ethAgentLedger.ts';
 import { attachCalls } from './ethAgentJournal.ts';
 import { openProtection } from './ethProtection.ts';
-import { lanes, queue } from '../desks/ethRanking.ts';
+import { lanes, queue, studyLanes } from '../desks/ethRanking.ts';
 import { platformBook } from './platformBook.ts';
 
 function load(file: string | undefined) {
@@ -33,7 +33,7 @@ export function studies(x: any, now: number): DeskStudy[] {
         w.competing <= w.capacity &&
         w.capacity <= w.signals,
     );
-    const labels = ['All', ...lanes, 'STRAT Trap 1m'];
+    const labels = ['All', ...studyLanes, 'STRAT Trap 1m'];
     assert(w.groups.length === labels.length);
     assert(w.scanners.length <= 240 && new Set(w.scanners.map((m) => m.group)).size === w.scanners.length);
     for (const g of w.scanners) {

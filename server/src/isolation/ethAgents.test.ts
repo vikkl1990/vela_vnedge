@@ -94,7 +94,7 @@ function fixture(t: test.TestContext) {
   const ledger = () => db.transaction(() => readAgentLedger(db, cells, now));
   return { desk, db, w, app, s, cfg, signal, ledger };
 }
-test('read-only ETH agents isolate five frames, current live scan, stale data, operator holds and model resets', (t) => {
+test('read-only ETH agents isolate each desk frame, current live scan, stale data, operator holds and model resets', (t) => {
   const { desk, db, w, cfg, s, signal, app } = fixture(t);
   const run = now - 9000;
   w.run(
@@ -112,7 +112,7 @@ test('read-only ETH agents isolate five frames, current live scan, stale data, o
   desk.sample(now);
   assert.equal(version(), before);
   const board = () => desk.get('1m', scanner, now);
-  assert.equal(board().frames.length, 5);
+  assert.equal(board().frames.length, 7);
   assert.equal(board().frames[0].live, 1);
   const revision = structuredClone(cfg);
   app.config.get = () => revision;
@@ -125,7 +125,7 @@ test('read-only ETH agents isolate five frames, current live scan, stale data, o
   assert.equal(board().frames[0].live, 1);
   assert.equal(board().frames[0].crossed, 1);
   assert.equal(new Set(board().roles.map((r) => r.role)).size, 10);
-  assert.throws(() => desk.get('1h', '', now), /timeframe/);
+  assert.throws(() => desk.get('2h', '', now), /timeframe/);
   assert.throws(() => desk.get('1m', held, now), /not assigned/);
   assert.throws(() => desk.get('1m', scanner, now + 5001), /Waiting/);
   signal(1, now - 7000);

@@ -120,6 +120,12 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 9px;
 }
+/* One column per desk frame, however many there are. */
+.agent-frames {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
 .agent-frames a,
 .agent-role {
   display: flex;

@@ -12,8 +12,10 @@ export function scannerEntryConfig(
   scanner: Partial<ScannerConfig> | undefined,
   tf: string,
 ): PaperConfig {
-  if (paper.ethScannerPaper || scanner?.entryExecution === 'market')
-    return { ...paper, limitEntry: undefined };
+  // ETH Paper rests an entry only where its own policy says so (decision 366), never from a scanner's setting.
+  if (paper.ethScannerPaper)
+    return paper.ethScannerPaper.limitEntry ? paper : { ...paper, limitEntry: undefined };
+  if (scanner?.entryExecution === 'market') return { ...paper, limitEntry: undefined };
   const le = scanner?.entryLimit;
   if (!le?.tfs.includes(tf)) return paper;
   return {

@@ -5,7 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { logger } from '../log.ts';
-import { ETH_SCANNER_PAPER_FRAMES, SCRIPTS_DIR, TF_SECONDS } from '../config.ts';
+import { SCRIPTS_DIR, TF_SECONDS } from '../config.ts';
+
+/**
+ * The close-time burst is budgeted for the five scalping frames, which close together every quarter hour.
+ * 1h and 4h (decision 367) are few and slow: their jobs run as ordinary live work outside that budget, so an
+ * hourly close neither waits for frames with no jobs nor takes capacity the scalping frames were promised.
+ */
+const ETH_BURST_FRAMES = ['1m', '3m', '5m', '15m', '30m'];
 import type { WorkerJob, WorkerResult } from './worker.ts';
 import type { FlowMinute } from '../orderflow/store.ts';
 
@@ -395,7 +402,7 @@ export class PinePool {
     if (!this.burst) return;
     for (const row of rows.slice(0, 256)) {
       if (
-        !ETH_SCANNER_PAPER_FRAMES.includes(row.tf) ||
+        !ETH_BURST_FRAMES.includes(row.tf) ||
         !Number.isFinite(row.ms) ||
         row.ms <= 0 ||
         row.ms > this.timeoutMs
@@ -406,7 +413,7 @@ export class PinePool {
     }
   }
   private dueCosts(s: WorkerSource) {
-    return ETH_SCANNER_PAPER_FRAMES.map((tf) => this.liveCost.get(this.costKey({ ...s, tf })) ?? 0);
+    return ETH_BURST_FRAMES.map((tf) => this.liveCost.get(this.costKey({ ...s, tf })) ?? 0);
   }
 
   /** Only a real ETH minute immediately before the 48-reader half-hour burst may
@@ -782,6 +789,7 @@ export class PinePool {
    * both, and the reason 48% of signals were being discarded on the VM.
    */
   async run(job: Omit<WorkerJob, 'id'>, opts: RunOptions = {}): Promise<WorkerResult> {
+    if (opts.ethClose && !ETH_BURST_FRAMES.includes(job.tf)) opts = { ...opts, ethClose: undefined };
     const close = opts.ethClose;
     if (close && opts.priority === 'live' && job.symbol === 'ETHUSD') {
       // Rank still orders closes, exposure within a frame, and ties across frames.
@@ -796,7 +804,7 @@ export class PinePool {
         this.preparedHits = 0;
         this.preparedFallbacks = 0;
         this.dispatchedByFrame.clear();
-        this.dueFrames = ETH_SCANNER_PAPER_FRAMES.filter((tf) => close.at % (TF_SECONDS[tf] * 1000) === 0);
+        this.dueFrames = ETH_BURST_FRAMES.filter((tf) => close.at % (TF_SECONDS[tf] * 1000) === 0);
         clearTimeout(this.closeTimer);
         this.collectingUntil = 0;
         if (this.dueFrames.length > 1) {

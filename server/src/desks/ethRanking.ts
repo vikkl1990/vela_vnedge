@@ -1,6 +1,10 @@
+import { ETH_FRAMES } from '../../../shared/ethFrames.ts';
 import type { AgentDecision } from '../../../shared/ethAgents.ts';
 import { windows } from '../research/ethIndicators.ts';
-export const lanes = ['1m', '3m', '5m', '15m', '30m'] as const;
+/** The five frames the stored comparison studies were run on. */
+export const studyLanes = ['1m', '3m', '5m', '15m', '30m'] as const;
+/** Every frame the desk trades. */
+export const lanes: readonly string[] = ETH_FRAMES;
 export const blocked = (d: Pick<AgentDecision, 'action'>) => /^rejected:.*(margin|leverage)/.test(d.action);
 type Reading = Pick<AgentDecision, 'scanner' | 'tf' | 'side' | 'review' | 'at' | 'price' | 'stop'>;
 const valid = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);

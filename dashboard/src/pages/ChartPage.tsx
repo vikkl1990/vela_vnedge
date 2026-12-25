@@ -43,7 +43,13 @@ import {
 import { protectionText, quantityText } from '../lib/protection'
 
 import { fmtPct, fmtPrice, fmtRecordedPrice, pnlClass } from '../lib/format'
-import { DELTA_TIMEFRAMES, ETH_SCALPING_FRAMES, FRAME_PRESET, tfMs } from '../lib/timeframes'
+import {
+  DELTA_TIMEFRAMES,
+  ETH_FRAMES_VIEW_DEFAULT,
+  ETH_SCALPING_FRAMES,
+  FRAME_PRESET,
+  tfMs,
+} from '../lib/timeframes'
 import { useNow } from '../lib/useNow'
 import type { Market } from '../api/types'
 import { useLiveTick } from '../sse/prices'
@@ -115,7 +121,7 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
   })
   const [frames, setFrames] = useState<string[]>(() => {
     // The ETH workspace compares a script across its scalping frames, not the global preset.
-    if (fixedSymbol === 'ETHUSD') return ETH_SCALPING_FRAMES
+    if (fixedSymbol === 'ETHUSD') return ETH_FRAMES_VIEW_DEFAULT
     try {
       const f = JSON.parse(localStorage.getItem(LS_KEY) ?? '{}').frames
       return Array.isArray(f) && f.length ? f : FRAME_PRESET

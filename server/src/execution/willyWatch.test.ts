@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
-import { ETH_SCANNER_PAPER_FRAMES } from '../config.ts';
+import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
 import { WILLY_CONTRACTS } from '../../../shared/willyContracts.ts';
 import { references, pricePlots, observedReaders } from './willyLevels.ts';
 import { WillyWatch } from './willyWatch.ts';
@@ -19,7 +19,7 @@ const readers = [
 ];
 function bars(tf = '1m', at = start) {
   return Array.from({ length: 1000 }, (_, i) => ({
-    time: at - (1000 - i) * parseInt(tf) * 60000,
+    time: at - (1000 - i) * TF_SECONDS[tf] * 1000,
     open: 100,
     high: 101 + (i % 29) / 100,
     low: 99 - (i % 19) / 100,
@@ -33,7 +33,7 @@ function run(at = start, tf = '1m'): RunInfo {
     tf,
     symbol,
     error: null,
-    barTime: at - parseInt(tf) * 60000,
+    barTime: at - TF_SECONDS[tf] * 1000,
     at: at + 200,
     ms: 50,
     funnel: {
@@ -100,9 +100,9 @@ test('all frames observe a short crossing between snapshots, preserve first and 
   w.trade(tick(101.01, 720));
   w.trade(tick(100, 750));
   w.trade(tick(101.03, 760));
-  assert.equal(events.length, 10);
+  assert.equal(events.length, 2 * ETH_SCANNER_PAPER_FRAMES.length);
   const observed = w.snapshot(start + 1000).cells.filter((c) => c.assigned);
-  assert.equal(observed.length, 5);
+  assert.equal(observed.length, ETH_SCANNER_PAPER_FRAMES.length);
   for (const c of observed) {
     const l = c.levels.find((l) => l.source === 'plot')!;
     assert.equal(l.touch?.price, 101);
