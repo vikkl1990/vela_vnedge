@@ -126,6 +126,8 @@ export function SSEProvider({ children }: { children: ReactNode }) {
       sseBus.on('eth-fill', () => {
         for (const key of decisionRefreshKeys('order')) invalidate(key)
         invalidate(qk.positions)
+        // Margin and exposure in the account ribbon change with the same fill.
+        invalidate(['risk'])
       }),
       sseBus.on('hello', (d) => {
         qc.setQueryData(qk.health, d.health)
@@ -138,6 +140,7 @@ export function SSEProvider({ children }: { children: ReactNode }) {
           ['journal'],
           ['journal-detail'],
           ['equity'],
+          ['risk'],
           qk.positions,
           qk.orders,
           qk.stats,
@@ -169,7 +172,10 @@ export function SSEProvider({ children }: { children: ReactNode }) {
           updatedAt: snapshotAt,
         })
         for (const key of decisionRefreshKeys('position', e.type)) invalidate(key)
-        if (e.type !== 'updated') bumpStats()
+        if (e.type !== 'updated') {
+          bumpStats()
+          invalidate(['risk'])
+        }
       }),
       sseBus.on('trade', () => {
         for (const key of decisionRefreshKeys('trade')) invalidate(key)

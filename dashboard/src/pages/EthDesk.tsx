@@ -35,29 +35,65 @@ function Metrics({ tf, scanner }: Scope) {
   const tone = (v?: number | null) => (v ? (v > 0 ? 'gain' : 'loss') : '')
   const stats = [
     ['Open · ' + tf, rows?.length ?? '—', ''],
-    ['Unrealized', fmtPnlUsd(pnl), tone(pnl)],
-    ['Margin in use', isNum(margin) ? '$' + fmtMoney(margin) : '—', ''],
+    ['Unrealized · ' + tf, fmtPnlUsd(pnl), tone(pnl)],
+    ['Margin in use · ' + tf, isNum(margin) ? '$' + fmtMoney(margin) : '—', ''],
     ['Net after fees · 24h', incomplete ? 'Pending' : fmtPnlUsd(net), tone(net)],
     ['Closed · 24h', summary?.closed ?? '—', ''],
     ['Win rate · 24h', incomplete ? 'Pending' : summary?.closed ? fmtPct(summary.winRate) : '—', ''],
     ['Fees · closed 24h', isNum(summary?.commission) ? '$' + fmtMoney(summary.commission, 4) : '—', ''],
   ] as const
   return (
-    <dl className="station-stats" aria-label="Paper performance">
-      {stats.map(([name, value, color]) => (
-        <div key={name}>
-          <dt>{name}</dt>
-          <dd className={color}>{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="station-stats" aria-label="Paper performance">
+        {stats.map(([name, value, color]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd className={color}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {/* Open figures and 24h figures are separate reads: state when each was taken. */}
+      <p className="station-asof" aria-label="Figures read at">
+        {scanner && <span>Showing {nameOf(scanner)} only</span>}
+        <span className={positions.isError ? 'loss' : ''}>
+          Open positions{' '}
+          {positions.dataUpdatedAt ? (
+            <>
+              as of <Time t={positions.dataUpdatedAt} />
+              {positions.isError && ' · not updating'}
+            </>
+          ) : positions.isError ? (
+            'unavailable'
+          ) : (
+            'loading'
+          )}
+        </span>
+        <span className={closed.isError ? 'loss' : ''}>
+          Closed trades · 24h{' '}
+          {closed.dataUpdatedAt ? (
+            <>
+              as of <Time t={closed.dataUpdatedAt} />
+              {closed.isError && ' · not updating'}
+            </>
+          ) : closed.isError ? (
+            'unavailable'
+          ) : (
+            'loading'
+          )}
+        </span>
+      </p>
+    </>
   )
 }
 
 const nameOf = (id: string) => willyContract(id)?.name ?? id
 function deskFocus(tf: string, scanner: string | undefined, params: URLSearchParams) {
-  const activity = params.get('activity')
-  return ethLink('overview', tf, scanner) + (activity ? '&' + new URLSearchParams({ activity }) : '')
+  const keep = new URLSearchParams()
+  for (const key of ['activity', 'lens']) {
+    const value = params.get(key)
+    if (value) keep.set(key, value)
+  }
+  return ethLink('overview', tf, scanner) + (keep.size ? '&' + keep : '')
 }
 const size = 6
 function ScannerFeed({ tf, scanner }: Scope) {
@@ -128,7 +164,7 @@ function ScannerFeed({ tf, scanner }: Scope) {
       </div>
       <div className="desk-scan-head">
         <span>
-          {tf} close {current && <Time t={current.closeAt} />}
+          Last {tf} close {current && <Time t={current.closeAt} />}
         </span>
         <span>Result / delay</span>
       </div>
@@ -158,10 +194,10 @@ function ScannerFeed({ tf, scanner }: Scope) {
               <div>
                 <b>{nameOf(id)}</b>
                 <small>
-                  {open.has(id) && <em>Open · </em>}
+                  {open.has(id) && <em>Position open · </em>}
                   {fill ? (
                     <>
-                      {fill.reason} fill · <Time t={fill.at} />
+                      Last fill #{fill.positionId}: {fill.reason} · <Time t={fill.at} />
                     </>
                   ) : (
                     'No fill in 24h'

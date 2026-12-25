@@ -59,7 +59,15 @@ export function JournalDetailPanel({
                   </b>{' '}
                   <Pill>{r.status}</Pill> {r.archived && <Pill tone="warn">Before account reset</Pill>}{' '}
                   <SourceTag source={r.fleetSource} scale={r.entrySizeScale} />{' '}
-                  <Link to={`/scanners/${encodeURIComponent(r.scannerId)}`}>{r.scannerName}</Link>
+                  <Link
+                    to={
+                      fixedSymbol === 'ETHUSD'
+                        ? `/eth-scalping?tf=${encodeURIComponent(r.tf)}&scanner=${encodeURIComponent(r.scannerId)}`
+                        : `/scanners/${encodeURIComponent(r.scannerId)}`
+                    }
+                  >
+                    {r.scannerName}
+                  </Link>
                 </p>
                 {r.missingPosition && (
                   <Callout tone="warn" title="Order deleted">

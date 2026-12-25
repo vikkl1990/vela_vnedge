@@ -1,7 +1,7 @@
 import type { ChartObservation } from '../../../shared/chartVerification'
 import { SignalChecks } from '../chart/SignalChecks'
 import type { ScriptRun } from '@luxalgo/vela'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
@@ -384,6 +384,8 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
         queryFn: () => api.signals(query),
         refetchInterval: REFRESH.slow,
         retry: 1,
+        // The 24h window slides each minute and changes the key: keep the marks on screen while it reloads.
+        placeholderData: keepPreviousData,
       }
     }),
   })

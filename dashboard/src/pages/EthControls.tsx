@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useRisk } from '../api/queries'
 import { Loading, Section, Time } from '../components/kit'
+import { useNow } from '../lib/useNow'
 import { ethLink, focusId } from '../lib/ethWorkspace'
 import { willyContract } from '../../../shared/willyContracts'
 import { fmtPct, fmtPnlUsd } from '../lib/format'
@@ -46,6 +47,9 @@ export function EthRiskRibbon({ tf }: { tf: string }) {
   const portfolio = data?.ethPortfolio
   const { state } = useDelivery(true)
   const [params] = useSearchParams()
+  const now = useNow(5000)
+  // One account snapshot feeds every figure here. Say when it was read, and say so when it is old.
+  const old = risk.isError || (!!risk.dataUpdatedAt && now - risk.dataUpdatedAt > 30_000)
   return (
     <Link
       className="eth-ribbon"
@@ -67,13 +71,26 @@ export function EthRiskRibbon({ tf }: { tf: string }) {
         )}
       </span>
       <span>
-        Margin <b>{portfolio ? '$' + portfolio.openMargin.toFixed(2) : '—'}</b>
+        Margin · all frames <b>{portfolio ? '$' + portfolio.openMargin.toFixed(2) : '—'}</b>
       </span>
-      <span>
-        Drawdown <b className={data?.drawdownPct ? 'loss' : ''}>{data ? fmtPct(data.drawdownPct) : '—'}</b>
+      <span title="Loss from the highest account value reached, not from the starting capital">
+        Drawdown from peak{' '}
+        <b className={data?.drawdownPct ? 'loss' : ''}>{data ? fmtPct(data.drawdownPct) : '—'}</b>
       </span>
       <span>
         Alerts <b className={['Failed', 'Offline'].includes(state) ? 'loss' : ''}>{state}</b>
+      </span>
+      <span className={old ? 'loss' : ''} role={old ? 'status' : undefined}>
+        {risk.dataUpdatedAt ? (
+          <>
+            Account as of <Time t={risk.dataUpdatedAt} />
+            {old && ' · not updating'}
+          </>
+        ) : risk.isError ? (
+          'Account unavailable'
+        ) : (
+          'Reading account…'
+        )}
       </span>
       <span>
         Real trading <b>Locked ↗</b>

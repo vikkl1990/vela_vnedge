@@ -424,9 +424,19 @@ export function EthOperations({ tf }: { tf: string }) {
                   <Fact label="Weekly loss cap" mono>
                     {fmtPct(data.week?.limitPct)}
                   </Fact>
-                  <Fact label="Account drawdown" mono>
+                  <Fact label="Drawdown from peak" mono>
                     {fmtPct(data.drawdownPct)}
                   </Fact>
+                  {data.sizing && data.sizing.startEquity > 0 && (
+                    <Fact label="Below starting capital" mono>
+                      {fmtPct(
+                        Math.max(
+                          0,
+                          ((data.sizing.startEquity - data.equity) / data.sizing.startEquity) * 100,
+                        ),
+                      )}
+                    </Fact>
+                  )}
                   <Fact label="Position cap per symbol" mono={!!config.data?.risk?.maxPositionsPerSymbol}>
                     {positionCap(config.data?.risk?.maxPositionsPerSymbol)}
                   </Fact>
@@ -497,7 +507,13 @@ export function EthOperations({ tf }: { tf: string }) {
                   </Link>
                 </Fact>
                 <Fact label="Entry and exits">Scanner signals and levels</Fact>
-                <Fact label="Opposing entries">First funded direction across all frames</Fact>
+                <Fact label="Opposing entries">
+                  {!risk.data?.ethPortfolio
+                    ? '—'
+                    : risk.data.ethPortfolio.independentSides
+                      ? 'Long and short run independently per scanner and timeframe'
+                      : 'First funded direction across all frames'}
+                </Fact>
                 <Fact label="Fill evidence">Depth at or after order readiness</Fact>
                 <Fact label="ML RSI">
                   {Object.entries(config.data?.scanners ?? {}).some(

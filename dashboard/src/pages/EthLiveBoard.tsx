@@ -29,10 +29,10 @@ export function LiveStatus({ board }: { board?: EthLiveBoard }) {
       {board && (
         <>
           <span>
-            {board.tf} close <Time t={board.closeAt} />
+            Last {board.tf} close <Time t={board.closeAt} />
           </span>
           <span>
-            {count}/{board.rows.length} live scans
+            {count}/{board.rows.length} scanned at that close
           </span>
           <span className="muted">
             Next close <Time t={board.closeAt + tfMs(board.tf)} />

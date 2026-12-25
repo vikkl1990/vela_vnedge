@@ -23,7 +23,7 @@ function PriceCheck({ tf, closeAt }: { tf: string; closeAt?: number }) {
     <div className="eth-context-cell">
       <span>Delta India · {tf}</span>
       <strong className={status ? 'eth-warning' : ''}>
-        {status || 'Close $' + fmtRecordedPrice(last?.close)}
+        {status || 'Last closed bar $' + fmtRecordedPrice(last?.close)}
       </strong>
       <small>
         {last ? (
@@ -58,7 +58,7 @@ export function EthContext({ tf, view }: { tf: string; view: string }) {
         ? 'Connecting…'
         : 'Awaiting fresh run'
     : !id
-      ? liveCount + ' / ' + rows.length + ' live'
+      ? liveCount + ' / ' + rows.length + ' scanned at close'
       : !match
         ? 'Not assigned on ' + tf
         : !match.source
