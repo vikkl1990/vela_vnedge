@@ -8,6 +8,12 @@ import type {
   Trigger,
   Totals,
 } from "../shared/meme.ts";
+import {
+  istDate,
+  type BookDay,
+  type BookTrade,
+  type DeskHistory,
+} from "../shared/platformBook.ts";
 import { step } from "./scanners.ts";
 
 export type Level = { price: number; size: number };
@@ -131,6 +137,64 @@ export class PaperBook {
       this.cursor = Number(row.rowid);
     }
     return [...this.totals.values()].map((row) => ({ ...row }));
+  }
+  private read = 0;
+  private days = new Map<string, BookDay>();
+  private trades: BookTrade[] = [];
+  /** Closed trades and IST-day totals for the shared book. Reads only receipts committed since the last call. */
+  history(now: number, keep = 31 * 86400000): DeskHistory {
+    for (const row of this.db
+      .prepare(
+        "select rowid,data,depth from receipts where rowid>? order by rowid",
+      )
+      .iterate(this.read)) {
+      this.read = Number(row.rowid);
+      const r: Receipt = JSON.parse(String(row.data));
+      if (r.net === null) continue;
+      const p: Position | undefined = JSON.parse(String(row.depth)).position;
+      const fees = r.fee + (p?.fee ?? 0);
+      const risk = p ? Math.abs(p.entry - p.stop) * p.asset.cv * p.qty : 0;
+      const date = istDate(r.time);
+      const day = this.days.get(date) ?? {
+        date,
+        closed: 0,
+        wins: 0,
+        net: 0,
+        fees: 0,
+      };
+      day.closed++;
+      if (r.net > 0) day.wins++;
+      day.net += r.net;
+      day.fees += fees;
+      this.days.set(date, day);
+      this.trades.push({
+        desk: "meme",
+        id: r.id,
+        market: r.symbol,
+        strategy: r.scanner,
+        tf: r.tf,
+        side: r.side,
+        entryAt: p?.time ?? r.time,
+        exitAt: r.time,
+        entryPrice: p?.entry ?? null,
+        exitPrice: r.price,
+        fees,
+        net: r.net,
+        r: risk > 0 ? r.net / risk : null,
+        reason: r.reason,
+      });
+    }
+    const since = now - keep;
+    this.trades = this.trades.filter((t) => t.exitAt >= since).slice(-4000);
+    return {
+      version: 1,
+      desk: "meme",
+      at: now,
+      currency: "USD",
+      since: this.trades.length === 4000 ? this.trades[0].exitAt : since,
+      days: [...this.days.values()].map((d) => ({ ...d })),
+      trades: this.trades,
+    };
   }
   constructor(path: string, now = Date.now()) {
     this.boot = now;

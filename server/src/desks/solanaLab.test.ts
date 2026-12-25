@@ -248,6 +248,24 @@ test('Paper only starts forward, restores pending and fills once, exits while pa
   assert(s.paper.net < 0);
   assert.equal(s.paper.cash, terms.cash + s.paper.net);
   assert.throws(() => s.append(event(9)));
+  // The shared book gets the closed round trip in USDC, with the account's own net.
+  const check = (h: ReturnType<typeof s.history>) => {
+    assert.equal(h.trades.length, 1);
+    const [trade] = h.trades;
+    assert.equal(trade.net, s.paper.net / 1e6);
+    assert.equal(trade.fees, (2 * terms.network) / 1e6);
+    assert.equal(trade.id, '5');
+    assert.equal(trade.reason, 'Stop');
+    assert.ok(trade.r! < 0 && trade.entryAt < trade.exitAt);
+    assert.deepEqual(
+      h.days.map((d) => [d.closed, d.wins, d.net]),
+      [[1, 0, trade.net]],
+    );
+  };
+  check(s.history(now));
+  s.close();
+  s = journal(dir, () => now);
+  check(s.history(now));
   s.close();
   const db = new DatabaseSync(path, { readOnly: true });
   const records = db

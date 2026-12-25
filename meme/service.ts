@@ -271,6 +271,10 @@ async function loop(ms: number, label: string, task: () => Promise<void>) {
 }
 snapshot();
 setInterval(snapshot, 1500);
+// Closed trades and day totals for the shared book. Read-only for every consumer.
+const history = () => publish("history", book.history(Date.now()));
+history();
+setInterval(history, 15000);
 void loop(300000, "Products unavailable", discover);
 void loop(4000, "Quotes unavailable", tickers);
 void observe();

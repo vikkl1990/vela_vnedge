@@ -322,6 +322,11 @@ export const api = {
     }),
   deskStudy: (signal: AbortSignal) =>
     request<import('../../../shared/paperDesks').DeskStudy[]>('/paper/desks/study', { signal }),
+  platformBook: (
+    q: { from: string; to: string; desk?: string; strategy?: string; limit?: number },
+    signal: AbortSignal,
+  ) =>
+    request<import('../../../shared/platformBook').PlatformBook>(`/paper/platform/book${qs(q)}`, { signal }),
   deskMeme: (signal: AbortSignal) =>
     request<import('../../../shared/meme').Desk>('/paper/desks/meme', { signal }),
   memeBars: (symbol: string, tf: string, signal: AbortSignal) =>
