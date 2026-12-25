@@ -63,7 +63,7 @@ test('ETH timing counts overlapping live workers once per frame and rejects mism
   db.run("UPDATE scanner_runs SET funnel=json_set(funnel,'$.ethClose.at',at+1) WHERE tf='30m'");
   assert.deepEqual(
     read().frames.map((f) => f.timed),
-    [2, 0, 0, 0, 0],
+    [2, 0, 0, 0, 0, 0, 0],
   );
   assert.equal(read().overlap?.peak, 1);
   const rolled = ethFrameTiming(db, cfg, close + 60000);

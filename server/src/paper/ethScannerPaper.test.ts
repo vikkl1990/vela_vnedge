@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { FocusedReplay } from '../research/focusedReplay.ts';
 import { readReplay } from '../research/replayArchive.ts';
 import { Db } from '../db.ts';
-import { DEFAULT_CONFIG, validateConfig } from '../config.ts';
+import { DEFAULT_CONFIG, ETH_SCANNER_PAPER_FRAMES, validateConfig } from '../config.ts';
 import { EntryDepthGate, wireEntryDepth } from '../risk/entryDepth.ts';
 import { RiskManager } from '../risk/manager.ts';
 import { PaperEngine, type MarketInfo } from './engine.ts';
@@ -23,7 +23,7 @@ function fixture(t: TestContext, scannerId = cell.scannerId) {
   t.after(() => db.db.close());
   const cfg = structuredClone(DEFAULT_CONFIG);
   cfg.ethScannerPaper = { minMarginUsd: 50, maxMarginUsd: 100, minLeverage: 5, maxLeverage: 50 };
-  cfg.incubator.paperOnlyCells = ['1m', '3m', '5m', '15m', '30m'].map((tf) => ({ symbol: 'ETHUSD', tf }));
+  cfg.incubator.paperOnlyCells = ETH_SCANNER_PAPER_FRAMES.map((tf) => ({ symbol: 'ETHUSD', tf }));
   cfg.scanners[scannerId] = {
     enabled: true,
     symbols: [cell.symbol],
@@ -172,7 +172,7 @@ test('ETH mode preserves depth, stop and portfolio vetoes and stays out of other
   assert.equal(btc.paper.ethScannerPaper, undefined);
   assert.equal(btc.paper.minRiskFeeRatio, 6);
   assert.equal(btc.paper.trailAfterR, 0.5);
-  assert.equal(f.paper.policyForCell({ ...cell, tf: '1h' }).paper.ethScannerPaper, undefined);
+  assert.equal(f.paper.policyForCell({ ...cell, tf: '2h' }).paper.ethScannerPaper, undefined);
 
   f.event.sl = undefined;
   assert.match(f.enter().reason!, /did not publish a stop/);
@@ -278,7 +278,7 @@ test('Willy ETH skips ATR and chop at admission and when a pending fill gets fre
   assert.match(risk.gate(req).reject!, /regime: choppy/);
   f.cfg.ethScannerPaper!.skipAtrAndChop = true;
   assert.match(risk.gate(req).reject!, /regime: choppy/, 'existing policies retain their gates');
-  for (const outside of [{ scannerId: 'unknown' }, { symbol: 'BTCUSD' }, { tf: '1h' }]) {
+  for (const outside of [{ scannerId: 'unknown' }, { symbol: 'BTCUSD' }, { tf: '2h' }]) {
     assert.match(risk.gate({ ...req, ...outside, skipAtrAndChop: true }).reject!, /regime: choppy/);
   }
   const saturday = Date.UTC(2027, 0, 16);
@@ -1391,7 +1391,18 @@ test('frame lanes stop one timeframe taking the whole ETH wallet, name the lane 
   f.cfg.ethScannerPaper!.frameLanes = true;
   assert.ok(!validateConfig(f.cfg).some((e) => /frameLanes/.test(e)));
   await f.prepare();
-  // A 1,000 USD wallet over five frames is 200 USD each; a minimum ticket is 50 USD plus its fee.
+  // Decision 367: a frame takes a share only when a scanner is assigned to it. One assigned frame is the whole wallet.
+  assert.deepEqual(Object.keys(f.paper.ethPortfolio().frames!), ['15m']);
+  assert.equal(f.paper.ethPortfolio().frames!['15m'].cap, 1000);
+  f.cfg.scanners.lanes = {
+    enabled: true,
+    symbols: null,
+    timeframes: null,
+    exitMode: 'both',
+    pairs: ['1m', '3m', '5m', '15m', '30m'].map((tf) => ({ symbol: 'ETHUSD', tf })),
+  };
+  assert.equal(Object.keys(f.paper.ethPortfolio().frames!).length, 5);
+  // A 1,000 USD wallet over five assigned frames is 200 USD each; a minimum ticket is 50 USD plus its fee.
   assert.equal(f.paper.ethPortfolio().frames!['1m'].cap, 200);
   const taken: string[] = [];
   let refusal = '';
@@ -1520,7 +1531,7 @@ test('decision 366: limit frames must be ETH Paper frames with a wait no longer 
   assert.deepEqual(errors({ frames: ['15m', '30m'], waitMs: 30_000 }), []);
   for (const bad of [
     { frames: [], waitMs: 30_000 },
-    { frames: ['1h'], waitMs: 30_000 },
+    { frames: ['2h'], waitMs: 30_000 },
     { frames: ['15m', '15m'], waitMs: 30_000 },
     { frames: ['1m'], waitMs: 61_000 },
     { frames: ['15m'], waitMs: 500 },

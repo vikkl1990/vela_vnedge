@@ -1,3 +1,4 @@
+import { ETH_FRAMES } from '../../shared/ethFrames.ts';
 import { validZeiReading } from './scanners/ethZeiierman.ts';
 import type { SignalContract } from './scanners/entryContracts.ts';
 import { sourceReaderConfigError } from './scanners/sourceReaders.ts';
@@ -1131,7 +1132,8 @@ export function paperOnlyCell(cfg: AppConfig, cell: { symbol: string; tf: string
   );
 }
 
-export const ETH_SCANNER_PAPER_FRAMES = ['1m', '3m', '5m', '15m', '30m'];
+/** Decision 367: the scalping frames plus 1h and 4h. One shared list drives the engine, the API and the dashboard. */
+export const ETH_SCANNER_PAPER_FRAMES: string[] = [...ETH_FRAMES];
 
 export function isEthScalpCell(cell: { symbol: string; tf: string }): boolean {
   return cell.symbol === 'ETHUSD' && ETH_SCANNER_PAPER_FRAMES.includes(cell.tf);
@@ -1320,7 +1322,9 @@ export function validateConfig(c: AppConfig): string[] {
       c.timeframes?.length !== ETH_SCANNER_PAPER_FRAMES.length ||
       !ETH_SCANNER_PAPER_FRAMES.every((tf) => c.timeframes.includes(tf))
     )
-      errs.push('ETH scalping profile requires ETHUSD and the five Paper scalping timeframes');
+      errs.push(
+        `ETH scalping profile requires ETHUSD and exactly the Paper timeframes ${ETH_SCANNER_PAPER_FRAMES.join(', ')}`,
+      );
     if (
       c.incubator?.enabled ||
       c.incubator?.mirror?.enabled ||

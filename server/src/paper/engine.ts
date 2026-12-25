@@ -1699,7 +1699,7 @@ export class PaperEngine extends EventEmitter {
       ...(this.ethFrameLanes()
         ? {
             frames: Object.fromEntries(
-              ETH_SCANNER_PAPER_FRAMES.map((tf) => [tf, this.ethFrameLane(tf, replacing)]),
+              this.ethLaneFrames().map((tf) => [tf, this.ethFrameLane(tf, replacing)]),
             ),
           }
         : {}),
@@ -1707,6 +1707,23 @@ export class PaperEngine extends EventEmitter {
   }
   private ethFrameLanes() {
     return this.book === 0 && this.cfgRef().ethScannerPaper?.frameLanes === true;
+  }
+  /**
+   * Decision 367: a lane exists for each frame that has a scanner assigned. A frame nobody trades
+   * takes no share, so opening 1h and 4h does not shrink the others until scanners run there.
+   */
+  private ethLaneFrames(): string[] {
+    const cfg = this.cfgRef();
+    const used = ETH_SCANNER_PAPER_FRAMES.filter((tf) =>
+      Object.values(cfg.scanners).some(
+        (s) =>
+          s.enabled &&
+          (s.pairs
+            ? s.pairs.some((p) => p.symbol === 'ETHUSD' && p.tf === tf)
+            : !!s.symbols?.includes('ETHUSD') && (s.timeframes ?? cfg.timeframes).includes(tf)),
+      ),
+    );
+    return used.length ? used : ETH_SCANNER_PAPER_FRAMES;
   }
   private ethFrameLane(tf: string, replacing?: number) {
     const wallet = this.initialEquity + this.realizedPnl();
@@ -1716,7 +1733,7 @@ export class PaperEngine extends EventEmitter {
       wallet,
       wallet + this.unrealizedPnl(),
       tf,
-      ETH_SCANNER_PAPER_FRAMES.length,
+      this.ethLaneFrames().length,
       replacing,
     );
   }

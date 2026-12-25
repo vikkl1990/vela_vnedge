@@ -1,6 +1,6 @@
 import type { AgentDecision, AgentFill } from '../../../shared/ethAgents.ts';
 import type { Db } from '../db.ts';
-import { TF_SECONDS } from '../config.ts';
+import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
 import { ScriptHealth } from '../scanners/health.ts';
 import { quietReason } from '../api/ethHeartbeat.ts';
 
@@ -170,7 +170,7 @@ export function readAgentLedger(db: Db, cells: Assignment[], now: number) {
         SELECT (SELECT o.position_id FROM orders o JOIN positions q ON q.id=o.position_id AND q.bt=o.bt
           WHERE o.bt=0 AND o.symbol='ETHUSD' AND o.reason<>'funding' AND o.at>=? AND o.at<=? AND q.tf=f.tf
           ORDER BY o.at DESC,o.id DESC LIMIT 1)
-        FROM (SELECT column1 tf FROM (VALUES ('1m'),('3m'),('5m'),('15m'),('30m'))) f)
+        FROM (SELECT column1 tf FROM (VALUES ${ETH_SCANNER_PAPER_FRAMES.map((tf) => `('${tf}')`).join(',')})) f)
     )
     SELECT s.id,s.at,s.scanner_id scanner,s.tf,s.side,s.price,s.sl stop,substr(s.action,1,300) action,
       p.id position,p.status,p.qty,p.qty_open open,p.entry_at entryAt,p.entry_price entryPrice,

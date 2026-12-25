@@ -41,7 +41,7 @@ test('Paper reports bound trades, fees, signals and gate receipts to ETH, timefr
   };
   put(1, 'ETHUSD', '5m', 0, from);
   put(2, 'BTCUSD', '5m', 0, from);
-  put(3, 'ETHUSD', '1h', 0, from);
+  put(3, 'ETHUSD', '2h', 0, from);
   put(4, 'ETHUSD', '5m', 2, from);
   put(5, 'ETHUSD', '5m', 0, to);
   put(6, 'ETHUSD', '1m', 0, from + 1000);
@@ -163,7 +163,7 @@ test('Paper reports bound trades, fees, signals and gate receipts to ETH, timefr
     },
   ]);
   assert.throws(() => call('fills', '?date=2025-02-30'), /valid trading date/);
-  assert.throws(() => call('decisions', '?date=2025-06-02&tf=1h'), /scalping timeframe/);
+  assert.throws(() => call('decisions', '?date=2025-06-02&tf=2h'), /scalping timeframe/);
   assert.equal(db.get<{ n: number }>('SELECT count(*) n FROM orders')!.n, 6);
   db.run(
     `INSERT INTO execution_accounting(source_order_id,scope,position_id,expected_qty,confirmed_qty,state,updated_at)
