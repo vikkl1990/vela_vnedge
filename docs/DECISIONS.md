@@ -8977,3 +8977,19 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Validation.** `trend/trend.test.ts` (levels, entries, exits, sizing, fees, funding, restart, the desk loop), `server/src/isolation/trendRoutes.test.ts`, `dashboard/test/trendDesk.test.ts`, `dashboard/e2e/trendDesk.spec.ts`. A dry run against live Delta data produced levels and quotes for all ten coins with no errors and no position, every coin being inside its 55-day range.
 
 **Revisit if** the desk should appear in the cross-desk book, or after six months of Paper results.
+
+## 372 — A record-only selector score on every ETH entry signal, and a hang watchdog (2026-12-26)
+
+**Why.** The proposal was an engine that picks the moment across timeframes and lets a scanner fire only then. On the 2026 tape, agreement among scanners and frames did not improve results: every agreement band lost about the same per trade, with or against the hourly trend, because the loss is the fee. One narrow cut was positive in both halves with limit entries (six or more scanners agreeing against the hourly trend, entered on 15m or longer: 1,086 trades, +$422), but it is −$133 without its five best days, positive in 6 of 12 months, and weakens sharply at 4+ or 8+ scanners. That is not enough to trade on, and enough to test forward.
+
+**What it does.** `server/src/paper/ethSelector.ts` scores each ETHUSD entry signal as it is stored: other scanners with an entry signal on the same side and on the opposite side in the previous 15 minutes, the other frames the same-side ones span, and the hourly trend relative to the signal's side (-2, 0, +2; null without 100 consecutive closed hours). The score is written to `eth_selector` keyed by signal id. `GET /api/paper/eth/selector?days=N` reports, per agreement band, per trend band and for the candidate rule, how many signals arrived, how many the desk took, and the closed result. Operations shows it as "Selector · record only".
+
+**What it does not do.** No admission, refusal, size or exit reads the score. A signal the desk refused has no outcome in the report, so the report describes the trades the desk took, not what a selector-driven desk would have done. The live count uses every stored entry signal, where the tape study could only count signals that became trades, so live agreement numbers run somewhat higher.
+
+**Watchdog.** `ops/vnedge-watchdog.sh` with a one-minute systemd timer asks the engine's control socket for its readiness document and restarts `vnedge.service` after four consecutive failures. It never starts a stopped engine and waits three minutes after a start. systemd already restarts a crashed engine; this covers one that hangs with its process alive.
+
+**Known cost.** One indexed read of the last 15 minutes of signals and one insert per entry signal. A recording failure is logged and the entry proceeds.
+
+**Validation.** `server/src/paper/ethSelector.test.ts` (trend, scoring, candidate rule, recording once, report), `server/test/watchdog.test.ts` (drives the script with stand-in `systemctl` and `curl`), `dashboard/e2e/ethSelector.spec.ts`.
+
+**Revisit if** the candidate band shows a positive closed result over at least 200 live trades, at which point it can be proposed as a gate; or after 60 days without one, at which point the candidate is dropped.

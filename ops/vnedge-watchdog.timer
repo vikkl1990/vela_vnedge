@@ -1,0 +1,10 @@
+[Unit]
+Description=Check once a minute that the VN Edge engine still answers
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

@@ -1,6 +1,7 @@
 import type { ScannerRunTiming } from './runTiming.ts';
 import { CandidateSelectionStudy, restingSelection } from '../research/candidateSelection.ts';
 import { feeBudget } from '../paper/feeBudget.ts';
+import { initEthSelector, recordEthSelector } from '../paper/ethSelector.ts';
 import { currentResearch, researchProvenance } from '../validation/provenance.ts';
 import { runResearchTask } from '../research/tasks.ts';
 import { recordChartReceipt } from './chartReceipts.ts';
@@ -248,6 +249,7 @@ export class ScannerEngine extends EventEmitter {
     this.health = new ScriptHealth(deps.db);
     this.cfgRef = deps.cfgRef;
     this.candles = deps.candles;
+    if (!deps.db.readOnly) initEthSelector(deps.db);
     this.pool = deps.pool;
     this.paper = deps.paper;
     this.db = deps.db;
@@ -2027,6 +2029,19 @@ export class ScannerEngine extends EventEmitter {
             })
           : null;
       const configNow = this.cfgRef();
+      // Record-only selector score (decision 372). It is written beside the signal and read by a
+      // report; no branch below looks at it, and a failure here must never touch the entry.
+      if (configNow.runtimeProfile === 'eth-scalping' && symbol === 'ETHUSD' && this.paper.book === 0) {
+        try {
+          recordEthSelector(
+            this.db,
+            { signalId: sigId, scannerId: s.id, tf, side: ev.side, at: now },
+            this.candles.get(symbol, '1h', { limit: 300, closedOnly: true }),
+          );
+        } catch (e) {
+          log.warn(`selector score not recorded for signal ${sigId}: ${String(e)}`);
+        }
+      }
       const pilot =
         copied && !(this.isActive(s) && this.runsOn(s.id, symbol, tf))
           ? configNow.incubator.mirror?.pilot

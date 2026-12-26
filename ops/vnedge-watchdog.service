@@ -1,0 +1,10 @@
+[Unit]
+Description=VN Edge engine hang watchdog (one check)
+After=vnedge.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vnedge-watchdog
+RuntimeDirectory=vnedge-watchdog
+RuntimeDirectoryPreserve=yes
+Nice=10

@@ -2,6 +2,7 @@ import { ETH_STRAT } from '../scanners/ethStrat.ts';
 import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
 import { ethReadings } from './ethReadings.ts';
+import { ethSelectorReport } from '../paper/ethSelector.ts';
 import type { App } from '../app.ts';
 import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
 import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
@@ -288,6 +289,15 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
       funding: app.marks.funding(SYMBOL) ?? null,
       book: app.depthRecorder.displayedLevels(SYMBOL, at),
     });
+  });
+
+  add('GET', '/api/paper/eth/selector', (_params, url) => {
+    required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
+    const days = Number(url.searchParams.get('days') ?? 7);
+    required(Number.isInteger(days) && days >= 1 && days <= 90, 'Choose 1 to 90 days');
+    const now = Date.now();
+    const read = () => ethSelectorReport(app.db, now - days * 86_400_000, now, now);
+    return app.db.readOnly ? app.db.transaction(read) : read();
   });
 
   add('GET', '/api/paper/eth/depth', () => {

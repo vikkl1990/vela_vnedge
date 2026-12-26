@@ -1411,3 +1411,11 @@
     font-size: 13px;
   }
 }
+
+/* Record-only selector tables on Operations. */
+.eth-selector-title {
+  margin: 6px 0 -4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+}
