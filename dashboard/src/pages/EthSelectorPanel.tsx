@@ -30,6 +30,21 @@ const columns = [
     render: (b: SelectorBand) => (b.closed ? fmtPnlUsd(b.net) : '–'),
   },
   {
+    key: 'skipped',
+    header: 'Not taken: target / stop',
+    numeric: true,
+    mobile: 'detail' as const,
+    render: (b: SelectorBand) => (b.skipped.resolved ? `${b.skipped.targets} / ${b.skipped.stops}` : '–'),
+  },
+  {
+    key: 'skippedR',
+    header: 'Not taken: average',
+    numeric: true,
+    mobile: 'detail' as const,
+    render: (b: SelectorBand) =>
+      b.skipped.resolved ? `${(b.skipped.sumR / b.skipped.resolved).toFixed(2)}R` : '–',
+  },
+  {
     key: 'per',
     header: 'Per trade',
     numeric: true,
@@ -83,7 +98,9 @@ export function EthSelectorPanel() {
                 'No signal has been scored yet.'
               )}{' '}
               "Taken" counts signals the desk turned into a position; net and win rate cover those that have
-              closed. A signal the desk refused has no result here.
+              closed. The "not taken" columns follow refused signals for up to four hours from the signal's
+              own price to its stop or first target, in units of risk after fees. They are a reference: a
+              refused order was never filled.
             </p>
             <h3 className="eth-selector-title">Candidate rule under forward test</h3>
             <DataTable
@@ -107,6 +124,14 @@ export function EthSelectorPanel() {
               rowKey={(b) => b.key}
               pageSize={0}
               caption="By alignment with the hourly trend"
+              columns={columns}
+            />
+            <h3 className="eth-selector-title">By reward to the first target after costs</h3>
+            <DataTable
+              rows={r.reward}
+              rowKey={(b) => b.key}
+              pageSize={0}
+              caption="By reward to the first target after costs"
               columns={columns}
             />
           </div>

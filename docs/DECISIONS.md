@@ -8993,3 +8993,15 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Validation.** `server/src/paper/ethSelector.test.ts` (trend, scoring, candidate rule, recording once, report), `server/test/watchdog.test.ts` (drives the script with stand-in `systemctl` and `curl`), `dashboard/e2e/ethSelector.spec.ts`.
 
 **Revisit if** the candidate band shows a positive closed result over at least 200 live trades, at which point it can be proposed as a gate; or after 60 days without one, at which point the candidate is dropped.
+
+## 373 — The selector records reward after costs and what refused signals went on to do (2026-12-26)
+
+**Why.** On the 2026 tape, 78% of the desk's entries aimed at a first target worth less than half the risk after fees, and 39% at a target closer than the fees themselves; a reward-to-risk entry cap did not make any band profitable, but the figure explains the losses and was not visible anywhere. The selector also could not say what a refused signal would have done, which is most signals while the wallet is short of margin.
+
+**What it does.** Each scored signal now stores its reference price, stop, first target, the round-trip cost for its frame (maker in on limit-entry frames, taker out) and the reward to the first target per unit of risk, both after costs. For signals the desk did not turn into a position, `resolveSkippedOutcomes` follows closed one-minute candles from the signal: the stop or the first target, whichever comes first (a candle touching both counts as the stop), or expiry after four hours at that close. The report gains bands by reward and, in every band, the refused signals' target and stop counts and average result in units of risk. Decision rows show the reward and, for a refused entry, the outcome.
+
+**What it does not do.** Still record-only: nothing admits or refuses on any of it. The skipped outcome assumes a fill at the signal's own price, uses only the first target and the stop, and ignores break-even moves, trailing and script exits, so it is a reference and not what the desk's exit logic would have produced. An outcome is recorded as unknown when the candles held do not reach back to the signal or have a gap, never guessed.
+
+**Known cost.** One read of up to 300 unresolved rows and one pass over at most 1,000 one-minute candles per entry signal. The existing table is upgraded in place; rows from the first version keep null plans.
+
+**Validation.** `server/src/paper/ethSelector.test.ts` (reward arithmetic, table upgrade, stop/target/both/expiry/unknown/gap, taken signals left alone, report bands), `dashboard/test/selectorNote.test.ts`, `dashboard/e2e/ethSelector.spec.ts`.

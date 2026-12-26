@@ -371,7 +371,11 @@ export const api = {
   ethPaperAllocations: () =>
     get<{ rows: import('./ethPaper').EthPaperAllocation[] }>('/paper/eth/allocations'),
   ethPaperDecisions: (q: import('./ethPaper').EthPaperQuery & { outcome?: 'rejected' | 'trades' }) =>
-    get<import('./ethPaper').EthReportPage<Signal>>(`/paper/eth/decisions${qs(q)}`),
+    get<
+      import('./ethPaper').EthReportPage<
+        Signal & { selector?: import('../../../shared/ethSelector').SelectorNote }
+      >
+    >(`/paper/eth/decisions${qs(q)}`),
   ethPaperGates: (q: import('./ethPaper').EthPaperQuery) =>
     get<import('./ethPaper').EthReportPage<import('./ethPaper').EthGateReceipt>>(`/paper/eth/gates${qs(q)}`),
   ethFeeSchedule: () => get<import('./ethPaper').EthFeeSchedule>('/paper/eth/fees'),

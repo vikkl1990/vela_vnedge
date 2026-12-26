@@ -1,7 +1,13 @@
 import type { ScannerRunTiming } from './runTiming.ts';
 import { CandidateSelectionStudy, restingSelection } from '../research/candidateSelection.ts';
 import { feeBudget } from '../paper/feeBudget.ts';
-import { hourlyBars, initEthSelector, recordEthSelector } from '../paper/ethSelector.ts';
+import {
+  ethRoundTripCost,
+  hourlyBars,
+  initEthSelector,
+  recordEthSelector,
+  resolveSkippedOutcomes,
+} from '../paper/ethSelector.ts';
 import { currentResearch, researchProvenance } from '../validation/provenance.ts';
 import { runResearchTask } from '../research/tasks.ts';
 import { recordChartReceipt } from './chartReceipts.ts';
@@ -2035,8 +2041,24 @@ export class ScannerEngine extends EventEmitter {
         try {
           recordEthSelector(
             this.db,
-            { signalId: sigId, scannerId: s.id, tf, side: ev.side, at: now },
+            {
+              signalId: sigId,
+              scannerId: s.id,
+              tf,
+              side: ev.side,
+              at: now,
+              price: ev.price && ev.price > 0 ? ev.price : refPrice,
+              sl: ev.sl,
+              tp1: ev.tp?.[0],
+              costFrac: ethRoundTripCost(configNow.paper, configNow.ethScannerPaper?.limitEntry?.frames, tf),
+            },
             hourlyBars((frame, limit) => this.candles.get(symbol, frame, { limit, closedOnly: true })),
+          );
+          // The skipped-trade record: follow earlier refused signals to their stop, target or expiry.
+          resolveSkippedOutcomes(
+            this.db,
+            this.candles.get(symbol, '1m', { limit: 1000, closedOnly: true }),
+            now,
           );
         } catch (e) {
           log.warn(`selector score not recorded for signal ${sigId}: ${String(e)}`);

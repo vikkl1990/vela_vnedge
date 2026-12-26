@@ -1,7 +1,9 @@
 import type { Db } from '../db.ts';
-import type { EthSelectorReport, SelectorBand } from '../../../shared/ethSelector.ts';
+import type { EthSelectorReport, SelectorBand, SelectorNote } from '../../../shared/ethSelector.ts';
 
-export const SELECTOR_VERSION = 1;
+export const SELECTOR_VERSION = 2;
+/** A refused signal is followed this long before its outcome is recorded as expired. */
+export const SELECTOR_HORIZON_MS = 4 * 3_600_000;
 /** Other scanners' entry signals this recent count toward agreement. */
 export const SELECTOR_WINDOW_MS = 15 * 60_000;
 const SYMBOL = 'ETHUSD';
@@ -13,6 +15,51 @@ export function initEthSelector(db: Db) {
     scanner_id TEXT NOT NULL, tf TEXT NOT NULL, side TEXT NOT NULL, same INTEGER NOT NULL, opposite INTEGER NOT NULL,
     frames INTEGER NOT NULL, trend INTEGER, version INTEGER NOT NULL)`);
   db.run('CREATE INDEX IF NOT EXISTS idx_eth_selector_at ON eth_selector(at)');
+  // Version 2 adds the planned trade and what a refused signal went on to do.
+  const have = new Set(
+    db.all<{ name: string }>("SELECT name FROM pragma_table_info('eth_selector')").map((c) => c.name),
+  );
+  for (const [name, type] of [
+    ['price', 'REAL'],
+    ['sl', 'REAL'],
+    ['tp1', 'REAL'],
+    ['cost_frac', 'REAL'],
+    ['reward', 'REAL'],
+    ['outcome', 'TEXT'],
+    ['outcome_at', 'INTEGER'],
+    ['outcome_r', 'REAL'],
+  ])
+    if (!have.has(name)) db.run(`ALTER TABLE eth_selector ADD COLUMN ${name} ${type}`);
+}
+
+/** Round-trip fees as a fraction of notional for a frame: maker in on limit-entry frames, taker out always. */
+export function ethRoundTripCost(
+  paper: { feeRatePct: number; makerFeeRatePct?: number; feeTaxPct?: number },
+  limitFrames: string[] | undefined,
+  tf: string,
+): number {
+  const taker = paper.feeRatePct,
+    entry = limitFrames?.includes(tf) ? (paper.makerFeeRatePct ?? taker) : taker;
+  return ((entry + taker) * (1 + (paper.feeTaxPct ?? 0) / 100)) / 100;
+}
+
+/**
+ * Reward to the first target per unit of risk, both after round-trip costs. Null when the signal
+ * publishes no stop or no target, or when the stop is on the wrong side of the price.
+ */
+export function netReward(
+  side: Side,
+  price: number | null | undefined,
+  sl: number | null | undefined,
+  tp1: number | null | undefined,
+  costFrac: number,
+): number | null {
+  if (!(price && price > 0) || !(sl && sl > 0) || !(tp1 && tp1 > 0)) return null;
+  const d = side === 'long' ? 1 : -1,
+    cost = price * costFrac,
+    risk = d * (price - sl);
+  if (!(risk > 0)) return null;
+  return (d * (tp1 - price) - cost) / (risk + cost);
 }
 
 type Side = 'long' | 'short';
@@ -104,7 +151,15 @@ export const isCandidate = (s: Pick<SelectorScore, 'same' | 'opposite' | 'trend'
 /** Write the score for one stored ETH entry signal. Returns it, or null when the signal was already scored. */
 export function recordEthSelector(
   db: Db,
-  sig: SelectorSignal & { signalId: number; at: number },
+  sig: SelectorSignal & {
+    signalId: number;
+    at: number;
+    /** The signal's own reference price, stop and first target, and the round-trip cost for its frame. */
+    price?: number | null;
+    sl?: number | null;
+    tp1?: number | null;
+    costFrac?: number;
+  },
   hourBars: { time: number; close: number }[],
 ): SelectorScore | null {
   const recent = db
@@ -119,7 +174,8 @@ export function recordEthSelector(
     .map((r) => ({ ...r, side: r.side as Side }));
   const score = selectorScore(recent, sig, hourlyTrend(hourBars, sig.at));
   const done = db.run(
-    'INSERT OR IGNORE INTO eth_selector(signal_id,at,scanner_id,tf,side,same,opposite,frames,trend,version) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    `INSERT OR IGNORE INTO eth_selector(signal_id,at,scanner_id,tf,side,same,opposite,frames,trend,version,
+      price,sl,tp1,cost_frac,reward) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     sig.signalId,
     sig.at,
     sig.scannerId,
@@ -130,8 +186,94 @@ export function recordEthSelector(
     score.frames,
     score.trend,
     SELECTOR_VERSION,
+    sig.price ?? null,
+    sig.sl ?? null,
+    sig.tp1 ?? null,
+    sig.costFrac ?? null,
+    sig.costFrac === undefined ? null : netReward(sig.side, sig.price, sig.sl, sig.tp1, sig.costFrac),
   );
   return done.changes ? score : null;
+}
+
+type Open = {
+  id: number;
+  at: number;
+  side: Side;
+  price: number;
+  sl: number;
+  tp1: number | null;
+  cost: number;
+  reward: number | null;
+};
+/**
+ * The skipped-trade record: for signals the desk did not turn into a position, follow closed
+ * one-minute candles from the signal and record which came first, the stop or the first target.
+ * A candle that touches both counts as the stop. After four hours without either it is recorded
+ * as expired at that close. It assumes a fill at the signal's own price, which a refused order
+ * never had, so it is a reference, not a result.
+ */
+export function resolveSkippedOutcomes(
+  db: Db,
+  bars: { time: number; high: number; low: number; close: number }[],
+  now: number,
+  limit = 300,
+): number {
+  const rows = db.all<Open>(
+    `SELECT e.signal_id id,e.at,e.side,e.price,e.sl,e.tp1,COALESCE(e.cost_frac,0) cost,e.reward
+     FROM eth_selector e LEFT JOIN positions p ON p.signal_id=e.signal_id AND p.bt=0
+     WHERE e.outcome IS NULL AND e.price IS NOT NULL AND e.sl IS NOT NULL AND e.at<=? AND p.id IS NULL
+     ORDER BY e.at LIMIT ?`,
+    now - 60_000,
+    limit,
+  );
+  let done = 0;
+  const write = (id: number, outcome: string, at: number, r: number | null) => {
+    db.run(
+      'UPDATE eth_selector SET outcome=?,outcome_at=?,outcome_r=? WHERE signal_id=?',
+      outcome,
+      at,
+      r,
+      id,
+    );
+    done++;
+  };
+  for (const r of rows) {
+    const d = r.side === 'long' ? 1 : -1,
+      risk = d * (r.price - r.sl),
+      cost = r.price * r.cost,
+      end = r.at + SELECTOR_HORIZON_MS;
+    if (!(risk > 0)) {
+      write(r.id, 'invalid', now, null);
+      continue;
+    }
+    const first = bars.findIndex((b) => b.time >= r.at);
+    // The candle store no longer reaches back to the signal: say so instead of judging from later bars.
+    if (first < 0 || bars[first].time - r.at > 120_000) {
+      if (now > end) write(r.id, 'unknown', now, null);
+      continue;
+    }
+    for (let i = first; i < bars.length; i++) {
+      const b = bars[i];
+      if (i > first && b.time - bars[i - 1].time !== 60_000) {
+        write(r.id, 'unknown', b.time, null);
+        break;
+      }
+      if (b.time >= end) {
+        const last = bars[i - 1] ?? b;
+        write(r.id, 'expired', end, (d * (last.close - r.price) - cost) / (risk + cost));
+        break;
+      }
+      if (d > 0 ? b.low <= r.sl : b.high >= r.sl) {
+        write(r.id, 'stop', b.time + 60_000, -1);
+        break;
+      }
+      if (r.tp1 !== null && (d > 0 ? b.high >= r.tp1 : b.low <= r.tp1)) {
+        write(r.id, 'target', b.time + 60_000, r.reward);
+        break;
+      }
+    }
+  }
+  return done;
 }
 
 type Row = {
@@ -139,9 +281,20 @@ type Row = {
   same: number;
   opposite: number;
   trend: number | null;
+  reward: number | null;
+  outcome: string | null;
+  outcomeR: number | null;
   status: string | null;
   net: number | null;
 };
+const REWARD: [string, string, (r: number | null) => boolean][] = [
+  ['none', 'No stop or target published', (r) => r === null],
+  ['negative', 'First target closer than the fees', (r) => r !== null && r < 0],
+  ['0-0.5', 'Under half the risk', (r) => r !== null && r >= 0 && r < 0.5],
+  ['0.5-1', 'Half to one times the risk', (r) => r !== null && r >= 0.5 && r < 1],
+  ['1-2', 'One to two times the risk', (r) => r !== null && r >= 1 && r < 2],
+  ['2+', 'Two times the risk or more', (r) => r !== null && r >= 2],
+];
 const AGREEMENT: [string, string, (n: number) => boolean][] = [
   ['opposed', 'More scanners opposite than agreeing', (n) => n < 0],
   ['none', 'No net agreement', (n) => n === 0],
@@ -157,13 +310,34 @@ const TREND: [string, string, (t: number | null) => boolean][] = [
   ['unknown', 'Hourly trend unavailable', (t) => t === null],
 ];
 
+/** The selector's figures for a page of signals, keyed by signal id. Empty before the engine has created the table. */
+export function selectorNotes(db: Db, ids: number[]): Map<number, SelectorNote> {
+  const out = new Map<number, SelectorNote>();
+  if (!ids.length) return out;
+  try {
+    for (const r of db.all<{
+      id: number;
+      reward: number | null;
+      outcome: string | null;
+      outcomeR: number | null;
+    }>(
+      `SELECT signal_id id,reward,outcome,outcome_r outcomeR FROM eth_selector WHERE signal_id IN (${ids.map(() => '?').join(',')})`,
+      ...ids,
+    ))
+      out.set(r.id, { reward: r.reward, outcome: r.outcome, outcomeR: r.outcomeR });
+  } catch {
+    // No selector table or columns yet: decision rows are simply shown without the note.
+  }
+  return out;
+}
+
 /** What the desk did with the signals of each score band. Read-only. */
 export function ethSelectorReport(db: Db, from: number, to: number, now: number): EthSelectorReport {
   let rows: Row[] = [],
     since: number | null = null;
   try {
     rows = db.all<Row>(
-      `SELECT e.tf,e.same,e.opposite,e.trend,p.status,
+      `SELECT e.tf,e.same,e.opposite,e.trend,e.reward,e.outcome,e.outcome_r outcomeR,p.status,
         CASE WHEN p.status='closed' THEN p.realized_pnl-p.fees END net
        FROM eth_selector e LEFT JOIN positions p ON p.signal_id=e.signal_id AND p.bt=0 AND p.status IN ('open','closed')
        WHERE e.at>=? AND e.at<?`,
@@ -175,11 +349,27 @@ export function ethSelectorReport(db: Db, from: number, to: number, now: number)
     // The table is created by the engine process; before its first start there is nothing to report.
   }
   const band = (key: string, label: string, pick: (r: Row) => boolean): SelectorBand => {
-    const b: SelectorBand = { key, label, signals: 0, opened: 0, closed: 0, wins: 0, net: 0 };
+    const b: SelectorBand = {
+      key,
+      label,
+      signals: 0,
+      opened: 0,
+      closed: 0,
+      wins: 0,
+      net: 0,
+      skipped: { resolved: 0, targets: 0, stops: 0, sumR: 0 },
+    };
     for (const r of rows) {
       if (!pick(r)) continue;
       b.signals++;
       if (r.status) b.opened++;
+      // What a refused signal went on to do, where the stop or the first target was reached or four hours passed.
+      else if (r.outcome === 'target' || r.outcome === 'stop' || r.outcome === 'expired') {
+        b.skipped.resolved++;
+        if (r.outcome === 'target') b.skipped.targets++;
+        if (r.outcome === 'stop') b.skipped.stops++;
+        b.skipped.sumR += r.outcomeR ?? 0;
+      }
       if (r.status === 'closed' && r.net !== null && Number.isFinite(r.net)) {
         b.closed++;
         if (r.net > 0) b.wins++;
@@ -199,5 +389,6 @@ export function ethSelectorReport(db: Db, from: number, to: number, now: number)
     ),
     agreement: AGREEMENT.map(([k, l, f]) => band(k, l, (r) => f(r.same - r.opposite))),
     trend: TREND.map(([k, l, f]) => band(k, l, (r) => f(r.trend))),
+    reward: REWARD.map(([k, l, f]) => band(k, l, (r) => f(r.reward))),
   };
 }
