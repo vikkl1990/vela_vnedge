@@ -106,6 +106,16 @@ import {
 } from '../config.ts';
 import type { Side, ExitType, ScanEvent } from '../scanners/extractor.ts';
 import { logger } from '../log.ts';
+import {
+  capReserved,
+  entryOrder,
+  executableLevels,
+  intactNativeLevels,
+  pendingOrder,
+  reservation,
+  scannerMarginRefusal,
+  type OrderCell,
+} from './admission.ts';
 import { configFingerprint, sourceHash } from './fingerprint.ts';
 import {
   feeFor,
@@ -271,26 +281,6 @@ export interface RiskGate {
 /** A pending entry is abandoned this long after its latency window closes. */
 export const PENDING_EXPIRY_MS = 60_000;
 
-function intactNativeLevels(
-  side: Side,
-  price: number,
-  stop: number | undefined,
-  targets: number[],
-  tick: number,
-  resolved: LevelResult,
-  requireTargets = true,
-): boolean {
-  const dir = side === 'long' ? 1 : -1;
-  return (
-    stop !== undefined &&
-    dir * (price - stop) > 0 &&
-    resolved.sl === roundTick(stop, tick) &&
-    (!requireTargets || targets.length > 0) &&
-    targets.length === resolved.tp.length &&
-    targets.every((target, i) => dir * (target - price) > 0 && roundTick(target, tick) === resolved.tp[i])
-  );
-}
-
 /** Decision 190: a candle or print received this long after its event can no longer fill a resting limit (a candle's event is its minute's start). */
 export const LIMIT_LATE_MS = 3 * 60_000;
 /** Candles mode: a due entry with no price update since the window closed fills at the mark after this long (the order is on the book; a quiet tape is not a reason not to fill). */
@@ -360,12 +350,6 @@ export interface PendingEntry {
  * Live paper-trading account. Persists positions/orders/equity to SQLite and emits
  * `position` ({type, position}), `trade` (closed position), `order` (fill) and `stats`.
  */
-/** What the shared admission helpers need to know about an order's cell, whether it comes from a signal or a pending entry. */
-type OrderCell = Pick<
-  EntryContext,
-  'scannerId' | 'symbol' | 'tf' | 'market' | 'policy' | 'executionPlan' | 'sizeScale'
-> & { score?: number; atr?: number };
-
 type Admitted<F extends (...args: any[]) => unknown> = Exclude<ReturnType<F>, { decision: EntryDecision }>;
 type PositionStage = Admitted<PaperEngine['admitPosition']>;
 type PriceStage = Admitted<PaperEngine['admitPrice']>;
@@ -1125,7 +1109,7 @@ export class PaperEngine extends EventEmitter {
             this.cancelPending(pe.id, 'legacy order has no reservable margin after restart');
             continue;
           }
-          pe.reservation = this.reservation(size, price, pe.market.contractValue);
+          pe.reservation = reservation(size, price, pe.market.contractValue);
           if (pe.limit)
             this.db.run('UPDATE positions SET fills=? WHERE id=?', JSON.stringify({ limitEntry: pe }), pe.id);
         }
@@ -2384,33 +2368,6 @@ export class PaperEngine extends EventEmitter {
   }
   // ---- shared by the three admission paths (entry, resting limit fill, queued market fill) ----
 
-  private entryOrder(ev: ScanEvent, ctx: EntryContext): OrderCell {
-    return {
-      scannerId: ctx.scannerId,
-      symbol: ctx.symbol,
-      tf: ctx.tf,
-      market: ctx.market,
-      policy: ctx.policy,
-      executionPlan: ctx.executionPlan,
-      sizeScale: ctx.sizeScale,
-      score: ev.score ?? ctx.scoreOverride,
-      atr: ctx.atr,
-    };
-  }
-
-  private pendingOrder(pe: PendingEntry): OrderCell {
-    return {
-      scannerId: pe.scannerId,
-      symbol: pe.symbol,
-      tf: pe.tf,
-      market: pe.market,
-      policy: pe.policy,
-      executionPlan: pe.executionPlan,
-      sizeScale: pe.sizeScale,
-      score: pe.score,
-    };
-  }
-
   /** The portfolio risk gate for an order at this price; undefined when no risk manager is attached. */
   private orderRisk(
     o: OrderCell,
@@ -2482,48 +2439,6 @@ export class PaperEngine extends EventEmitter {
   }
 
   /**
-   * The levels an order would hold at an executable price: the scanner's geometry must be valid
-   * at that price, resolve to a stop and targets, stay valid after tick rounding, and, where the
-   * desk trades the scanner's own levels, be unchanged from what the scanner published.
-   */
-  private executableLevels(
-    o: OrderCell,
-    side: Side,
-    price: number,
-    geometry: { sl?: number; tp: number[] },
-    published: { sl?: number; tp: number[] },
-    atr: number | undefined,
-    cfg: PaperConfig,
-    feeAware: boolean,
-  ):
-    | { ok: false; error: string; stage: 'native' | 'resolve' | 'rounded' | 'intact' }
-    | { ok: true; levels: LevelResult; scannerLevels: boolean; requiresTargets: boolean } {
-    const source = o.executionPlan?.sourceScannerId ?? o.scannerId;
-    const nativeError = nativeGeometryError(source, side, price, geometry.sl, geometry.tp);
-    if (nativeError) return { ok: false, error: nativeError, stage: 'native' };
-    const levels = resolveLevels(
-      atr === undefined ? { side, price, ...geometry } : { side, price, ...geometry, atr },
-      cfg,
-      o.market.tickSize,
-    );
-    if ('error' in levels) return { ok: false, error: levels.error, stage: 'resolve' };
-    const roundedError = nativeGeometryError(source, side, price, levels.sl, levels.tp);
-    if (roundedError) return { ok: false, error: roundedError, stage: 'rounded' };
-    const scannerLevels = feeAware || !!cfg.ethScannerPaper;
-    const requiresTargets = feeAware || o.policy?.exitMode === 'levels';
-    if (
-      scannerLevels &&
-      !intactNativeLevels(side, price, published.sl, published.tp, o.market.tickSize, levels, requiresTargets)
-    )
-      return {
-        ok: false,
-        error: 'executable price crossed or changed the scanner stop or targets',
-        stage: 'intact',
-      };
-    return { ok: true, levels, scannerLevels, requiresTargets };
-  }
-
-  /**
    * Whether a sized order can be funded and filled now: a fresh depth price where the desk requires
    * one, margin and opposite-side headroom, the depth it would consume, then funding and exposure.
    * `mayWait` marks a block that fresh depth could lift, which a queued order may wait out.
@@ -2535,7 +2450,7 @@ export class PaperEngine extends EventEmitter {
     price: number,
     sl: number,
     at: number,
-    size: Parameters<PaperEngine['scannerMarginRefusal']>[1],
+    size: ReturnType<typeof sizeContracts>,
     opts: {
       needsDepthPrice: boolean;
       margin: boolean;
@@ -2547,7 +2462,7 @@ export class PaperEngine extends EventEmitter {
   ): { reason: string; mayWait: boolean } | null {
     if (opts.needsDepthPrice) return { reason: 'fresh execution depth unavailable', mayWait: true };
     if (opts.margin) {
-      const marginBlock = this.scannerMarginRefusal(cfg, size, price, o.market.contractValue);
+      const marginBlock = scannerMarginRefusal(cfg, size, price, o.market.contractValue);
       if (marginBlock) return { reason: marginBlock, mayWait: false };
       const reserveBlock = this.oppositeHeadroom(cfg, side, size, price, o.market.contractValue, at);
       if (reserveBlock) return { reason: reserveBlock, mayWait: false };
@@ -2764,7 +2679,7 @@ export class PaperEngine extends EventEmitter {
     const feeAware = this.feeAwareEligible(ctx, cfg);
     const tick = ctx.market.tickSize;
     // The intact check compares against the scanner's published levels, also for a basket.
-    const checked = this.executableLevels(ctx, ev.side!, price, geometry, ev, ctx.atr, cfg, feeAware);
+    const checked = executableLevels(ctx, ev.side!, price, geometry, ev, ctx.atr, cfg, feeAware);
     if (!checked.ok) return { decision: refused(checked.error) };
     const { levels, scannerLevels, requiresTargets } = checked;
 
@@ -2856,7 +2771,7 @@ export class PaperEngine extends EventEmitter {
       requiresTargets,
       tick,
     } = d;
-    const order = this.entryOrder(ev, ctx);
+    const order = entryOrder(ev, ctx);
     let { price } = d;
     // portfolio risk layer: kill switches, position caps, cooldowns, regime filter, drawdown scaling
     let leverageMult = 1;
@@ -2925,7 +2840,7 @@ export class PaperEngine extends EventEmitter {
     d: PositionStage & PriceStage & LevelsStage & FeeStage & SizeStage,
   ) {
     const { replacing, refused, ethRest, willRestLimit, price, entryContext, levels, size } = d;
-    const order = this.entryOrder(ev, ctx);
+    const order = entryOrder(ev, ctx);
     const block = this.orderCapacity(order, cfg, ev.side!, price, levels.sl, ctx.at, size, {
       // A resting entry takes no liquidity: it is admitted at its own price and checked against fresh depth below.
       needsDepthPrice:
@@ -3020,7 +2935,7 @@ export class PaperEngine extends EventEmitter {
         id,
         observation: entryObservation(ev, ctx),
         policy: ctx.policy,
-        reservation: this.reservation(size, price, ctx.market.contractValue),
+        reservation: reservation(size, price, ctx.market.contractValue),
         executionPlan: ctx.executionPlan,
         scannerId: ctx.scannerId,
         scannerName: ctx.scannerName,
@@ -3097,7 +3012,7 @@ export class PaperEngine extends EventEmitter {
         id,
         observation: entryObservation(ev, ctx),
         policy: ctx.policy,
-        reservation: this.reservation(size, price, ctx.market.contractValue),
+        reservation: reservation(size, price, ctx.market.contractValue),
         executionPlan: ctx.executionPlan,
         scannerId: ctx.scannerId,
         scannerName: ctx.scannerName,
@@ -3436,53 +3351,6 @@ export class PaperEngine extends EventEmitter {
       { qty: size.qty, price, contractValue, leverage: size.marginLeverage },
       quote.price,
     );
-  }
-
-  private scannerMarginRefusal(
-    cfg: PaperConfig,
-    size: ReturnType<typeof sizeContracts>,
-    price: number,
-    contractValue: number,
-  ): string | null {
-    const bounds = cfg.ethScannerPaper;
-    if (!bounds) return null;
-    const used = (size.qty * price * contractValue) / size.marginLeverage;
-    if (bounds.wholeContractBounds) {
-      if (used > bounds.maxMarginUsd + 1e-8)
-        return `contract size exceeds the $${bounds.maxMarginUsd} scanner maximum`;
-      if (used >= bounds.minMarginUsd - 1e-8) return null;
-    } else if (
-      size.qty >= Math.floor((bounds.minMarginUsd * size.marginLeverage) / (price * contractValue))
-    ) {
-      return null;
-    }
-    return (
-      size.laneLimit ?? `risk or available margin cannot fund the $${bounds.minMarginUsd} scanner minimum`
-    );
-  }
-
-  private capReserved(pe: PendingEntry, size: ReturnType<typeof sizeContracts>) {
-    if (!pe.reservation || size.qty <= pe.reservation.qty) return size;
-    const ratio = pe.reservation.qty / size.qty;
-    return {
-      ...size,
-      qty: pe.reservation.qty,
-      riskAmount: size.riskAmount * ratio,
-      leverage: size.leverage * ratio,
-    };
-  }
-  private reservation(
-    size: ReturnType<typeof sizeContracts>,
-    price: number,
-    cv: number,
-  ): NonNullable<PendingEntry['reservation']> {
-    const notional = size.qty * price * cv;
-    return {
-      qty: size.qty,
-      notional,
-      margin: notional / (size.marginLeverage || size.leverage || 1),
-      riskAmount: size.riskAmount,
-    };
   }
 
   private openAt(
@@ -4002,7 +3870,7 @@ export class PaperEngine extends EventEmitter {
     d: LimitEligibleResult & LimitPolicyResult & LimitLevelsResult,
   ) {
     const { held, cfg, L, cancel, levels } = d;
-    const order = this.pendingOrder(pe);
+    const order = pendingOrder(pe);
     const positionCap = this.positionCap(cfg);
     if (positionCap > 0 && this.open.size - (held ? 1 : 0) >= positionCap)
       return cancel(`max open positions (${positionCap})`);
@@ -4016,10 +3884,10 @@ export class PaperEngine extends EventEmitter {
         ratio = qty / (size.qty || 1);
       size = { ...size, qty, riskAmount: size.riskAmount * ratio, leverage: size.leverage * ratio };
     }
-    size = this.capReserved(pe, size);
+    size = capReserved(pe, size);
     if (size.qty < 1) return cancel(size.reason ?? 'size');
     if (L.ethPaper) {
-      const marginBlock = this.scannerMarginRefusal(cfg, size, L.price, pe.market.contractValue);
+      const marginBlock = scannerMarginRefusal(cfg, size, L.price, pe.market.contractValue);
       if (marginBlock) return cancel(marginBlock);
       const reserveBlock = this.oppositeHeadroom(cfg, pe.side, size, L.price, pe.market.contractValue, at);
       if (reserveBlock) return cancel(reserveBlock);
@@ -4034,7 +3902,7 @@ export class PaperEngine extends EventEmitter {
     d: LimitEligibleResult & LimitPolicyResult & LimitLevelsResult & LimitSizeResult,
   ) {
     const { strict, cfg, L, cancel, levels, size } = d;
-    const order = this.pendingOrder(pe);
+    const order = pendingOrder(pe);
     const evidence: EntryFillEvidence = {};
     let makerDepth: ReturnType<typeof makerDepthEvidence> = null;
     if (strict) {
@@ -4236,7 +4104,7 @@ export class PaperEngine extends EventEmitter {
       plan.filledQty += slice.qty;
       plan.filledMarketQty += slice.marketQty;
       const remaining = plan.targetQty - plan.filledQty;
-      pe.reservation = this.reservation(
+      pe.reservation = reservation(
         {
           ...size,
           qty: remaining,
@@ -4352,7 +4220,7 @@ export class PaperEngine extends EventEmitter {
       ? basketLevels(price, pe.market.tickSize, this.findOpen(pe.scannerId, pe.symbol, pe.tf))
       : { sl: pe.levels.sl, tp: pe.levels.tp };
     // A queued order carries no ATR: its levels were fixed when it was admitted.
-    const checked = this.executableLevels(
+    const checked = executableLevels(
       pe,
       pe.side,
       price,
@@ -4386,7 +4254,7 @@ export class PaperEngine extends EventEmitter {
     d: PendingPolicyResult & PendingLevelsResult,
   ) {
     const { cfg, cancel, context, geometry, levels, scannerLevels, requiresTargets } = d;
-    const order = this.pendingOrder(pe);
+    const order = pendingOrder(pe);
     let { price, quoted } = d;
     // decision 186: a reversal's held position is still open; it is closed only if this entry fills
     const held = pe.replacingId !== undefined ? this.open.get(pe.replacingId) : undefined;
@@ -4422,7 +4290,7 @@ export class PaperEngine extends EventEmitter {
     if (g) leverageMult = g.leverageMult;
     let size = this.orderSize(order, price, levels.sl, receivedAt, leverageMult, held?.id, { quoted });
     if (size.qty < 1) return cancel(size.reason ?? 'size');
-    size = this.capReserved(pe, size);
+    size = capReserved(pe, size);
     const depthReadyAt = Math.max(pe.dueAt, pe.replacementClosedAt ?? 0);
     if (
       this.cfgRef().execution.mode === 'paper' &&
@@ -4489,11 +4357,11 @@ export class PaperEngine extends EventEmitter {
     d: PendingPolicyResult & PendingLevelsResult & PendingSizeResult,
   ) {
     const { cfg, cancel, price, context, levels, held } = d;
-    const order = this.pendingOrder(pe);
+    const order = pendingOrder(pe);
     let { size } = d;
     // The depth-price requirement is judged before the reservation cap, as it always was.
     const needsDepthPrice = !!cfg.ethScannerPaper && context.source !== 'depth';
-    if (!needsDepthPrice) size = this.capReserved(pe, size);
+    if (!needsDepthPrice) size = capReserved(pe, size);
     const block = this.orderCapacity(order, cfg, pe.side, price, levels.sl, receivedAt, size, {
       needsDepthPrice,
       margin: true,
