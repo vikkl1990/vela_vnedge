@@ -36,13 +36,15 @@ export function positionTargets(p: Pick<Position, 'tp' | 'legs' | 'tpHit'>) {
   return (p.tp ?? []).flatMap((price, index) => {
     if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return []
     const qty = p.legs?.[index]
-    const state = p.tpHit?.[index]
-      ? 'hit'
-      : typeof qty !== 'number' || !Number.isFinite(qty)
-        ? 'unknown'
-        : qty > 0
-          ? 'active'
-          : 'reference'
+    // A level with nothing allocated is a reference price even when an older record flags it as hit.
+    const state =
+      typeof qty === 'number' && Number.isFinite(qty) && qty <= 0
+        ? 'reference'
+        : p.tpHit?.[index]
+          ? 'hit'
+          : typeof qty !== 'number' || !Number.isFinite(qty)
+            ? 'unknown'
+            : 'active'
     return [{ index, price, qty, state }]
   })
 }

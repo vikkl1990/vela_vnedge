@@ -55,7 +55,7 @@ test('ETH Paper variants pin exact publications and fail closed on revision drif
   }
   assert.equal(
     createHash('sha256').update(copies[2].patched).digest('hex'),
-    '559480929a3aa7ac68e945fade75745b9b0b2cfa805157cc3216c752e9ad303d',
+    'e77c19b4af56ea4c12b6958ecaf690fbff97f7ca31c5459528536b72d2e25604',
   );
   assert.equal(ethPaperSource('other', 'abc'), null);
   const drift = { ...registry.get(strat)!, patched: 'revised' };
@@ -219,6 +219,9 @@ test('STRAT reads the exact Paper frame, retains the original plan and fails clo
     vnPaperT1: 119,
     vnPaperT2: 123,
     vnPaperT3: 127,
+    // No tracker was given: the entry candle's post-fill range is unknown.
+    vnPaperHi: 0,
+    vnPaperLo: 0,
   });
   plan.sl = 116;
   assert.equal(read().inputs.vnPaperState, 5);
@@ -272,16 +275,42 @@ test('STRAT Both tries a qualified pattern once after a failed trap, blocks dupl
     assert.equal(messages.find(trigger).ethReason, reason);
     assert.equal(messages.filter((a) => a.entry).length, 0);
   }
-  const held = await read(3, {
+  const plan = {
     vnPaperStart: base.bars[153].time / 1000,
     vnPaperEntry: 1800,
     vnPaperSL: 1799,
     vnPaperT1: 1801,
     vnPaperT2: 1802,
     vnPaperT3: 1803,
-  });
-  assert.equal(held.find(trigger).ethReason, 'paper_open');
-  assert.equal(held.find((a) => a.action === 'sl_hit').sl, 1799);
+  };
+  const entryCandle = base.bars[153];
+  assert.ok(entryCandle.low < 1799, 'the entry candle as a whole trades through the stop');
+  // The fill happened inside this candle. Only prices from the fill onwards may stop the trade.
+  const crossed = await read(3, { ...plan, vnPaperHi: 1800.5, vnPaperLo: entryCandle.low });
+  assert.equal(crossed.find(trigger).ethReason, 'paper_open');
+  assert.equal(crossed.find((a) => a.action === 'sl_hit').sl, 1799, 'a crossing after the fill is a stop');
+  // Position 50836: the candle's extreme predates the fill; after it the price stayed inside the stop.
+  const before = await read(3, { ...plan, vnPaperHi: 1800.5, vnPaperLo: 1799.5 });
+  assert.equal(before.find(trigger).ethReason, 'paper_open');
+  assert.equal(
+    before.find((a) => a.action === 'sl_hit'),
+    undefined,
+    'a pre-fill extreme is not a stop',
+  );
+  // The post-fill path was not observed: the script leaves the entry candle to Paper's own stop.
+  const unknown = await read(3, plan);
+  assert.equal(
+    unknown.find((a) => a.action === 'sl_hit'),
+    undefined,
+  );
+  // A target touched after the fill still registers on the entry candle.
+  const target = await read(3, { ...plan, vnPaperHi: 1801.5, vnPaperLo: 1799.5 });
+  // With break-even on, the script reports a first TP1 touch as its stop moving to entry.
+  assert.ok(
+    target.some((a) => a.action === 'be'),
+    'a post-fill target touch counts',
+  );
+  assert.ok(!before.some((a) => a.action === 'be'), 'and is not invented when the price never got there');
   const trap = await read(1, {}, 216);
   assert.equal(trap.filter((a) => a.entry).length, 1);
   assert.equal(trap.find(trigger).ethReason, 'trap_priority');

@@ -28,3 +28,11 @@ test('target R uses original stop for both directions; a trailing stop is not or
   assert.equal(targetR({ ...p, side: 'short', slOriginal: 102 }, 94), 3)
   assert.equal(targetR({ ...p, slOriginal: undefined }, 106), null)
 })
+
+test('a level with no contracts allocated is a reference even when an older record flags it hit', () => {
+  // Stopped-out trades recorded before the fix carry hit flags on zero-contract targets.
+  assert.deepEqual(
+    positionTargets({ tp: [102, 104, 106], legs: [0, 0, 3], tpHit: [true, true, false] }).map((t) => t.state),
+    ['reference', 'reference', 'active'],
+  )
+})

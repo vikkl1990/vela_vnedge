@@ -1361,6 +1361,29 @@ export function applyFunding(pos: Position, ratePct: number, markPrice: number, 
   return fill;
 }
 
+/**
+ * A position's fills in economic-time order, for replay. Funding is reconciled when its settlement
+ * becomes known, so a funding fill can be appended after a later execution; the ledger keeps that
+ * receipt order. Executions themselves must already be in order, and nothing may precede the entry.
+ * Fills at the same instant keep their receipt order.
+ */
+export function economicFills<F extends Pick<Fill, 'at' | 'reason'>>(
+  fills: readonly F[],
+  entryAt: number,
+): F[] {
+  let last = entryAt;
+  for (const f of fills) {
+    if (f.at < entryAt) throw new Error('Fill before entry');
+    if (f.reason === 'funding') continue;
+    if (f.at < last) throw new Error('Out-of-order execution');
+    last = f.at;
+  }
+  return fills
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => a.f.at - b.f.at || a.i - b.i)
+    .map((x) => x.f);
+}
+
 /** Reconcile a known settlement against exposure AT that time, including later-closed positions. */
 export function applyFundingSettlement(
   pos: Position,

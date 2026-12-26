@@ -9030,3 +9030,15 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Known cost.** The cloud plan makes about 290 signals a week eligible from a scanner whose own entries lost in both the live record and the 2026 replay. It is an unproven trade source, sized and gated like any other.
 
 **Validation.** `ethPaperSources.test.ts` (patched script through the Pine engine: every cloud plan's stop side and 2/4/6R, twists not entries, author entries unchanged), `hitMarker.test.ts`, `ethSecondary.test.ts`.
+
+## 376 — Three logic corrections from the ETH Paper audit (2026-12-26)
+
+**STRAT counted prices from before the fill.** The script tests the whole entry candle for a stop or target touch. Paper fills seconds into that candle, so a high or low from before the fill could close the trade. Position 50836: short filled at 1,523.00 with the stop at 1,525.60; a print at 1,525.65 sixteen seconds earlier produced `sl_hit` and the trade was closed at 1,523.50. `StratEntryBars` records the highest and lowest executable print from each STRAT fill to the end of its entry candle, and the script reads those (`vnPaperHi`, `vnPaperLo`) for that one candle. The range is frozen and persisted when first read, so later runs and a restart see the same candle. When it was not observed from the fill onwards, the script skips the entry candle; Paper's own stop and targets act on live prints throughout. Of 690 live STRAT trades, 31 were stopped within 15 s of their entry candle's close at a price that had not reached the stop (−$15.36 combined); what they would otherwise have done is unknown.
+
+**Zero-contract targets were flagged hit.** `PartialExits.refresh` treated zero filled against zero allocated as a completed leg. `targetLegFilled` requires a positive allocation. Reporting only: every fill path already skipped zero-contract legs and P&L never read the flag. The dashboard shows a zero-contract level as a reference even on older records.
+
+**Late funding failed a valid replay.** A settlement reconciled after the exit is appended to the ledger then. `economicFills` gives the replay verifier (`ops/eth-exit-controls.mjs`) a time-ordered view; the ledger keeps its receipt order and out-of-order executions are still refused.
+
+**Not changed: the history window.** Four of 37 scanners give different signals from the live 1,000-bar window than from long history. A 2,000-bar window fixes VWAP Range Breakout (5 of 5), only partly helps Reaction Level Matrix (27 of 31) and does not help Breakout Pattern Setup. The fast path assumes exactly 1,000 bars, so a per-scanner window or persisted script state is separate work.
+
+**Validation.** `ethPaperSources.test.ts` (pre-fill extreme, post-fill crossing, unknown path, post-fill target touch), `stratEntryBars.test.ts`, `logicAudit.test.ts`, `dashboard/test/positionTargets.test.ts`.

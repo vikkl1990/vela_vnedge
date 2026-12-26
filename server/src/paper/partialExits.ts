@@ -23,6 +23,17 @@ interface Request {
   full_at: number | null;
   full_reference: number | null;
 }
+/**
+ * A target counts as hit only when contracts were allocated to it and that many were filled there.
+ * A level with nothing allocated is a reference price: zero filled against zero allocated is not a hit.
+ */
+export function targetLegFilled(p: Pick<Position, 'fills' | 'legs'>, i: number): boolean {
+  const allocated = p.legs[i];
+  if (!(allocated > 0)) return false;
+  const filled = p.fills.filter((f) => f.reason === `tp${i + 1}`).reduce((a, f) => a + f.qty, 0);
+  return filled >= allocated;
+}
+
 export class PartialExits {
   private db: Db;
   private ledger: PaperExitExecution;
@@ -98,10 +109,7 @@ export class PartialExits {
   }
   /** Fill ledger is authoritative, including partial depth and earlier resting fills. */
   refresh(p: Position) {
-    for (let i = 0; i < p.tp.length; i++) {
-      const filled = p.fills.filter((f) => f.reason === `tp${i + 1}`).reduce((a, f) => a + f.qty, 0);
-      if (filled >= p.legs[i]) p.tpHit[i] = true;
-    }
+    for (let i = 0; i < p.tp.length; i++) if (targetLegFilled(p, i)) p.tpHit[i] = true;
   }
   drain(p: Position, latency: number) {
     if (p.status !== 'open') {
