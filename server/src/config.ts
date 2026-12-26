@@ -47,6 +47,11 @@ export interface EthScannerPaperConfig {
    * price, in full, and is cancelled unfilled after `waitMs`. Other frames keep the market entry.
    */
   limitEntry?: { frames: string[]; waitMs: number };
+  /**
+   * Decision 374: close an ETH Paper position at market once it has been open this many minutes,
+   * so the close falls inside the Scalper Offer's fee-waiver window. Off when absent.
+   */
+  windowStopMinutes?: number;
 }
 
 export interface PaperConfig {
@@ -1394,6 +1399,11 @@ export function validateConfig(c: AppConfig): string[] {
       errs.push(
         'ethScannerPaper.limitEntry needs distinct ETH Paper frames and a wait of 1 s up to one candle of each',
       );
+    if (
+      e?.windowStopMinutes !== undefined &&
+      (!Number.isSafeInteger(e.windowStopMinutes) || e.windowStopMinutes < 1 || e.windowStopMinutes > 1440)
+    )
+      errs.push('ethScannerPaper.windowStopMinutes must be a whole number of minutes from 1 to 1440');
     if (e?.skipAtrAndChop !== undefined && typeof e.skipAtrAndChop !== 'boolean')
       errs.push('ethScannerPaper.skipAtrAndChop must be boolean');
     if (

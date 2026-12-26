@@ -116,6 +116,7 @@ import {
   scannerMarginRefusal,
   type OrderCell,
 } from './admission.ts';
+import { holdLimit } from './holdLimit.ts';
 import { configFingerprint, sourceHash } from './fingerprint.ts';
 import {
   feeFor,
@@ -1561,9 +1562,8 @@ export class PaperEngine extends EventEmitter {
           this.requestExit(p, 'two_bar_failure', p.qtyOpen, price, at);
           return;
         }
-        const maxHold = p.executionPlan?.maxHoldMinutes;
-        if (maxHold && at - p.entryAt >= maxHold * 60000)
-          this.requestExit(p, 'plan_time', p.qtyOpen, price, at);
+        const hold = holdLimit(p, cfg);
+        if (hold && at - hold.from >= hold.ms) this.requestExit(p, hold.reason, p.qtyOpen, price, at);
         const early = earlyCutExit(structuredClone(p), price, at, cfg);
         if (early) {
           this.requestExit(p, early.reason, p.qtyOpen, price, at);
@@ -4714,9 +4714,9 @@ export class PaperEngine extends EventEmitter {
         offBefore = pos.trailOff;
       const atr = (this.configFor(pos).trailAtrMult ?? 0) > 0 ? this.atrFor?.(pos.symbol, pos.tf) : undefined;
       const fills = applyTrade(pos, { time, price, qty }, this.configFor(pos), mark, atr);
-      const maxHold = pos.executionPlan?.maxHoldMinutes;
-      if (pos.status === 'open' && maxHold && time - pos.entryAt >= maxHold * 60_000)
-        fills.push(fillExit(pos, price, pos.qtyOpen, 'plan_time', time, this.configFor(pos), true));
+      const hold = holdLimit(pos, this.configFor(pos));
+      if (pos.status === 'open' && hold && time - hold.from >= hold.ms)
+        fills.push(fillExit(pos, price, pos.qtyOpen, hold.reason, time, this.configFor(pos), true));
       const committed = fills.length ? this.applyFills(pos, fills) : true;
       if (!fills.length && (pos.sl !== slBefore || pos.trailOff !== offBefore)) {
         this.persist(pos);
@@ -5203,9 +5203,9 @@ export class PaperEngine extends EventEmitter {
         eventAt,
         (pcfg.trailAtrMult ?? 0) > 0 ? this.atrFor?.(pos.symbol, pos.tf) : undefined,
       );
-      const maxHold = pos.executionPlan?.maxHoldMinutes;
-      if (!historical && pos.status === 'open' && maxHold && eventAt - pos.entryAt >= maxHold * 60_000)
-        fills.push(fillExit(pos, bar.close, pos.qtyOpen, 'plan_time', eventAt, pcfg, true));
+      const hold = holdLimit(pos, pcfg);
+      if (!historical && pos.status === 'open' && hold && eventAt - hold.from >= hold.ms)
+        fills.push(fillExit(pos, bar.close, pos.qtyOpen, hold.reason, eventAt, pcfg, true));
       if (fills.length) this.applyFills(pos, fills, { source: 'candle-model' });
       // decision 178: the structure stop of the last closed bar of the position's timeframe, over the trail, from the next minute on
       const st = pcfg.structureTrail;
