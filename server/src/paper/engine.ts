@@ -2481,6 +2481,62 @@ export class PaperEngine extends EventEmitter {
     return x ? `risk ${x}` : null;
   }
 
+  /**
+   * Whether a sized order can be funded and filled now: a fresh depth price where the desk requires
+   * one, margin and opposite-side headroom, the depth it would consume, then funding and exposure.
+   * `mayWait` marks a block that fresh depth could lift, which a queued order may wait out.
+   */
+  private orderCapacity(
+    o: OrderCell,
+    cfg: PaperConfig,
+    side: Side,
+    price: number,
+    sl: number,
+    at: number,
+    size: Parameters<PaperEngine['scannerMarginRefusal']>[1],
+    opts: {
+      needsDepthPrice: boolean;
+      margin: boolean;
+      resting: boolean;
+      depthCell: Parameters<PaperEngine['depthRefusal']>[8];
+      evidence: Parameters<PaperEngine['depthRefusal']>[9];
+      replacing: number | undefined;
+    },
+  ): { reason: string; mayWait: boolean } | null {
+    if (opts.needsDepthPrice) return { reason: 'fresh execution depth unavailable', mayWait: true };
+    if (opts.margin) {
+      const marginBlock = this.scannerMarginRefusal(cfg, size, price, o.market.contractValue);
+      if (marginBlock) return { reason: marginBlock, mayWait: false };
+      const reserveBlock = this.oppositeHeadroom(cfg, side, size, price, o.market.contractValue, at);
+      if (reserveBlock) return { reason: reserveBlock, mayWait: false };
+    }
+    const depthBlock = this.depthRefusal(
+      o.symbol,
+      size.qty,
+      o.market.contractValue,
+      price,
+      sl,
+      cfg,
+      at,
+      opts.resting,
+      opts.depthCell,
+      opts.evidence,
+    );
+    if (depthBlock) return { reason: depthBlock, mayWait: true };
+    const exposureBlock = this.orderFundingExposure(o, side, price, at, size, opts.replacing);
+    return exposureBlock ? { reason: exposureBlock, mayWait: false } : null;
+  }
+
+  /** A queued order blocked only by depth stays queued while it may; anything else cancels it. */
+  private waitOrCancel(
+    pe: PendingEntry,
+    block: { reason: string; mayWait: boolean },
+    at: number,
+    cancel: (reason: string) => null,
+  ): null {
+    return block.mayWait && this.waitForEntryDepth(pe, block.reason, at) ? null : cancel(block.reason);
+  }
+
   /** Admission stage 1: what this cell already holds or has resting, and whether the signal may replace it. */
   private admitPosition(
     ev: ScanEvent,
@@ -2850,28 +2906,18 @@ export class PaperEngine extends EventEmitter {
   ) {
     const { replacing, refused, ethRest, willRestLimit, price, entryContext, levels, size } = d;
     const order = this.entryOrder(ev, ctx);
-    // A resting entry takes no liquidity: it is admitted at its own price and checked against fresh depth below.
-    if (cfg.ethScannerPaper && entryContext.source !== 'depth' && !(willRestLimit && ethRest))
-      return { decision: refused('fresh execution depth unavailable') };
-    const marginBlock = this.scannerMarginRefusal(cfg, size, price, ctx.market.contractValue);
-    if (marginBlock) return { decision: refused(marginBlock) };
-    const reserveBlock = this.oppositeHeadroom(cfg, ev.side!, size, price, ctx.market.contractValue, ctx.at);
-    if (reserveBlock) return { decision: refused(reserveBlock) };
-    const depthBlock = this.depthRefusal(
-      ctx.symbol,
-      size.qty,
-      ctx.market.contractValue,
-      price,
-      levels.sl,
-      cfg,
-      ctx.at,
-      willRestLimit,
-      { ...ctx, score: ev.score ?? ctx.scoreOverride },
-      entryContext,
-    );
-    if (depthBlock) return { decision: refused(depthBlock) };
-    const exposureBlock = this.orderFundingExposure(order, ev.side!, price, ctx.at, size, replacing?.id);
-    if (exposureBlock) return { decision: refused(exposureBlock) };
+    const block = this.orderCapacity(order, cfg, ev.side!, price, levels.sl, ctx.at, size, {
+      // A resting entry takes no liquidity: it is admitted at its own price and checked against fresh depth below.
+      needsDepthPrice:
+        !!cfg.ethScannerPaper && entryContext.source !== 'depth' && !(willRestLimit && ethRest),
+      margin: true,
+      resting: willRestLimit,
+      depthCell: { ...ctx, score: ev.score ?? ctx.scoreOverride },
+      evidence: entryContext,
+      replacing: replacing?.id,
+    });
+    // An entry that cannot be funded or filled now is refused; only a queued order may wait.
+    if (block) return { decision: refused(block.reason) };
     return { ok: true as const };
   }
 
@@ -3985,22 +4031,17 @@ export class PaperEngine extends EventEmitter {
       makerDepth = depth;
       evidence.admissionDepth = depth;
     }
-    const depthBlock = this.depthRefusal(
-      pe.symbol,
-      size.qty,
-      pe.market.contractValue,
-      L.price,
-      levels.sl,
-      cfg,
-      at,
-      true,
-      pe,
+    const block = this.orderCapacity(order, cfg, pe.side, L.price, levels.sl, at, size, {
+      needsDepthPrice: false,
+      // Margin and opposite-side headroom were judged with the size, in limitSize.
+      margin: false,
+      resting: true,
+      depthCell: pe,
       evidence,
-    );
-    if (depthBlock) return this.waitForEntryDepth(pe, depthBlock, at) ? null : cancel(depthBlock);
-    // As before this change, a resting fill's exposure check does not discount the position it adds to.
-    const exposureBlock = this.orderFundingExposure(order, pe.side, L.price, at, size, undefined);
-    if (exposureBlock) return cancel(exposureBlock);
+      // As before, a resting fill's exposure check does not discount the position it adds to.
+      replacing: undefined,
+    });
+    if (block) return this.waitOrCancel(pe, block, at, cancel);
     return { evidence, makerDepth };
   }
 
@@ -4446,37 +4487,18 @@ export class PaperEngine extends EventEmitter {
     const { cfg, cancel, price, context, levels, held } = d;
     const order = this.pendingOrder(pe);
     let { size } = d;
-    if (cfg.ethScannerPaper && context.source !== 'depth')
-      return this.waitForEntryDepth(pe, 'fresh execution depth unavailable', receivedAt)
-        ? null
-        : cancel('fresh execution depth unavailable');
-    size = this.capReserved(pe, size);
-    const limitMargin = this.scannerMarginRefusal(cfg, size, price, pe.market.contractValue);
-    if (limitMargin) return cancel(limitMargin);
-    const reserveBlock = this.oppositeHeadroom(
-      cfg,
-      pe.side,
-      size,
-      price,
-      pe.market.contractValue,
-      receivedAt,
-    );
-    if (reserveBlock) return cancel(reserveBlock);
-    const depthBlock = this.depthRefusal(
-      pe.symbol,
-      size.qty,
-      pe.market.contractValue,
-      price,
-      levels.sl,
-      cfg,
-      receivedAt,
-      false,
-      pe,
-      context,
-    );
-    if (depthBlock) return this.waitForEntryDepth(pe, depthBlock, receivedAt) ? null : cancel(depthBlock);
-    const exposureBlock = this.orderFundingExposure(order, pe.side, price, receivedAt, size, held?.id);
-    if (exposureBlock) return cancel(exposureBlock);
+    // The depth-price requirement is judged before the reservation cap, as it always was.
+    const needsDepthPrice = !!cfg.ethScannerPaper && context.source !== 'depth';
+    if (!needsDepthPrice) size = this.capReserved(pe, size);
+    const block = this.orderCapacity(order, cfg, pe.side, price, levels.sl, receivedAt, size, {
+      needsDepthPrice,
+      margin: true,
+      resting: false,
+      depthCell: pe,
+      evidence: context,
+      replacing: held?.id,
+    });
+    if (block) return this.waitOrCancel(pe, block, receivedAt, cancel);
     return { size };
   }
 
