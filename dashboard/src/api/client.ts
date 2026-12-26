@@ -1,4 +1,5 @@
 import { checkSession, currentSession } from './session'
+import { requestTimeoutMs, timeoutMessage } from '../lib/connection'
 import type { SignalTimeline, SelectionStudyView } from '../../../shared/signalFlow'
 import type { SignalReceipt, FillComparison, ChartCohort } from '../../../shared/chartVerification'
 import type { ScannerContractDetail, ScannerReadiness } from '../../../shared/scannerContracts'
@@ -103,8 +104,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const session = currentSession()
   let res: Response
   try {
+    const timeout = AbortSignal.timeout(requestTimeoutMs(init?.method))
     res = await fetch(`${BASE}${path}`, {
       ...init,
+      // A hung request must not hold a panel on old data for ever.
+      signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
       // the session lives in an HttpOnly cookie; without this the API sees an anonymous caller
       credentials: 'include',
       headers: {
@@ -114,6 +118,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       },
     })
   } catch (e) {
+    // A caller's own cancellation is passed through for the query library to recognise.
+    if ((e as Error).name === 'AbortError') throw e
+    if ((e as Error).name === 'TimeoutError') throw new ApiError(0, timeoutMessage(init?.method))
     throw new ApiError(0, `Backend unreachable (${(e as Error).message})`)
   }
   checkSession(session, path, res.status)
