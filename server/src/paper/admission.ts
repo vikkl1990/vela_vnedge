@@ -5,7 +5,7 @@ import { nativeGeometryError } from '../scanners/plotLifecycle.ts';
 import type { ScanEvent, Side } from '../scanners/extractor.ts';
 import type { PaperConfig } from '../config.ts';
 import { resolveLevels, roundTick, type LevelResult, type sizeContracts } from './logic.ts';
-import type { EntryContext, PendingEntry } from './engine.ts';
+import type { EntryContext, PaperEngine, PendingEntry } from './engine.ts';
 
 type Size = ReturnType<typeof sizeContracts>;
 
@@ -146,4 +146,149 @@ export function reservation(size: Size, price: number, cv: number): NonNullable<
     margin: notional / (size.marginLeverage || size.leverage || 1),
     riskAmount: size.riskAmount,
   };
+}
+
+/**
+ * What the checks below may read from the engine: the risk manager, the funding rule, and the
+ * engine's own sizing, opposite-side headroom, depth and wait decisions. Nothing here changes a
+ * position; a research tool can supply its own view.
+ */
+export interface AdmissionEnv {
+  readonly risk: PaperEngine['risk'];
+  readonly fundingEntryBlock: PaperEngine['fundingEntryBlock'];
+  size: PaperEngine['size'];
+  oppositeHeadroom: PaperEngine['oppositeHeadroom'];
+  depthRefusal: PaperEngine['depthRefusal'];
+  waitForEntryDepth: PaperEngine['waitForEntryDepth'];
+}
+
+/** The portfolio risk gate for an order at this price; undefined when no risk manager is attached. */
+export function orderRisk(
+  env: AdmissionEnv,
+  o: OrderCell,
+  side: Side,
+  price: number,
+  sl: number,
+  at: number,
+  cfg: PaperConfig,
+  replacing: number | undefined,
+) {
+  return env.risk?.gate({
+    scannerId: o.scannerId,
+    symbol: o.symbol,
+    tf: o.tf,
+    side,
+    price,
+    sl,
+    atr: o.atr,
+    at,
+    ...(cfg.ethScannerPaper?.skipAtrAndChop ? { skipAtrAndChop: true } : {}),
+    replacing,
+  });
+}
+
+/** Size an order for its cell at this price and stop. */
+export function orderSize(
+  env: AdmissionEnv,
+  o: OrderCell,
+  price: number,
+  sl: number,
+  at: number,
+  leverageMult: number,
+  replacing: number | undefined,
+  quote: { maker?: boolean; quoted?: boolean },
+) {
+  return env.size(
+    price,
+    sl,
+    o.market,
+    o.score,
+    leverageMult,
+    replacing,
+    {
+      scannerId: o.scannerId,
+      symbol: o.symbol,
+      tf: o.tf,
+      at,
+      policy: o.policy,
+      executionPlan: o.executionPlan,
+    },
+    quote,
+    o.sizeScale,
+  );
+}
+
+/** The funding rule, then the portfolio exposure cap, for a sized order. Null when both allow it. */
+export function orderFundingExposure(
+  env: AdmissionEnv,
+  o: OrderCell,
+  side: Side,
+  price: number,
+  at: number,
+  size: { qty: number; riskAmount: number },
+  replacing: number | undefined,
+): string | null {
+  const notional = size.qty * o.market.contractValue * price;
+  const fundingBlock = env.fundingEntryBlock?.(o.symbol, side, o.tf, notional, size.riskAmount, at);
+  if (fundingBlock) return fundingBlock;
+  const x = env.risk?.exposureCheck({ symbol: o.symbol, side, tf: o.tf, notional, replacing });
+  return x ? `risk ${x}` : null;
+}
+
+/**
+ * Whether a sized order can be funded and filled now: a fresh depth price where the desk requires
+ * one, margin and opposite-side headroom, the depth it would consume, then funding and exposure.
+ * `mayWait` marks a block that fresh depth could lift, which a queued order may wait out.
+ */
+export function orderCapacity(
+  env: AdmissionEnv,
+  o: OrderCell,
+  cfg: PaperConfig,
+  side: Side,
+  price: number,
+  sl: number,
+  at: number,
+  size: Size,
+  opts: {
+    needsDepthPrice: boolean;
+    margin: boolean;
+    resting: boolean;
+    depthCell: Parameters<AdmissionEnv['depthRefusal']>[8];
+    evidence: Parameters<AdmissionEnv['depthRefusal']>[9];
+    replacing: number | undefined;
+  },
+): { reason: string; mayWait: boolean } | null {
+  if (opts.needsDepthPrice) return { reason: 'fresh execution depth unavailable', mayWait: true };
+  if (opts.margin) {
+    const marginBlock = scannerMarginRefusal(cfg, size, price, o.market.contractValue);
+    if (marginBlock) return { reason: marginBlock, mayWait: false };
+    const reserveBlock = env.oppositeHeadroom(cfg, side, size, price, o.market.contractValue, at);
+    if (reserveBlock) return { reason: reserveBlock, mayWait: false };
+  }
+  const depthBlock = env.depthRefusal(
+    o.symbol,
+    size.qty,
+    o.market.contractValue,
+    price,
+    sl,
+    cfg,
+    at,
+    opts.resting,
+    opts.depthCell,
+    opts.evidence,
+  );
+  if (depthBlock) return { reason: depthBlock, mayWait: true };
+  const exposureBlock = orderFundingExposure(env, o, side, price, at, size, opts.replacing);
+  return exposureBlock ? { reason: exposureBlock, mayWait: false } : null;
+}
+
+/** A queued order blocked only by depth stays queued while it may; anything else cancels it. */
+export function waitOrCancel(
+  env: AdmissionEnv,
+  pe: PendingEntry,
+  block: { reason: string; mayWait: boolean },
+  at: number,
+  cancel: (reason: string) => null,
+): null {
+  return block.mayWait && env.waitForEntryDepth(pe, block.reason, at) ? null : cancel(block.reason);
 }
