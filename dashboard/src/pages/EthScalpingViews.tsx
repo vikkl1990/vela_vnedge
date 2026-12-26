@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useConfig, useEthAllocations, useHealth, useRisk, useScannerIndex } from '../api/queries'
 import { frameEntryNote, frameEntryState } from '../lib/ethEntryState'
+import { DrawdownLock } from '../components/DrawdownLock'
 import type { Health } from '../api/types'
 import {
   BookChip,
@@ -420,15 +421,17 @@ export function EthOperations({ tf }: { tf: string }) {
                         const free = data.ethPortfolio?.available
                         const min = sizing?.minMarginUsd
                         const short = isNum(free) && isNum(min) && free + 1e-8 < min
-                        const state = data.halted
-                          ? 'Halted'
-                          : data.day?.tripped || data.week?.tripped
-                            ? 'Paused by a loss cap'
-                            : short
-                              ? `Blocked by margin · $${fmtMoney(free)} free, $${fmtMoney(min)} minimum`
-                              : isNum(free) && isNum(min)
-                                ? 'Funded'
-                                : '—'
+                        const state = data.drawdownLock?.locked
+                          ? 'Locked by the drawdown lock'
+                          : data.halted
+                            ? 'Halted'
+                            : data.day?.tripped || data.week?.tripped
+                              ? 'Paused by a loss cap'
+                              : short
+                                ? `Blocked by margin · $${fmtMoney(free)} free, $${fmtMoney(min)} minimum`
+                                : isNum(free) && isNum(min)
+                                  ? 'Funded'
+                                  : '—'
                         return (
                           <Pill tone={state === 'Funded' ? 'ok' : state === '—' ? 'neutral' : 'warn'}>
                             {state}
@@ -446,6 +449,11 @@ export function EthOperations({ tf }: { tf: string }) {
                   <Fact label="Drawdown from peak" mono>
                     {fmtPct(data.drawdownPct)}
                   </Fact>
+                  {ethOnly && (
+                    <Fact label="Drawdown lock">
+                      <DrawdownLock lock={data.drawdownLock} />
+                    </Fact>
+                  )}
                   {data.sizing && data.sizing.startEquity > 0 && (
                     <Fact label="Below starting capital" mono>
                       {fmtPct(

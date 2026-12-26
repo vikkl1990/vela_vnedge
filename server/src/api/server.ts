@@ -374,7 +374,7 @@ export class ApiServer {
       const outside =
         marketView &&
         ((symbol !== null && symbol !== 'ETHUSD') || (tf !== null && !ETH_SCANNER_PAPER_FRAMES.includes(tf)));
-      const controls = ['/api/risk/kill', '/api/risk/resume', '/api/ops/backup'];
+      const controls = ['/api/risk/kill', '/api/risk/resume', '/api/risk/drawdown-unlock', '/api/ops/backup'];
       const paperControl =
         req.method === 'POST' &&
         (deskControl ||

@@ -294,7 +294,7 @@ function EthShell() {
   const resume = useResume(true)
   const [confirm, setConfirm] = useState<'pause' | 'resume' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const limited = risk.data?.day?.tripped || risk.data?.week?.tripped
+  const limited = risk.data?.day?.tripped || risk.data?.week?.tripped || !!risk.data?.drawdownLock?.locked
   const paused = risk.data?.halted === true
   const cooldown = risk.data?.ethCooldown
   return (
@@ -326,6 +326,7 @@ function EthShell() {
             Entries paused. {risk.data?.manualHalt?.reason}
             {risk.data?.day?.tripped && ' Daily loss limit active.'}
             {risk.data?.week?.tripped && ' Weekly loss limit active.'}
+            {risk.data?.drawdownLock?.locked && ' Drawdown lock active: unlock it on Operations.'}
           </div>
         )}
         {cooldown && (

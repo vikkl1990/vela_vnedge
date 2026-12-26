@@ -399,6 +399,14 @@ export interface RiskState {
   halted: boolean
   haltReason: string | null
   manualHalt: { reason: string; at: number } | null
+  /** Decision 369. Null while the lock is off. */
+  drawdownLock?: {
+    limitPct: number
+    peak: number
+    anchoredAt: number
+    drawdownPct: number
+    locked: { at: number; equity: number; drawdownPct: number } | null
+  } | null
   ethPortfolio?: {
     independentSides?: boolean
     wallet: number

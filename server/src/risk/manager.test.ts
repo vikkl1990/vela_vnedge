@@ -590,3 +590,72 @@ test('loss-limit trips are recorded once even when no positions are force-closed
   assert.equal(db.get<{ n: number }>('SELECT COUNT(*) n FROM risk_halts')!.n, 1);
   assert.equal(db.get<{ n: number }>("SELECT COUNT(*) n FROM positions WHERE exit_reason='risk-kill'")!.n, 0);
 });
+
+test('decision 369: the drawdown lock arms at current equity, locks at its limit, and only an operator unlocks it', (t) => {
+  const { db, cfg, paper, mgr, entry, closeAt, clock } = setup(t, {
+    maxDailyLossPct: 0,
+    maxWeeklyLossPct: 0,
+    drawdownLockPct: 15,
+  });
+  const start = mgr.state().equity;
+  assert.deepEqual(
+    [mgr.state().drawdownLock!.peak, mgr.state().drawdownLock!.locked, mgr.state().halted],
+    [start, null, false],
+  );
+  // A win ratchets the high; the lock then measures from the new high, not the start.
+  const w = entry().position!;
+  closeAt(w.id, 110);
+  const high = mgr.state().equity;
+  assert.ok(high > start);
+  assert.equal(mgr.state().drawdownLock!.peak, high);
+  const p = entry().position!;
+  closeAt(p.id, 20);
+  const st = mgr.state();
+  assert.ok(st.drawdownLock!.locked, 'equity fell more than 15% below the high');
+  assert.equal(st.halted, true);
+  assert.equal(st.haltReason, 'drawdown lock');
+  assert.equal(db.all("SELECT * FROM risk_halts WHERE kind='drawdown'").length, 1);
+  const refused = entry();
+  assert.equal(refused.action, 'rejected');
+  assert.match(refused.reason!, /^risk drawdown lock: equity fell \d+\.\d% from its high \(limit 15%\)/);
+  // Neither a new day, a new week, a manual resume nor a restart clears it.
+  clock.now = utcWeekStart(T0) + 8 * DAY;
+  assert.equal(entry().action, 'rejected');
+  assert.deepEqual(mgr.resumeManual(), {
+    ok: false,
+    reason: 'Entries remain paused: the drawdown lock is active. Unlock it on Operations.',
+  });
+  const restarted = new RiskManager({
+    db,
+    paper,
+    candles: { get: () => [] },
+    cfgRef: () => cfg,
+    now: () => clock.now,
+  });
+  assert.ok(restarted.state().drawdownLock!.locked);
+  // Unlocking restarts the high at today's equity, so the old loss is not counted again.
+  assert.deepEqual(mgr.unlockDrawdown(), { ok: true });
+  const after = mgr.state();
+  assert.deepEqual(
+    [after.drawdownLock!.locked, after.drawdownLock!.peak, after.halted],
+    [null, after.equity, false],
+  );
+  assert.equal(entry().action, 'opened');
+  assert.deepEqual(mgr.unlockDrawdown(), { ok: false, reason: 'The drawdown lock is not active.' });
+});
+
+test('decision 369: a lock switched on after a loss measures from that day, and switching it off forgets the high', (t) => {
+  const { cfg, mgr, entry, closeAt } = setup(t, { maxDailyLossPct: 0, maxWeeklyLossPct: 0 });
+  assert.equal(mgr.state().drawdownLock, null);
+  const p = entry().position!;
+  closeAt(p.id, 20); // far more than 15% below the account's all-time peak
+  cfg.risk.drawdownLockPct = 15;
+  const armed = mgr.state();
+  assert.deepEqual(
+    [armed.drawdownLock!.peak, armed.drawdownLock!.locked, armed.halted],
+    [armed.equity, null, false],
+  );
+  assert.equal(entry().action, 'opened');
+  cfg.risk.drawdownLockPct = 0;
+  assert.equal(mgr.state().drawdownLock, null);
+});

@@ -44,6 +44,12 @@ interface RiskState {
   day: Period;
   week: Period;
   manualHalt: { at: number; reason: string } | null;
+  /** Decision 369. Absent while the lock is off; `peak` is the highest equity since it was armed or last unlocked. */
+  drawdownLock?: {
+    peak: number;
+    anchoredAt: number;
+    locked: { at: number; equity: number; drawdownPct: number } | null;
+  };
   scanners: Record<string, ScannerLossState>;
   /** paper.resetAt seen when the state was built; a paper reset restarts the bookkeeping. */
   paperResetAt: number | null;
@@ -250,7 +256,65 @@ export class RiskManager extends EventEmitter implements RiskGate {
         changed = true;
       }
     }
+    if (this.tickDrawdownLock(eq, now)) changed = true;
     if (changed) this.save();
+  }
+
+  /** Arm, ratchet or trip the drawdown lock (decision 369). Returns whether the stored state changed. */
+  private tickDrawdownLock(eq: number, now: number): boolean {
+    const limit = this.cfg?.enabled ? (this.cfg.drawdownLockPct ?? 0) : 0;
+    const lock = this.st.drawdownLock;
+    if (!(limit > 0)) {
+      // Switching the lock off forgets its high, so switching it on again arms from that day's equity.
+      if (!lock) return false;
+      delete this.st.drawdownLock;
+      return true;
+    }
+    if (!(eq > 0) || !Number.isFinite(eq)) return false;
+    if (!lock) {
+      this.st.drawdownLock = { peak: eq, anchoredAt: now, locked: null };
+      log.info(`drawdown lock armed at equity ${eq.toFixed(2)}: locks ${limit}% below the high from here`);
+      return true;
+    }
+    if (lock.locked) return false;
+    if (eq > lock.peak) {
+      lock.peak = eq;
+      return true;
+    }
+    const drawdownPct = ((lock.peak - eq) / lock.peak) * 100;
+    if (drawdownPct < limit) return false;
+    lock.locked = { at: now, equity: eq, drawdownPct };
+    this.db.run(
+      'INSERT OR IGNORE INTO risk_halts(at,kind,period_start,reset_at,pnl_pct) VALUES(?,?,?,?,?)',
+      now,
+      'drawdown',
+      lock.anchoredAt,
+      this.st.paperResetAt ?? 0,
+      -drawdownPct,
+    );
+    log.error(
+      `DRAWDOWN LOCK: equity ${eq.toFixed(2)} is ${drawdownPct.toFixed(2)}% below its high of ${lock.peak.toFixed(2)} (limit ${limit}%) — no new entries until an operator unlocks`,
+    );
+    this.emit('kill', { which: 'drawdown', pnlPct: -drawdownPct, at: now });
+    if (this.cfg.closeAllOnKill) {
+      const n = this.paper.closeAll('risk-kill', now);
+      log.warn(`requested closure of ${n} position(s) on drawdown lock`);
+    }
+    return true;
+  }
+
+  /** Operator unlock: entries may resume and the high restarts from the current equity. */
+  unlockDrawdown(): { ok: true } | { ok: false; reason: string } {
+    this.tick(this.now());
+    const lock = this.st.drawdownLock;
+    if (!lock?.locked) return { ok: false, reason: 'The drawdown lock is not active.' };
+    const eq = this.paper.equity();
+    this.st.drawdownLock = { peak: eq, anchoredAt: this.now(), locked: null };
+    this.save();
+    this.db.afterCommit(() =>
+      log.warn(`drawdown lock cleared by operator; high restarts at equity ${eq.toFixed(2)}`),
+    );
+    return { ok: true };
   }
 
   private periodPnlPct(p: Period, equity: number): number {
@@ -351,6 +415,10 @@ export class RiskManager extends EventEmitter implements RiskGate {
       return { reject: reason, leverageMult: 1 };
     };
     if (this.st.manualHalt) return reject(`manual halt (${this.st.manualHalt.reason})`);
+    if (this.st.drawdownLock?.locked)
+      return reject(
+        `drawdown lock: equity fell ${this.st.drawdownLock.locked.drawdownPct.toFixed(1)}% from its high (limit ${c?.drawdownLockPct ?? 0}%); unlock by hand`,
+      );
     if (
       this.paper.book === 0 &&
       this.cfgRef().runtimeProfile === 'eth-scalping' &&
@@ -595,6 +663,11 @@ export class RiskManager extends EventEmitter implements RiskGate {
         ok: false,
         reason: 'Entries remain paused: the daily or weekly loss limit is active.',
       };
+    if (this.st.drawdownLock?.locked)
+      return {
+        ok: false,
+        reason: 'Entries remain paused: the drawdown lock is active. Unlock it on Operations.',
+      };
     if (this.st.manualHalt) {
       this.st.manualHalt = null;
       this.save();
@@ -645,7 +718,9 @@ export class RiskManager extends EventEmitter implements RiskGate {
       cfg.runtimeProfile === 'eth-scalping' && c?.enabled && cooldownMinutes > 0
         ? recentPairStop(this.paper.closedPositions(), 'ETHUSD', now, cooldownMinutes)
         : undefined;
-    const halted = Boolean(this.st.manualHalt) || this.st.day.tripped || this.st.week.tripped;
+    const lock = this.st.drawdownLock;
+    const halted =
+      Boolean(this.st.manualHalt) || this.st.day.tripped || this.st.week.tripped || Boolean(lock?.locked);
     return {
       at: now,
       enabled: Boolean(c?.enabled),
@@ -656,8 +731,19 @@ export class RiskManager extends EventEmitter implements RiskGate {
           ? 'daily loss limit'
           : this.st.week.tripped
             ? 'weekly loss limit'
-            : null,
+            : lock?.locked
+              ? 'drawdown lock'
+              : null,
       manualHalt: this.st.manualHalt,
+      drawdownLock: lock
+        ? {
+            limitPct: c?.drawdownLockPct ?? 0,
+            peak: lock.peak,
+            anchoredAt: lock.anchoredAt,
+            drawdownPct: lock.peak > 0 ? Math.max(0, ((lock.peak - eq) / lock.peak) * 100) : 0,
+            locked: lock.locked,
+          }
+        : null,
       ...(ethStop?.exitAt != null
         ? {
             ethCooldown: {
