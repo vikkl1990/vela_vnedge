@@ -34,10 +34,10 @@ import { useLiveTick } from '../sse/prices'
 import { EthScriptTrades, EthShadowPlans, EthWillySignals } from './EthOverviewSections'
 import { EthSignalsPage } from './EthSignalsPage'
 import { EthDesk } from './EthDesk'
+import { EthReadings } from './EthReadings'
 import { EthJournal, EthOperations, EthResearch } from './EthScalpingViews'
 import '../styles/pages/ethScalping.css'
 
-const LiveTerminal = lazy(() => import('../terminal/LiveTerminal'))
 const EthAccount = lazy(() => import('./PaperDesks').then(({ EthAccount }) => ({ default: EthAccount })))
 const EthAgents = lazy(() => import('./EthAgents'))
 const EthMarketScanner = lazy(() => import('./EthMarketScanner'))
@@ -57,7 +57,6 @@ const views = [
   ['overview', 'Overview'],
   ['account', 'Account'],
   ['agents', 'Agents'],
-  ['control', 'Live terminal'],
   ['market', 'Market scanner'],
   ['scanners', 'All scanners'],
   ['willy', 'Willy Algo'],
@@ -95,13 +94,14 @@ export default function EthScalping() {
           id !== 'scanners' &&
           id !== 'lifecycle' &&
           id !== 'agents' &&
-          id !== 'control' &&
           id !== 'market' &&
           id !== 'decisions' &&
           id !== 'fills' &&
           id !== 'performance',
       )
-  const view: View = availableViews.find(([id]) => id === requested)?.[0] ?? 'overview'
+  // The Binance Live terminal was removed; its old address opens the Delta market scanner.
+  const wanted = requested === 'control' ? 'market' : requested
+  const view: View = availableViews.find(([id]) => id === wanted)?.[0] ?? 'overview'
   const selected = params.get('tf') ?? ''
   const tf = ETH_SCALPING_FRAMES.includes(selected) ? selected : '15m'
   const detail = (
@@ -122,11 +122,6 @@ export default function EthScalping() {
           <EthAgents tf={tf} />
         </Suspense>
       )}
-      {view === 'control' && (
-        <Suspense fallback={<Loading kind="cards" rows={2} label="Loading the live terminal" />}>
-          <LiveTerminal />
-        </Suspense>
-      )}
       {view === 'market' && (
         <Suspense fallback={<Loading kind="cards" rows={2} label="Loading the ETH market scanner" />}>
           <EthMarketScanner />
@@ -134,6 +129,7 @@ export default function EthScalping() {
       )}
       {view === 'chart' && (
         <Suspense fallback={<Loading kind="chart" height={420} label="Loading the Vela chart" />}>
+          {ethOnly && <EthReadings />}
           <EthChart key={ethOnly ? [tf, params.get('add')].join('/') : 'chart'} fixedSymbol={symbol} />
         </Suspense>
       )}

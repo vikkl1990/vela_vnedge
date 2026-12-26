@@ -33,7 +33,6 @@ const groups = [
         'M5 4v4m0 9v3M3 8h4v9H3zM12 2v3m0 7v4M10 5h4v7h-4zM19 8v4m0 7v3M17 12h4v7h-4z',
       ],
       ['market', 'Market scanner', 'Market', 'M12 12l7-7M20.7 9a9 9 0 1 1-6-5.6M16.9 11a5 5 0 1 1-6-4'],
-      ['control', 'Live terminal', 'Terminal', 'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4'],
     ],
   ],
   [
@@ -117,7 +116,7 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
   const aggregate = report && params.get('frames') !== 'selected'
   const context = view === 'willy' || view === 'chart'
   // The Account view picks its frame from its own per-frame activity row.
-  const canChange = !['account', 'scanners', 'chart', 'journal', 'control', 'market', 'agents'].includes(view)
+  const canChange = !['account', 'scanners', 'chart', 'journal', 'market', 'agents'].includes(view)
   const now = useNow(60_000)
   function href(id: string) {
     if (id === 'journal' && (view === 'performance' || (report && params.get('date')))) {
@@ -177,7 +176,6 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
         <header className="station-head">
           <h1>{name}</h1>
           <Instrument />
-          {view === 'control' && <small>Delta execution reference · Binance panels are display only</small>}
           {view !== 'overview' && !context && scanner && (
             <Link
               className="station-focus"
