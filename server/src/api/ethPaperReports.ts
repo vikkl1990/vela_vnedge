@@ -1,6 +1,7 @@
 import { ETH_STRAT } from '../scanners/ethStrat.ts';
 import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
+import { ethReadings } from './ethReadings.ts';
 import type { App } from '../app.ts';
 import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
 import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
@@ -273,6 +274,20 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
         bars: app.candles.get(SYMBOL, tf, { limit: tf === '15m' ? 96 : 48, closedOnly: true }),
       })),
     };
+  });
+
+  add('GET', '/api/paper/eth/readings', () => {
+    required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
+    const at = Date.now();
+    const bars = (tf: string, limit: number) => app.candles.get(SYMBOL, tf, { limit, closedOnly: true });
+    return ethReadings({
+      at,
+      one: bars('1m', 195),
+      five: bars('5m', 15),
+      quarter: bars('15m', 96),
+      funding: app.marks.funding(SYMBOL) ?? null,
+      book: app.depthRecorder.displayedLevels(SYMBOL, at),
+    });
   });
 
   add('GET', '/api/paper/eth/depth', () => {

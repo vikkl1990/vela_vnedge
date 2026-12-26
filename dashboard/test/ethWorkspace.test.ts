@@ -30,7 +30,6 @@ test('scanner version and scalp frame survive chart, report and journal navigati
   for (const view of [
     'overview',
     'market',
-    'control',
     'chart',
     'decisions',
     'fills',

@@ -8922,3 +8922,17 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Validation.** Server suite: the updated ETH Paper, profile, reports, agents, frame-timing and monitor tests pass; the six failures that remain (worker-pool helpers, ICT formatter, runtime identities) fail identically without this change. Dashboard: `e2e/ethFrames.spec.ts` checks the seven-frame picker and the entry-style line on desktop and phone. Not yet deployed.
 
 **Revisit if** an hourly close visibly delays the scalping frames' scans, or lanes should be weighted instead of equal.
+
+## 368 — One market view: Delta readings with the Vela chart, the Binance terminal removed (2026-12-26)
+
+**Why.** The Live terminal read Binance ETHUSDT and BTCUSDT directly in the browser, kept its alerts in the browser's local storage, and fed no scanner, gate or exit. The desk trades ETHUSD on Delta India, so the terminal showed a different market from the one being traded and carried its own chart drawing code beside Vela.
+
+**What it does.** `GET /api/paper/eth/readings` returns ranges (5m, 15m, 1h, 3h), 15-minute volume and its growth against three hours earlier, NATR on 1m and 5m, distance to the 24-hour high and low, the 24-hour change, the funding rate and next settlement, the spread and the largest displayed bid and ask. They are computed in `server/src/api/ethReadings.ts` from the engine's own closed candles, order book and funding state, and the route is served by the engine process like the depth route. The dashboard shows them in one strip above the Vela chart and on the Market scanner. `dashboard/src/terminal/` is deleted; the old `/eth-scalping/control` address opens the Market scanner.
+
+**What it does not do.** Trade counts, BTC correlation and open interest are gone: Delta candles carry no trade count and the ETH profile holds no BTC series or open-interest feed. Browser-stored terminal alerts are not migrated; price alerts remain on the Market scanner. No scanner or gate reads these figures yet.
+
+**Known cost.** A reading whose window has a missing or late candle is shown as unavailable instead of estimated, so the strip can show dashes after a feed gap.
+
+**Validation.** `server/src/api/ethReadings.test.ts` covers continuity, staleness and the book reading. `dashboard/e2e/ethReadings.spec.ts` checks the strip, the redirect and that no request goes to Binance. Also fixes the dashboard unit tests, which could not load `lib/timeframes.ts` since decision 367 (missing `.ts` on a shared import).
+
+**Revisit if** a scanner or gate should consume a reading, at which point it moves from the API module into the engine's inputs.

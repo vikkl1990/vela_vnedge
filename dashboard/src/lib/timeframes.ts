@@ -1,4 +1,4 @@
-import { ETH_FRAMES } from '../../../shared/ethFrames'
+import { ETH_FRAMES } from '../../../shared/ethFrames.ts'
 /** Delta timeframe strings (API) ⇄ Vela/TradingView timeframe strings. */
 
 export const DELTA_TIMEFRAMES = ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '1d'] as const

@@ -1356,3 +1356,41 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* Delta market readings: one strip above the Vela chart and on the market scanner. */
+.eth-readings {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 10px 14px;
+  margin-bottom: var(--g);
+  font-variant-numeric: tabular-nums;
+}
+.eth-readings header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  font-size: 12px;
+}
+.eth-readings header span {
+  color: var(--muted);
+}
+.eth-readings dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px 14px;
+  margin: 10px 0 0;
+}
+.eth-readings dt {
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 10.5px;
+}
+.eth-readings dd {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

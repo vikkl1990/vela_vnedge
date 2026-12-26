@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { EthReadings } from './EthReadings'
 import { useMemo, useState } from 'react'
 import { focusId, ethLink } from '../lib/ethWorkspace'
 import { normalizeCandles } from '../chart/candleQuality'
@@ -106,6 +107,7 @@ export default function EthMarketScanner() {
           value={dayComplete ? fmtRecordedPrice(Math.min(...dayBars.map((b) => b.low))) : '—'}
         />
       </StatGrid>
+      <EthReadings />
       <Section
         title="ETH across timeframes"
         hint="Closed candles · volatility and reported volume"
