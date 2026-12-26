@@ -59,7 +59,7 @@ export function EthRiskRibbon({ tf }: { tf: string }) {
       <span>
         {portfolio?.independentSides ? (
           <>
-            Long / short{' '}
+            Long / short notional{' '}
             <b>
               ${portfolio.long.toFixed(2)} / ${portfolio.short.toFixed(2)}
             </b>
@@ -73,10 +73,29 @@ export function EthRiskRibbon({ tf }: { tf: string }) {
       <span>
         Margin · all frames <b>{portfolio ? '$' + portfolio.openMargin.toFixed(2) : '—'}</b>
       </span>
-      <span title="Loss from the highest account value reached, not from the starting capital">
-        Drawdown from peak{' '}
-        <b className={data?.drawdownPct ? 'loss' : ''}>{data ? fmtPct(data.drawdownPct) : '—'}</b>
-      </span>
+      {data?.drawdownLock ? (
+        // The figure that can stop the desk: how far equity is below the lock's high, against its limit.
+        <span title="Equity below the high since the drawdown lock was armed or last unlocked. Entries lock at the limit.">
+          Drawdown lock{' '}
+          <b
+            className={
+              data.drawdownLock.locked ||
+              data.drawdownLock.drawdownPct >= (2 * data.drawdownLock.limitPct) / 3
+                ? 'loss'
+                : ''
+            }
+          >
+            {data.drawdownLock.locked
+              ? 'Locked'
+              : `${fmtPct(data.drawdownLock.drawdownPct)} of ${fmtPct(data.drawdownLock.limitPct, 0)}`}
+          </b>
+        </span>
+      ) : (
+        <span title="Loss from the highest account value reached, not from the starting capital">
+          Drawdown from peak{' '}
+          <b className={data?.drawdownPct ? 'loss' : ''}>{data ? fmtPct(data.drawdownPct) : '—'}</b>
+        </span>
+      )}
       <span>
         Alerts <b className={['Failed', 'Offline'].includes(state) ? 'loss' : ''}>{state}</b>
       </span>
