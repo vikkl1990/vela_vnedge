@@ -446,6 +446,7 @@ function Journal({
       {rows.length ? (
         <div className="mm-scroll">
           <table>
+            <caption className="sr-only">Meme Paper table</caption>
             <thead>
               <tr>
                 {cols.map((c) => (
@@ -694,6 +695,7 @@ export default function MemeDesk() {
         </header>
         <div className="mm-scroll">
           <table>
+            <caption className="sr-only">Meme Paper table</caption>
             <thead>
               <tr>
                 <th>Scanner</th>

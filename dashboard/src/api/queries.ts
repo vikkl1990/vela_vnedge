@@ -361,7 +361,8 @@ export function useClosePosition() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api.closePosition(id),
-    onSuccess: () => {
+    // Also after a failure: a request that timed out may still have closed the position.
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: qk.positions })
       void qc.invalidateQueries({ queryKey: ['trades'] })
       void qc.invalidateQueries({ queryKey: qk.stats })

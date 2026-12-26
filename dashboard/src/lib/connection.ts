@@ -54,3 +54,7 @@ export const timeoutMessage = (method: string | undefined) =>
   !method || method.toUpperCase() === 'GET'
     ? 'No response in 15 s'
     : 'No response in 30 s; the request may still have been received'
+
+/** Single-key shortcuts can clash with assistive software, so a page that binds them offers a switch. */
+export const SHORTCUTS_KEY = 'vnedge.cockpit-shortcuts'
+export const shortcutsOn = (store: Pick<Storage, 'getItem'>) => store.getItem(SHORTCUTS_KEY) !== 'off'

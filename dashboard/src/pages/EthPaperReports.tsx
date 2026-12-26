@@ -1,4 +1,5 @@
 import { triggerDetail } from '../lib/ethTrigger'
+import { istDate } from '../../../shared/platformBook'
 import { dailyJournalLink, ethLink } from '../lib/ethWorkspace'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -33,7 +34,7 @@ type Report = 'decisions' | 'fills' | 'performance'
 /** The day and scanner stay shareable as navigation filters. Reports use IST days. */
 function usePaperReport(tf: string, report: Report) {
   const [params, setParams] = useSearchParams()
-  const today = new Date(useNow(60_000) + 330 * 60_000).toISOString().slice(0, 10)
+  const today = istDate(useNow(60_000))
   const date = params.get('date') || today
   const scanner = params.get('scanner') || ''
   const byFrame = report === 'decisions' || params.get('frames') === 'selected'

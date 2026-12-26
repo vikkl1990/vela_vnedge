@@ -138,7 +138,11 @@ export function Time({
   if (mode === 'ago') return <TimeAgo t={t} className={className} />
   const text = mode === 'datetime' ? fmtDateTime(t) : mode === 'full' ? fmtFullDateTime(t) : fmtTime(t)
   return (
-    <time dateTime={new Date(t).toISOString()} title={fmtUtc(t)} className={`mono ${className}`.trim()}>
+    <time
+      dateTime={new Date(t).toISOString()}
+      title={`${fmtFullDateTime(t)} IST · ${fmtUtc(t)}`}
+      className={`mono ${className}`.trim()}
+    >
       {text}
     </time>
   )
@@ -149,7 +153,7 @@ export function TimeAgo({ t, className = '' }: { t: number; className?: string }
   return (
     <time
       dateTime={new Date(t).toISOString()}
-      title={`${fmtFullDateTime(t)} local · ${fmtUtc(t)}`}
+      title={`${fmtFullDateTime(t)} IST · ${fmtUtc(t)}`}
       className={className}
     >
       {timeAgo(t, now)}

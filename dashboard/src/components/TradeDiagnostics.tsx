@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { istDate } from '../../../shared/platformBook'
 import { useQuery } from '@tanstack/react-query'
 import type { TradeDiagnostics } from '../../../shared/tradeDiagnostics'
 import { api } from '../api/client'
@@ -6,7 +7,7 @@ import { DataTable, QueryState, Section, Toolbar } from './kit'
 import { fmtPnlUsd } from '../lib/format'
 
 export function TradeDiagnosticsPanel() {
-  const [date, setDate] = useState(() => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10))
+  const [date, setDate] = useState(() => istDate(Date.now()))
   const from = Date.parse(date + 'T00:00:00+05:30')
   const q = useQuery({
     queryKey: ['trade-diagnostics', date],

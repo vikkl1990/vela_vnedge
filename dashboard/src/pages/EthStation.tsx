@@ -1,4 +1,5 @@
 import { useNow } from '../lib/useNow'
+import { istDate } from '../../../shared/platformBook'
 import { useEffect, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract } from '../../../shared/willyContracts'
@@ -163,7 +164,7 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
   const now = useNow(60_000)
   function href(id: string) {
     if (id === 'journal' && (view === 'performance' || (report && params.get('date')))) {
-      const date = params.get('date') || new Date(now + 330 * 60_000).toISOString().slice(0, 10)
+      const date = params.get('date') || istDate(now)
       return dailyJournalLink({ date, tf: aggregate ? undefined : tf, scanner })
     }
     if (id === 'journal' && view === 'decisions' && params.get('date'))

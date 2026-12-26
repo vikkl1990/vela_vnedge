@@ -281,6 +281,11 @@
 .ck-keys dd {
   margin: 0;
 }
+.ck-keys-switch {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.82rem;
+}
 .ck-keys kbd {
   padding: 0 5px;
   border: 1px solid var(--border-strong);

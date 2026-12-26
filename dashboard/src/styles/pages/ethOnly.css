@@ -21,3 +21,10 @@
   width: 100%;
   min-width: 0;
 }
+
+.build-stamp {
+  margin-top: 24px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  text-align: right;
+}

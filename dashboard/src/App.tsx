@@ -371,6 +371,10 @@ function EthShell() {
             <Outlet />
           </Suspense>
         </RouteErrorBoundary>
+        <footer className="build-stamp muted small">
+          Dashboard build <span className="mono">{__BUILD_COMMIT__}</span> · built{' '}
+          <Time t={__BUILD_AT__} mode="datetime" /> IST · times shown in IST
+        </footer>
       </main>
       <ConfirmDialog
         open={confirm !== null}

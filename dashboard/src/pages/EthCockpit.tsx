@@ -21,7 +21,7 @@ import { frameEntryLine, frameEntryState } from '../lib/ethEntryState'
 import { ethLink } from '../lib/ethWorkspace'
 import { entryModel } from '../lib/fillSource'
 import { fmtMoney, fmtPct, fmtPnlUsd, fmtRecordedPrice, isNum } from '../lib/format'
-import { feedState } from '../lib/connection'
+import { feedState, SHORTCUTS_KEY, shortcutsOn } from '../lib/connection'
 import { buildLadder, distancePct } from '../lib/ladder'
 import { rewardLabel } from '../lib/selectorNote'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
@@ -230,10 +230,15 @@ function PositionRow({ p, canTrade }: { p: Position; canTrade: boolean }) {
               close.mutate(p.id)
             }}
           >
-            {close.isPending ? 'Requested' : armed ? 'Confirm exit' : 'Exit'}
+            {close.isPending ? 'Requested' : armed ? `Close ${p.side} ${p.qtyOpen} at market` : 'Exit'}
           </button>
         )}
-        {close.isError && <small role="alert"> Not confirmed</small>}
+        {close.isError && (
+          <small role="alert" className="loss">
+            {' '}
+            Exit not confirmed: {close.error.message}
+          </small>
+        )}
       </td>
     </tr>
   )
@@ -267,6 +272,7 @@ function Telemetry({ tf }: { tf: string }) {
         </header>
         <div className="ck-scroll">
           <table>
+            <caption className="sr-only">Open ETH Paper positions, the selected frame first</caption>
             <thead>
               <tr>
                 {[
@@ -280,7 +286,9 @@ function Telemetry({ tf }: { tf: string }) {
                   'Margin',
                   '',
                 ].map((h) => (
-                  <th key={h}>{h}</th>
+                  <th key={h} scope="col">
+                    {h || <span className="sr-only">Exit</span>}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -368,10 +376,14 @@ const KEYS: [string, string][] = [
 export default function EthCockpit({ tf }: { tf: string }) {
   const [params, setParams] = useSearchParams()
   const [help, setHelp] = useState(false)
+  const [keys, setKeys] = useState(() => shortcutsOn(window.localStorage))
   const go = useNavigate()
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
+      // Escape always closes the list, also from its own switch and with shortcuts off.
+      if (e.key === 'Escape' && !el?.closest('dialog')) return setHelp(false)
+      if (!keys) return
       // Never steal keys from a field, a select or a dialog, or from a shortcut with a modifier.
       if (
         e.metaKey ||
@@ -386,13 +398,12 @@ export default function EthCockpit({ tf }: { tf: string }) {
         next.set('tf', frame)
         setParams(next)
       } else if (e.key === '?') setHelp((v) => !v)
-      else if (e.key === 'Escape') setHelp(false)
       else if (e.key.toLowerCase() === 'd') go(ethLink('overview', tf))
       else if (e.key.toLowerCase() === 'j') go(ethLink('journal', tf))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [params, setParams, tf, go])
+  }, [params, setParams, tf, go, keys])
   return (
     <div className="cockpit">
       <section className="ck-panel ck-chart desk-chart" aria-label="ETH price chart">
@@ -421,6 +432,17 @@ export default function EthCockpit({ tf }: { tf: string }) {
                 </div>
               ))}
             </dl>
+            <label className="ck-keys-switch">
+              <input
+                type="checkbox"
+                checked={keys}
+                onChange={(e) => {
+                  setKeys(e.target.checked)
+                  window.localStorage.setItem(SHORTCUTS_KEY, e.target.checked ? 'on' : 'off')
+                }}
+              />{' '}
+              Keyboard shortcuts on this page
+            </label>
             <small>No key places, changes or closes an order.</small>
           </aside>
         )}

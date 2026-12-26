@@ -4,6 +4,7 @@ import {
   feedState,
   isChunkLoadError,
   requestTimeoutMs,
+  shortcutsOn,
   shouldReloadForChunk,
   streamNote,
   timeoutMessage,
@@ -53,4 +54,10 @@ test('reads time out sooner than writes, and a timed-out write says it may have 
   assert.equal(requestTimeoutMs('POST'), 30_000)
   assert.equal(timeoutMessage('GET'), 'No response in 15 s')
   assert.match(timeoutMessage('POST'), /may still have been received/)
+})
+
+test('page shortcuts are on unless they were switched off', () => {
+  assert.equal(shortcutsOn({ getItem: () => null }), true)
+  assert.equal(shortcutsOn({ getItem: () => 'on' }), true)
+  assert.equal(shortcutsOn({ getItem: () => 'off' }), false)
 })
