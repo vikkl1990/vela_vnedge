@@ -3,7 +3,8 @@ import { EthTools } from './EthControls'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
-import { useConfig, useHealth, useRisk, useScannerIndex } from '../api/queries'
+import { useConfig, useEthAllocations, useHealth, useRisk, useScannerIndex } from '../api/queries'
+import { frameEntryNote, frameEntryState } from '../lib/ethEntryState'
 import type { Health } from '../api/types'
 import {
   BookChip,
@@ -24,7 +25,7 @@ import { TradeDiagnosticsTable } from '../components/TradeDiagnostics'
 import { ethLink, focusId } from '../lib/ethWorkspace'
 import { useBook } from '../lib/bookScope'
 import { positionCap } from '../lib/ethPlans'
-import { fmtInt, fmtPct, fmtRecordedPrice } from '../lib/format'
+import { fmtInt, fmtMoney, fmtPct, fmtRecordedPrice, isNum } from '../lib/format'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { shownJournalBook } from '../lib/journalFilters'
 
@@ -335,12 +336,7 @@ export function EthOperations({ tf }: { tf: string }) {
   const quote = quality.data?.quotes?.rows.find((row) => row.symbol === symbol)
   const ethOnly = config.data?.runtimeProfile === 'eth-scalping'
   const sizing = config.data?.ethScannerPaper
-  const allocations = useQuery({
-    queryKey: ['eth-paper', 'allocations'],
-    queryFn: api.ethPaperAllocations,
-    enabled: ethOnly,
-    refetchInterval: 30_000,
-  })
+  const allocations = useEthAllocations(ethOnly)
   const models = scanners.data?.filter((row) => row.id.startsWith('machine-learning-rsi')) ?? []
   const timing = ethOnly ? undefined : quality.data?.timing
   return (
@@ -418,6 +414,29 @@ export function EthOperations({ tf }: { tf: string }) {
                       {data.halted ? (data.haltReason ?? 'Halted') : 'Clear'}
                     </Pill>
                   </Fact>
+                  {ethOnly && (
+                    <Fact label="New entries now">
+                      {(() => {
+                        const free = data.ethPortfolio?.available
+                        const min = sizing?.minMarginUsd
+                        const short = isNum(free) && isNum(min) && free + 1e-8 < min
+                        const state = data.halted
+                          ? 'Halted'
+                          : data.day?.tripped || data.week?.tripped
+                            ? 'Paused by a loss cap'
+                            : short
+                              ? `Blocked by margin · $${fmtMoney(free)} free, $${fmtMoney(min)} minimum`
+                              : isNum(free) && isNum(min)
+                                ? 'Funded'
+                                : '—'
+                        return (
+                          <Pill tone={state === 'Funded' ? 'ok' : state === '—' ? 'neutral' : 'warn'}>
+                            {state}
+                          </Pill>
+                        )
+                      })()}
+                    </Fact>
+                  )}
                   <Fact label="Daily loss cap" mono>
                     {fmtPct(data.day?.limitPct)}
                   </Fact>
@@ -518,6 +537,14 @@ export function EthOperations({ tf }: { tf: string }) {
                   {sizing?.limitEntry?.frames.length
                     ? `Resting limit on ${sizing.limitEntry.frames.join(', ')}, cancelled unfilled after ${Math.round(sizing.limitEntry.waitMs / 1000)} s. Market order on the other frames.`
                     : 'Market order on every frame'}
+                </Fact>
+                <Fact label="Frames that can enter">
+                  {allocations.data
+                    ? ETH_SCALPING_FRAMES.map((frame) => {
+                        const note = frameEntryNote(frameEntryState(allocations.data.rows, frame))
+                        return note ? `${frame}: ${note}` : `${frame}: on`
+                      }).join(' · ')
+                    : '—'}
                 </Fact>
                 <Fact label="Fill evidence">
                   {sizing?.limitEntry?.frames.length

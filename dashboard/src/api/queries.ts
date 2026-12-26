@@ -59,6 +59,17 @@ export function useRisk() {
   return useQuery({ queryKey: ['risk'], queryFn: api.risk, refetchInterval: REFRESH.live, retry: false })
 }
 
+/** ETH Paper scanner allocations per frame, with each scanner's entry pause. */
+export function useEthAllocations(enabled = true) {
+  return useQuery({
+    queryKey: ['eth-paper', 'allocations'],
+    queryFn: api.ethPaperAllocations,
+    enabled,
+    refetchInterval: 30_000,
+    retry: false,
+  })
+}
+
 /** Exchange mirroring: mode, protective orders in place, last reconciliation. */
 export function useExecution() {
   return useQuery({
