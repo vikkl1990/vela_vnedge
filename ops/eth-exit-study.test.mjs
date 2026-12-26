@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { feeFor, fillExit } from '../server/src/paper/logic.ts';
-import { net, near, verifyEntry } from './eth-exit-controls.mjs';
+import { net, near, verifyEntry, fresh, loadControls } from './eth-exit-controls.mjs';
+import { settleOriginal } from './eth-momentum.mjs';
+import { tradePolicyIdFor } from '../server/src/paper/tradePolicy.ts';
+import { sourceHash } from '../server/src/paper/fingerprint.ts';
 import {
   allocate,
   feeFloor,
@@ -281,4 +284,127 @@ test('even a hypothetical uniformly positive history cannot release an offline s
   );
   assert.equal(m.action, 'hold');
   assert(m.blockers.some((x) => x.includes('continuity')));
+});
+
+test('a late funding receipt survives control validation and downstream settlement exactly once', () => {
+  const p = pos(),
+    exitAt = T + 6000;
+  const policy = {
+    scannerId: 's',
+    symbol: p.symbol,
+    tf: '1m',
+    sourceHash: sourceHash('test'),
+    paper: { ...cfg, ethScannerPaper: { executionModel: 'coordinated-depth-v1' } },
+  };
+  policy.id = tradePolicyIdFor(policy);
+  const exit = fillExit(p, 1487.5, p.qty, 'sl', exitAt, cfg, 'depth');
+  exit.orderId = 2;
+  const funding = {
+    reason: 'funding',
+    at: exitAt - 2614,
+    orderId: 3,
+    qty: 0,
+    price: 1487.5,
+    pnl: -0.17,
+    fee: 0,
+  };
+  p.fills.push(funding);
+  p.realizedPnl += funding.pnl;
+  const entry = {
+    ...book(T),
+    readyAt: T,
+    requestedAt: T,
+    requestedQty: p.qty,
+    vwap: p.entryPrice,
+    side: p.side,
+  };
+  entry.asks[0].price = p.entryPrice;
+  const row = {
+    id: p.id,
+    bt: 0,
+    evidence_scope: 'account',
+    scanner_id: policy.scannerId,
+    tf: policy.tf,
+    symbol: p.symbol,
+    side: p.side,
+    status: p.status,
+    signal_id: 1,
+    policy_id: policy.id,
+    entry_at: T,
+    entry_price: p.entryPrice,
+    sl_original: p.sl,
+    qty: p.qty,
+    qty_open: p.qtyOpen,
+    contract_value: p.contractValue,
+    risk_amount: 2,
+    exit_at: exitAt,
+    exit_reason: exit.reason,
+    realized_pnl: p.realizedPnl,
+    fees: p.fees,
+    fills: JSON.stringify({ fills: p.fills }),
+  };
+  const data = {
+    positions: [row],
+    signals: [{ ...row, id: 1, position_id: p.id, at: T, kind: 'entry', action: 'opened' }],
+    orders: p.fills.map((f) => ({ ...f, id: f.orderId, position_id: p.id, bt: 0, price_source: 'depth' })),
+    trade_policies: [{ id: policy.id, source_hash: policy.sourceHash, snapshot: JSON.stringify(policy) }],
+    scanner_source_versions: [{ hash: policy.sourceHash, source: 'test' }],
+    entry_fill_evidence: [
+      {
+        position_id: p.id,
+        order_id: 1,
+        book: 0,
+        role: 'taker',
+        source: 'depth',
+        at: T,
+        price: p.entryPrice,
+        qty: p.qty,
+        depth: JSON.stringify(entry),
+      },
+    ],
+    entry_execution: [
+      { position_id: p.id, entry_at: T, bid: 1487.5, ask: p.entryPrice, quote_at: T, quote_exchange_at: T },
+    ],
+    paper_execution_positions: [{ position_id: p.id, market_qty: p.qty }],
+    paper_exit_intents: [
+      {
+        id: 1,
+        position_id: p.id,
+        book: 0,
+        status: 'filled',
+        reason: exit.reason,
+        symbol: p.symbol,
+        side: p.side,
+        trigger_at: exitAt - cfg.latencyMs,
+        ready_at: exitAt,
+      },
+    ],
+    paper_exit_reports: [
+      {
+        intent_id: 1,
+        at: exitAt,
+        qty: p.qty,
+        market_qty: p.qty,
+        price: exit.price,
+        depth: JSON.stringify({ ...book(exitAt), readyAt: exitAt }),
+      },
+    ],
+    paper_target_volume: [],
+    paper_target_allocations: [],
+    evidence_flags: [],
+    execution_accounting: [],
+    paper_stop_amendments: [],
+  };
+  const [item] = loadControls(data);
+  assert(item.cell.verified, item.cell.error);
+  assert.deepEqual(
+    item.p.fills.map((f) => f.reason),
+    ['entry', 'funding', 'sl'],
+  );
+  assert.deepEqual(
+    JSON.parse(row.fills).fills.map((f) => f.reason),
+    ['entry', 'sl', 'funding'],
+  );
+  assert(near(settleOriginal({ x: fresh(item.p), events: [] }, item), net(p)));
+  assert(near(replayPartial(item, { fills: [] }), net(p)));
 });

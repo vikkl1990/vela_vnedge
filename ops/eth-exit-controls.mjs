@@ -243,8 +243,10 @@ export function loadControls(data) {
             ? "post-ready"
             : "early";
       cell.exitClock = "no market exit";
-      // Funding is replayed where it took effect, not where it was appended; executions must be in order.
-      for (const f of economicFills(p.fills, p.entryAt)) {
+      // rowToPosition decoded a private copy. Keep verification, replay cursors
+      // and final settlement on one timeline, leaving the journal in receipt order.
+      p.fills = economicFills(p.fills, p.entryAt);
+      for (const f of p.fills) {
         const order = orders.get(f.orderId);
         assert(
           order?.position_id === p.id &&
