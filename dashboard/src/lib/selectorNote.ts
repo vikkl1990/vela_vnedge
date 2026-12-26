@@ -15,9 +15,10 @@ export function skippedLabel(note: SelectorNote | undefined, taken: boolean): st
   if (taken || !note?.outcome) return ''
   switch (note.outcome) {
     case 'target':
-      return 'Not taken · would have reached its first target'
+      // Reaching the target is not a win when the target is closer than the fees: always say the result.
+      return `Not taken · reached its first target (${note.outcomeR == null ? '–' : r(note.outcomeR)} after fees)`
     case 'stop':
-      return 'Not taken · would have hit its stop'
+      return 'Not taken · hit its stop (−1.0R)'
     case 'expired':
       return `Not taken · neither level in 4 h (${note.outcomeR == null ? '–' : r(note.outcomeR)})`
     default:

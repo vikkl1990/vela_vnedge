@@ -8,11 +8,16 @@ test('a decision row shows reward after costs and, only for a refused signal, wh
   assert.equal(rewardLabel({ reward: null, outcome: null, outcomeR: null }), '–')
   assert.equal(rewardLabel(undefined), '–')
   const stop = { reward: 1, outcome: 'stop', outcomeR: -1 }
-  assert.equal(skippedLabel(stop, false), 'Not taken · would have hit its stop')
+  assert.equal(skippedLabel(stop, false), 'Not taken · hit its stop (−1.0R)')
   assert.equal(skippedLabel(stop, true), '', 'a taken signal has a real result instead')
   assert.equal(
     skippedLabel({ reward: 1, outcome: 'target', outcomeR: 1 }, false),
-    'Not taken · would have reached its first target',
+    'Not taken · reached its first target (1.0R after fees)',
+  )
+  // A target closer than the fees: reached, and still a loss.
+  assert.equal(
+    skippedLabel({ reward: -0.48, outcome: 'target', outcomeR: -0.48 }, false),
+    'Not taken · reached its first target (−0.5R after fees)',
   )
   assert.equal(
     skippedLabel({ reward: 1, outcome: 'expired', outcomeR: 0.02 }, false),
