@@ -1548,3 +1548,107 @@ test('decision 366: limit frames must be ETH Paper frames with a wait no longer 
   };
   assert.equal(validateConfig(other).filter((e) => e.includes('limitEntry')).length, 1);
 });
+
+function reversionMinutes(close: number) {
+  return [241, 31].map((n) => ({
+    time: T - n * 60_000,
+    close,
+    open: close,
+    high: close,
+    low: close,
+    volume: 10,
+  }));
+}
+
+test('ETH reversion observation records the executable side without changing admissions', async (t) => {
+  const f = independentFixture(t);
+  f.paper.alignmentBars = (symbol, tf) => {
+    assert.equal(symbol, 'ETHUSD');
+    assert.equal(tf, '1m');
+    return reversionMinutes(99.995);
+  };
+  await f.prepare();
+  assert.equal(f.submit('one', 'long').action, 'pending');
+  assert.equal(f.submit('one', 'short').action, 'pending');
+  const rows = f.db.all<{ snapshot: string }>(
+    "SELECT snapshot FROM decision_trace WHERE stage='pending' ORDER BY id",
+  );
+  const evidence = rows.map((r) => JSON.parse(r.snapshot).ethReversion);
+  assert.deepEqual(
+    evidence.map((x) => [x.mode, x.verdict, x.price]),
+    [
+      ['observe', 'skip', 100],
+      ['observe', 'skip', 99.99],
+    ],
+  );
+  await f.tick();
+  assert.equal(f.paper.openPositions().length, 2);
+});
+
+test('enforced ETH reversion rejects before reservation, freezes the comparison and preserves scanner exits', async (t) => {
+  const f = independentFixture(t);
+  f.cfg.ethScannerPaper!.reversion30m4h = 'enforce';
+  await f.prepare();
+  assert.match(f.submit('one', 'long').reason!, /exact closes/);
+  f.paper.alignmentBars = () => reversionMinutes(101);
+  assert.match(f.submit('one', 'short').reason!, /move against/);
+  assert.equal(f.paper.ethPortfolio().pendingMargin, 0);
+  assert.equal(f.submit('one', 'long').action, 'pending');
+  f.paper.alignmentBars = () => reversionMinutes(98);
+  await f.tick();
+  const [pos] = f.paper.openPositions();
+  assert.equal(pos.policy?.paper.ethScannerPaper?.reversion30m4h, 'enforce');
+  assert.equal(pos.slOriginal, 99.8);
+  assert.deepEqual(pos.tp, [101, 102, 103]);
+  assert.equal(f.submit('one', 'short', T + 300).action, 'pending');
+  f.cfg.ethScannerPaper!.reversion30m4h = 'observe';
+  f.advance(300);
+  await f.prepare();
+  f.paper.onBar(cell.symbol, { time: T, high: 100, low: 99.99, close: 100 }, T + 600);
+  assert.equal(f.paper.pendingEntries().length, 0);
+  assert.equal(f.paper.openPositions().length, 1);
+  assert.equal(f.paper.openPositions()[0].id, pos.id);
+});
+
+test('reversion requires the dedicated ETH Paper profile and a known mode', (t) => {
+  const f = fixture(t);
+  f.cfg.ethScannerPaper!.reversion30m4h = 'enforce';
+  const invalid = () => validateConfig(f.cfg).some((e) => e.includes('reversion30m4h'));
+  assert.ok(invalid());
+  f.cfg.runtimeProfile = 'eth-scalping';
+  assert.equal(invalid(), false);
+  Object.assign(f.cfg.ethScannerPaper!, { reversion30m4h: 'yes' });
+  assert.ok(invalid());
+});
+
+test('ETH reversion cannot override a portfolio veto or admit an unscreened pending order after a policy change', async (t) => {
+  const f = independentFixture(t);
+  await f.prepare();
+  assert.equal(f.submit('one', 'long').action, 'pending');
+  f.cfg.ethScannerPaper!.reversion30m4h = 'enforce';
+  f.paper.alignmentBars = () => reversionMinutes(101);
+  await f.tick();
+  assert.equal(f.paper.openPositions().length, 0);
+  assert.equal(f.paper.ethPortfolio().pendingMargin, 0);
+  f.paper.risk = {
+    gate: () => ({ reject: 'portfolio veto', leverageMult: 1 }),
+    exposureCheck: () => null,
+  };
+  assert.match(f.submit('two', 'long', T + 300).reason!, /portfolio veto/);
+  assert.equal(f.paper.pendingEntries().length, 0);
+});
+
+test('ETH reversion classifies the executable ask before reserving a post-only limit', async (t) => {
+  const f = independentFixture(t);
+  f.cfg.ethScannerPaper!.limitEntry = { frames: ['15m'], waitMs: 30_000 };
+  f.cfg.ethScannerPaper!.reversion30m4h = 'enforce';
+  await f.prepare();
+  // The passive bid qualifies, but the executable ask does not.
+  f.paper.alignmentBars = () => reversionMinutes(99.995);
+  assert.match(f.submit('one', 'long', T, '15m').reason!, /move against/);
+  assert.equal(f.paper.ethPortfolio().pendingMargin, 0);
+  f.paper.alignmentBars = () => reversionMinutes(101);
+  const admitted = f.submit('one', 'long', T, '15m');
+  assert.equal(admitted.action, 'pending', admitted.reason);
+  assert.match(admitted.reason!, /post-only limit/);
+});
