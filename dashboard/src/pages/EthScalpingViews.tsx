@@ -6,6 +6,7 @@ import { api } from '../api/client'
 import { useConfig, useEthAllocations, useHealth, useRisk, useScannerIndex } from '../api/queries'
 import { frameEntryNote, frameEntryState } from '../lib/ethEntryState'
 import { DrawdownLock } from '../components/DrawdownLock'
+import { EthSelectorPanel } from './EthSelectorPanel'
 import type { Health } from '../api/types'
 import {
   BookChip,
@@ -695,6 +696,7 @@ export function EthOperations({ tf }: { tf: string }) {
           </QueryState>
         </Section>
       )}
+      {ethOnly && <EthSelectorPanel />}
       <Section variant="panel" pad={false} title="ETH scanner runs" hint={`${tf} · last 24h`}>
         <QueryState
           {...runs}
