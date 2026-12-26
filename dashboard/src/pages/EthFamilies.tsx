@@ -6,7 +6,7 @@ import { willyContract } from '../../../shared/willyContracts'
 import { api } from '../api/client'
 import { Loading, Time } from '../components/kit'
 import { ethLink } from '../lib/ethWorkspace'
-import { familyTotals, moveMark, moveOutcome } from '../lib/families'
+import { familyTotals, moveMark, moveOutcome, orderScanners, scoreText } from '../lib/families'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import '../styles/pages/families.css'
 
@@ -27,7 +27,15 @@ export default function EthFamilies({ tf }: { tf: string }) {
     refetchInterval: 30_000,
     retry: false,
   })
-  const list = q.data?.families[tab]
+  const card = useQuery({
+    queryKey: ['eth-paper', 'scorecard'],
+    queryFn: api.ethScorecard,
+    refetchInterval: 60_000,
+    retry: false,
+  })
+  const scores = new Map((card.data?.scores ?? []).map((s) => [s.scannerId, s]))
+  const byScore = params.get('sort') === 'score'
+  const list = q.data ? orderScanners(q.data.families[tab], scores, byScore) : undefined
   const totals = familyTotals(list)
   const go = (next: Record<string, string | null>) => {
     const p = new URLSearchParams(params)
@@ -104,6 +112,22 @@ export default function EthFamilies({ tf }: { tf: string }) {
               <thead>
                 <tr>
                   <th scope="col">Scanner</th>
+                  <th
+                    scope="col"
+                    title={
+                      card.data
+                        ? `Average move in the signal's direction over the next ${card.data.horizonMin} minutes, less a ${card.data.costBps} bps round trip, for entries in the last ${card.data.hours} hours. Direction only: no stop or target.`
+                        : 'Scorecard unavailable'
+                    }
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={byScore}
+                      onClick={() => go({ sort: byScore ? null : 'score' })}
+                    >
+                      {card.data ? `${card.data.horizonMin} min after costs` : 'Score'} {byScore ? '▼' : ''}
+                    </button>
+                  </th>
                   {ETH_SCALPING_FRAMES.map((f) => (
                     <th key={f} scope="col" className={f === tf ? 'on' : ''}>
                       {f}
@@ -120,12 +144,30 @@ export default function EthFamilies({ tf }: { tf: string }) {
                         <small title="Signals are recorded and never traded"> · record only</small>
                       )}
                     </th>
+                    {(() => {
+                      const sc = scoreText(scores.get(s.id))
+                      return (
+                        <td className="fam-score" title={sc.title}>
+                          <b className={sc.tone}>{sc.text}</b>
+                        </td>
+                      )
+                    })()}
                     {ETH_SCALPING_FRAMES.map((f) => {
                       const cell = s.cells[f]
                       if (!s.frames.includes(f))
                         return (
                           <td key={f} className="off" title="Not assigned to this timeframe">
                             –
+                          </td>
+                        )
+                      if (s.blocked[f])
+                        return (
+                          <td
+                            key={f}
+                            className="off"
+                            title={`This script cannot run on ${f}: ${s.blocked[f]}`}
+                          >
+                            n/a
                           </td>
                         )
                       const mark = moveMark(cell)

@@ -132,6 +132,7 @@ export const engineReadRoutes = new Set([
   '/api/paper/eth/depth',
   '/api/paper/eth/readings',
   '/api/paper/eth/allocations',
+  '/api/paper/eth/scorecard',
 ]);
 const localAuthPath = (p: string) => /^\/api\/(auth|users|share)(?:\/|$)/.test(p);
 

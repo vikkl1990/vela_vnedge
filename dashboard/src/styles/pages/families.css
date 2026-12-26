@@ -144,3 +144,20 @@
   color: var(--muted-2);
   font-size: 0.72rem;
 }
+
+.fam-board thead th button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+.fam-board thead th button[aria-pressed='true'] {
+  color: var(--accent-3);
+}
+.fam-board td.fam-score {
+  white-space: nowrap;
+  padding: 2px 10px 2px 6px;
+}

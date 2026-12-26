@@ -38,6 +38,7 @@ test('the scanner chart has a tab per family, a board of recorded moves, and put
               id: 'precision-sniper',
               name: 'Precision Sniper',
               recordOnly: false,
+              blocked: {},
               frames: ['1m', '5m'],
               cells: {
                 '1m': {
@@ -57,6 +58,7 @@ test('the scanner chart has a tab per family, a board of recorded moves, and put
               id: 'kalman-step-signals',
               name: 'Kalman Step Signals [AlgoAlpha]',
               recordOnly: true,
+              blocked: { '1m': 'Timeframe 5 is not lower than or equal to chart timeframe 1' },
               frames,
               cells: cells({
                 '15m': {
@@ -75,6 +77,20 @@ test('the scanner chart has a tab per family, a board of recorded moves, and put
       },
     })
   })
+  await page.route('**/api/paper/eth/scorecard', (route) =>
+    route.fulfill({
+      json: {
+        at,
+        horizonMin: 60,
+        costBps: 11.8,
+        hours: 15,
+        scores: [
+          { scannerId: 'kalman-step-signals', n: 31, meanBps: -9.4, winRate: 39, thin: false },
+          { scannerId: 'precision-sniper', n: 4, meanBps: 22.5, winRate: 75, thin: true },
+        ],
+      },
+    }),
+  )
   await page.goto('/eth-scalping/families?tf=5m')
   await expect(
     page.getByRole('navigation', { name: 'ETH workspace' }).getByRole('link', { name: 'Scanner chart' }),
@@ -95,8 +111,11 @@ test('the scanner chart has a tab per family, a board of recorded moves, and put
   await expect(
     sniper.getByRole('button', { name: 'Precision Sniper on 1m: ▲ long, 4 entry signals' }),
   ).toBeVisible()
-  await expect(sniper.getByRole('cell').nth(3)).toHaveText('–') // 15m
+  await expect(sniper.getByRole('cell').nth(4)).toHaveText('–') // 15m, after the score column
   await expect(sniper.getByRole('button')).toHaveCount(2)
+  // Four entries are too few to judge: the figure is shown without a verdict colour.
+  await expect(sniper.locator('.fam-score')).toHaveText('+22.5 bps · 4')
+  await expect(sniper.locator('.fam-score b.gain')).toHaveCount(0)
 
   // A family with nothing assigned says so.
   await tabs.getByRole('tab', { name: /Zeiierman/ }).click()
@@ -108,7 +127,12 @@ test('the scanner chart has a tab per family, a board of recorded moves, and put
   const aa = page.getByRole('tabpanel', { name: 'AlgoAlpha scanners' })
   const kalman = aa.getByRole('row', { name: /Kalman Step Signals/ })
   await expect(kalman).toContainText('record only')
-  await expect(kalman.getByRole('button')).toHaveCount(7)
+  // A frame the script cannot run on is marked and takes no button; the others keep theirs.
+  await expect(kalman.getByRole('cell').nth(1)).toHaveText('n/a')
+  await expect(kalman.getByRole('button')).toHaveCount(6)
+  // The scorecard: the next hour after a round trip, with its sample.
+  await expect(kalman.locator('.fam-score')).toHaveText('−9.4 bps · 31')
+  await expect(kalman.locator('.fam-score b.loss')).toBeVisible()
   const cell = kalman.getByRole('button', {
     name: 'Kalman Step Signals [AlgoAlpha] on 15m: ▼ short, 2 entry signals',
   })
