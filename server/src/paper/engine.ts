@@ -114,6 +114,12 @@ import {
   pendingOrder,
   reservation,
   scannerMarginRefusal,
+  orderCapacity,
+  orderFundingExposure,
+  orderRisk,
+  orderSize,
+  waitOrCancel,
+  type AdmissionEnv,
   type OrderCell,
 } from './admission.ts';
 import { holdLimit } from './holdLimit.ts';
@@ -2368,131 +2374,19 @@ export class PaperEngine extends EventEmitter {
   }
   // ---- shared by the three admission paths (entry, resting limit fill, queued market fill) ----
 
-  /** The portfolio risk gate for an order at this price; undefined when no risk manager is attached. */
-  private orderRisk(
-    o: OrderCell,
-    side: Side,
-    price: number,
-    sl: number,
-    at: number,
-    cfg: PaperConfig,
-    replacing: number | undefined,
-  ) {
-    return this.risk?.gate({
-      scannerId: o.scannerId,
-      symbol: o.symbol,
-      tf: o.tf,
-      side,
-      price,
-      sl,
-      atr: o.atr,
-      at,
-      ...(cfg.ethScannerPaper?.skipAtrAndChop ? { skipAtrAndChop: true } : {}),
-      replacing,
-    });
-  }
-
-  /** Size an order for its cell at this price and stop. */
-  private orderSize(
-    o: OrderCell,
-    price: number,
-    sl: number,
-    at: number,
-    leverageMult: number,
-    replacing: number | undefined,
-    quote: { maker?: boolean; quoted?: boolean },
-  ) {
-    return this.size(
-      price,
-      sl,
-      o.market,
-      o.score,
-      leverageMult,
-      replacing,
-      {
-        scannerId: o.scannerId,
-        symbol: o.symbol,
-        tf: o.tf,
-        at,
-        policy: o.policy,
-        executionPlan: o.executionPlan,
-      },
-      quote,
-      o.sizeScale,
-    );
-  }
-
-  /** The funding rule, then the portfolio exposure cap, for a sized order. Null when both allow it. */
-  private orderFundingExposure(
-    o: OrderCell,
-    side: Side,
-    price: number,
-    at: number,
-    size: { qty: number; riskAmount: number },
-    replacing: number | undefined,
-  ): string | null {
-    const notional = size.qty * o.market.contractValue * price;
-    const fundingBlock = this.fundingEntryBlock?.(o.symbol, side, o.tf, notional, size.riskAmount, at);
-    if (fundingBlock) return fundingBlock;
-    const x = this.risk?.exposureCheck({ symbol: o.symbol, side, tf: o.tf, notional, replacing });
-    return x ? `risk ${x}` : null;
-  }
-
-  /**
-   * Whether a sized order can be funded and filled now: a fresh depth price where the desk requires
-   * one, margin and opposite-side headroom, the depth it would consume, then funding and exposure.
-   * `mayWait` marks a block that fresh depth could lift, which a queued order may wait out.
-   */
-  private orderCapacity(
-    o: OrderCell,
-    cfg: PaperConfig,
-    side: Side,
-    price: number,
-    sl: number,
-    at: number,
-    size: ReturnType<typeof sizeContracts>,
-    opts: {
-      needsDepthPrice: boolean;
-      margin: boolean;
-      resting: boolean;
-      depthCell: Parameters<PaperEngine['depthRefusal']>[8];
-      evidence: Parameters<PaperEngine['depthRefusal']>[9];
-      replacing: number | undefined;
+  /** What the shared admission checks may read from this engine (see paper/admission.ts). */
+  private readonly admission: AdmissionEnv = ((engine: PaperEngine) => ({
+    get risk() {
+      return engine.risk;
     },
-  ): { reason: string; mayWait: boolean } | null {
-    if (opts.needsDepthPrice) return { reason: 'fresh execution depth unavailable', mayWait: true };
-    if (opts.margin) {
-      const marginBlock = scannerMarginRefusal(cfg, size, price, o.market.contractValue);
-      if (marginBlock) return { reason: marginBlock, mayWait: false };
-      const reserveBlock = this.oppositeHeadroom(cfg, side, size, price, o.market.contractValue, at);
-      if (reserveBlock) return { reason: reserveBlock, mayWait: false };
-    }
-    const depthBlock = this.depthRefusal(
-      o.symbol,
-      size.qty,
-      o.market.contractValue,
-      price,
-      sl,
-      cfg,
-      at,
-      opts.resting,
-      opts.depthCell,
-      opts.evidence,
-    );
-    if (depthBlock) return { reason: depthBlock, mayWait: true };
-    const exposureBlock = this.orderFundingExposure(o, side, price, at, size, opts.replacing);
-    return exposureBlock ? { reason: exposureBlock, mayWait: false } : null;
-  }
-
-  /** A queued order blocked only by depth stays queued while it may; anything else cancels it. */
-  private waitOrCancel(
-    pe: PendingEntry,
-    block: { reason: string; mayWait: boolean },
-    at: number,
-    cancel: (reason: string) => null,
-  ): null {
-    return block.mayWait && this.waitForEntryDepth(pe, block.reason, at) ? null : cancel(block.reason);
-  }
+    get fundingEntryBlock() {
+      return engine.fundingEntryBlock;
+    },
+    size: (...a) => engine.size(...a),
+    oppositeHeadroom: (...a) => engine.oppositeHeadroom(...a),
+    depthRefusal: (...a) => engine.depthRefusal(...a),
+    waitForEntryDepth: (...a) => engine.waitForEntryDepth(...a),
+  }))(this);
 
   /** Admission stage 1: what this cell already holds or has resting, and whether the signal may replace it. */
   private admitPosition(
@@ -2775,10 +2669,10 @@ export class PaperEngine extends EventEmitter {
     let { price } = d;
     // portfolio risk layer: kill switches, position caps, cooldowns, regime filter, drawdown scaling
     let leverageMult = 1;
-    const g = this.orderRisk(order, ev.side!, price, levels.sl, ctx.at, cfg, replacing?.id);
+    const g = orderRisk(this.admission, order, ev.side!, price, levels.sl, ctx.at, cfg, replacing?.id);
     if (g?.reject) return { decision: refused(`risk ${g.reject}`) };
     if (g) leverageMult = g.leverageMult;
-    let size = this.orderSize(order, price, levels.sl, ctx.at, leverageMult, replacing?.id, {
+    let size = orderSize(this.admission, order, price, levels.sl, ctx.at, leverageMult, replacing?.id, {
       maker: willRestLimit,
       quoted: !willRestLimit && quoted.quoted,
     });
@@ -2808,7 +2702,10 @@ export class PaperEngine extends EventEmitter {
             cfg.latencyMs > 0 || cfg.fillSource === 'tape' ? undefined : ctx.at,
             { ...ctx, price, sl: levels.sl, score: ev.score ?? ctx.scoreOverride },
           )!,
-        (p) => this.orderSize(order, p, levels.sl, ctx.at, leverageMult, replacing?.id, { quoted: true }),
+        (p) =>
+          orderSize(this.admission, order, p, levels.sl, ctx.at, leverageMult, replacing?.id, {
+            quoted: true,
+          }),
       );
       if ('reject' in plan) return { decision: refused(plan.reject) };
       price = plan.price;
@@ -2826,7 +2723,7 @@ export class PaperEngine extends EventEmitter {
       if ('error' in valid) return { decision: refused(`depth price moved past levels (${valid.error})`) };
       if (scannerLevels && !intactNativeLevels(ev.side!, price, ev.sl, ev.tp, tick, valid, requiresTargets))
         return { decision: refused('depth price crossed or changed the scanner stop or targets') };
-      const g = this.orderRisk(order, ev.side!, price, levels.sl, ctx.at, cfg, replacing?.id);
+      const g = orderRisk(this.admission, order, ev.side!, price, levels.sl, ctx.at, cfg, replacing?.id);
       if (g?.reject) return { decision: refused(`risk ${g.reject}`) };
     }
     return { leverageMult, size, price };
@@ -2841,7 +2738,7 @@ export class PaperEngine extends EventEmitter {
   ) {
     const { replacing, refused, ethRest, willRestLimit, price, entryContext, levels, size } = d;
     const order = entryOrder(ev, ctx);
-    const block = this.orderCapacity(order, cfg, ev.side!, price, levels.sl, ctx.at, size, {
+    const block = orderCapacity(this.admission, order, cfg, ev.side!, price, levels.sl, ctx.at, size, {
       // A resting entry takes no liquidity: it is admitted at its own price and checked against fresh depth below.
       needsDepthPrice:
         !!cfg.ethScannerPaper && entryContext.source !== 'depth' && !(willRestLimit && ethRest),
@@ -3875,10 +3772,12 @@ export class PaperEngine extends EventEmitter {
     if (positionCap > 0 && this.open.size - (held ? 1 : 0) >= positionCap)
       return cancel(`max open positions (${positionCap})`);
     let leverageMult = pe.leverageMult;
-    const g = this.orderRisk(order, pe.side, L.price, levels.sl, at, cfg, held?.id);
+    const g = orderRisk(this.admission, order, pe.side, L.price, levels.sl, at, cfg, held?.id);
     if (g?.reject) return cancel(`risk ${g.reject}`);
     if (g) leverageMult = g.leverageMult;
-    let size = this.orderSize(order, L.price, levels.sl, at, leverageMult, held?.id, { maker: true });
+    let size = orderSize(this.admission, order, L.price, levels.sl, at, leverageMult, held?.id, {
+      maker: true,
+    });
     if (held) {
       const qty = Math.max(0, size.qty - held.qty),
         ratio = qty / (size.qty || 1);
@@ -3919,7 +3818,7 @@ export class PaperEngine extends EventEmitter {
       makerDepth = depth;
       evidence.admissionDepth = depth;
     }
-    const block = this.orderCapacity(order, cfg, pe.side, L.price, levels.sl, at, size, {
+    const block = orderCapacity(this.admission, order, cfg, pe.side, L.price, levels.sl, at, size, {
       needsDepthPrice: false,
       // Margin and opposite-side headroom were judged with the size, in limitSize.
       margin: false,
@@ -3929,7 +3828,7 @@ export class PaperEngine extends EventEmitter {
       // As before, a resting fill's exposure check does not discount the position it adds to.
       replacing: undefined,
     });
-    if (block) return this.waitOrCancel(pe, block, at, cancel);
+    if (block) return waitOrCancel(this.admission, pe, block, at, cancel);
     return { evidence, makerDepth };
   }
 
@@ -4285,10 +4184,12 @@ export class PaperEngine extends EventEmitter {
     // the portfolio risk layer was consulted when the entry was queued; the book can have
     // halted, hit a cap or changed the drawdown scaling since, so ask it again at fill time
     let leverageMult = pe.leverageMult;
-    const g = this.orderRisk(order, pe.side, price, levels.sl, receivedAt, cfg, held?.id);
+    const g = orderRisk(this.admission, order, pe.side, price, levels.sl, receivedAt, cfg, held?.id);
     if (g?.reject) return cancel(`risk ${g.reject}`);
     if (g) leverageMult = g.leverageMult;
-    let size = this.orderSize(order, price, levels.sl, receivedAt, leverageMult, held?.id, { quoted });
+    let size = orderSize(this.admission, order, price, levels.sl, receivedAt, leverageMult, held?.id, {
+      quoted,
+    });
     if (size.qty < 1) return cancel(size.reason ?? 'size');
     size = capReserved(pe, size);
     const depthReadyAt = Math.max(pe.dueAt, pe.replacementClosedAt ?? 0);
@@ -4314,7 +4215,10 @@ export class PaperEngine extends EventEmitter {
             sl: levels.sl,
             at: receivedAt,
           })!,
-        (p) => this.orderSize(order, p, levels.sl, receivedAt, leverageMult, held?.id, { quoted: true }),
+        (p) =>
+          orderSize(this.admission, order, p, levels.sl, receivedAt, leverageMult, held?.id, {
+            quoted: true,
+          }),
       );
       if ('reject' in plan)
         return this.waitForEntryDepth(pe, plan.reject, receivedAt) ? null : cancel(plan.reject);
@@ -4344,7 +4248,7 @@ export class PaperEngine extends EventEmitter {
         )
       )
         return cancel('depth price crossed or changed the scanner stop or targets');
-      const g = this.orderRisk(order, pe.side, price, levels.sl, receivedAt, cfg, held?.id);
+      const g = orderRisk(this.admission, order, pe.side, price, levels.sl, receivedAt, cfg, held?.id);
       if (g?.reject) return cancel(`risk ${g.reject}`);
     }
     return { held, leverageMult, size, price, quoted };
@@ -4362,7 +4266,7 @@ export class PaperEngine extends EventEmitter {
     // The depth-price requirement is judged before the reservation cap, as it always was.
     const needsDepthPrice = !!cfg.ethScannerPaper && context.source !== 'depth';
     if (!needsDepthPrice) size = capReserved(pe, size);
-    const block = this.orderCapacity(order, cfg, pe.side, price, levels.sl, receivedAt, size, {
+    const block = orderCapacity(this.admission, order, cfg, pe.side, price, levels.sl, receivedAt, size, {
       needsDepthPrice,
       margin: true,
       resting: false,
@@ -4370,7 +4274,7 @@ export class PaperEngine extends EventEmitter {
       evidence: context,
       replacing: held?.id,
     });
-    if (block) return this.waitOrCancel(pe, block, receivedAt, cancel);
+    if (block) return waitOrCancel(this.admission, pe, block, receivedAt, cancel);
     return { size };
   }
 
