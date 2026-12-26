@@ -9015,3 +9015,18 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Why it is off.** The same stop replayed over the last 14 days of live Paper trades (2,771 closed) made the result $57 worse. Live trades held over an hour made +$240 after their closing fees; the stop cuts them. Two weeks is a small sample and the replay is a simplified engine; neither settles it. The year stays negative either way (about −$77,000 with the stop).
 
 **Next.** Switching it on is a fixed-length trial against the two-week baseline, by an operator, not a default.
+
+## 375 — ETH scanner readings: cloud plans, twists and hit markers (2026-12-26)
+
+**Evidence.** Over seven days 654 of 11,821 ETH entry signals arrived without a stop and were refused. 531 came from Adaptive Ichimoku Nexus and 152 from SmartTrend Pro.
+
+**Changes.**
+- *Cloud twist is context.* "KUMO TWIST" alerts (238 a week) were read as entries. The author describes the twist as a forward-displaced early warning; it joins `INFO_ONLY`.
+- *Cloud break and retest get a plan on ETH Paper.* These alerts (293 a week) name a setup and publish no protection. `eth-ichimoku-cloud-plan-v1` gives each the existing structural plan: stop at the far side of the cloud (`kumoBot` for longs, `kumoTop` for shorts, the edge the script's own "Kumo Edge" stop mode uses, without its ATR buffer) and targets at 2, 4 and 6 times the risk. Invalid geometry is blocked, never traded. The script's Tenkan/Kijun BUY and SELL alerts already carry the author's levels and are untouched. The source is pinned by hash like the other ETH variants; the fast-path pin in `ethSecondary.ts` moves to the patched source, with identical compiled secondary bodies.
+- *Hit markers are never entries.* A shape titled "SL Hit Long", "TP1 Hit" and similar (124 a week from SmartTrend Pro) reported a closed trade and was read as a new entry because of its side word. `HIT_MARKER` drops them for every reader version unless the scanner's own `sides` contract names the title.
+
+**Not changed.** SmartTrend "Pullback" shapes (no fresh levels by design) and StealthTrail ML Pro's missing targets (it exits on its trail).
+
+**Known cost.** The cloud plan makes about 290 signals a week eligible from a scanner whose own entries lost in both the live record and the 2026 replay. It is an unproven trade source, sized and gated like any other.
+
+**Validation.** `ethPaperSources.test.ts` (patched script through the Pine engine: every cloud plan's stop side and 2/4/6R, twists not entries, author entries unchanged), `hitMarker.test.ts`, `ethSecondary.test.ts`.

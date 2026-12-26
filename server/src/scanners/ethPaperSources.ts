@@ -8,6 +8,7 @@ import type { LoadedScanner } from './registry.ts';
 const pins = new Map([
   ['adaptive-momentum-classifier', 'df658b00dbb828181da8f47f09a90e778e805d91c35a5229b7b7f08f2fded68e'],
   ['adaptive-volatility-trend', '491214b28de5cd5f59387d8cca9db7f89a0a3b45a5492d57e71d93b673f098e0'],
+  ['adaptive-ichimoku-nexus', '9c557451fa21297c9a88060bf75dd7ac635d1eed5cf53d85332e263bec7aca0b'],
 
   ['smarttrend-pro', '6c1a715557a4b97e88e531d49895dd1b3c696107477ef18521eca2a74fe31b0b'],
   ['adaptive-squeeze-momentum-pro', 'e93b5e69d76aed86b905cdd1db29792c760bfc15464bb3ba33a591a56418d448'],
@@ -83,6 +84,39 @@ export function ethPaperSource(id: string, source: string) {
           '        textMsg := textMsg + " | SL: " + str.tostring(slPrice, format.mintick) + " | TP1: " + str.tostring(tp1Price, format.mintick) + " | TP2: " + str.tostring(tp2Price, format.mintick) + " | TP3: " + str.tostring(tp3Price, format.mintick)',
       );
     }
+  } else if (id === 'adaptive-ichimoku-nexus') {
+    // The cloud break and retest alerts name a setup but no protection. On ETH Paper each takes
+    // the far side of the cloud as its stop, the edge the script's own "Kumo Edge" mode uses.
+    // The Tenkan/Kijun BUY and SELL alerts already carry the author's levels and are not touched.
+    before('if kumoBreakUp and showBreakoutInput\n    string priceStr', plan);
+    const cloud = (bullish: boolean, basis: string, original: string) =>
+      'alert(syminfo.ticker == "ETHUSD" ? vnPaperPlan(' +
+      bullish +
+      ', ' +
+      (bullish ? 'kumoBot' : 'kumoTop') +
+      ', "' +
+      basis +
+      '") : (' +
+      original +
+      '),';
+    change(
+      'alert(webhookInput ? breakUpJson : breakUpText,',
+      cloud(true, 'cloud break', 'webhookInput ? breakUpJson : breakUpText'),
+    );
+    change(
+      'alert(webhookInput ? breakDnJson : breakDnText,',
+      cloud(false, 'cloud break', 'webhookInput ? breakDnJson : breakDnText'),
+    );
+    for (const bullish of [true, false]) {
+      const head =
+        'KUMO RETEST ' +
+        (bullish ? 'BULL' : 'BEAR') +
+        ' | " + tickerStr + " | TF: " + tfStr + " | Price: " + priceStr\n    ';
+      change(
+        head + 'alert(webhookInput ? rtJson : rtText,',
+        head + cloud(bullish, 'cloud retest', 'webhookInput ? rtJson : rtText'),
+      );
+    }
   } else if (id === 'adaptive-squeeze-momentum-pro') {
     before('if sqzJustReleased and barstate.isconfirmed and isWarmedUp', plan);
     change(
@@ -147,9 +181,11 @@ export function installEthPaperSources(scanners: LoadedScanner[]) {
             ? ZEI_PAPER
             : scanner.id === 'smarttrend-pro'
               ? 'eth-smarttrend-entry-levels-v1'
-              : scanner.id.startsWith('strat-trap-')
-                ? 'eth-strat-paper-v2'
-                : 'eth-structural-plan-v1',
+              : scanner.id === 'adaptive-ichimoku-nexus'
+                ? 'eth-ichimoku-cloud-plan-v1'
+                : scanner.id.startsWith('strat-trap-')
+                  ? 'eth-strat-paper-v2'
+                  : 'eth-structural-plan-v1',
         ];
       }
     } catch (e) {

@@ -324,3 +324,73 @@ test('SmartTrend publishes the same-bar risk plots only on confirmed ETH entry a
   }
   assert.deepEqual((await run(patched, 'BTCUSD')).events, (await run(j.source, 'BTCUSD')).events);
 });
+
+test('Ichimoku cloud breaks and retests publish a structural plan on ETH, and a cloud twist is not an entry', async (t) => {
+  t.mock.method(DeltaRest.prototype, 'candles', async () => []);
+  const id = 'adaptive-ichimoku-nexus';
+  const base = job(id);
+  // The cloud needs its displacement and lookback before anything can fire.
+  let seed = 11;
+  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32;
+  let last = 1500;
+  base.bars = Array.from({ length: 1500 }, (_, i) => {
+    const open = last;
+    const drift = Math.sin(i / 45) * 1.2;
+    const close = (last = Math.round(20 * (open + drift + (random() - 0.5) * 4)) / 20);
+    return {
+      time: 1797354000000 + i * 60000,
+      open,
+      high: Math.max(open, close) + random() * 2,
+      low: Math.min(open, close) - random() * 2,
+      close,
+      volume: 20 + 400 * random() * (i % 7 === 0 ? 3 : 1),
+    };
+  });
+  base.plotTail = 1500;
+  const read = async (source: string) => {
+    const r = await runJob({ ...base, source });
+    assert.ok(r.ok, r.error);
+    return {
+      alerts: r.alerts.map((a) => a.message),
+      entries: readPrefix(r, base.bars, id, { sources: ['alert'] }, Infinity, source).filter(
+        (x) => x.kind === 'entry',
+      ),
+    };
+  };
+  const orig = await read(base.source);
+  const eth = await read(ethPaperSource(id, base.source)!);
+  const cloud = (m: string) => /KUMO (BREAK|RETEST)/.test(m);
+  assert.ok(orig.alerts.some(cloud), 'the fixture produces cloud setups');
+  assert.ok(
+    orig.alerts.some((m) => m.includes('KUMO TWIST')),
+    'the fixture produces a twist',
+  );
+  // The author's alerts name the setup and no protection; a twist is context in both.
+  assert.ok(orig.entries.filter((x) => cloud(x.message)).every((x) => !x.sl));
+  assert.ok([...orig.entries, ...eth.entries].every((x) => !x.message.includes('KUMO TWIST')));
+  // On ETH every cloud setup is a plan with a stop across the cloud and 2/4/6R, or is blocked.
+  assert.ok(
+    eth.alerts.every((m) => !cloud(m)),
+    'no cloud alert is left without a plan',
+  );
+  const plans = eth.entries.filter((x) => x.message.includes('ETH Paper cloud'));
+  assert.ok(plans.length > 0);
+  for (const p of plans) {
+    assert.match(p.message, /^(LONG|SHORT) ETH Paper cloud (break|retest) \|/);
+    assert.ok(p.price && p.sl);
+    const dist = p.price - p.sl;
+    assert.ok(p.side === 'long' ? dist > 0 : dist < 0);
+    assert.equal(p.tp.length, 3);
+    p.tp.forEach((tp, i) => assert.ok(Math.abs(tp - (p.price! + 2 * (i + 1) * dist)) < 0.001));
+  }
+  assert.ok(
+    eth.entries.every((x) => x.sl),
+    'no ETH entry from this scanner lacks a stop',
+  );
+  // The author's own BUY and SELL entries are unchanged.
+  const own = (list: typeof eth.entries) =>
+    list
+      .filter((x) => /BUY|SELL/.test(x.message) && !x.message.includes('ETH Paper'))
+      .map((x) => [x.barTime, x.side, x.sl]);
+  assert.deepEqual(own(eth.entries), own(orig.entries));
+});

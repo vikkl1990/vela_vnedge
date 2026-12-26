@@ -49,7 +49,8 @@ const plans = new Map<string, Plan>([
     'adaptive-ichimoku-nexus',
     {
       defaultsOnly: true,
-      source: '9c557451fa21297c9a88060bf75dd7ac635d1eed5cf53d85332e263bec7aca0b',
+      // The ETH Paper cloud plan (eth-ichimoku-cloud-plan-v1) changes the alerts only; the secondary bodies are the author's.
+      source: '1b47a09d9499ec1f563fd13d04985c437c2832740206e10d1374e2767bc1b68b',
       compiled: '17f663f29b08d56fa4d97302edd1e49749d40ddd7cc6e5a2057d21792aa6a1ea',
       params: { p617: 'cloudState', p625: 'cloudState', p633: 'cloudState' },
     },
