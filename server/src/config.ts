@@ -33,6 +33,8 @@ export interface EthScannerPaperConfig {
   reserveOpposite?: boolean;
   /** Decision 365: each scalping frame may commit at most an equal share of the wallet. Off by default. */
   frameLanes?: boolean;
+  /** ETH scalping Paper only. Omission records the 30m/4h comparison without changing admission. */
+  reversion30m4h?: 'observe' | 'enforce';
   minMarginUsd: number;
   maxMarginUsd: number;
   minLeverage: number;
@@ -1383,6 +1385,13 @@ export function validateConfig(c: AppConfig): string[] {
       (typeof e.frameLanes !== 'boolean' || (e.frameLanes && c.runtimeProfile !== 'eth-scalping'))
     )
       errs.push('ethScannerPaper.frameLanes requires the ETH scalping Paper profile');
+    if (
+      e?.reversion30m4h !== undefined &&
+      (c.runtimeProfile !== 'eth-scalping' || !['observe', 'enforce'].includes(e.reversion30m4h))
+    )
+      errs.push(
+        'ethScannerPaper.reversion30m4h requires observe or enforce on the ETH scalping Paper profile',
+      );
     const le = e?.limitEntry;
     if (
       le !== undefined &&

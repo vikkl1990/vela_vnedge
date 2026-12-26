@@ -78,6 +78,13 @@ export function scannerPaperRefusal(
   const live = ethScannerPaperFor(env.config, cell, env.book);
   if (!live && !paper.ethScannerPaper) return null;
   if (
+    (live?.reversion30m4h === 'enforce' || paper.ethScannerPaper?.reversion30m4h === 'enforce') &&
+    (live?.reversion30m4h !== paper.ethScannerPaper?.reversion30m4h ||
+      env.config.runtimeProfile !== 'eth-scalping' ||
+      paper.ethScannerPaper?.executionModel !== 'coordinated-depth-v1')
+  )
+    return 'ETH Paper reversion policy changed or unavailable';
+  if (
     (live?.independentSides === true || paper.ethScannerPaper?.independentSides === true) &&
     (!env.independentEthSides ||
       paper.ethScannerPaper?.independentSides !== true ||

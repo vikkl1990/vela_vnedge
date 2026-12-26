@@ -85,6 +85,7 @@ import {
 } from './ethPortfolio.ts';
 import { confirmed, released, type Evaluation, type Subject } from '../research/ethAgentPolicy.ts';
 import { spentEthEntry } from './ethEntryIdentity.ts';
+import { ethReversion } from './ethReversion.ts';
 import { protectEntry, scannerEntryConfig } from './entryProtection.ts';
 import { initReclaimAudit, recordReclaimEvent } from './reclaimAudit.ts';
 import type { Bar } from '../data/candleStore.ts';
@@ -238,6 +239,7 @@ export type EntryContext = {
 };
 type ReclaimTrial = NonNullable<PaperConfig['reclaimTrials']>[number];
 type PlannedReclaim = { price: number; expiresAt: number; ruleKey: string };
+type EntryAudit = { ethReversion?: ReturnType<typeof ethReversion> };
 
 const entryObservation = (event: ScanEvent, ctx: EntryContext): NonNullable<PendingEntry['observation']> => ({
   event: structuredClone(event),
@@ -2086,6 +2088,7 @@ export class PaperEngine extends EventEmitter {
       JSON.stringify(auditConfig.parts),
       this.now(),
     );
+    const audit: EntryAudit = {};
     const write = (stage: string, reason: string | null, positionId: number | null = null) =>
       this.db.run(
         'INSERT INTO decision_trace(at,book,signal_id,position_id,scanner_id,symbol,tf,stage,reason,snapshot) VALUES(?,?,?,?,?,?,?,?,?,?)',
@@ -2128,6 +2131,7 @@ export class PaperEngine extends EventEmitter {
           feeTaxPct: feeConfig.feeTaxPct,
           minRiskFeeRatio: feeConfig.ethScannerPaper ? 0 : this.paper.minRiskFeeRatio,
           ...(feeConfig.ethScannerPaper ? { ethScannerPaper: feeConfig.ethScannerPaper } : {}),
+          ...audit,
           maxStopLossPct: this.entryPaper(ctx).maxStopLossPct,
           signalBar: ctx.signalBar ?? null,
           offerConfigured: !!this.paper.scalperOffer?.enabled,
@@ -2154,7 +2158,7 @@ export class PaperEngine extends EventEmitter {
           ? { action: 'ignored', reason: repeated }
           : agentWait
             ? { action: 'rejected', reason: agentWait }
-            : this.decideEntry(protectEntry(ev, protection), ctx);
+            : this.decideEntry(protectEntry(ev, protection), ctx, audit);
       write(decision.action, decision.reason ?? null, decision.position?.id ?? decision.pendingId ?? null);
       if (decision.action === 'rejected' || decision.action === 'ignored')
         this.recordGatedEntry(ev, ctx, decision.reason ?? decision.action);
@@ -2165,7 +2169,7 @@ export class PaperEngine extends EventEmitter {
     }
   }
 
-  private decideEntry(ev: ScanEvent, ctx: EntryContext): EntryDecision {
+  private decideEntry(ev: ScanEvent, ctx: EntryContext, audit: EntryAudit): EntryDecision {
     if (
       this.book === 0 &&
       this.paper.reclaimTrials?.some(
@@ -2179,7 +2183,7 @@ export class PaperEngine extends EventEmitter {
     )
       return { action: 'rejected', reason: 'reclaim trial disabled' };
     const rule = this.book === 0 ? this.reclaimRule(ctx) : undefined;
-    if (!rule) return this.executeEntry(ev, ctx);
+    if (!rule) return this.executeEntry(ev, ctx, audit);
     const refuse = (reason: string): ReturnType<PaperEngine['onEntry']> => {
       recordReclaimEvent(this.db, ctx, JSON.stringify(rule), 'refused', ctx.at, reason);
       return { action: 'rejected', reason };
@@ -2190,7 +2194,7 @@ export class PaperEngine extends EventEmitter {
       if (ratio === null || ctx.at < ev.barTime + (TF_SECONDS[ctx.tf] ?? 0) * 1000)
         return refuse('selective reclaim requires the completed signal candle and ATR');
       // Reversals retain the ordinary admission/close order, matching limitWhenFlatOnly in replay.
-      if (this.findOpen(ctx.scannerId, ctx.symbol, ctx.tf)) return this.executeEntry(ev, ctx);
+      if (this.findOpen(ctx.scannerId, ctx.symbol, ctx.tf)) return this.executeEntry(ev, ctx, audit);
       const prior = this.findPending(ctx.scannerId, ctx.symbol, ctx.tf);
       if (prior?.features?.reclaim_trial)
         this.cancelPending(prior.id, 'reclaim setup replaced by fresh signal');
@@ -2203,7 +2207,7 @@ export class PaperEngine extends EventEmitter {
           ctx.at,
           `signal range ${ratio.toFixed(2)} ATR; ordinary entry policy`,
         );
-        return this.executeEntry(ev, ctx);
+        return this.executeEntry(ev, ctx, audit);
       }
       // The research reference is the source candle close; current quotes still enforce passivity.
       ctx = { ...ctx, refPrice: ctx.signalBar!.close };
@@ -2362,6 +2366,7 @@ export class PaperEngine extends EventEmitter {
       const d = this.executeEntry(
         r.event,
         { ...r.context, at, features: pe.features, sizeScale: pe.sizeScale },
+        undefined, // A deferred reclaim writes its own audit below.
         { price: r.state.limit!, expiresAt: at + rule.orderMinutes * 60_000, ruleKey: r.ruleKey },
       );
       if (d.action === 'pending') this.db.kvSet(count.key, { day: count.day, entries: count.entries + 1 });
@@ -2755,7 +2760,12 @@ export class PaperEngine extends EventEmitter {
     return { ok: true as const };
   }
 
-  private executeEntry(ev: ScanEvent, ctx: EntryContext, planned?: PlannedReclaim): EntryDecision {
+  private executeEntry(
+    ev: ScanEvent,
+    ctx: EntryContext,
+    audit: EntryAudit | undefined,
+    planned?: PlannedReclaim,
+  ): EntryDecision {
     // the market's and the scanner's own rules, so a stop width they ask for is used at entry and
     // then carried on the position for the rest of the trade (decision 43)
     const cfg = this.configFor(ctx);
@@ -2774,6 +2784,23 @@ export class PaperEngine extends EventEmitter {
     if (held.decision) return held.decision;
     const priced = this.admitPrice(ev, ctx, cfg, planned, held);
     if (priced.decision) return priced.decision;
+    // Classify once, before reserving capital. Pending fills retain their normal
+    // quote, depth and risk checks. A new minute must not reclassify the signal.
+    if (cfg.ethScannerPaper?.executionModel === 'coordinated-depth-v1') {
+      const result = ethReversion(
+        { tf: ctx.tf, barTime: ev.barTime, at: ctx.at, side: ev.side! },
+        priced.quoted.quoted ? priced.quoted.price : null,
+        this.alignmentBars?.(ctx.symbol, '1m') ?? [],
+        cfg.ethScannerPaper.reversion30m4h,
+      );
+      if (audit) audit.ethReversion = result;
+      if (result.mode === 'enforce' && result.verdict !== 'pass')
+        return held.refused(
+          result.verdict === 'unknown'
+            ? 'ETH 30m/4h reversion requires a confirmed bar, exact closes and executable quote'
+            : 'ETH 30m/4h reversion requires a move against the entry on both horizons',
+        );
+    }
     const levelled = this.admitLevels(ev, ctx, cfg, { ...held, ...priced });
     if (levelled.decision) return levelled.decision;
     const costed = this.admitFees(ev, ctx, cfg, planned, { ...held, ...priced, ...levelled });
