@@ -910,8 +910,8 @@ test('ETH-only runtime hides the fleet and keeps the journal fixed to Paper on m
   await page.goto('/strategies/incubator')
   await expect(page).toHaveURL(/\/eth-scalping$/)
   const tabs = page.getByRole('navigation', { name: 'ETH workspace' })
-  // Five sections, plus the two pages of the open Desk section.
-  await expect(tabs.getByRole('link')).toHaveCount(7)
+  // Five sections, plus the three pages of the open Desk section.
+  await expect(tabs.getByRole('link')).toHaveCount(8)
   await expect(tabs.getByRole('link')).toHaveText([
     /Desk/,
     /Chart/,
@@ -919,6 +919,7 @@ test('ETH-only runtime hides the fleet and keeps the journal fixed to Paper on m
     /Scanners/,
     /Operations/,
     /Paper desk/,
+    /Cockpit/,
     /Account/,
   ])
   await expect(tabs.getByRole('link', { name: 'Agents' })).toHaveCount(0)

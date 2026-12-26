@@ -1,0 +1,305 @@
+/* Cockpit: chart, ladder, automated desk and telemetry in one viewport. Numbers never jitter. */
+.cockpit {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(190px, 0.95fr) minmax(250px, 1.2fr);
+  grid-template-areas: 'chart ladder dock' 'tele tele tele';
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.ck-panel {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 10px 12px;
+}
+.ck-panel > header,
+.ck-panel div > header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ck-panel h2 {
+  margin: 0 auto 0 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ck-panel h2 b,
+.ck-panel h2 span {
+  color: var(--text, inherit);
+}
+.ck-panel h3 {
+  margin: 12px 0 6px;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+.ck-panel small {
+  color: var(--muted-2);
+}
+.ck-panel .gain {
+  color: var(--gain);
+}
+.ck-panel .loss {
+  color: var(--loss);
+}
+.ck-empty {
+  color: var(--muted-2);
+  font-size: 0.82rem;
+}
+.ck-chart {
+  grid-area: chart;
+  position: relative;
+}
+.ck-ladder {
+  grid-area: ladder;
+}
+.ck-dock {
+  grid-area: dock;
+}
+.ck-telemetry {
+  grid-area: tele;
+  display: grid;
+  grid-template-columns: minmax(0, 3.8fr) minmax(0, 1.9fr) 210px;
+  gap: 16px;
+}
+
+.ck-ladder > header {
+  flex-direction: column;
+  gap: 2px;
+}
+.ck-ladder ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ck-level {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 1px 6px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.ck-level i {
+  position: absolute;
+  inset: 0 0 0 auto;
+  border-radius: 2px;
+}
+.ck-level span {
+  position: relative;
+}
+.ck-ask i {
+  background: var(--loss-soft);
+}
+.ck-bid i {
+  background: var(--gain-soft);
+}
+.ck-ask span:first-of-type {
+  color: var(--loss);
+}
+.ck-bid span:first-of-type {
+  color: var(--gain);
+}
+.ck-spread {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 4px 6px;
+  border-block: 1px solid var(--border);
+  flex-wrap: wrap;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.ck-state {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.ck-state[data-ok='no'] {
+  border-color: var(--loss);
+  background: var(--loss-soft);
+}
+.ck-state[data-ok='yes'] {
+  border-color: var(--gain);
+  background: var(--gain-soft);
+}
+.ck-state b,
+.ck-state span {
+  display: block;
+}
+.ck-state span {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.ck-facts,
+.ck-health {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.ck-facts div,
+.ck-health div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+.ck-facts dt,
+.ck-health dt {
+  white-space: nowrap;
+  color: var(--muted-2);
+}
+.ck-facts dd,
+.ck-health dd {
+  margin: 0;
+  text-align: right;
+}
+.ck-controls {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+.ck-decisions,
+.ck-fills ul {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+.ck-decisions li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  align-items: baseline;
+}
+.ck-decisions b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.ck-reason {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ck-taken {
+  color: var(--gain);
+}
+.ck-refused {
+  color: var(--muted);
+}
+
+.ck-scroll {
+  max-height: 190px;
+  overflow: auto;
+}
+.ck-telemetry table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+.ck-telemetry th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted-2);
+  padding: 2px 6px 4px 0;
+  white-space: nowrap;
+}
+.ck-telemetry td {
+  padding: 3px 6px 3px 0;
+  border-top: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+.ck-telemetry .num {
+  text-align: right;
+}
+.ck-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ck-armed {
+  border-color: var(--loss);
+  color: var(--loss);
+}
+.ck-fills li {
+  display: grid;
+  grid-template-columns: auto auto auto auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.ck-fills li small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ck-keys {
+  position: absolute;
+  top: 40px;
+  right: 12px;
+  z-index: 5;
+  width: min(300px, calc(100% - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-3);
+}
+.ck-keys h3 {
+  margin-top: 0;
+}
+.ck-keys dl {
+  margin: 0 0 8px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.82rem;
+}
+.ck-keys div {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+}
+.ck-keys dd {
+  margin: 0;
+}
+.ck-keys kbd {
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font: inherit;
+}
+
+@media (max-width: 1100px) {
+  .cockpit {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: 'chart chart' 'ladder dock' 'tele tele';
+  }
+  .ck-telemetry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .cockpit {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'chart' 'dock' 'ladder' 'tele';
+  }
+}
