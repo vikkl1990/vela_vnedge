@@ -149,6 +149,15 @@ import {
 } from './logic.ts';
 import type { StructureLevel } from './luxExits.ts';
 import {
+  ORIGIN_GATES,
+  PRECHECK_GATES,
+  firstRefusal,
+  paperOnlyRefusal,
+  scannerPaperRefusal,
+  signalAgeSec,
+  type EntryGateEnv,
+} from './entryGates.ts';
+import {
   fin,
   safe,
   bookStats,
@@ -1831,9 +1840,20 @@ export class PaperEngine extends EventEmitter {
 
   /** Seconds between the close of the signal's bar and `at` (negative while the bar is still forming). */
   static signalAgeSec(ev: Pick<ScanEvent, 'barTime'>, tf: string, at: number): number {
-    const tfSec = TF_SECONDS[tf] ?? 0;
-    if (!ev.barTime || !tfSec) return 0;
-    return (at - (ev.barTime + tfSec * 1000)) / 1000;
+    return signalAgeSec(ev, tf, at);
+  }
+
+  /** The view of this book that the stateless entry gates read (paper/entryGates.ts). */
+  private gateEnv(): EntryGateEnv {
+    return {
+      book: this.book,
+      config: this.cfgRef(),
+      executionIntent: !!this.executionIntent,
+      causalExits: this.causalExits,
+      fillMode: this.fillMode,
+      independentEthSides: this.independentEthSides(),
+      depthPolicy: !!this.entryDepthGate && !!this.marketDepthPrice,
+    };
   }
 
   private reclaimRule(cell: { scannerId: string; symbol: string; tf: string }): ReclaimTrial | undefined {
@@ -1941,55 +1961,16 @@ export class PaperEngine extends EventEmitter {
     cell: { symbol: string; tf: string; executionPlan?: ExecutionPlanSnapshot },
     paper: PaperConfig,
   ): string | null {
-    const live = ethScannerPaperFor(this.cfgRef(), cell, this.book);
-    if (!live && !paper.ethScannerPaper) return null;
-    if (
-      (live?.independentSides === true || paper.ethScannerPaper?.independentSides === true) &&
-      (!this.independentEthSides() ||
-        paper.ethScannerPaper?.independentSides !== true ||
-        paper.ethScannerPaper.executionModel !== 'coordinated-depth-v1')
-    )
-      return 'independent ETH Paper policy changed or unavailable';
-    if (
-      !live ||
-      !paper.ethScannerPaper ||
-      !this.causalExits ||
-      this.fillMode !== 'simulated' ||
-      this.executionIntent ||
-      cell.executionPlan ||
-      !this.entryDepthGate ||
-      !this.marketDepthPrice
-    )
-      return 'scanner entry requires the active ETH Paper depth policy';
-    return null;
+    return scannerPaperRefusal(this.gateEnv(), cell, paper);
   }
 
   private paperOnlyRefusal(cell: { symbol: string; tf: string }): string | null {
-    const cfg = this.cfgRef();
-    if (cfg.runtimeProfile === 'eth-scalping' && (this.book !== 0 || !isEthScalpCell(cell)))
-      return 'ETH scalping profile permits only ETH Paper entries';
-    return paperOnlyCell(cfg, cell) &&
-      (this.book !== 0 || cfg.execution.mode !== 'paper' || this.executionIntent)
-      ? 'cell reserved for paper execution'
-      : null;
+    return paperOnlyRefusal(this.gateEnv(), cell);
   }
 
   onEntry(ev: ScanEvent, ctx: EntryContext): EntryDecision {
-    const hold = this.paperOnlyRefusal(ctx);
-    if (hold) return { action: 'rejected', reason: hold };
-    if (
-      sourceReader(ctx.executionPlan?.sourceScannerId ?? ctx.scannerId) &&
-      (!ctx.executionPlan ||
-        this.book !== 2 ||
-        this.cfgRef().execution.mode !== 'paper' ||
-        this.executionIntent ||
-        !this.causalExits)
-    )
-      return { action: 'rejected', reason: 'updated native profile requires tested causal shadow execution' };
-    if (ctx.scannerId === SOL_MAKER_FILTER_OFF && !ctx.executionPlan)
-      return { action: 'rejected', reason: 'SOL trend-filter variant requires an isolated research plan' };
-    if (ctx.scannerId === BASKET_SCANNER && !ctx.executionPlan?.basket)
-      return { action: 'rejected', reason: 'basket scanner requires an isolated execution plan' };
+    const origin = firstRefusal(ORIGIN_GATES, this.gateEnv(), { ev, ctx });
+    if (origin) return { action: 'rejected', reason: origin.reason };
     if (ctx.executionPlan?.basket) {
       if (
         this.book !== 2 ||
@@ -2382,26 +2363,17 @@ export class PaperEngine extends EventEmitter {
     // the market's and the scanner's own rules, so a stop width they ask for is used at entry and
     // then carried on the position for the rest of the trade (decision 43)
     const cfg = this.configFor(ctx);
-    const alignment = this.alignmentBlock(ctx, ev.side!, ctx.at);
-    if (alignment) return { action: 'rejected', reason: alignment };
-    if (
-      ctx.sizeScale !== undefined &&
-      !(Number.isFinite(ctx.sizeScale) && ctx.sizeScale > 0 && ctx.sizeScale <= 1)
-    )
-      return { action: 'rejected', reason: 'invalid entry size scale' };
-    const exchangeBlock = this.entryBlock?.(ctx.symbol, ctx.at);
-    if (exchangeBlock) return { action: 'rejected', reason: exchangeBlock };
-    // A signal acted on long after its bar closed could not have been taken at these prices
-    // (restarts and deep queues used to replay bar-old signals straight into the book).
+    const precheck = firstRefusal(
+      PRECHECK_GATES,
+      {
+        ...this.gateEnv(),
+        alignmentBlock: (_cell, side, at) => this.alignmentBlock(ctx, side, at),
+        exchangeBlock: (symbol, at) => this.entryBlock?.(symbol, at),
+      },
+      { ev, ctx, paper: cfg, planned: !!planned },
+    );
+    if (precheck) return { action: 'rejected', reason: precheck.reason };
     const maxAge = cfg.maxSignalAgeSec ?? 0;
-    if (maxAge > 0 && !planned) {
-      const age = PaperEngine.signalAgeSec(ev, ctx.tf, ctx.at);
-      if (age > maxAge)
-        return {
-          action: 'rejected',
-          reason: `stale signal: bar closed ${age.toFixed(0)}s ago (max ${maxAge}s)`,
-        };
-    }
     // Opposing legs consume separate slots and full margin. Neither leg becomes
     // a reversal credit, even when the other leg has a close in flight.
     const slotSide = cfg.ethScannerPaper?.independentSides ? ev.side : undefined;
