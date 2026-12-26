@@ -8970,7 +8970,7 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 
 **What it does.** `trend/` is an independent service in the pattern of the Meme desk: public Delta India market data only, its own JSON ledger, a published read-only view. `shared/trend.ts` holds the rules and types, `trend/rules.ts` the pure decisions, `trend/book.ts` the ledger with fees and 8-hour funding, `trend/desk.ts` the desk without I/O. The API serves `GET /api/paper/desks/trend`; the dashboard adds `/desks/trend` and a fourth entry in the desk switcher.
 
-**What it does not do.** It is not in the cross-desk book or on the Platform page yet. It has no pause or close control. It does not pyramid or size by volatility, which the original rules do. It trades no real order.
+**What it does not do.** It has no pause or close control. (It joined the cross-desk book and the Platform page the same day: the service publishes `history.json`, `BookDesk` gained `trend`, and the Platform page shows a fourth account card.) It does not pyramid or size by volatility, which the original rules do. It trades no real order.
 
 **Known cost.** Fills are taken at the polled quote every 5 seconds, not at the level, so a fast break fills worse than the backtest assumed. A coin waits for the next UTC day after an exit, which delays a same-day reversal the backtest allowed. Daily rules produce few trades: evidence accumulates over months.
 

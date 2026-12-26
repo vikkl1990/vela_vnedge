@@ -196,6 +196,7 @@ export const deskRoutes: Extension = (add, app) => {
       {
         meme: process.env.VNEDGE_MEME_HISTORY ?? '/run/vnedge-meme-paper/history.json',
         solana: view ? join(dirname(view), 'solana-history.json') : undefined,
+        trend: join(process.env.VNEDGE_TREND_VIEW ?? '/run/vnedge-trend-paper', 'history.json'),
       },
       url.searchParams,
     );

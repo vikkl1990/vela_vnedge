@@ -3,6 +3,8 @@ import { combined, deskName, useBook } from '../lib/platformBook'
 import { istDate } from '../../../shared/platformBook'
 import { fmtMoney, fmtPnlUsd } from '../lib/format'
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
 import { useDeskSnapshot, useMemeSnapshot } from '../api/paperFeeds'
 import { useConfig, useEthAllocations, usePositions, useRisk, useHealth, useStats } from '../api/queries'
 import { frameEntryState } from '../lib/ethEntryState'
@@ -62,7 +64,7 @@ function AccountPanel({
   )
 }
 
-/** One total for the IST day across the three desks, from the same book the Journal and Performance pages read. */
+/** One total for the IST day across the four desks, from the same book the Journal and Performance pages read. */
 function TodayRow({ now }: { now: number }) {
   const date = istDate(now)
   const book = useBook({ from: date, to: date, limit: 1 })
@@ -122,6 +124,14 @@ export default function Platform() {
       : null
   const risk = eth && limits.isSuccess && now - limits.dataUpdatedAt < 15000 ? limits.data : null
   const wallet = risk?.ethPortfolio
+  const trendView = useQuery({
+    queryKey: ['trend-paper'],
+    queryFn: ({ signal }) => api.deskTrend(signal),
+    refetchInterval: 5000,
+    retry: false,
+  })
+  // The service publishes every 5 s; older than 30 s is shown as reconnecting, not as current.
+  const trend = trendView.data && now - trendView.data.at < 30_000 ? trendView.data : null
   const limited = risk?.day?.tripped || risk?.week?.tripped || !!risk?.drawdownLock?.locked
   const allocations = useEthAllocations(!!eth).data?.rows
   // Frames where at least one assigned scanner may still place an entry.
@@ -145,16 +155,19 @@ export default function Platform() {
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
   )
-  const unknown = [!eth || !positions || !risk ? 'ETH' : '', !m ? 'Meme' : '', !spot ? 'Solana' : ''].filter(
-    Boolean,
-  )
+  const unknown = [
+    !eth || !positions || !risk ? 'ETH' : '',
+    !m ? 'Meme' : '',
+    !spot ? 'Solana' : '',
+    !trend ? 'Trend' : '',
+  ].filter(Boolean)
   return (
     <main className="pf eth-only-main">
       <div className="pf-body">
         <div className="pf-pair pf-heading">
           <div>
             <h1>Paper platform</h1>
-            <p>Three independent accounts. ETH and Scalper share one balance.</p>
+            <p>Four independent accounts. ETH and Scalper share one balance.</p>
           </div>
           <div className="pf-shortcuts">
             <Link to="/eth-scalping/scanners">Scanners</Link>
@@ -269,6 +282,31 @@ export default function Platform() {
             }
           >
             <Link to="/desks/solana">Solana terminal ↗</Link>
+          </AccountPanel>
+          <AccountPanel
+            desk="Trend"
+            market={
+              'Daily breakout · ' +
+              (trend ? trend.rows.length + ' Delta India perpetuals' : 'Delta India perpetuals')
+            }
+            at={trend?.at}
+            state={
+              trend && trend.rows.some((r) => r.blocked)
+                ? 'Auto entries · ' + trend.rows.filter((r) => r.blocked).length + ' coins blocked'
+                : 'Auto entries'
+            }
+            values={
+              trend
+                ? [
+                    ['Balance', usd(trend.balance)],
+                    ['Equity', trend.equity == null ? '—' : usd(trend.equity)],
+                    ['Realized net', usd(trend.net)],
+                    ['Open', trend.positions.length],
+                  ]
+                : []
+            }
+          >
+            <Link to="/desks/trend">Trend desk ↗</Link>
           </AccountPanel>
         </div>
         <TodayRow now={now} />

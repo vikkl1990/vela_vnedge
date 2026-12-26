@@ -1,6 +1,6 @@
-// One closed-trade record shared by the three Paper desks. Each desk keeps its own ledger and
+// One closed-trade record shared by the four Paper desks. Each desk keeps its own ledger and
 // only publishes this read-only history; nothing here can place, change or close a trade.
-export type BookDesk = "eth" | "meme" | "solana";
+export type BookDesk = "eth" | "meme" | "solana" | "trend";
 export type BookTrade = {
   desk: BookDesk;
   id: string;
@@ -74,7 +74,7 @@ export type PlatformBook = {
   /** Trades matching the filters before the row limit. */
   total: number;
 };
-export const BOOK_DESKS: BookDesk[] = ["eth", "meme", "solana"];
+export const BOOK_DESKS: BookDesk[] = ["eth", "meme", "solana", "trend"];
 export const istDate = (ms: number) =>
   new Date(ms + 19_800_000).toISOString().slice(0, 10);
 export const istStart = (date: string) =>

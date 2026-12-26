@@ -28,6 +28,7 @@ const deskHome: Record<BookDesk, string> = {
   eth: '/eth-scalping',
   meme: '/desks/meme',
   solana: '/desks/solana',
+  trend: '/desks/trend',
 }
 const periods = [
   ['today', 'Today'],
@@ -450,7 +451,8 @@ export default function PlatformBook({ view }: { view: 'journal' | 'performance'
           <div>
             <h1>{title}</h1>
             <p>
-              One book for the ETH, Meme and Solana Paper desks. Read-only; each desk keeps its own account.
+              One book for the ETH, Meme, Solana and Trend Paper desks. Read-only; each desk keeps its own
+              account.
             </p>
           </div>
           <nav aria-label="Book views">

@@ -2,7 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { BookDesk, BookDeskState } from '../../../shared/platformBook'
 
-export const deskName: Record<BookDesk, string> = { eth: 'ETH', meme: 'Meme', solana: 'Solana' }
+export const deskName: Record<BookDesk, string> = {
+  eth: 'ETH',
+  meme: 'Meme',
+  solana: 'Solana',
+  trend: 'Trend',
+}
 
 export function useBook(q: { from: string; to: string; desk?: string; strategy?: string; limit?: number }) {
   return useQuery({
