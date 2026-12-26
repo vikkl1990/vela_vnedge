@@ -1,12 +1,68 @@
 import type { PaperEngine } from '../paper/engine.ts';
 import type { Db } from '../db.ts';
 import { TF_SECONDS } from '../config.ts';
+import type { Position } from '../paper/logic.ts';
 
 export const ETH_STRAT = 'strat-trap-vwap-engine-author-native';
 
 // 0 leaves author history intact. The engine supplies 1 (flat), 2 (pending),
 // 3/4 (held), or 5 (ambiguous). A chart or a backtest never reads the book.
-export function stratSnapshot(book: PaperEngine, db: Db, tf: string, last: number) {
+/**
+ * The highest and lowest price traded from a STRAT position's fill to the end of its entry bar.
+ *
+ * The script tests the whole entry candle for a stop or target touch, as if the trade had been open
+ * since the bar began. Paper fills seconds into that bar, so the candle's high or low can predate
+ * the fill (position 50836: a print above the stop 16 s before the entry closed the trade). The
+ * script is given these post-fill extremes for that one candle instead. When they were not observed
+ * from the fill onwards (a restart inside the bar), the script skips the entry candle; Paper's own
+ * stop and targets act on live prints throughout either way.
+ */
+export class StratEntryBars {
+  private readonly startedAt: number;
+  private readonly live = new Map<number, { high: number; low: number; end: number }>();
+  private db: Db;
+  constructor(db: Db, startedAt: number) {
+    this.db = db;
+    this.startedAt = startedAt;
+  }
+  private key(id: number) {
+    return `eth-strat.entry-bar.${id}`;
+  }
+  /** One executable print. `open` is the book's open positions. */
+  observe(open: readonly Position[], symbol: string, price: number, time: number) {
+    if (symbol !== 'ETHUSD') return;
+    for (const p of open) {
+      if (p.scannerId !== ETH_STRAT || p.symbol !== symbol) continue;
+      // Only a position opened while this process was watching has an unbroken record.
+      if (p.entryAt < this.startedAt || time < p.entryAt) continue;
+      const span = TF_SECONDS[p.tf] * 1000;
+      const end = (Math.floor(p.entryAt / span) + 1) * span;
+      let r = this.live.get(p.id);
+      if (!r) this.live.set(p.id, (r = { high: p.entryPrice, low: p.entryPrice, end }));
+      if (time >= end) continue;
+      if (price > r.high) r.high = price;
+      if (price < r.low) r.low = price;
+    }
+  }
+  /** The post-fill extremes once the entry bar has closed; undefined when they were not fully observed. */
+  range(p: Pick<Position, 'id' | 'entryAt' | 'entryPrice' | 'tf'>, lastClosedBar: number) {
+    const span = TF_SECONDS[p.tf] * 1000;
+    const start = Math.floor(p.entryAt / span) * span;
+    if (lastClosedBar < start) return undefined;
+    const saved = this.db.kvGet<{ high: number; low: number }>(this.key(p.id));
+    if (saved && saved.high >= saved.low && saved.low > 0) return saved;
+    if (p.entryAt < this.startedAt) return undefined;
+    // A bar with no print after the fill still has the fill itself as its only observation.
+    const r = this.live.get(p.id) ?? { high: p.entryPrice, low: p.entryPrice };
+    const frozen = { high: r.high, low: r.low };
+    // Later runs, and a restart, must read the same candle the first run read.
+    this.db.kvSet(this.key(p.id), frozen);
+    this.live.delete(p.id);
+    return frozen;
+  }
+}
+
+export function stratSnapshot(book: PaperEngine, db: Db, tf: string, last: number, bars?: StratEntryBars) {
   const match = (p: { scannerId: string; symbol: string; tf: string }) =>
     p.scannerId === ETH_STRAT && p.symbol === 'ETHUSD' && p.tf === tf;
   const open = book.openPositions().filter(match);
@@ -24,6 +80,8 @@ export function stratSnapshot(book: PaperEngine, db: Db, tf: string, last: numbe
       vnPaperT1: 0,
       vnPaperT2: 0,
       vnPaperT3: 0,
+      vnPaperHi: 0,
+      vnPaperLo: 0,
       ...more,
     },
   });
@@ -60,7 +118,11 @@ export function stratSnapshot(book: PaperEngine, db: Db, tf: string, last: numbe
       )
     )
       return state(5);
+    const seen = bars?.range(p, last);
     return state(long ? 3 : 4, {
+      // 0 means the post-fill path of the entry candle is unknown: the script then skips that candle.
+      vnPaperHi: seen?.high ?? 0,
+      vnPaperLo: seen?.low ?? 0,
       vnPaperStart: start / 1000,
       vnPaperEntry: a.entry,
       vnPaperSL: a.sl,
@@ -84,10 +146,17 @@ vnPaperSL = input.float(0.0, "ETH Paper SL")
 vnPaperT1 = input.float(0.0, "ETH Paper T1")
 vnPaperT2 = input.float(0.0, "ETH Paper T2")
 vnPaperT3 = input.float(0.0, "ETH Paper T3")
+vnPaperHi = input.float(0.0, "ETH Paper entry-bar high after fill")
+vnPaperLo = input.float(0.0, "ETH Paper entry-bar low after fill")
 bool vnLive = vnPaperState != 0 and syminfo.ticker == "ETHUSD"
 bool vnHeld = vnLive and (vnPaperState == 3 or vnPaperState == 4)
 bool vnBound = vnHeld and time >= vnPaperStart * 1000
 bool vnTail = vnLive and barstate.islast
+// On the candle the Paper fill happened in, only prices from the fill onwards count.
+bool vnEntryBar = vnBound and time == vnPaperStart * 1000
+bool vnSkipBar = vnEntryBar and not (vnPaperHi > 0 and vnPaperLo > 0)
+float vnHigh = vnEntryBar and not vnSkipBar ? vnPaperHi : high
+float vnLow = vnEntryBar and not vnSkipBar ? vnPaperLo : low
 if (vnTail and not vnHeld) or (vnBound and (bar_index == 0 or time[1] < vnPaperStart * 1000))
     activeDir := vnHeld ? (vnPaperState == 3 ? 1 : -1) : 0
     activeEntry := vnHeld ? vnPaperEntry : na
@@ -110,6 +179,19 @@ export function syncStrat(source: string) {
   };
   const before = (s: string, x: string) => swap(s, x + s);
   before('bool  beActiveAtBarStart', anchor);
+  swap(
+    'bar_index > entryBarIdx and barstate.isconfirmed',
+    'bar_index > entryBarIdx and barstate.isconfirmed and not vnSkipBar',
+  );
+  swap(
+    'bool slHitRaw  = canCheckHit and (activeDir == 1 ? low  <= effectiveSL : high >= effectiveSL)',
+    'bool slHitRaw  = canCheckHit and (activeDir == 1 ? vnLow  <= effectiveSL : vnHigh >= effectiveSL)',
+  );
+  for (const n of [1, 2, 3])
+    swap(
+      `bool tp${n}HitRaw = canCheckHit and (activeDir == 1 ? high >= activeTP${n}   : low  <= activeTP${n})`,
+      `bool tp${n}HitRaw = canCheckHit and (activeDir == 1 ? vnHigh >= activeTP${n}   : vnLow  <= activeTP${n})`,
+    );
   before(
     'bool trigBullSig',
     `var int vnArmed = 0

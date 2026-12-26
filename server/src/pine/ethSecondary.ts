@@ -95,7 +95,7 @@ const plans = new Map<string, Plan>([
   [
     'strat-trap-vwap-engine-author-native',
     {
-      source: '559480929a3aa7ac68e945fade75745b9b0b2cfa805157cc3216c752e9ad303d',
+      source: 'e77c19b4af56ea4c12b6958ecaf690fbff97f7ca31c5459528536b72d2e25604',
       compiled: '0e694982b358200356e85b5aac324de1c98a331bdb9f8dce8396a6afbfe953c9',
       params: {
         p466: 'ohlc',

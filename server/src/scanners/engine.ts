@@ -33,7 +33,7 @@ import { ScanRecovery } from './recovery.ts';
  */
 import { EventEmitter } from 'node:events';
 import type { AppConfig, ScannerConfig, ExitMode, OosTuneConfig } from '../config.ts';
-import { ETH_STRAT, stratSnapshot } from './ethStrat.ts';
+import { ETH_STRAT, stratSnapshot, StratEntryBars } from './ethStrat.ts';
 import { ethScannerPaperFor, TF_SECONDS } from '../config.ts';
 import type { OosSummary } from '../validation/walkForward.ts';
 import type { CandleStore, Bar } from '../data/candleStore.ts';
@@ -194,6 +194,7 @@ export class ScannerEngine extends EventEmitter {
   private candles: CandleStore;
   private pool: PinePool;
   private paper: PaperEngine;
+  private stratBars: StratEntryBars;
   private db: Db;
   readonly inbox: SignalInbox;
   readonly selectionStudy: CandidateSelectionStudy;
@@ -258,6 +259,10 @@ export class ScannerEngine extends EventEmitter {
     if (!deps.db.readOnly) initEthSelector(deps.db);
     this.pool = deps.pool;
     this.paper = deps.paper;
+    this.stratBars = new StratEntryBars(deps.db, Date.now());
+    // Every executable print updates the post-fill range of a STRAT position's entry candle.
+    this.paper.onExecutablePrint = (symbol, price, time) =>
+      this.stratBars.observe(this.paper.openPositions(), symbol, price, time);
     this.db = deps.db;
     this.rest = deps.rest;
     this.inbox = new SignalInbox(this.db);
@@ -1104,7 +1109,7 @@ export class ScannerEngine extends EventEmitter {
         s.patches.includes('eth-strat-paper-v2') &&
         !cfg.execution.allowProduction &&
         ethScannerPaperFor(cfg, { symbol, tf }, this.paper.book)
-          ? stratSnapshot(this.paper, this.db, tf, bars.at(-1)!.time)
+          ? stratSnapshot(this.paper, this.db, tf, bars.at(-1)!.time, this.stratBars)
           : undefined;
       // A historical exit on the watermark must never bind to a later fill.
       const matchesBook = (ev: ScanEvent) =>
@@ -1115,7 +1120,7 @@ export class ScannerEngine extends EventEmitter {
             ev.barTime >= sync.inputs.vnPaperStart * 1000 &&
             this.paper.findOpen(s.id, symbol, tf)?.id === sync.positionId
           : sync.inputs.vnPaperState === 1 &&
-            stratSnapshot(this.paper, this.db, tf, bars.at(-1)!.time).key === sync.key);
+            stratSnapshot(this.paper, this.db, tf, bars.at(-1)!.time, this.stratBars).key === sync.key);
       let queueMs: number | undefined, queuedAt: number | undefined, startedAt: number | undefined;
       const runJob = async (b: Bar[], tailBars: number | 'all') => {
         const live = mode.live && tailBars !== 'all';

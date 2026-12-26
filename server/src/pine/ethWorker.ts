@@ -10,7 +10,7 @@ import type { WorkerJob } from './worker.ts';
 const STRAT = new Set([
   '13d6c8e84a6b5658486f88844021b67490df2f7aa6442babef0848ffdbccda20',
   // ETH Paper v2 keeps the same unconditional higher-frame requests.
-  '559480929a3aa7ac68e945fade75745b9b0b2cfa805157cc3216c752e9ad303d',
+  'e77c19b4af56ea4c12b6958ecaf690fbff97f7ca31c5459528536b72d2e25604',
 ]);
 const frames = ['15', '30', '60', '240', 'D', 'W', 'M', '3M'];
 type FetchOther = NonNullable<DeltaPineProviderOptions['fetchOther']>;

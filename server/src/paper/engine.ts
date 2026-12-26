@@ -492,6 +492,8 @@ export class PaperEngine extends EventEmitter {
   /** Ready, complete local history; null means the feed/history is still recovering. */
   reclaimHistory?: (symbol: string, from: number, to: number) => Bar[] | null;
   /** Live exchange status veto, also rechecked when a pending order fills. */
+  /** Observes each in-order executable print; it cannot change the book. */
+  onExecutablePrint?: (symbol: string, price: number, time: number) => void;
   fundingEntryBlock?: (
     symbol: string,
     side: Side,
@@ -4502,6 +4504,7 @@ export class PaperEngine extends EventEmitter {
       this.lastTradeTime.set(symbol, time);
       this.lastTradeAt.set(symbol, observedAt);
       this.marks.set(symbol, price);
+      this.onExecutablePrint?.(symbol, price, time);
     }
     const filled = new Set<number>();
     const delivery: TargetDelivery = { aggressor };
