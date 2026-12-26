@@ -1,0 +1,24 @@
+.trend-desk {
+  display: grid;
+  gap: var(--g, 14px);
+  align-content: start;
+}
+.trend-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.trend-head h1 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+.trend-head p,
+.trend-note {
+  margin: 0;
+  max-width: 78ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}

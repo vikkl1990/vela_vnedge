@@ -34,6 +34,7 @@ function pageDefault(load: () => Promise<{ default: ComponentType }>) {
 const Terminal = page(() => import('./pages/Terminal'), 'Terminal')
 const Platform = lazy(() => import('./pages/Platform'))
 const MemeDesk = lazy(() => import('./pages/MemeDesk'))
+const TrendDesk = lazy(() => import('./pages/TrendDesk'))
 const PlatformBook = lazy(() => import('./pages/PlatformBook'))
 const PaperDesks = lazy(() => import('./pages/PaperDesks'))
 const EthScalping = pageDefault(() => import('./pages/EthScalping'))
@@ -97,9 +98,15 @@ function RuntimeRoutes() {
     )
   if (
     config.data?.runtimeProfile === 'eth-scalping' &&
-    ['/', '/platform', '/desks/solana', '/desks/meme', '/book/journal', '/book/performance'].includes(
-      pathname,
-    )
+    [
+      '/',
+      '/platform',
+      '/desks/solana',
+      '/desks/meme',
+      '/desks/trend',
+      '/book/journal',
+      '/book/performance',
+    ].includes(pathname)
   )
     return (
       <EthPriceAlertProvider>
@@ -111,6 +118,8 @@ function RuntimeRoutes() {
             <PlatformBook view={pathname === '/book/journal' ? 'journal' : 'performance'} />
           ) : pathname === '/desks/meme' ? (
             <MemeDesk />
+          ) : pathname === '/desks/trend' ? (
+            <TrendDesk />
           ) : (
             <PaperDesks />
           )}
@@ -221,6 +230,7 @@ function PaperHeader({ status, children }: { status?: ReactNode; children?: Reac
   const inWorkspace = pathname === '/eth-scalping' || pathname.startsWith('/eth-scalping/')
   const isMeme = pathname === '/desks/meme'
   const isSolana = pathname === '/desks/solana'
+  const isTrend = pathname === '/desks/trend'
   const workspace = inWorkspace
     ? pathname + search
     : typeof state?.workspace === 'string' && /^\/eth-scalping(?:[/?]|$)/.test(state.workspace)
@@ -272,6 +282,9 @@ function PaperHeader({ status, children }: { status?: ReactNode; children?: Reac
         </Link>
         <Link to="/desks/solana" state={{ workspace }} aria-current={isSolana ? 'page' : undefined}>
           Solana Paper
+        </Link>
+        <Link to="/desks/trend" state={{ workspace }} aria-current={isTrend ? 'page' : undefined}>
+          Trend Paper
         </Link>
       </nav>
       <div className="eth-only-actions">

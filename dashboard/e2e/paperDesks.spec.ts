@@ -141,11 +141,12 @@ test('Separate Paper desks switch timeframe, show only checked receipts and expi
         return [r.left, r.right, r.top, innerWidth, r.bottom]
       }),
     )
-    expect(bounds).toHaveLength(3)
+    expect(bounds).toHaveLength(4)
+    await expect(nav.getByRole('link', { name: 'Trend Paper' })).toHaveAttribute('href', '/desks/trend')
     await expect(nav.getByRole('link', { name: 'Meme Paper' })).toHaveAttribute('href', '/desks/meme')
     for (const [i, [left, right, top, width]] of bounds.entries()) {
       void width
-      const columns = 3
+      const columns = 4
       expect(top).toBe(bounds[i - (i % columns)][2])
       expect(left).toBeGreaterThanOrEqual(i % columns ? bounds[i - 1][1] : 0)
       if (i >= columns) expect(top).toBeGreaterThanOrEqual(bounds[i - columns][4])
