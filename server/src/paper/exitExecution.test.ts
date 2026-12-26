@@ -277,6 +277,8 @@ test('queued prices can both acknowledge when both deadlines passed; version 211
 test('candle fallback keeps close/time protections without fills at the candle price', (t) => {
   const cases = [
     { reason: 'plan_time', over: {}, plan: true },
+    // Decision 374: the ETH desk's window stop uses the same time exit, under its own reason.
+    { reason: 'window_time', over: {}, window: true },
     { reason: 'cut', over: { earlyCut: { r: -0.1, minutes: 10 } } },
     { reason: 'stale', over: { staleBars: 0.05, staleMinR: 1 } },
     { reason: 'stalled', over: { earlyStall: { minR: 0.1, maxR: 0.4, minutes: 1 } }, peak: true },
@@ -285,6 +287,8 @@ test('candle fallback keeps close/time protections without fills at the candle p
   for (const c of cases) {
     const x = setup(t, true, 'long', c.over);
     x.e.trendFor = () => -1;
+    // A position keeps the policy frozen at its entry, so the setting is placed on that snapshot.
+    if (c.window) (x.p as any).policy.paper.ethScannerPaper = { windowStopMinutes: 1 };
     if (c.plan) x.p.executionPlan = { executionVersion: CAUSAL_CANDLE_VERSION, maxHoldMinutes: 1 } as any;
     if (c.peak) x.e.onTrade('BTCUSD', 101, 1, T + 300, T + 300);
     x.at(T + 120000);

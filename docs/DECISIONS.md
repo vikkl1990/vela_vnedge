@@ -9005,3 +9005,13 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Known cost.** One read of up to 300 unresolved rows and one pass over at most 1,000 one-minute candles per entry signal. The existing table is upgraded in place; rows from the first version keep null plans.
 
 **Validation.** `server/src/paper/ethSelector.test.ts` (reward arithmetic, table upgrade, stop/target/both/expiry/unknown/gap, taken signals left alone, report bands), `dashboard/test/selectorNote.test.ts`, `dashboard/e2e/ethSelector.spec.ts`.
+
+## 374 — An optional ETH Paper window stop, off by default (2026-12-26)
+
+**Setting.** `ethScannerPaper.windowStopMinutes`: when set, an ETH Paper position is closed at market once it has been open that many minutes, with exit reason `window_time`. It counts from the opening the Scalper Offer window is measured from, so a value under 30 closes with the closing fee waived. Absent by default. A position keeps the policy frozen at its entry, so the setting reaches only positions opened after it is switched on.
+
+**Why it exists.** On the 2026 tape replay (504,840 trades, closing fee waived on trades closed within 30 minutes) a 25-minute stop improved the year by $21,340, positive in every quarter and $19,069 without its five best days. The gain is the waiver: at 45 minutes it is $382.
+
+**Why it is off.** The same stop replayed over the last 14 days of live Paper trades (2,771 closed) made the result $57 worse. Live trades held over an hour made +$240 after their closing fees; the stop cuts them. Two weeks is a small sample and the replay is a simplified engine; neither settles it. The year stays negative either way (about −$77,000 with the stop).
+
+**Next.** Switching it on is a fixed-length trial against the two-week baseline, by an operator, not a default.
