@@ -28,7 +28,27 @@ export interface FamilyScanner {
   recordOnly: boolean;
   /** Timeframes the scanner is assigned to, in desk order. */
   frames: string[];
+  /** Assigned timeframes the script has shown it cannot run on, with the reason. */
+  blocked: Record<string, string>;
   cells: Record<string, FamilyCell>;
+}
+/** What a scanner's recorded entries went on to do (see server scanners/adapt.ts). */
+export interface FamilyScore {
+  scannerId: string;
+  n: number;
+  meanBps: number;
+  winRate: number;
+  thin: boolean;
+}
+export interface ScoreReport {
+  at: number;
+  /** Minutes each entry is followed for. */
+  horizonMin: number;
+  /** Round-trip cost charged to every entry, in basis points. */
+  costBps: number;
+  /** Hours of entries covered: limited by the one-minute candles held. */
+  hours: number;
+  scores: FamilyScore[];
 }
 export interface FamilyReport {
   at: number;

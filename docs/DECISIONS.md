@@ -9054,3 +9054,17 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Desk ribbon.** The Paper desk ribbon adds the wallet, the distance below the all-time high (the drawdown lock's high restarts when it is armed) and the day and week loss against their limits; the four 24-hour tiles name their timeframe.
 
 **Validation.** `api/ethFamilies.test.ts`, `paper/entryGates.test.ts`, `dashboard/test/families.test.ts`, `dashboard/test/deskRibbon.test.ts`, `dashboard/e2e/ethFamilies.spec.ts`, `dashboard/e2e/ethDeskRibbon.spec.ts`.
+
+## 378 — The scanner fleet uses, adapts and scores itself (2026-12-27)
+
+**Evidence.** After 104 AlgoAlpha scanners were enabled as record-only, 17 never ran. All carried a "does not transpile" quarantine verdict from 23 September 2026; on the current Pine runtime 13 run cleanly and 4 fail only on 1m because they request a lower timeframe than the chart. A quarantined script is never scheduled, so it could never clear its own verdict. Three more scripts failed on 1m and 3m for the same timeframe reason and would have been quarantined on every frame.
+
+**Use.** `ScannerEngine.rescreen()` runs at start-up and every six hours. It releases quarantined scanners that are enabled, are not under an operator hold, carry a runtime verdict ("does not transpile", "runtime gap") without a "(retried" mark, and whose verdict is at least 30 days old. Behaviour verdicts (repaints, memory, timeouts) are never released here. A script that still fails quarantines itself again after two runs, with a fresh date. Age is a proxy: the runtime that produced a verdict is not recorded.
+
+**Adapt.** A run that fails because the script needs a lower or higher timeframe than the chart (`frameUnsupported`) no longer counts towards quarantine. The scanner is taken off that timeframe only (`FrameBlocks`, kept in `kv` under `scanners.frame-blocks`); `runsOn` skips blocked frames and the script's other timeframes keep running.
+
+**Improve.** `GET /api/paper/eth/scorecard` (served by the engine, which holds the candles) follows each recorded ETH entry from the first one-minute close at or after the signal to the close an hour later, less an 11.8 bps round trip, and ranks scanners by the average. Fewer than 20 entries is shown and not judged. It measures direction only (no stop, target or size) over the roughly 15 hours of one-minute candles held. It ranks; nothing is promoted to trading by it.
+
+**Dashboard.** The Scanner chart board gains the score per scanner, a best-first sort, and "n/a" with the reason on a timeframe a script cannot run on.
+
+**Validation.** `scanners/adapt.test.ts`, `api/ethFamilies.test.ts`, `dashboard/test/families.test.ts`, `dashboard/e2e/ethFamilies.spec.ts`.

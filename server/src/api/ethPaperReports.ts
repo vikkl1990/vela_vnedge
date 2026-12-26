@@ -1,5 +1,5 @@
 import { ETH_STRAT } from '../scanners/ethStrat.ts';
-import { ethFamilyReport } from './ethFamilies.ts';
+import { ethFamilyReport, ethScoreReport } from './ethFamilies.ts';
 import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
 import { ethReadings } from './ethReadings.ts';
@@ -307,6 +307,13 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
         now,
       );
     return app.db.readOnly ? app.db.transaction(read) : read();
+  });
+
+  add('GET', '/api/paper/eth/scorecard', () => {
+    required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
+    const now = Date.now();
+    const bars = app.candles.get(SYMBOL, '1m', { limit: 1000, closedOnly: true });
+    return ethScoreReport(app.db, bars, now);
   });
 
   add('GET', '/api/paper/eth/selector', (_params, url) => {

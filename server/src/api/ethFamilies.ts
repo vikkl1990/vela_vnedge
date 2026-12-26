@@ -1,6 +1,8 @@
 import type { AppConfig } from '../config.ts';
 import type { Db } from '../db.ts';
 import { willyContract } from '../scanners/willyContracts.ts';
+import { readFrameBlocks, scoreSignals } from '../scanners/adapt.ts';
+import type { ScoreReport } from '../../../shared/ethFamilies.ts';
 import {
   ETH_FAMILIES,
   familyOf,
@@ -47,6 +49,7 @@ export function ethFamilyReport(
       WHERE s.symbol='ETHUSD' AND s.kind!='info'`,
     from,
   );
+  const blocks = readFrameBlocks(db);
   const cells = new Map<string, FamilyCell>();
   const cell = (id: string, tf: string) => {
     const k = id + '|' + tf;
@@ -82,9 +85,45 @@ export function ethFamilyReport(
       name: willyContract(id)?.name ?? m?.name ?? id,
       recordOnly: sc.recordOnly === true,
       frames: assigned,
+      blocked: Object.fromEntries(
+        assigned.filter((tf) => blocks[id]?.[tf]).map((tf) => [tf, blocks[id][tf]]),
+      ),
       cells: Object.fromEntries(assigned.map((tf) => [tf, cell(id, tf)])),
     });
   }
   for (const list of Object.values(families)) list.sort((a, b) => a.name.localeCompare(b.name));
   return { at: now, hours: Math.round((now - from) / 3_600_000), families };
+}
+
+/** Round trip at the taker rate with GST, in basis points: what a market entry and exit cost on Delta India. */
+export const SCORE_COST_BPS = 11.8;
+export const SCORE_HORIZON_MS = 60 * 60_000;
+
+/**
+ * The scorecard: each ETH scanner's entries from the candles held, followed for an hour and charged a
+ * round trip. Needs the engine's one-minute candles, so it is served by the engine.
+ */
+export function ethScoreReport(
+  db: Db,
+  bars: readonly { time: number; close: number }[],
+  now: number,
+): ScoreReport {
+  const from = bars.length ? bars[0].time : now;
+  const signals = db.all<{ scanner_id: string; tf: string; side: string | null; at: number }>(
+    "SELECT scanner_id, tf, side, at FROM signals WHERE symbol='ETHUSD' AND kind='entry' AND at>=? AND at<=?",
+    from,
+    now - SCORE_HORIZON_MS,
+  );
+  return {
+    at: now,
+    horizonMin: SCORE_HORIZON_MS / 60_000,
+    costBps: SCORE_COST_BPS,
+    hours: Math.max(0, Math.round((now - SCORE_HORIZON_MS - from) / 3_600_000)),
+    scores: scoreSignals(
+      signals.map((s) => ({ scannerId: s.scanner_id, tf: s.tf, side: s.side, at: s.at })),
+      bars,
+      SCORE_HORIZON_MS,
+      SCORE_COST_BPS,
+    ),
+  };
 }

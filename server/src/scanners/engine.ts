@@ -1,4 +1,5 @@
 import type { ScannerRunTiming } from './runTiming.ts';
+import { FrameBlocks, frameUnsupported, staleVerdicts } from './adapt.ts';
 import { CandidateSelectionStudy, restingSelection } from '../research/candidateSelection.ts';
 import { feeBudget } from '../paper/feeBudget.ts';
 import {
@@ -195,6 +196,8 @@ export class ScannerEngine extends EventEmitter {
   private pool: PinePool;
   private paper: PaperEngine;
   private stratBars: StratEntryBars;
+  readonly frameBlocks: FrameBlocks;
+  private rescreenTimer?: ReturnType<typeof setInterval>;
   private db: Db;
   readonly inbox: SignalInbox;
   readonly selectionStudy: CandidateSelectionStudy;
@@ -260,6 +263,7 @@ export class ScannerEngine extends EventEmitter {
     this.pool = deps.pool;
     this.paper = deps.paper;
     this.stratBars = new StratEntryBars(deps.db, Date.now());
+    this.frameBlocks = new FrameBlocks(deps.db);
     // Every executable print updates the post-fill range of a STRAT position's entry candle.
     this.paper.onExecutablePrint = (symbol, price, time) =>
       this.stratBars.observe(this.paper.openPositions(), symbol, price, time);
@@ -379,7 +383,21 @@ export class ScannerEngine extends EventEmitter {
     return scannerPairs(this.scannerConfig(id), this.cfgRef().timeframes);
   }
   runsOn(id: string, symbol: string, tf: string): boolean {
-    return this.pairsFor(id).some((p) => p.symbol === symbol && p.tf === tf);
+    return (
+      !this.frameBlocks.blocked(id, tf) && this.pairsFor(id).some((p) => p.symbol === symbol && p.tf === tf)
+    );
+  }
+  /**
+   * Decision 378: give quarantined scanners whose verdict may be out of date another try. A script
+   * that still fails is quarantined again after two runs, with a fresh date.
+   */
+  rescreen(now = Date.now()): string[] {
+    if (this.db.readOnly) return [];
+    const due = staleVerdicts(this.health.list(), (id) => !!this.cfgRef().scanners[id]?.enabled, now);
+    for (const id of due) this.health.releaseOne(id);
+    if (due.length)
+      log.info(`re-screening ${due.length} quarantined scanner(s) on the current runtime: ${due.join(', ')}`);
+    return due;
   }
   /** Quarantined scripts are not scheduled: they failed in a way that repeats (see health.ts). */
   isActive(s: LoadedScanner): boolean {
@@ -751,6 +769,9 @@ export class ScannerEngine extends EventEmitter {
 
   /** Track all needed candle series and warm every active scanner (backtest + first live run). */
   async start(): Promise<void> {
+    this.rescreen();
+    this.rescreenTimer = setInterval(() => this.rescreen(), 6 * 3_600_000);
+    this.rescreenTimer.unref?.();
     this.stopping = false;
     this.candles.off?.('closed', this.candleHandler);
     this.candles.on('closed', this.candleHandler);
@@ -1253,6 +1274,15 @@ export class ScannerEngine extends EventEmitter {
       }
       if (!res.ok) {
         log.warn(`${key} error: ${res.error}`);
+        // Decision 378: the script is sound but this timeframe cannot feed it. Take it off this frame only.
+        if (frameUnsupported(res.error)) {
+          if (this.frameBlocks.block(s.id, tf, res.error ?? ''))
+            log.warn(
+              `${s.id} cannot run on ${tf} (${res.error}): removed from ${tf}, its other timeframes keep running`,
+            );
+          this.emit('scanner', { id: s.id, lastRun: info });
+          return;
+        }
         if (this.health.record(s.id, res.error))
           log.warn(`${s.id} quarantined: ${res.error} — it will not be scheduled again until released`);
         this.emit('scanner', { id: s.id, lastRun: info });
@@ -1582,6 +1612,7 @@ export class ScannerEngine extends EventEmitter {
     this.candles.off?.('closed', this.candleHandler);
     this.entryCoordinator.stop();
     if (this.inboxTimer) clearInterval(this.inboxTimer);
+    if (this.rescreenTimer) clearInterval(this.rescreenTimer);
     this.inboxTimer = null;
     if (this.retuneTimer) clearTimeout(this.retuneTimer);
     this.retuneTimer = null;

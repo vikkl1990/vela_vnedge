@@ -1,4 +1,4 @@
-import type { FamilyCell, FamilyScanner } from '../../../shared/ethFamilies'
+import type { FamilyCell, FamilyScanner, FamilyScore } from '../../../shared/ethFamilies'
 
 /** The last move a cell shows: a direction mark with a shape, never colour alone. */
 export function moveMark(cell: FamilyCell | undefined): { text: string; tone: 'gain' | 'loss' | '' } {
@@ -39,4 +39,32 @@ export function familyTotals(list: FamilyScanner[] | undefined) {
     if (any) active++
   }
   return { scanners: scanners.length, active, entries, taken }
+}
+
+/** A scanner's score as text: its average result after costs, or why there is none to show yet. */
+export function scoreText(score: FamilyScore | undefined): {
+  text: string
+  tone: 'gain' | 'loss' | ''
+  title: string
+} {
+  if (!score) return { text: '–', tone: '', title: 'No entry old enough to score yet' }
+  const bps = `${score.meanBps > 0 ? '+' : score.meanBps < 0 ? '−' : ''}${Math.abs(score.meanBps).toFixed(1)} bps`
+  const title = `${score.n} entries · ${score.winRate.toFixed(0)}% finished above the cost`
+  // Too few entries is not a reading: show the figure without a verdict colour.
+  if (score.thin) return { text: `${bps} · ${score.n}`, tone: '', title: title + ' · too few to judge' }
+  return { text: `${bps} · ${score.n}`, tone: score.meanBps > 0 ? 'gain' : 'loss', title }
+}
+
+/** Scanners in board order: by name, or best score first with unscored and thin samples last. */
+export function orderScanners(
+  list: FamilyScanner[],
+  scores: Map<string, FamilyScore>,
+  byScore: boolean,
+): FamilyScanner[] {
+  if (!byScore) return list
+  const rank = (s: FamilyScanner) => {
+    const x = scores.get(s.id)
+    return !x ? -Infinity : x.thin ? -1e9 + x.meanBps : x.meanBps
+  }
+  return [...list].sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name))
 }
