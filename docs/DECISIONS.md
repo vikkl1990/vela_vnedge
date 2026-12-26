@@ -8937,6 +8937,20 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 
 **Revisit if** a scanner or gate should consume a reading, at which point it moves from the API module into the engine's inputs.
 
+## 369 — A drawdown lock that only an operator clears (2026-12-26)
+
+**Why.** The account's only automatic stops were the daily and weekly loss caps (30% and 45% on the ETH desk), and both clear themselves when the period rolls. Nothing stopped a slow decline across weeks: the ETH Paper account stood 52.6% below its peak with entries still open.
+
+**What it does.** `risk.drawdownLockPct` (0 or absent = off). When armed, the risk manager records the equity as the high, ratchets it up with new highs, and locks new entries when equity falls that percentage below it. The lock is checked in the risk gate before every entry, persists across restarts and period rolls, is written to `risk_halts` (kind `drawdown`), and honours `closeAllOnKill`. `POST /api/risk/drawdown-unlock` clears it and restarts the high at the current equity; a manual resume refuses while it is locked. Operations shows the lock, the banner names it, and the unlock asks for confirmation.
+
+**What it does not do.** It never measures from the account's all-time peak: the high starts at the equity when the lock is first armed, and again at each unlock, so arming it on an account already far below its peak does not lock it at once. Switching it off forgets the high. It does not close positions unless `closeAllOnKill` is set, and open trades keep their exits.
+
+**Known cost.** Equity includes unrealized P&L, so a deep open loss can lock the book before any trade closes. An unlock forgives the loss that tripped it; repeated unlocks defeat the purpose and are logged.
+
+**Validation.** `server/src/risk/manager.test.ts`: arming, ratchet, lock, refusal text, persistence across period rolls, manual resume and restart, unlock, arming after a loss, switching off. `dashboard/e2e/drawdownLock.spec.ts`: the Operations display, the banner and the confirmed unlock. Not yet deployed or configured.
+
+**Revisit if** the lock should measure realized equity only, or should halve size at an earlier tier before locking.
+
 ## 370 — Five menu sections, one price chart, and four labels that said the wrong thing (2026-12-26)
 
 **Why.** The desk menu listed twelve pages at one level. Price candles were drawn by three different components (Vela, the Account page's auction panel, the Market scanner's mini charts), so the same market could look different on different pages. Four labels misreported state.

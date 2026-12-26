@@ -122,7 +122,7 @@ export default function Platform() {
       : null
   const risk = eth && limits.isSuccess && now - limits.dataUpdatedAt < 15000 ? limits.data : null
   const wallet = risk?.ethPortfolio
-  const limited = risk?.day?.tripped || risk?.week?.tripped
+  const limited = risk?.day?.tripped || risk?.week?.tripped || !!risk?.drawdownLock?.locked
   const allocations = useEthAllocations(!!eth).data?.rows
   // Frames where at least one assigned scanner may still place an entry.
   const entering = allocations && ETH_SCALPING_FRAMES.filter((f) => frameEntryState(allocations, f)?.open)
