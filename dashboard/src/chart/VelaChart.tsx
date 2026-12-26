@@ -326,7 +326,9 @@ export function VelaChart({
           ensurePineRef.current = startup.run
           stopPineStartup = startup.stop
           chartRef.current = chart
-          if (import.meta.env.DEV) (window as unknown as { __vnChart?: VelaType }).__vnChart = chart
+          // A test handle: the dev server, and the production build made for the browser tests only.
+          if (import.meta.env.DEV || import.meta.env.VITE_E2E)
+            (window as unknown as { __vnChart?: VelaType }).__vnChart = chart
           const offStart = chart.on('load:start', () => {
             generation++
             verificationHistory.clear()

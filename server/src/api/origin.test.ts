@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CSP_REPORT_ONLY, crossSiteWrite, localDevOrigin } from './origin.ts';
+import { crossSiteWrite, localDevOrigin } from './origin.ts';
+import { CONTENT_SECURITY_POLICY } from '../../../shared/csp.ts';
 
 const host = 'vnedge.example.test';
 
@@ -35,8 +36,11 @@ test('only loopback counts as a development origin', () => {
   assert.ok(!localDevOrigin('https://vnedge.example.test'));
 });
 
-test('the reported policy allows no inline or third-party script and no framing', () => {
-  assert.match(CSP_REPORT_ONLY, /script-src 'self'(;|$)/);
-  assert.match(CSP_REPORT_ONLY, /frame-ancestors 'none'/);
-  assert.ok(!/script-src[^;]*unsafe/.test(CSP_REPORT_ONLY));
+test('the policy allows no inline or third-party script, no outside host and no framing', () => {
+  // Evaluation stays allowed for the in-browser Pine runtime; inline script does not.
+  assert.match(CONTENT_SECURITY_POLICY, /(^|; )script-src 'self' 'unsafe-eval'(;|$)/);
+  assert.match(CONTENT_SECURITY_POLICY, /(^|; )font-src 'self'(;|$)/);
+  assert.match(CONTENT_SECURITY_POLICY, /frame-ancestors 'none'/);
+  assert.ok(!/script-src[^;]*unsafe-inline/.test(CONTENT_SECURITY_POLICY));
+  assert.ok(!/https?:/.test(CONTENT_SECURITY_POLICY), 'nothing loads from another host');
 });

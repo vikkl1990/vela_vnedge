@@ -4,6 +4,7 @@ import { SessionRoot } from './SessionRoot'
 import { shouldReloadForChunk } from './lib/connection'
 
 // Preserve the cascade: tokens, shared controls, page refinements, then data-view overrides.
+import './styles/fonts.css'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/shell.css'

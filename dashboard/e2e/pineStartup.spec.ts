@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test'
 test('Pine startup retries in the browser and detaches timers on chart teardown', async ({ page }) => {
+  // Imports a source module from the dev server, which a production build does not serve.
+  test.skip(!!process.env.VNEDGE_E2E_BUILD, 'needs the dev server')
   await page.route('**/pine-startup-test', (route) =>
     route.fulfill({
       contentType: 'text/html',

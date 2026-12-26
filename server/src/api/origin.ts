@@ -24,21 +24,3 @@ export function crossSiteWrite(
   }
   return !host || originHost.toLowerCase() !== host.toLowerCase();
 }
-
-/**
- * The policy the dashboard is expected to satisfy, sent report-only for now: the browser logs what
- * would be blocked and blocks nothing. Fonts still come from Google until they are self-hosted.
- */
-export const CSP_REPORT_ONLY = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  'font-src https://fonts.gstatic.com',
-  "img-src 'self' data: blob:",
-  "connect-src 'self'",
-  "worker-src 'self' blob:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join('; ');

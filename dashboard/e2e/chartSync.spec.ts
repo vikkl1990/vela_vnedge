@@ -73,6 +73,8 @@ test('selected scanner and timeframe own the actual open, partial and final fill
   writes,
   faults,
 }, info) => {
+  // Imports a source module from the dev server, which a production build does not serve.
+  test.skip(!!process.env.VNEDGE_E2E_BUILD, 'needs the dev server')
   void faults
   let closed = false
   const requests: Array<{ scanner: string | null; tf: string | null; status: string | null }> = []

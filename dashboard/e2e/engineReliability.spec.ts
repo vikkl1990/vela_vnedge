@@ -85,6 +85,8 @@ test('scanner timing and rejected levels remain read-only and fit the screen', a
 })
 
 test('upgraded chart clock follows the server when the device clock is fast', async ({ page, faults }) => {
+  // Imports a source module from the dev server, which a production build does not serve.
+  test.skip(!!process.env.VNEDGE_E2E_BUILD, 'needs the dev server')
   void faults
   await page.route('**/api/clock', (route) => route.fulfill({ json: { now: Date.now() } }))
   await page.clock.setFixedTime(Date.now() + 60000)
