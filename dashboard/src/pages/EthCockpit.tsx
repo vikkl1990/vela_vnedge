@@ -21,6 +21,7 @@ import { frameEntryLine, frameEntryState } from '../lib/ethEntryState'
 import { ethLink } from '../lib/ethWorkspace'
 import { entryModel } from '../lib/fillSource'
 import { fmtMoney, fmtPct, fmtPnlUsd, fmtRecordedPrice, isNum } from '../lib/format'
+import { feedState } from '../lib/connection'
 import { buildLadder, distancePct } from '../lib/ladder'
 import { rewardLabel } from '../lib/selectorNote'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
@@ -251,7 +252,7 @@ function Telemetry({ tf }: { tf: string }) {
   })
   const tick = useLiveTick('ETHUSD')
   const health = useHealth()
-  const feed = health.isSuccess && health.data.feed.connected
+  const feed = feedState(health)
   const stale = positions.dataUpdatedAt > 0 && now - positions.dataUpdatedAt > 25_000
   return (
     <section className="ck-panel ck-telemetry" aria-label="Positions, fills and connection">
@@ -325,7 +326,15 @@ function Telemetry({ tf }: { tf: string }) {
       <dl className="ck-health" aria-label="Connection health">
         <div>
           <dt>Market feed</dt>
-          <dd className={feed ? 'gain' : 'loss'}>{feed ? '● Connected' : '▲ Disconnected'}</dd>
+          <dd className={feed === 'connected' ? 'gain' : feed === 'disconnected' ? 'loss' : ''}>
+            {feed === 'connected'
+              ? '● Connected'
+              : feed === 'disconnected'
+                ? '▲ Disconnected'
+                : feed === 'checking'
+                  ? '○ Checking'
+                  : '■ Unknown'}
+          </dd>
         </div>
         <div>
           <dt>Last trade</dt>

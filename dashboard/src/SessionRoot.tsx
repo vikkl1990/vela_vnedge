@@ -6,6 +6,7 @@ import { ThemeProvider } from './lib/theme'
 import { ToastProvider } from './lib/toast'
 import { currentSession, observeSession } from './api/session'
 import { ApiError } from './api/client'
+import { ErrorBoundary } from './components/ErrorBoundary'
 
 const makeClient = () =>
   new QueryClient({
@@ -33,7 +34,10 @@ function SessionView() {
       <ThemeProvider>
         <DensityProvider>
           <ToastProvider>
-            <App />
+            {/* Last resort: an error outside every page boundary still shows a message, not a blank tab. */}
+            <ErrorBoundary>
+              <App />
+            </ErrorBoundary>
           </ToastProvider>
         </DensityProvider>
       </ThemeProvider>

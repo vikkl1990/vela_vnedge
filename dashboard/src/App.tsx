@@ -19,6 +19,10 @@ import { RouteScroll } from './components/RouteScroll'
 import './styles/pages/ethOnly.css'
 import './styles/pages/ethStation.css'
 import { BookProvider } from './lib/bookScope'
+import { RouteErrorBoundary } from './components/ErrorBoundary'
+import { QueryFreshness } from './components/QueryFreshness'
+import { FEED_LABEL, feedState, streamNote } from './lib/connection'
+import { useSSE } from './sse/SSEProvider'
 import { canonicalPath, HUB_ROUTES } from './lib/routeHubs'
 
 /**
@@ -111,19 +115,22 @@ function RuntimeRoutes() {
     return (
       <EthPriceAlertProvider>
         <PaperHeader />
-        <Suspense fallback={<Loading kind="cards" rows={2} label="Loading Paper desks" />}>
-          {pathname === '/' || pathname === '/platform' ? (
-            <Platform />
-          ) : pathname === '/book/journal' || pathname === '/book/performance' ? (
-            <PlatformBook view={pathname === '/book/journal' ? 'journal' : 'performance'} />
-          ) : pathname === '/desks/meme' ? (
-            <MemeDesk />
-          ) : pathname === '/desks/trend' ? (
-            <TrendDesk />
-          ) : (
-            <PaperDesks />
-          )}
-        </Suspense>
+        <QueryFreshness />
+        <RouteErrorBoundary>
+          <Suspense fallback={<Loading kind="cards" rows={2} label="Loading Paper desks" />}>
+            {pathname === '/' || pathname === '/platform' ? (
+              <Platform />
+            ) : pathname === '/book/journal' || pathname === '/book/performance' ? (
+              <PlatformBook view={pathname === '/book/journal' ? 'journal' : 'performance'} />
+            ) : pathname === '/desks/meme' ? (
+              <MemeDesk />
+            ) : pathname === '/desks/trend' ? (
+              <TrendDesk />
+            ) : (
+              <PaperDesks />
+            )}
+          </Suspense>
+        </RouteErrorBoundary>
       </EthPriceAlertProvider>
     )
   if (config.data?.runtimeProfile === 'eth-scalping')
@@ -310,13 +317,18 @@ function EthShell() {
   const limited = risk.data?.day?.tripped || risk.data?.week?.tripped || !!risk.data?.drawdownLock?.locked
   const paused = risk.data?.halted === true
   const cooldown = risk.data?.ethCooldown
+  const feed = feedState(health)
+  const stream = streamNote(useSSE().status)
   return (
     <>
       <PaperHeader
         status={
-          <Pill tone={health.data?.feed.connected ? 'ok' : 'warn'}>
-            {health.data?.feed.connected ? 'Feed connected' : 'Feed unavailable'}
-          </Pill>
+          <>
+            <Pill tone={feed === 'connected' ? 'ok' : feed === 'checking' ? 'muted' : 'warn'}>
+              {FEED_LABEL[feed]}
+            </Pill>
+            {stream && <Pill tone="warn">{stream}</Pill>}
+          </>
         }
       >
         {auth.canTrade && (
@@ -353,9 +365,12 @@ function EthShell() {
             {error}
           </div>
         )}
-        <Suspense fallback={<Loading kind="cards" rows={2} label="Loading ETH Paper" />}>
-          <Outlet />
-        </Suspense>
+        <QueryFreshness />
+        <RouteErrorBoundary>
+          <Suspense fallback={<Loading kind="cards" rows={2} label="Loading ETH Paper" />}>
+            <Outlet />
+          </Suspense>
+        </RouteErrorBoundary>
       </main>
       <ConfirmDialog
         open={confirm !== null}
