@@ -12,6 +12,12 @@ export type SelectorBand = {
   wins: number;
   /** After fees, closed positions only. */
   net: number;
+  /**
+   * Signals the desk did not take, followed for up to four hours from the signal's own price:
+   * how many reached the first target or the stop, and the sum of their results in units of risk
+   * after costs. A reference, not a result: a refused order was never filled.
+   */
+  skipped: { resolved: number; targets: number; stops: number; sumR: number };
 };
 export type EthSelectorReport = {
   at: number;
@@ -24,4 +30,14 @@ export type EthSelectorReport = {
   candidate: SelectorBand;
   agreement: SelectorBand[];
   trend: SelectorBand[];
+  /** By reward to the first target per unit of risk, both after round-trip costs. */
+  reward: SelectorBand[];
+};
+/** The selector's figures for one signal, attached to its decision row. */
+export type SelectorNote = {
+  /** Reward to the first target per unit of risk after costs; null when no stop or target was published. */
+  reward: number | null;
+  /** For a signal the desk did not take: 'target', 'stop', 'expired', 'unknown', or null while unresolved. */
+  outcome: string | null;
+  outcomeR: number | null;
 };

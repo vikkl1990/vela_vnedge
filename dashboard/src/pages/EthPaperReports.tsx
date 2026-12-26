@@ -24,6 +24,7 @@ import {
 } from '../components/kit'
 import { fmtMoney, fmtPct, fmtPnlUsd, fmtRecordedPrice } from '../lib/format'
 import { entryModel } from '../lib/fillSource'
+import { rewardLabel, skippedLabel } from '../lib/selectorNote'
 import { useNow } from '../lib/useNow'
 
 const reportLimitNote = 'Showing the latest 200 matches. Choose a scanner or timeframe to narrow the report.'
@@ -232,6 +233,14 @@ export function EthPaperDecisions({ tf }: { tf: string }) {
                     render: (r) => (r.price == null && r.kind === 'info' ? '–' : fmtRecordedPrice(r.price)),
                   },
                   {
+                    key: 'reward',
+                    header: 'Reward after costs',
+                    mobile: 'detail',
+                    numeric: true,
+                    title: 'Distance to the first target per unit of risk, both after round-trip fees',
+                    render: (r) => (r.kind === 'entry' ? rewardLabel(r.selector) : '–'),
+                  },
+                  {
                     key: 'decision',
                     header: 'Decision',
                     render: (r) => {
@@ -241,6 +250,9 @@ export function EthPaperDecisions({ tf }: { tf: string }) {
                         <>
                           <ActionPill action={outcome} />{' '}
                           {triggerDetail(r) && <span className="eth-reason">{triggerDetail(r)}</span>}
+                          {skippedLabel(r.selector, !!r.positionId) && (
+                            <div className="muted small">{skippedLabel(r.selector, !!r.positionId)}</div>
+                          )}
                         </>
                       )
                     },

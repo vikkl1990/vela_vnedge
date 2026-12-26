@@ -4,11 +4,15 @@ import { Db } from '../db.ts';
 import { DEFAULT_CONFIG } from '../config.ts';
 import { PaperEngine } from './engine.ts';
 import {
+  ethRoundTripCost,
   ethSelectorReport,
   hourlyBars,
   hourlyTrend,
   initEthSelector,
   isCandidate,
+  netReward,
+  resolveSkippedOutcomes,
+  selectorNotes,
   recordEthSelector,
   selectorScore,
 } from './ethSelector.ts';
@@ -165,4 +169,139 @@ test('hourly closes come from 1h candles when held, otherwise from the 30m or 15
     'nothing long enough: no trend, never a guess',
   );
   assert.equal(hourlyTrend(hourlyBars(held({})), at), null);
+});
+
+test('reward after costs: fees come off the target and are added to the risk', () => {
+  const paper = { feeRatePct: 0.05, makerFeeRatePct: 0.02, feeTaxPct: 18 };
+  assert.equal(
+    +(ethRoundTripCost(paper, ['15m', '30m'], '1m') * 1e4).toFixed(2),
+    11.8,
+    'market in, market out',
+  );
+  assert.equal(
+    +(ethRoundTripCost(paper, ['15m', '30m'], '15m') * 1e4).toFixed(2),
+    8.26,
+    'limit in, market out',
+  );
+  // Long from 1000, stop 990, target 1030, costs 0.1% = 1 point: (30 - 1) / (10 + 1).
+  assert.equal(+netReward('long', 1000, 990, 1030, 0.001)!.toFixed(4), +(29 / 11).toFixed(4));
+  assert.equal(+netReward('short', 1000, 1010, 970, 0.001)!.toFixed(4), +(29 / 11).toFixed(4));
+  assert.ok(netReward('long', 1000, 999, 1000.5, 0.001)! < 0, 'a target closer than the fees is negative');
+  assert.equal(netReward('long', 1000, 990, null, 0.001), null);
+  assert.equal(netReward('long', 1000, null, 1030, 0.001), null);
+  assert.equal(netReward('long', 1000, 1005, 1030, 0.001), null, 'a stop on the wrong side is not a plan');
+});
+
+test('skipped signals are followed to their stop, target or expiry; taken ones and gaps are not judged', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  new PaperEngine(db, () => structuredClone(DEFAULT_CONFIG));
+  // An engine that ran the first version left a table without the new columns.
+  db.run(`CREATE TABLE eth_selector (signal_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, scanner_id TEXT NOT NULL,
+    tf TEXT NOT NULL, side TEXT NOT NULL, same INTEGER NOT NULL, opposite INTEGER NOT NULL, frames INTEGER NOT NULL,
+    trend INTEGER, version INTEGER NOT NULL)`);
+  db.run("INSERT INTO eth_selector VALUES(1,?, 'old','1m','long',0,0,0,NULL,1)", at - 86_400_000);
+  initEthSelector(db);
+  initEthSelector(db); // idempotent
+  const M = 60_000;
+  const base = Math.floor(at / M) * M;
+  let next = 100;
+  const add = (side: 'long' | 'short', sl: number, tp1: number | null, when = base, scanner = 's' + next) => {
+    const id = next++;
+    db.run(
+      `INSERT INTO signals(id,at,bar_time,scanner_id,scanner_name,symbol,tf,kind,side,label,message,source,action)
+       VALUES(?,?,?,?,?,'ETHUSD','5m','entry',?,'l','','alert','rejected:x')`,
+      id,
+      when,
+      when,
+      scanner,
+      scanner,
+      side,
+    );
+    recordEthSelector(
+      db,
+      { signalId: id, scannerId: scanner, tf: '5m', side, at: when, price: 1000, sl, tp1, costFrac: 0.001 },
+      [],
+    );
+    return id;
+  };
+  const stopped = add('long', 990, 1030);
+  const won = add('long', 985, 1012);
+  const both = add('short', 1012, 985); // one candle reaches the stop and the target: counted as the stop
+  const drifts = add('long', 900, 1200);
+  const noTarget = add('short', 1012, null);
+  const taken = add('long', 990, 1030);
+  db.run(
+    `INSERT INTO positions(id,status,scanner_id,scanner_name,symbol,tf,side,qty,qty_open,contract_value,entry_price,entry_at,signal_id,fills,bt)
+     VALUES(950,'open','a','a','ETHUSD','5m','long',1,1,1,1000,?,?,'[]',0)`,
+    base,
+    taken,
+  );
+  // Minute 0 is quiet, minute 1 spikes to 1013 (target for `won`, stop for the shorts), minute 2 falls to 989.
+  const path = [
+    { high: 1002, low: 998, close: 1001 },
+    { high: 1013, low: 984, close: 1005 },
+    { high: 1004, low: 989, close: 995 },
+  ];
+  const bars = [
+    ...path.map((b, i) => ({ time: base + i * M, ...b })),
+    ...Array.from({ length: 245 }, (_, i) => ({
+      time: base + (3 + i) * M,
+      high: 1006,
+      low: 994,
+      close: 1003,
+    })),
+  ];
+  assert.equal(
+    resolveSkippedOutcomes(db, bars.slice(0, 1), base + 2 * M),
+    0,
+    'nothing touched yet: still open',
+  );
+  resolveSkippedOutcomes(db, bars, base + 250 * M);
+  const note = (id: number) => selectorNotes(db, [id]).get(id)!;
+  assert.deepEqual(
+    [note(stopped).outcome, note(stopped).outcomeR],
+    ['stop', -1],
+    'minute 1 reached 990 before 1030',
+  );
+  assert.equal(+note(stopped).reward!.toFixed(4), +(29 / 11).toFixed(4));
+  assert.deepEqual([note(both).outcome, note(both).outcomeR], ['stop', -1]);
+  assert.equal(note(noTarget).outcome, 'stop');
+  assert.equal(note(noTarget).reward, null);
+  // `won` has its stop at 985 and its target at 1012; minute 1 touches both, so it is a stop too.
+  assert.equal(note(won).outcome, 'stop');
+  // Four hours pass without 900 or 1200: marked at the last close before the horizon, net of costs.
+  assert.equal(note(drifts).outcome, 'expired');
+  assert.equal(+note(drifts).outcomeR!.toFixed(4), +((1003 - 1000 - 1) / 101).toFixed(4));
+  assert.equal(note(taken).outcome, null, 'a signal the desk took has a real result instead');
+  // A signal older than the candles held is unknown once its horizon has passed, never judged from later bars.
+  const lost = add('long', 990, 1030, base - 600 * M);
+  resolveSkippedOutcomes(db, bars, base + 250 * M);
+  assert.equal(note(lost).outcome, 'unknown');
+  // A missing minute inside the path stops the walk.
+  const gap = add('long', 990, 1030, base + 300 * M);
+  resolveSkippedOutcomes(
+    db,
+    [
+      { time: base + 300 * M, high: 1001, low: 999, close: 1000 },
+      { time: base + 302 * M, high: 1050, low: 999, close: 1040 },
+    ],
+    base + 305 * M,
+  );
+  assert.equal(note(gap).outcome, 'unknown');
+  const r = ethSelectorReport(db, base - 1000 * M, base + 400 * M, base + 400 * M);
+  const by = (key: string) => r.reward.find((b) => b.key === key)!;
+  assert.equal(
+    by('none').signals,
+    1,
+    'the signal without a target; the first-version row is outside the range',
+  );
+  // 29/11 = 2.6R: the two long 990/1030 plans, the taken one and the two with unknown outcomes.
+  assert.deepEqual(
+    [by('2+').signals, by('2+').opened, by('2+').skipped.resolved, by('2+').skipped.stops],
+    [4, 1, 1, 1],
+  );
+  const all = r.reward.reduce((n, b) => n + b.skipped.resolved, 0);
+  assert.equal(all, 5, 'stopped, won, both, drifts and noTarget; unknown outcomes are not counted');
+  assert.equal(selectorNotes(db, []).size, 0);
 });

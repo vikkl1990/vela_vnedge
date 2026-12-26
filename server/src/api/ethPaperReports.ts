@@ -2,7 +2,7 @@ import { ETH_STRAT } from '../scanners/ethStrat.ts';
 import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
 import { ethReadings } from './ethReadings.ts';
-import { ethSelectorReport } from '../paper/ethSelector.ts';
+import { ethSelectorReport, selectorNotes } from '../paper/ethSelector.ts';
 import type { App } from '../app.ts';
 import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
 import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
@@ -346,7 +346,16 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
       ...(outcome === 'trades' ? { kinds: ['entry', 'exit'] } : {}),
       limit: PAGE_ROWS + 1,
     });
-    return { rows: rows.slice(0, PAGE_ROWS), truncated: rows.length > PAGE_ROWS };
+    const page = rows.slice(0, PAGE_ROWS);
+    // The selector's figures for each entry row: reward after costs, and what a refused signal went on to do.
+    const notes = selectorNotes(
+      app.db,
+      page.filter((r) => r.kind === 'entry').map((r) => r.id),
+    );
+    return {
+      rows: page.map((r) => (notes.has(r.id) ? { ...r, selector: notes.get(r.id) } : r)),
+      truncated: rows.length > PAGE_ROWS,
+    };
   });
 
   add('GET', '/api/paper/eth/gates', (_params, url) => {
