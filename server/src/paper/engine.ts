@@ -2482,6 +2482,48 @@ export class PaperEngine extends EventEmitter {
   }
 
   /**
+   * The levels an order would hold at an executable price: the scanner's geometry must be valid
+   * at that price, resolve to a stop and targets, stay valid after tick rounding, and, where the
+   * desk trades the scanner's own levels, be unchanged from what the scanner published.
+   */
+  private executableLevels(
+    o: OrderCell,
+    side: Side,
+    price: number,
+    geometry: { sl?: number; tp: number[] },
+    published: { sl?: number; tp: number[] },
+    atr: number | undefined,
+    cfg: PaperConfig,
+    feeAware: boolean,
+  ):
+    | { ok: false; error: string; stage: 'native' | 'resolve' | 'rounded' | 'intact' }
+    | { ok: true; levels: LevelResult; scannerLevels: boolean; requiresTargets: boolean } {
+    const source = o.executionPlan?.sourceScannerId ?? o.scannerId;
+    const nativeError = nativeGeometryError(source, side, price, geometry.sl, geometry.tp);
+    if (nativeError) return { ok: false, error: nativeError, stage: 'native' };
+    const levels = resolveLevels(
+      atr === undefined ? { side, price, ...geometry } : { side, price, ...geometry, atr },
+      cfg,
+      o.market.tickSize,
+    );
+    if ('error' in levels) return { ok: false, error: levels.error, stage: 'resolve' };
+    const roundedError = nativeGeometryError(source, side, price, levels.sl, levels.tp);
+    if (roundedError) return { ok: false, error: roundedError, stage: 'rounded' };
+    const scannerLevels = feeAware || !!cfg.ethScannerPaper;
+    const requiresTargets = feeAware || o.policy?.exitMode === 'levels';
+    if (
+      scannerLevels &&
+      !intactNativeLevels(side, price, published.sl, published.tp, o.market.tickSize, levels, requiresTargets)
+    )
+      return {
+        ok: false,
+        error: 'executable price crossed or changed the scanner stop or targets',
+        stage: 'intact',
+      };
+    return { ok: true, levels, scannerLevels, requiresTargets };
+  }
+
+  /**
    * Whether a sized order can be funded and filled now: a fresh depth price where the desk requires
    * one, margin and opposite-side headroom, the depth it would consume, then funding and exposure.
    * `mayWait` marks a block that fresh depth could lift, which a queued order may wait out.
@@ -2719,34 +2761,12 @@ export class PaperEngine extends EventEmitter {
       : { sl: ev.sl, tp: ev.tp };
     if (cfg.ethScannerPaper && ev.sl === undefined)
       return { decision: refused('scanner entry did not publish a stop') };
-    const nativeError = nativeGeometryError(
-      ctx.executionPlan?.sourceScannerId ?? ctx.scannerId,
-      ev.side!,
-      price,
-      geometry.sl,
-      geometry.tp,
-    );
-    if (nativeError) return { decision: refused(nativeError) };
-    const levels = resolveLevels(
-      { side: ev.side!, price, ...geometry, atr: ctx.atr },
-      cfg,
-      ctx.market.tickSize,
-    );
-    if ('error' in levels) return { decision: refused(levels.error) };
-    const roundedNativeError = nativeGeometryError(
-      ctx.executionPlan?.sourceScannerId ?? ctx.scannerId,
-      ev.side!,
-      price,
-      levels.sl,
-      levels.tp,
-    );
-    if (roundedNativeError) return { decision: refused(roundedNativeError) };
     const feeAware = this.feeAwareEligible(ctx, cfg);
-    const scannerLevels = feeAware || !!cfg.ethScannerPaper;
-    const requiresTargets = feeAware || ctx.policy?.exitMode === 'levels';
     const tick = ctx.market.tickSize;
-    if (scannerLevels && !intactNativeLevels(ev.side!, price, ev.sl, ev.tp, tick, levels, requiresTargets))
-      return { decision: refused('executable price crossed or changed the scanner stop or targets') };
+    // The intact check compares against the scanner's published levels, also for a basket.
+    const checked = this.executableLevels(ctx, ev.side!, price, geometry, ev, ctx.atr, cfg, feeAware);
+    if (!checked.ok) return { decision: refused(checked.error) };
+    const { levels, scannerLevels, requiresTargets } = checked;
 
     // Decision 146: keep the default account ATR-stop policy except where native stops are explicitly enabled.
     const nativeAllowed = !ctx.executionPlan && ctx.policy?.reading.entryProtection === 'native';
@@ -4331,40 +4351,24 @@ export class PaperEngine extends EventEmitter {
     const geometry = pe.executionPlan?.basket
       ? basketLevels(price, pe.market.tickSize, this.findOpen(pe.scannerId, pe.symbol, pe.tf))
       : { sl: pe.levels.sl, tp: pe.levels.tp };
-    const nativeError = nativeGeometryError(
-      pe.executionPlan?.sourceScannerId ?? pe.scannerId,
+    // A queued order carries no ATR: its levels were fixed when it was admitted.
+    const checked = this.executableLevels(
+      pe,
       pe.side,
       price,
-      geometry.sl,
-      geometry.tp,
+      geometry,
+      geometry,
+      undefined,
+      cfg,
+      feeAwareMakerCell(cfg, pe),
     );
-    if (nativeError) return cancel(nativeError);
-    const levels = resolveLevels({ side: pe.side, price, ...geometry }, cfg, pe.market.tickSize);
-    if ('error' in levels) return cancel(`price moved past levels before fill (${levels.error})`);
-    const roundedNativeError = nativeGeometryError(
-      pe.executionPlan?.sourceScannerId ?? pe.scannerId,
-      pe.side,
-      price,
-      levels.sl,
-      levels.tp,
-    );
-    if (roundedNativeError) return cancel(roundedNativeError);
-    const feeAware = feeAwareMakerCell(cfg, pe);
-    const scannerLevels = feeAware || !!cfg.ethScannerPaper;
-    const requiresTargets = feeAware || pe.policy?.exitMode === 'levels';
-    if (
-      scannerLevels &&
-      !intactNativeLevels(
-        pe.side,
-        price,
-        geometry.sl,
-        geometry.tp,
-        pe.market.tickSize,
-        levels,
-        requiresTargets,
-      )
-    )
-      return cancel('executable price crossed or changed the scanner stop or targets');
+    if (!checked.ok)
+      return cancel(
+        checked.stage === 'resolve'
+          ? `price moved past levels before fill (${checked.error})`
+          : checked.error,
+      );
+    const { levels, scannerLevels, requiresTargets } = checked;
     const feeErr = this.feeCheck(
       [price, levels.sl, cfg, pe.symbol, this.spreadPct(pe.symbol, cfg, receivedAt)],
       pe,
