@@ -28,6 +28,8 @@
     "portfolio": "node --no-warnings=ExperimentalWarning src/cli/portfolio.ts",
     "replaytargets": "node --no-warnings=ExperimentalWarning src/cli/replaytargets.ts",
     "replay": "node --no-warnings=ExperimentalWarning src/cli/replay.ts",
+    "tapereplay": "node --no-warnings=ExperimentalWarning --max-old-space-size=4096 src/cli/tapereplay.ts",
+    "tapevariants": "node --no-warnings=ExperimentalWarning --max-old-space-size=4096 src/cli/tapevariants.ts",
     "state": "node --no-warnings=ExperimentalWarning src/cli/state.ts",
     "health": "node --no-warnings=ExperimentalWarning src/cli/health.ts",
     "bench": "node --no-warnings=ExperimentalWarning src/cli/bench.ts",
