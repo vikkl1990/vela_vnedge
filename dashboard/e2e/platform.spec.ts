@@ -188,9 +188,52 @@ test('one Paper platform isolates controls, filters verified fills and drops sta
     log.push(action + (id ?? ''))
     return r.fulfill({ json: { ok: true } })
   })
+  let trendAt = Date.now()
+  await page.route('**/api/paper/desks/trend', (r) =>
+    r.fulfill({
+      json: {
+        version: 1,
+        desk: 'trend',
+        mode: 'paper',
+        at: trendAt,
+        servedAt: trendAt,
+        start: trendAt - 86_400_000,
+        initialEquity: 1000,
+        balance: 1003.5,
+        equity: 1004.25,
+        rows: ['ETHUSD', 'BTCUSD'].map((symbol, i) => ({
+          symbol,
+          bid: 100,
+          ask: 100.1,
+          quoteAt: trendAt,
+          levels: null,
+          blocked: i ? 'Daily candles incomplete' : null,
+        })),
+        positions: [{ id: 1 }],
+        trades: [],
+        closed: 2,
+        wins: 1,
+        net: 3.5,
+        errors: [],
+      },
+    }),
+  )
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Paper platform' })).toBeVisible()
-  await expect(page.locator('.pf-account')).toHaveCount(3)
+  await expect(page.locator('.pf-account')).toHaveCount(4)
+  const trend = page.getByRole('region', { name: 'Trend account' })
+  await expect(trend).toContainText('Daily breakout · 2 Delta India perpetuals')
+  await expect(trend).toContainText('Auto entries · 1 coins blocked')
+  await expect(trend).toContainText('$1,003.50')
+  await expect(trend.getByRole('link', { name: 'Trend desk ↗' })).toHaveAttribute('href', '/desks/trend')
+  // The Trend desk has no control here: it takes no commands from the dashboard.
+  await expect(trend.getByRole('button')).toHaveCount(0)
+  // A view that stops refreshing is shown as reconnecting, never as a current balance.
+  trendAt -= 60_000
+  await expect(trend).toContainText('Reconnecting', { timeout: 15_000 })
+  await expect(trend).not.toContainText('$1,003.50')
+  trendAt = Date.now()
+  await expect(trend).toContainText('$1,003.50', { timeout: 15_000 })
   await expect(page.locator('.pf-row')).toHaveCount(5)
   await expect(page.getByText('Holders unknown', { exact: true })).toBeVisible()
   await page.locator('.mq summary').click()

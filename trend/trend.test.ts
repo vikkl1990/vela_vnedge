@@ -15,6 +15,7 @@ import {
 } from "./rules.ts";
 import { TrendBook } from "./book.ts";
 import { TrendDesk } from "./desk.ts";
+import { trendHistory, TREND_STRATEGY } from "./history.ts";
 
 const DAY = 86_400;
 const now = Date.UTC(2026, 11, 26, 9, 0, 0);
@@ -238,4 +239,36 @@ test("the desk enters on a breakout, exits on its stop, waits a day, and never a
   desk.markets.set("BTCUSD", { quote: q(100_000) });
   assert.deepEqual(desk.step("BTCUSD", now), []);
   assert.equal(desk.view(now).rows[1].blocked, "Daily candles incomplete");
+});
+
+test("history for the shared book: one row per closed trade, day totals in IST, funding counted with fees", () => {
+  const book = new TrendBook(null, now);
+  book.open("ETHUSD", "long", 100, 96, 2, 0.01, now);
+  book.fund("ETHUSD", 0.01, 100, now + 2 * 28_800_000);
+  const t = book.close(
+    "ETHUSD",
+    110,
+    "exit-channel",
+    now + 2 * 28_800_000 + 1000,
+  );
+  const h = trendHistory(book.s.trades, book.s.start, now + 3 * 28_800_000);
+  assert.deepEqual(
+    [h.version, h.desk, h.currency, h.since, h.trades.length],
+    [1, "trend", "USD", now, 1],
+  );
+  const row = h.trades[0];
+  assert.deepEqual(
+    [row.desk, row.market, row.strategy, row.tf, row.side, row.reason],
+    ["trend", "ETHUSD", TREND_STRATEGY, "1d", "long", "exit-channel"],
+  );
+  assert.equal(row.net, t.net);
+  assert.equal(+row.fees!.toFixed(6), +(t.fees + t.funding).toFixed(6));
+  // Planned risk was 4 points on 100 contracts of 0.01: $4.
+  assert.equal(+row.r!.toFixed(4), +(t.net / 4).toFixed(4));
+  assert.deepEqual(
+    h.days.map((d) => [d.closed, d.wins]),
+    [[1, 1]],
+  );
+  assert.equal(h.days[0].net, t.net);
+  assert.equal(trendHistory([], now, now).trades.length, 0);
 });

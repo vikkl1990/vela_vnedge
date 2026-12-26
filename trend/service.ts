@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { TREND_SYMBOLS } from "../shared/trend.ts";
 import { TrendBook } from "./book.ts";
 import { TrendDesk } from "./desk.ts";
+import { trendHistory } from "./history.ts";
 
 const data = process.env.TREND_DIR,
   dir = process.env.TREND_VIEW;
@@ -112,6 +113,11 @@ async function candles() {
     await delay(300);
   }
 }
+function write(name: string, value: unknown) {
+  const path = join(dir!, name + ".json");
+  writeFileSync(path + ".tmp", JSON.stringify(value), { mode: 0o640 });
+  renameSync(path + ".tmp", path);
+}
 function publish() {
   const at = Date.now();
   const view = desk.view(
@@ -121,9 +127,9 @@ function publish() {
       .map(([m]) => m)
       .slice(-8),
   );
-  const path = join(dir!, "view.json");
-  writeFileSync(path + ".tmp", JSON.stringify(view), { mode: 0o640 });
-  renameSync(path + ".tmp", path);
+  write("view", view);
+  // Closed trades and day totals for the shared book.
+  write("history", trendHistory(desk.book.s.trades, desk.book.s.start, at));
 }
 async function loop(ms: number, label: string, task: () => Promise<void>) {
   while (true) {

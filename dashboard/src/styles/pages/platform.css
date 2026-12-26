@@ -56,8 +56,17 @@
 }
 .pf-accounts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+/* Four cards side by side need a wide screen; two rows of two below that. */
+@media (max-width: 1280px) and (min-width: 831px) {
+  .pf-accounts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.pf [data-desk='Trend'] {
+  --desk: #f2b866;
 }
 .pf [data-desk='ETH'] {
   --desk: #78b9ff;

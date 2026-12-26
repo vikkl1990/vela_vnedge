@@ -93,6 +93,7 @@ test('one journal and one performance page cover the three Paper desks and never
   await expect(main.getByText('Net after fees · all desks')).toBeVisible()
   await expect(main.getByText('+$4.00').first()).toBeVisible()
   await expect(main.getByText('USDC counted as USD')).toBeVisible()
+  await expect(main.getByText('One book for the ETH, Meme, Solana and Trend Paper desks.')).toBeVisible()
   for (const text of ['ETHUSD', 'DOGEUSD', 'BONK pool'])
     await expect(main.getByText(text).first()).toBeVisible()
   await expect(main.getByRole('link', { name: 'Trade #7 ↗' })).toHaveAttribute(

@@ -5,7 +5,7 @@ import { willyContract } from '../../../shared/willyContracts'
 import { ethLink } from './ethWorkspace'
 import { fmtRecordedPrice as px, fmtUsd as usd, fmtNum } from './format'
 
-export type Account = 'ETH' | 'Meme' | 'Solana'
+export type Account = 'ETH' | 'Meme' | 'Solana' | 'Trend'
 export type Activity = {
   key: string
   at: number

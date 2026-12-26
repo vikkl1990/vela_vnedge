@@ -28,7 +28,7 @@ Differences from that test: fills here are at the live bid or ask instead of the
 
 ## What runs
 
-`trend/service.ts` is an independent service. It only calls public Delta India market data over HTTP GET: products every 30 minutes, daily candles every 10 minutes, tickers every 5 seconds. It has no exchange key, no order connection and no access to the ETH desk. It keeps its ledger in `$TREND_DIR/state.json` and publishes `$TREND_VIEW/view.json` every 5 seconds. The API serves that file read-only at `GET /api/paper/desks/trend` and refuses a view older than 30 seconds. There is no control route.
+`trend/service.ts` is an independent service. It only calls public Delta India market data over HTTP GET: products every 30 minutes, daily candles every 10 minutes, tickers every 5 seconds. It has no exchange key, no order connection and no access to the ETH desk. It keeps its ledger in `$TREND_DIR/state.json` and publishes `$TREND_VIEW/view.json` every 5 seconds. Beside it, `history.json` carries the closed trades and day totals that the cross-desk Journal and Performance pages read; the Platform page shows the desk as a fourth account. The API serves that file read-only at `GET /api/paper/desks/trend` and refuses a view older than 30 seconds. There is no control route.
 
 A coin is not traded while its quote is older than 15 seconds, its daily candles have a gap or lack yesterday, or its contract size is unknown; the page says which. An open position's stop is still enforced during a candle gap.
 

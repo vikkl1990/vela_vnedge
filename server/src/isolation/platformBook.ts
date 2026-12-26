@@ -1,5 +1,5 @@
-// One read-only book across the three Paper desks. ETH comes from the read-only journal tables;
-// Meme and Solana come from the history files their own services publish. No route here writes,
+// One read-only book across the four Paper desks. ETH comes from the read-only journal tables;
+// Meme, Solana and Trend come from the history files their own services publish. No route here writes,
 // and nothing here can reach a desk's control socket.
 import { lstatSync, readFileSync } from 'node:fs';
 import type { Db } from '../db.ts';
@@ -115,7 +115,7 @@ function dayRows(trades: BookTrade[]): BookDay[] {
 
 export function platformBook(
   db: Db,
-  files: Partial<Record<'meme' | 'solana', string>>,
+  files: Partial<Record<Exclude<BookDesk, 'eth'>, string>>,
   q: URLSearchParams,
   now = Date.now(),
 ): PlatformBook {
