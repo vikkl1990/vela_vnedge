@@ -5,8 +5,8 @@ import type { Position } from '../paper/logic.ts';
 
 export const ETH_STRAT = 'strat-trap-vwap-engine-author-native';
 
-// 0 leaves author history intact. The engine supplies 1 (flat), 2 (pending),
-// 3/4 (held), or 5 (ambiguous). A chart or a backtest never reads the book.
+const entryBarPrefix = 'eth-strat.entry-bar.';
+
 /**
  * The highest and lowest price traded from a STRAT position's fill to the end of its entry bar.
  *
@@ -19,14 +19,36 @@ export const ETH_STRAT = 'strat-trap-vwap-engine-author-native';
  */
 export class StratEntryBars {
   private readonly startedAt: number;
-  private readonly live = new Map<number, { high: number; low: number; end: number }>();
+  private readonly live = new Map<number, { high: number; low: number }>();
   private db: Db;
   constructor(db: Db, startedAt: number) {
     this.db = db;
     this.startedAt = startedAt;
   }
   private key(id: number) {
-    return `eth-strat.entry-bar.${id}`;
+    return entryBarPrefix + id;
+  }
+  attach(paper: PaperEngine) {
+    if (paper.book !== 0 || this.db.readOnly) return;
+    // Drop obsolete snapshots from older runs or a crash after a close committed.
+    // Open positions still need their frozen range across a restart.
+    this.db.run(
+      `DELETE FROM kv WHERE k GLOB ? AND k NOT IN
+       (SELECT ? || id FROM positions WHERE bt=0 AND status='open' AND scanner_id=? AND symbol='ETHUSD')`,
+      entryBarPrefix + '[0-9]*',
+      entryBarPrefix,
+      ETH_STRAT,
+    );
+    paper.onExecutablePrint = (symbol, price, time) =>
+      this.observe(paper.openPositions(), symbol, price, time);
+    // Paper emits position events after commit. A stop before the scanner's first
+    // read must release its range too, while a rolled-back close must retain it.
+    paper.on('position', ({ type, position }: { type: string; position: Position }) => {
+      if (type !== 'closed' && type !== 'voided') return;
+      if (position.scannerId !== ETH_STRAT || position.symbol !== 'ETHUSD') return;
+      this.live.delete(position.id);
+      this.db.run('DELETE FROM kv WHERE k=?', this.key(position.id));
+    });
   }
   /** One executable print. `open` is the book's open positions. */
   observe(open: readonly Position[], symbol: string, price: number, time: number) {
@@ -37,9 +59,9 @@ export class StratEntryBars {
       if (p.entryAt < this.startedAt || time < p.entryAt) continue;
       const span = TF_SECONDS[p.tf] * 1000;
       const end = (Math.floor(p.entryAt / span) + 1) * span;
-      let r = this.live.get(p.id);
-      if (!r) this.live.set(p.id, (r = { high: p.entryPrice, low: p.entryPrice, end }));
       if (time >= end) continue;
+      let r = this.live.get(p.id);
+      if (!r) this.live.set(p.id, (r = { high: p.entryPrice, low: p.entryPrice }));
       if (price > r.high) r.high = price;
       if (price < r.low) r.low = price;
     }
@@ -50,7 +72,10 @@ export class StratEntryBars {
     const start = Math.floor(p.entryAt / span) * span;
     if (lastClosedBar < start) return undefined;
     const saved = this.db.kvGet<{ high: number; low: number }>(this.key(p.id));
-    if (saved && saved.high >= saved.low && saved.low > 0) return saved;
+    if (saved && saved.high >= saved.low && saved.low > 0) {
+      this.live.delete(p.id);
+      return saved;
+    }
     if (p.entryAt < this.startedAt) return undefined;
     // A bar with no print after the fill still has the fill itself as its only observation.
     const r = this.live.get(p.id) ?? { high: p.entryPrice, low: p.entryPrice };
@@ -62,6 +87,8 @@ export class StratEntryBars {
   }
 }
 
+// 0 leaves author history intact. The engine supplies 1 (flat), 2 (pending),
+// 3/4 (held), or 5 (ambiguous). A chart or a backtest never reads the book.
 export function stratSnapshot(book: PaperEngine, db: Db, tf: string, last: number, bars?: StratEntryBars) {
   const match = (p: { scannerId: string; symbol: string; tf: string }) =>
     p.scannerId === ETH_STRAT && p.symbol === 'ETHUSD' && p.tf === tf;

@@ -260,9 +260,7 @@ export class ScannerEngine extends EventEmitter {
     this.pool = deps.pool;
     this.paper = deps.paper;
     this.stratBars = new StratEntryBars(deps.db, Date.now());
-    // Every executable print updates the post-fill range of a STRAT position's entry candle.
-    this.paper.onExecutablePrint = (symbol, price, time) =>
-      this.stratBars.observe(this.paper.openPositions(), symbol, price, time);
+    this.stratBars.attach(this.paper);
     this.db = deps.db;
     this.rest = deps.rest;
     this.inbox = new SignalInbox(this.db);

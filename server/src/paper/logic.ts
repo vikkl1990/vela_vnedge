@@ -1452,9 +1452,8 @@ export function applyScriptExit(
     // fill all legs up to and including i that are not yet hit
     const fills: Fill[] = [];
     for (let k = 0; k <= i && pos.status === 'open'; k++) {
-      if (pos.tpHit[k]) continue;
+      if (pos.tpHit[k] || !(pos.legs[k] > 0)) continue;
       pos.tpHit[k] = true;
-      if (pos.legs[k] <= 0) continue;
       const isLast = k === pos.tp.length - 1;
       const q = isLast ? pos.qtyOpen : Math.min(pos.legs[k], pos.qtyOpen);
       fills.push(
