@@ -68,7 +68,7 @@ function num(re: RegExp, s: string): number | undefined {
 const LONG_WORDS = /\b(LONG|BUY|BULL(?:ISH)?(?:\s+(?:BREAKOUT|ABCD|SWEEP|ENTRY))?|BREAK\s*UP|SWEEP\s*BUY|RETEST\s*LONG|SWING\s*BULLISH)\b/i;
 const SHORT_WORDS = /\b(SHORT|SELL|BEAR(?:ISH)?(?:\s+(?:BREAKOUT|ABCD|SWEEP|ENTRY))?|BREAK\s*DOWN|SWEEP\s*SELL|RETEST\s*SHORT|SWING\s*BEARISH)\b/i;
 const EXIT_RE = /\b(TP\s?\d?[ _]?HIT|SL[ _]?HIT|BE[ _]?STOP(?:-OUT)?|BE[ _]?EXIT|BREAK-?EVEN|REVERSAL|FLIP[ _]?EXIT|TRADE[ _]?CLOSED|SL[ _]HIT|TP\d[ _]HIT|TRADE CLOSED|STOP(?:PED)? OUT|STOP HIT|TARGET REACHED|CLOSED)\b/i;
-export const INFO_ONLY = /\b(PATTERN DETECTED|ENTRY ZONE|SQUEEZE STARTED|RANGE LOCKED|VOLUME INFLOW|VOLUME OUTFLOW|FATIGUE|DIVERGENCE|ZERO (?:BULL|BEAR) CROSS|NAKED POC|VA BREAKOUT|80% RULE|CYCLE TURN|CHoCH|BOS\b|FVG|OTE Zone|Retest \||hypothesis|dismissed|EXIT OVERBOUGHT|EXIT OVERSOLD|Bull Cross|Bear Cross)\b/i;
+export const INFO_ONLY = /\b(PATTERN DETECTED|ENTRY ZONE|SQUEEZE STARTED|RANGE LOCKED|VOLUME INFLOW|VOLUME OUTFLOW|FATIGUE|DIVERGENCE|ZERO (?:BULL|BEAR) CROSS|NAKED POC|VA BREAKOUT|80% RULE|CYCLE TURN|CHoCH|BOS\b|FVG|OTE Zone|Retest \||hypothesis|dismissed|EXIT OVERBOUGHT|EXIT OVERSOLD|Bull Cross|Bear Cross|KUMO TWIST)\b/i;
 
 /**
  * `{"schema":"sats.events.v2","events":[{"event":"buy","side":"long","fill_price":…,"sl":…,"tp1":…,"tp2":…,"tp3":…},…]}`
@@ -288,6 +288,9 @@ function parseAlertOne(msg: string, head: string, base: ScanEvent, fixed = false
   }
   return { ...base, kind: 'info', side: eSide, price, sl, tp: cleanTp, score };
 }
+
+/** Shape titles such as "SL Hit Long", "TP1 Hit", "Stop hit short" or "Target hit". */
+export const HIT_MARKER = /\b(?:sl|tp\s?\d?|stop(?:[- ]?loss)?|target|take[- ]?profit)\s*\d?\s+hit\b/i;
 
 /**
  * An `alertcondition()` whose title says a stop was hit or a side was closed is an exit for that side:
@@ -542,6 +545,8 @@ export function extractEvents(alerts: WorkerAlert[], shapes: WorkerShape[], opts
       continue;
     }
     if (!allow('shape')) continue;
+    // A marker that a stop or target was hit reports the end of a trade. Its side word names the trade that closed.
+    if (!named && HIT_MARKER.test(s.title)) { drop('shape: a stop or target was hit, not an entry'); continue; }
     if (fixed && !named && NOT_AN_ENTRY.test(s.title)) { drop('shape: a failed pattern or a closed trade, not an entry'); continue; }
     const side = named ?? shapeSide(s.title, fixed) ?? (legacy ? undefined : geometrySide(s));
     if (!side) { drop('shape: no direction in title'); continue; }
