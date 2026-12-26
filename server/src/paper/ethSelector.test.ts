@@ -5,6 +5,7 @@ import { DEFAULT_CONFIG } from '../config.ts';
 import { PaperEngine } from './engine.ts';
 import {
   ethSelectorReport,
+  hourlyBars,
   hourlyTrend,
   initEthSelector,
   isCandidate,
@@ -130,4 +131,38 @@ test('scores are recorded once per signal and the report shows what the desk did
     [1, 1, 0],
   );
   assert.equal(ethSelectorReport(db, at + 3 * HOUR, at + 4 * HOUR, at).candidate.signals, 0);
+});
+
+test('hourly closes come from 1h candles when held, otherwise from the 30m or 15m candle that ends on the hour', () => {
+  const end = Math.floor(at / HOUR) * HOUR;
+  /** `n` closed candles of `minutes`, ending at the top of the current hour, close = minutes since the first. */
+  const frame = (minutes: number, n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      time: end - (n - i) * minutes * 60_000,
+      close: 1000 + i,
+    }));
+  const held = (frames: Record<string, { time: number; close: number }[]>) => (tf: string) =>
+    frames[tf] ?? [];
+  const direct = hourlyBars(held({ '1h': hours(150, 1), '30m': frame(30, 400) }));
+  assert.equal(direct.length, 150, 'real 1h candles win');
+  const from30 = hourlyBars(held({ '30m': frame(30, 400) }));
+  assert.equal(from30.length, 200);
+  assert.deepEqual(
+    [from30.at(-1)!.time, from30.at(-1)!.close, from30.at(-2)!.time],
+    [end - HOUR, 1399, end - 2 * HOUR],
+    'the last hour opens an hour before the boundary and closes with the :30 candle',
+  );
+  assert.equal(hourlyTrend(from30, at), 2, 'and it reads as a trend');
+  const from15 = hourlyBars(held({ '30m': frame(30, 50), '15m': frame(15, 480) }));
+  assert.deepEqual(
+    [from15.length, from15.at(-1)!.close],
+    [120, 1479],
+    'too few 30m candles: fall back to 15m',
+  );
+  assert.deepEqual(
+    hourlyBars(held({ '15m': frame(15, 40) })),
+    [],
+    'nothing long enough: no trend, never a guess',
+  );
+  assert.equal(hourlyTrend(hourlyBars(held({})), at), null);
 });
