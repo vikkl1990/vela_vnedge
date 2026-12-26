@@ -5242,7 +5242,7 @@ export class PaperEngine extends EventEmitter {
     if (!pos || !(f.qty > 0)) return undefined;
     const cfg = this.configFor(pos);
     const leg = Number(f.reason.match(/^tp(\d)$/)?.[1] ?? 0);
-    if (leg > 0 && pos.tpHit[leg - 1] !== undefined) pos.tpHit[leg - 1] = true;
+    if (leg > 0 && pos.legs[leg - 1] > 0 && pos.tpHit[leg - 1] !== undefined) pos.tpHit[leg - 1] = true;
     const fill = fillExit(pos, f.price, f.qty, f.reason, f.at, cfg, false);
     if (f.fee !== null) {
       pos.fees += f.fee - fill.fee;

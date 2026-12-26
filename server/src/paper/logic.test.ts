@@ -411,13 +411,21 @@ test('rounded levels must remain positive and on the correct side of entry', () 
     assert.ok('error' in resolveLevels(request, cfg, 0.5));
 });
 
-test('zero-contract script TP legs do not move stop to break-even', () => {
+test('zero-contract script TP legs remain unhit and do not move the stop to break-even', () => {
   const p = pos();
   p.qty = p.qtyOpen = 1;
   p.legs = [0, 0, 1];
   assert.equal(applyScriptExit(p, 'tp1', 105, 1, cfg, 'both', 105).length, 0);
+  assert.deepEqual(p.tpHit, [false, false, false]);
   assert.equal(p.breakEven, false);
   assert.equal(p.sl, 95);
+  const fills = applyScriptExit(p, 'tp3', 115, 2, cfg, 'both', 115);
+  assert.deepEqual(
+    fills.map((f) => [f.reason, f.qty]),
+    [['tp3', 1]],
+  );
+  assert.deepEqual(p.tpHit, [false, false, true]);
+  assert.equal(p.status, 'closed');
 });
 
 test('partial target P&L and maker fees reconcile exactly with closed-trade statistics', () => {

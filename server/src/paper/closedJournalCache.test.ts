@@ -131,3 +131,14 @@ test('rolled back close is removed from cached history and emits no close event'
   assert.equal(x.engine.closedPositions().length, 1);
   x.verify();
 });
+
+test('an adopted fill books its actual quantity without flagging an unallocated target', (t) => {
+  const x = fixture(t, 0);
+  const p = x.open();
+  p.legs = [0, 0, p.qty];
+  const before = p.qtyOpen;
+  x.engine.adoptExitFill(p.id, { price: 105, qty: 1, fee: 0.02, reason: 'tp1', at: 60100 });
+  assert.equal(p.qtyOpen, before - 1);
+  assert.equal(p.fills.at(-1)!.reason, 'tp1');
+  assert.equal(p.tpHit[0], false);
+});
