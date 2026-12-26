@@ -47,7 +47,8 @@ const ev = { side: 'long' as const, barTime };
 test('the gate lists keep the order admission has always used', () => {
   assert.deepEqual(
     ORIGIN_GATES.map((g) => g.name),
-    ['paper-only-cell', 'native-profile-shadow', 'sol-variant-plan', 'basket-plan'],
+    // Decision 377 puts record-only first: nothing else needs to be judged for a scanner that never trades.
+    ['record-only', 'paper-only-cell', 'native-profile-shadow', 'sol-variant-plan', 'basket-plan'],
   );
   assert.deepEqual(
     PRECHECK_GATES.map((g) => g.name),

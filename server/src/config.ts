@@ -443,6 +443,11 @@ export interface ScannerConfig {
   sides?: Record<string, 'long' | 'short' | 'none'>;
   /** Reader-2 exact label-text/style contract for ambiguous glyphs. */
   labelStyles?: LabelStyleSides;
+  /**
+   * Decision 377: the scanner runs and every signal is recorded, but no entry is ever opened from it.
+   * On the ETH profile this is the only way a script outside the Willy and Zeiierman contracts may run.
+   */
+  recordOnly?: boolean;
   /** Decision 195: the plot (and oscillator mode/levels) a generic rule reads; a live run will not trade an unpinned generic rule. */
   rulePin?: { plot: string; mode?: 'zero' | 'obos'; ob?: number; os?: number } | null;
   /** Rising edge only: a condition or shape true on consecutive bars is one entry, on its first bar (decision 57). */
@@ -1351,12 +1356,12 @@ export function validateConfig(c: AppConfig): string[] {
     for (const [id, sc] of Object.entries(c.scanners ?? {}))
       if (
         sc.enabled &&
-        ((!willyContract(id) && !validZeiReading(id, sc)) ||
+        ((!willyContract(id) && !validZeiReading(id, sc) && sc.recordOnly !== true) ||
           !sc.pairs?.length ||
           sc.pairs.some((cell) => !isEthScalpCell(cell)))
       )
         errs.push(
-          `scanner ${id}: ETH scalping profile requires explicit Willy ETHUSD scalp allocations or a pinned Zeiierman reading`,
+          `scanner ${id}: ETH scalping profile requires explicit Willy ETHUSD scalp allocations, a pinned Zeiierman reading, or record-only`,
         );
   }
   if (p.ethScannerPaper !== undefined) errs.push('ethScannerPaper must be configured at the account level');

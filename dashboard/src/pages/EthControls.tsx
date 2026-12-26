@@ -7,7 +7,8 @@ import { Loading, Section, Time } from '../components/kit'
 import { useNow } from '../lib/useNow'
 import { ethLink, focusId } from '../lib/ethWorkspace'
 import { willyContract } from '../../../shared/willyContracts'
-import { fmtPct, fmtPnlUsd } from '../lib/format'
+import { fmtMoney, fmtPct, fmtPnlUsd } from '../lib/format'
+import { belowHigh, lossUse } from '../lib/deskRibbon'
 import '../styles/pages/ethControls.css'
 
 const Logs = lazy(() => import('./Logs').then((m) => ({ default: m.Logs })))
@@ -50,12 +51,18 @@ export function EthRiskRibbon({ tf }: { tf: string }) {
   const now = useNow(5000)
   // One account snapshot feeds every figure here. Say when it was read, and say so when it is old.
   const old = risk.isError || (!!risk.dataUpdatedAt && now - risk.dataUpdatedAt > 30_000)
+  const fromHigh = belowHigh(data?.equity, data?.peakEquity)
+  const day = lossUse(data?.day)
+  const week = lossUse(data?.week)
   return (
     <Link
       className="eth-ribbon"
       to={ethLink('operations', tf, focusId(params)) + '&tool=diagnostics'}
       aria-label="Account risk and readiness"
     >
+      <span title={data ? `Equity with open positions: $${fmtMoney(data.equity)}` : undefined}>
+        Wallet <b>{portfolio ? '$' + fmtMoney(portfolio.wallet) : '—'}</b>
+      </span>
       <span>
         {portfolio?.independentSides ? (
           <>
@@ -94,6 +101,18 @@ export function EthRiskRibbon({ tf }: { tf: string }) {
         <span title="Loss from the highest account value reached, not from the starting capital">
           Drawdown from peak{' '}
           <b className={data?.drawdownPct ? 'loss' : ''}>{data ? fmtPct(data.drawdownPct) : '—'}</b>
+        </span>
+      )}
+      {data?.drawdownLock && fromHigh !== null && (
+        // The lock's high restarts when it is armed or unlocked. This one never does.
+        <span title={`Equity against the highest account value ever reached, $${fmtMoney(data.peakEquity)}`}>
+          Below all-time high <b className={fromHigh > 0 ? 'loss' : ''}>{fmtPct(fromHigh)}</b>
+        </span>
+      )}
+      {(day || week) && (
+        <span title="Loss since the start of the UTC day and week, against the limit that pauses entries">
+          Loss limits · day <b className={day?.warn ? 'loss' : ''}>{day?.text ?? '—'}</b> · week{' '}
+          <b className={week?.warn ? 'loss' : ''}>{week?.text ?? '—'}</b>
         </span>
       )}
       <span>
