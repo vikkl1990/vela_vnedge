@@ -209,9 +209,11 @@ export default function Platform() {
             state={
               m?.paused
                 ? 'Entries paused'
-                : !live || live !== m?.symbols.length || m.errors.length
+                : !live || live !== m?.symbols.length
                   ? 'Partial feed'
-                  : 'Auto entries'
+                  : m.errors.length
+                    ? `Auto entries · ${m.errors.length} data ${m.errors.length === 1 ? 'retry' : 'retries'}`
+                    : 'Auto entries'
             }
             values={
               m

@@ -559,7 +559,9 @@ export function EthOperations({ tf }: { tf: string }) {
                     : 'Held'}
                 </Fact>
                 <Fact label="ATR and choppy-market entry filters">
-                  {sizing.skipAtrAndChop ? 'Off for Willy ETH Paper' : 'Use account settings'}
+                  {sizing.skipAtrAndChop
+                    ? `Off for Willy scripts only. Zeiierman readings still need ATR of ${config.data?.risk?.regime?.enabled ? fmtPct(config.data.risk.regime.minAtrPct, 2) : 'the account setting'} or more.`
+                    : 'Use account settings'}
                 </Fact>
               </dl>
             </Section>

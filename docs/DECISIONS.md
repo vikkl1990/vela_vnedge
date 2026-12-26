@@ -8936,3 +8936,16 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Validation.** `server/src/api/ethReadings.test.ts` covers continuity, staleness and the book reading. `dashboard/e2e/ethReadings.spec.ts` checks the strip, the redirect and that no request goes to Binance. Also fixes the dashboard unit tests, which could not load `lib/timeframes.ts` since decision 367 (missing `.ts` on a shared import).
 
 **Revisit if** a scanner or gate should consume a reading, at which point it moves from the API module into the engine's inputs.
+
+## 370 — Five menu sections, one price chart, and four labels that said the wrong thing (2026-12-26)
+
+**Why.** The desk menu listed twelve pages at one level. Price candles were drawn by three different components (Vela, the Account page's auction panel, the Market scanner's mini charts), so the same market could look different on different pages. Four labels misreported state.
+
+**What it does.**
+- **Menu.** Five sections: Desk (Paper desk, Account), Chart (Vela chart, Market scanner), Trades (Trade journal, Orders & fills, Decisions, Daily P&L), Scanners (All scanners, Willy Algo, Agents), Operations. The pages of the open section are listed under the sections. Every page keeps its address. A section link carries the frame and the focused scanner; with a scanner in focus, Scanners opens that scanner's page.
+- **Chart.** The Account page shows the Vela chart. The auction panel keeps only its order-flow lenses (TPO, Volume, Footprint, Depth 3D), opens from the desk as "Order flow", and no longer has candle or compare modes. The Market scanner's per-frame panels drop their candle canvases and keep the figures, volume bars and the link to Vela.
+- **Labels.** Orders & fills names the fill source in words ("Tape model · queue unverified") instead of the stored id. Decisions shows a dash, not "Unknown", for the price of an information row. Operations says the ATR and chop filters are off for Willy scripts only and still apply to Zeiierman readings. The Meme card says "Auto entries · N data retries" when every quote is live, instead of "Partial feed".
+
+**What it does not do.** The fallback chart stays as the failure path when Vela cannot load. The non-ETH profile's pages are untouched. The Meme card still cannot show its cash-floor block, which exists only in the deployed Meme service.
+
+**Validation.** `dashboard/e2e/ethScalping.spec.ts` (menu sections and carried focus), `dashboard/e2e/paperDesks.spec.ts` (order-flow lenses on the desk, Vela on the Account page), `dashboard/test/fillSource.test.ts`.

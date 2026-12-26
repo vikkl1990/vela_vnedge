@@ -23,6 +23,7 @@ import {
   Toolbar,
 } from '../components/kit'
 import { fmtMoney, fmtPct, fmtPnlUsd, fmtRecordedPrice } from '../lib/format'
+import { entryModel } from '../lib/fillSource'
 import { useNow } from '../lib/useNow'
 
 const reportLimitNote = 'Showing the latest 200 matches. Choose a scanner or timeframe to narrow the report.'
@@ -227,7 +228,8 @@ export function EthPaperDecisions({ tf }: { tf: string }) {
                     header: 'Reported price',
                     mobile: 'detail',
                     numeric: true,
-                    render: (r) => fmtRecordedPrice(r.price),
+                    // An information row reports no price; that is not a missing one.
+                    render: (r) => (r.price == null && r.kind === 'info' ? '–' : fmtRecordedPrice(r.price)),
                   },
                   {
                     key: 'decision',
@@ -352,7 +354,7 @@ export function EthPaperFills({ tf }: { tf: string }) {
                   mobile: 'detail',
                   render: (r) => (
                     <>
-                      {r.priceSource ?? 'Unrecorded'}
+                      {r.priceSource ? entryModel(r.priceSource) : 'Unrecorded'}
                       {r.role && <div className="muted small">{r.role}</div>}
                     </>
                   ),

@@ -701,8 +701,8 @@
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
-  .station-side nav > div:first-child {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+  .station-side nav > div.station-pages {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .station-side nav > div + div {
     border: none;
@@ -1393,4 +1393,15 @@
   font-size: 13.5px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+/* The pages of the open section sit under the five sections, indented on wide screens. */
+.station-side nav a[aria-current='true'] {
+  box-shadow: none;
+}
+@media (min-width: 761px) {
+  .station-pages a {
+    padding-left: 22px;
+    font-size: 13px;
+  }
 }

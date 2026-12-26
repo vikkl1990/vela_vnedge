@@ -297,7 +297,7 @@ export function EthDesk({ tf }: { tf: string }) {
   return (
     <>
       <Metrics tf={tf} scanner={scanner} />
-      {params.has('lens') && <EthAuction workspace tf={tf} />}
+      {params.has('lens') && <EthAuction tf={tf} />}
       <div className="desk-work">
         <section className="desk-chart panel" aria-label="ETH price chart">
           <header className="station-row">
@@ -314,7 +314,7 @@ export function EthDesk({ tf }: { tf: string }) {
               </Link>
             )}
             {!params.has('lens') && (
-              <Link to={deskFocus(tf, scanner, params) + '&lens=Candles'}>Market analytics ↗</Link>
+              <Link to={deskFocus(tf, scanner, params) + '&lens=TPO'}>Order flow ↗</Link>
             )}
             <span className="desk-clock">{LOCAL_TZ}</span>
             <Link to={ethLink('chart', tf, scanner)}>Full chart ↗</Link>
