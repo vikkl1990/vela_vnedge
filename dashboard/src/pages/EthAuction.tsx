@@ -1,17 +1,17 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Candle } from '../api/types'
 import type { Footprint } from '../api/orderFlow'
 import type { EthDisplayDepth } from '../api/ethPaper'
 import { normalizeCandles } from '../chart/candleQuality'
-import { ETH_SCALPING_FRAMES, tfMs } from '../lib/timeframes'
-import { ethLink, focusId } from '../lib/ethWorkspace'
+import { tfMs } from '../lib/timeframes'
 import { useNow } from '../lib/useNow'
 import '../styles/pages/auction.css'
 
-const modes = ['Candles', 'Footprint', 'TPO', 'Volume', 'Depth 3D', 'Compare']
+// Order-flow lenses only. Price candles live in the Vela chart, the one chart for the desk.
+const modes = ['TPO', 'Volume', 'Footprint', 'Depth 3D']
 const fmt = (p: number) => p.toFixed(2)
 const qty = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 const clock = (at: number) =>
@@ -20,7 +20,6 @@ const gain = 'var(--au-up)',
   loss = 'var(--au-down)',
   light = 'var(--au-gold)'
 type Book = NonNullable<EthDisplayDepth['book']>
-const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
 function profile(bars: Candle[], footprints: Footprint[], time: boolean) {
   const values = time
     ? bars.flatMap((b) => [b.low, b.high])
@@ -156,151 +155,6 @@ function Footprints({ prints }: { prints: Footprint[] }) {
         )
       })}
     </div>
-  )
-}
-function Chart({ bars, tf }: { bars: Candle[]; tf: string }) {
-  const [tool, choose] = useState('Bands')
-  const [focus, setFocus] = useState<number | null>(null)
-  const [zoom, setZoom] = useState(false)
-  const visible = bars.slice(zoom ? -20 : -48)
-  const series = visible.map((b, i) => {
-    const j = i + bars.length - visible.length
-    const history = bars.slice(Math.max(0, j - 19), j + 1).map((x) => x.close)
-    const avg = mean(history),
-      deviation = 2 * Math.sqrt(mean(history.map((v) => (v - avg) ** 2)))
-    const ok = history.length === 20 && b.time - bars[j - 19].time === 19 * tfMs(tf)
-    return { b, avg, upper: avg + deviation, lower: avg - deviation, ok }
-  })
-  if (visible.length < 2) return <Empty>Waiting for closed ETH candles.</Empty>
-  const ext = series.filter((s) => s.ok && tool === 'Bands'),
-    min = Math.min(...visible.map((b) => b.low), ...ext.map((r) => r.lower)),
-    max = Math.max(...visible.map((b) => b.high), ...ext.map((r) => r.upper))
-  const bw = 760 / visible.length,
-    x = (i: number) => 12 + bw * (i + 0.5),
-    y = (p: number) => 16 + (225 * (max - p)) / (max - min || 1),
-    volume = Math.max(...visible.map((b) => b.volume), 1)
-  const pick = visible.findIndex((b) => b.time === focus)
-  const i = pick < 0 ? visible.length - 1 : pick,
-    c = visible[i]
-  const pts = (field: 'avg' | 'upper' | 'lower') =>
-    series.map((s, j) => (s.ok ? (series[j - 1]?.ok ? 'L' : 'M') + x(j) + ' ' + y(s[field]) : '')).join(' ')
-  return (
-    <>
-      <div className="au-meta">
-        <b>{clock(c.time)} IST</b>
-        <span>O {fmt(c.open)}</span>
-        <span>H {fmt(c.high)}</span>
-        <span>L {fmt(c.low)}</span>
-        <strong style={{ color: c.close >= c.open ? gain : loss }}>C {fmt(c.close)}</strong>
-        <button onClick={() => setZoom(!zoom)}>{zoom ? 'Fit' : 'Zoom'}</button>
-        {['Bands', 'SMA', 'Price'].map((v) => (
-          <button key={v} aria-pressed={tool === v} onClick={() => choose(v)}>
-            {v}
-          </button>
-        ))}
-      </div>
-      <svg
-        className="au-chart"
-        role="img"
-        aria-label={'ETHUSD closed candles on ' + tf}
-        viewBox="0 0 862 326"
-        onPointerMove={(e) => {
-          const r = e.currentTarget.getBoundingClientRect()
-          setFocus(
-            visible[
-              Math.max(
-                0,
-                Math.min(visible.length - 1, Math.floor((((e.clientX - r.left) / r.width) * 862 - 12) / bw)),
-              )
-            ].time,
-          )
-        }}
-        onPointerLeave={() => setFocus(null)}
-      >
-        {[0, 0.25, 0.5, 0.75, 1].map((k) => (
-          <g key={k}>
-            <path stroke="var(--au-line)" d={'M10 ' + (16 + 225 * k) + 'h764'} />
-            <text className="au-quote-label" x={784} y={21 + 225 * k}>
-              {fmt(max - (max - min) * k)}
-            </text>
-          </g>
-        ))}
-        {tool !== 'Price' && <path d={pts('avg')} fill="none" stroke={light} strokeWidth={1.6} />}
-        {tool === 'Bands' &&
-          (['upper', 'lower'] as const).map((v) => (
-            <path
-              key={v}
-              d={pts(v)}
-              stroke="var(--au-blue)"
-              strokeOpacity=".78"
-              strokeWidth="1.6"
-              fill="none"
-            />
-          ))}
-        {visible.map((b, j) => {
-          const color = b.close >= b.open ? gain : loss
-          const h = (40 * b.volume) / volume
-          return (
-            <g key={b.time}>
-              <path stroke={color} strokeWidth="1.5" d={'M' + x(j) + ' ' + y(b.high) + 'V' + y(b.low)} />
-              <rect
-                x={x(j) - bw * 0.31}
-                width={bw * 0.62}
-                y={y(Math.max(b.open, b.close))}
-                height={Math.max(1.5, Math.abs(y(b.open) - y(b.close)))}
-                fill={color}
-              />
-              <rect
-                x={x(j) - bw * 0.32}
-                width={bw * 0.64}
-                height={h}
-                y={294 - h}
-                fill={color}
-                opacity=".48"
-              />
-              {j % Math.ceil(visible.length / 6) === 0 && (
-                <text
-                  className={j % (2 * Math.ceil(visible.length / 6)) ? 'au-minor' : 'au-major'}
-                  x={Math.max(x(j), 50)}
-                  y="318"
-                  textAnchor="middle"
-                >
-                  {clock(b.time)}
-                </text>
-              )}
-            </g>
-          )
-        })}
-        <path
-          d={'M12 ' + y(c.close) + 'H778 M' + x(i) + ' 4V295'}
-          stroke="currentColor"
-          strokeDasharray="3 4"
-          opacity=".6"
-        />
-        <rect
-          className="au-quote-label"
-          x="777"
-          y={y(c.close) - 12}
-          width="83"
-          height="24"
-          rx="3"
-          fill={c.close >= c.open ? gain : loss}
-        />
-        <text
-          className="au-quote-label"
-          x="818"
-          y={y(c.close) + 5}
-          textAnchor="middle"
-          style={{ fill: '#061522', fontWeight: 800 }}
-        >
-          {fmt(c.close)}
-        </text>
-      </svg>
-      <div className="au-note">
-        {tool === 'Bands' ? 'Bollinger 20 · 2σ   /   SMA 20' : tool === 'SMA' ? 'SMA 20' : 'Price'} · Volume ·{' '}
-        {visible.length} closed candles
-      </div>
-    </>
   )
 }
 function Terrain({ books }: { books: Book[] }) {
@@ -446,11 +300,11 @@ function readTheme() {
     return 'Midnight'
   }
 }
-export function EthAuction({ tf, workspace = false }: { tf: string; workspace?: boolean }) {
+export function EthAuction({ tf }: { tf: string }) {
   const [params, setParams] = useSearchParams()
   const now = useNow(3000)
   const choice = params.get('lens')
-  const mode = choice && modes.includes(choice) ? choice : 'Candles'
+  const mode = choice && modes.includes(choice) ? choice : 'TPO'
   const [theme, skin] = useState(readTheme)
   const [windowSize, resize] = useState(48)
   const [offset, shift] = useState(0)
@@ -534,15 +388,6 @@ export function EthAuction({ tf, workspace = false }: { tf: string; workspace?: 
           </span>
           {last && <strong>{fmt(last.close)}</strong>}
         </div>
-        {!workspace && (
-          <div className="au-group" aria-label="Analytics timeframe">
-            {ETH_SCALPING_FRAMES.map((f) => (
-              <button key={f} aria-pressed={f === tf} onClick={() => change('tf', f)}>
-                {f}
-              </button>
-            ))}
-          </div>
-        )}
         <select
           aria-label="Analytics theme"
           value={theme}
@@ -568,11 +413,7 @@ export function EthAuction({ tf, workspace = false }: { tf: string; workspace?: 
             </button>
           ))}
         </div>
-        {workspace ? (
-          <button onClick={() => change('lens', '')}>Back to Vela</button>
-        ) : (
-          <Link to={ethLink('chart', tf, focusId(params))}>Vela chart ↗</Link>
-        )}
+        <button onClick={() => change('lens', '')}>Back to Vela</button>
       </div>
       <div className="au-work">
         <div className="au-main">
@@ -582,51 +423,10 @@ export function EthAuction({ tf, workspace = false }: { tf: string; workspace?: 
             ) : (
               <Empty>Waiting for a fresh ETH order book.</Empty>
             )
-          ) : mode === 'Compare' ? (
-            <div className="au-compare">
-              <div className="au-note">Latest 24 closed candles on each frame · independent price scales</div>
-              {frames.map((f) => {
-                const xs = f.bars.slice(-24),
-                  lo = Math.min(...xs.map((b) => b.close)),
-                  hi = Math.max(...xs.map((b) => b.close)),
-                  last = xs.at(-1)
-                if (!last || xs.length < 2) return <div key={f.tf}>{f.tf} awaiting candles</div>
-                const pct = (last.close / xs[0].open - 1) * 100,
-                  col = pct < 0 ? loss : gain
-                return (
-                  <button key={f.tf} aria-pressed={f.tf === tf} onClick={() => change('tf', f.tf)}>
-                    <b>{f.tf}</b>
-                    <svg aria-hidden="true" viewBox="0 0 400 44" preserveAspectRatio="none">
-                      <path
-                        stroke={col}
-                        strokeWidth={2}
-                        fill="none"
-                        d={xs
-                          .map(
-                            (b, j) =>
-                              (j && b.time - xs[j - 1].time === tfMs(f.tf) ? 'L' : 'M') +
-                              (j * 398) / (xs.length - 1) +
-                              ' ' +
-                              (40 - (36 * (b.close - lo)) / (hi - lo || 1)),
-                          )
-                          .join(' ')}
-                      />
-                    </svg>
-                    <span>{fmt(last.close)}</span>
-                    <b style={{ color: col }}>
-                      {pct > 0 ? '+' : ''}
-                      {pct.toFixed(2)}%
-                    </b>
-                  </button>
-                )
-              })}
-            </div>
           ) : !last ? (
             <Empty>
               {market.isPending ? 'Loading closed bars…' : 'No closed ETH candles available for this frame.'}
             </Empty>
-          ) : mode === 'Candles' ? (
-            <Chart key={tf} bars={bars} tf={tf} />
           ) : mode === 'TPO' ? (
             <Profile time bars={bars} prints={[]} />
           ) : prints.isError ? (
@@ -642,7 +442,7 @@ export function EthAuction({ tf, workspace = false }: { tf: string; workspace?: 
         <Ladder book={book} />
       </div>
       <footer className="au-header">
-        {mode !== 'Depth 3D' && mode !== 'Compare' && (
+        {mode !== 'Depth 3D' && (
           <div className="au-group">
             <button
               disabled={skip >= all.length - 10}
@@ -668,7 +468,7 @@ export function EthAuction({ tf, workspace = false }: { tf: string; workspace?: 
           {mode === 'Footprint' ? 'Last 4 covered · 12 largest levels · ' : ''}
           {mode === 'TPO' ? 'Candle ranges · ' : ''}
           {hasGaps && mode !== 'Depth 3D' ? 'Bar gaps · ' : ''}
-          {last && !['Depth 3D', 'Compare'].includes(mode) ? clock(last.time) + ' IST · ' : ''}
+          {last && mode !== 'Depth 3D' ? clock(last.time) + ' IST · ' : ''}
           {book ? 'Depth updated ' + clock(book.exchangeAt) + ' IST' : 'Depth unavailable'}
         </span>
       </footer>

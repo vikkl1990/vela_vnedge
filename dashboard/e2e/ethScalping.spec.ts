@@ -910,8 +910,18 @@ test('ETH-only runtime hides the fleet and keeps the journal fixed to Paper on m
   await page.goto('/strategies/incubator')
   await expect(page).toHaveURL(/\/eth-scalping$/)
   const tabs = page.getByRole('navigation', { name: 'ETH workspace' })
-  await expect(tabs.getByRole('link')).toHaveCount(12)
-  await expect(tabs.getByRole('link', { name: 'Agents' })).toBeVisible()
+  // Five sections, plus the two pages of the open Desk section.
+  await expect(tabs.getByRole('link')).toHaveCount(7)
+  await expect(tabs.getByRole('link')).toHaveText([
+    /Desk/,
+    /Chart/,
+    /Trades/,
+    /Scanners/,
+    /Operations/,
+    /Paper desk/,
+    /Account/,
+  ])
+  await expect(tabs.getByRole('link', { name: 'Agents' })).toHaveCount(0)
   await expect(tabs.getByRole('link', { name: 'Live terminal' })).toHaveCount(0)
   await expect(tabs.getByRole('link', { name: 'Research' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Pause entries' })).toBeVisible()
@@ -1643,7 +1653,7 @@ test('one scanner links the ETH close, recorded fill, Vela and reports without c
     })
   await activity.getByRole('link', { name: 'Trade #101' }).click()
   await expect(page).toHaveURL(new RegExp('/journal\\?tf=5m&scanner=' + scannerId + '&status=all&trade=101'))
-  await nav.getByRole('link', { name: 'Paper desk' }).click()
+  await nav.getByRole('link', { name: 'Desk', exact: true }).click()
   await expect(page.getByLabel('Focus scanner')).toHaveValue(scannerId)
   await expect(plot).toBeVisible()
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
@@ -1652,18 +1662,19 @@ test('one scanner links the ETH close, recorded fill, Vela and reports without c
     await page.setViewportSize({ width: 820, height: 1080 })
     expect(await fits()).toBe(true)
   }
-  await nav.getByRole('link', { name: 'Vela chart' }).click()
+  await nav.getByRole('link', { name: 'Chart', exact: true }).click()
   await expect(page).toHaveURL(new RegExp('chart\\?tf=5m&family=willy&add=' + scannerId))
   await expect(page.getByLabel('Timeframe', { exact: true })).toHaveValue('5m')
-  await expect(nav.getByRole('link', { name: 'Orders & fills' })).toHaveAttribute(
+  // A section link carries the frame and the focused scanner into the section it opens.
+  await expect(nav.getByRole('link', { name: 'Trades', exact: true })).toHaveAttribute(
     'href',
-    '/eth-scalping/fills?tf=5m&scanner=' + scannerId + '&frames=selected',
+    '/eth-scalping/journal?tf=5m&scanner=' + scannerId,
   )
   await page.getByLabel('Timeframe', { exact: true }).selectOption('1m')
   await expect(context.getByText('Not assigned on 1m')).toBeVisible()
   await expect(context.getByText('Missing latest close')).toBeVisible()
   await expect(context.getByText('3 @ 1,454.25')).toHaveCount(0)
-  await expect(nav.getByRole('link', { name: 'Willy Algo' })).toHaveAttribute(
+  await expect(nav.getByRole('link', { name: 'Scanners', exact: true })).toHaveAttribute(
     'href',
     '/eth-scalping/willy?tf=1m&scanner=' + scannerId,
   )

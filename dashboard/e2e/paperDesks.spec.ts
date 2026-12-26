@@ -461,32 +461,26 @@ test('ETH analytic views preserve timeframe, distinguish measured prints and nev
       })),
     }),
   )
-  await page.goto('/desks/eth?tf=1m&bookScope=paper')
+  // Order-flow lenses open from the desk; price candles are the Vela chart's job (decision 370).
+  await page.goto('/eth-scalping?tf=1m&lens=TPO&bookScope=paper')
   const panel = page.getByRole('region', { name: 'ETH market analytics' })
   const click = async (name: string) => {
     await panel.getByRole('button', { name, exact: true }).click()
   }
-  await expect(panel.getByRole('img')).toHaveAccessibleName('ETHUSD closed candles on 1m')
+  await expect(panel.getByRole('button', { name: 'Candles' })).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Compare' })).toHaveCount(0)
+  await expect(panel).toContainText('POC')
   await expect(panel).toContainText('Spread 0.10')
   const check = async () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
   await check()
-  if (process.env.ETH_ANALYTICS_CAPTURE)
-    await panel.screenshot({ path: process.env.ETH_ANALYTICS_CAPTURE + '/' + info.project.name + '.png' })
   const screen = page.viewportSize()
   if (screen && info.project.name === 'desktop') {
     await page.setViewportSize({ width: 820, height: 1024 })
     await check()
-    if (process.env.ETH_ANALYTICS_CAPTURE)
-      await panel.screenshot({ path: process.env.ETH_ANALYTICS_CAPTURE + '/tablet.png' })
     await page.setViewportSize(screen)
   }
-  await click('Zoom')
-  await expect(panel).toContainText('20 closed candles')
-  await click('TPO')
-  await expect(panel).toContainText('POC')
-  await check()
   await click('Volume')
   await expect(panel).toContainText('4/48 covered bars')
   await click('Footprint')
@@ -495,19 +489,17 @@ test('ETH analytic views preserve timeframe, distinguish measured prints and nev
   await click('Depth 3D')
   await expect(panel.getByLabel('Rotate depth')).toBeVisible()
   await check()
-  await click('Compare')
-  await click('30m')
-  await expect(page).toHaveURL(/tf=30m/)
-  await click('Candles')
-  await expect(panel.getByRole('img', { name: 'ETHUSD closed candles on 30m' })).toBeVisible()
   await panel.getByLabel('Analytics theme').selectOption('Carbon')
-  await click('Footprint')
-  await expect(panel).toContainText('No fully covered ETH footprint')
   await page.route('**/api/paper/eth/depth', (r) => r.fulfill({ json: { at: Date.now(), book: null } }))
   await page.reload()
-  await click('Depth 3D')
   await expect(panel).toContainText('Waiting for a fresh ETH order book.')
   await expect(panel.getByLabel('Analytics theme')).toHaveValue('Carbon')
   await check()
+  await click('Back to Vela')
+  await expect(page).not.toHaveURL(/lens=/)
+  // The Account page shows the same Vela chart as the desk, not a chart of its own.
+  await page.goto('/desks/eth?tf=1m&bookScope=paper')
+  await expect(page.getByRole('region', { name: 'ETH price chart' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'ETH market analytics' })).toHaveCount(0)
   expect(writes).toEqual([])
 })

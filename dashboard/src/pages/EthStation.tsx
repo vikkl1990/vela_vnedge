@@ -12,20 +12,22 @@ import { EthSignalStrip } from './EthSignalsPage'
 import { EthRiskRibbon } from './EthControls'
 import { EthContext } from './EthContext'
 
-const groups = [
+/** Five sections; the pages inside the open section are listed below them. Every page keeps its own address. */
+const sections = [
   [
     'Desk',
+    'Desk',
+    'M3 4h18v16H3z M3 9h18 M15 9v11',
     [
       ['overview', 'Paper desk', 'Desk', 'M3 4h18v16H3z M3 9h18 M15 9v11'],
       ['account', 'Account', 'Account', 'M3 6h18v13H3z M3 10h18 M16 14.5h2'],
-      ['scanners', 'All scanners', 'Scans', 'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z'],
-      [
-        'agents',
-        'Agents',
-        'Agents',
-        'M10 2h4v4h-4z M12 6v5M4 15v-4h16v4M12 11v4 M2 15h4v5H2z M10 15h4v5h-4z M18 15h4v5h-4z',
-      ],
-      ['willy', 'Willy Algo', 'Willy', 'M3 12h4l3-8 4 16 3-8h4'],
+    ],
+  ],
+  [
+    'Chart',
+    'Chart',
+    'M5 4v4m0 9v3M3 8h4v9H3zM12 2v3m0 7v4M10 5h4v7h-4zM19 8v4m0 7v3M17 12h4v7h-4z',
+    [
       [
         'chart',
         'Vela chart',
@@ -36,12 +38,36 @@ const groups = [
     ],
   ],
   [
-    'Execution',
+    'Trades',
+    'Trades',
+    'M5 18V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6m-6 4h4',
     [
-      ['decisions', 'Decisions', 'Decisions', 'M4 6h2m3 0h11M4 12h2m3 0h7M4 18h2m3 0h11'],
-      ['fills', 'Orders & fills', 'Fills', 'M3 8h17l-4-4M21 16H4l4 4'],
       ['journal', 'Trade journal', 'Journal', 'M5 18V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6m-6 4h4'],
+      ['fills', 'Orders & fills', 'Fills', 'M3 8h17l-4-4M21 16H4l4 4'],
+      ['decisions', 'Decisions', 'Decisions', 'M4 6h2m3 0h11M4 12h2m3 0h7M4 18h2m3 0h11'],
       ['performance', 'Daily P&L', 'P&L', 'M4 4v16h17M9 16v-4m5 4V6m5 10V9'],
+    ],
+  ],
+  [
+    'Scanners',
+    'Scans',
+    'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z',
+    [
+      ['scanners', 'All scanners', 'Scans', 'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z'],
+      ['willy', 'Willy Algo', 'Willy', 'M3 12h4l3-8 4 16 3-8h4'],
+      [
+        'agents',
+        'Agents',
+        'Agents',
+        'M10 2h4v4h-4z M12 6v5M4 15v-4h16v4M12 11v4 M2 15h4v5H2z M10 15h4v5h-4z M18 15h4v5h-4z',
+      ],
+    ],
+  ],
+  [
+    'Operations',
+    'Ops',
+    'M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4v4h4V4zM14 10v4h4v-4zM7 16v4h4v-4z',
+    [
       [
         'operations',
         'Operations',
@@ -53,8 +79,24 @@ const groups = [
 ] as const
 const labels = new Map<string, string>([
   ['lifecycle', 'Signal lifecycle'],
-  ...groups.flatMap(([, links]) => links.map(([id, name]) => [id, name] as const)),
+  ...sections.flatMap(([, , , pages]) => pages.map(([id, name]) => [id, name] as const)),
 ])
+
+const icon = (path: string) => (
+  <svg
+    width="19"
+    height="19"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.65"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d={path} />
+  </svg>
+)
 
 function FramePositions({ tf }: { tf: string }) {
   const query = usePositions()
@@ -132,6 +174,10 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
     }
     return link
   }
+  const current = sections.find(
+    ([section, , , pages]) =>
+      pages.some(([id]) => id === view) || (view === 'lifecycle' && section === 'Scanners'),
+  )
   useEffect(() => {
     document.title = name + ' · ETHUSD ' + (view === 'scanners' ? 'All frames' : tf) + ' · VN EDGE'
   }, [name, tf, view])
@@ -139,10 +185,30 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
     <div className="eth-workspace eth-focused eth-station">
       <aside className="station-side">
         <nav aria-label="ETH workspace">
-          {groups.map(([group, links]) => (
-            <div key={group}>
-              <h2>{group}</h2>
-              {links.map(([id, label, short, path]) => (
+          <div>
+            {sections.map(([section, short, path, pages]) => {
+              const open =
+                pages.some(([id]) => id === view) || (view === 'lifecycle' && section === 'Scanners')
+              return (
+                <Link
+                  key={section}
+                  aria-label={section}
+                  title={section}
+                  aria-current={open ? (pages.length === 1 ? 'page' : 'true') : undefined}
+                  // With a scanner in focus, Scanners opens that scanner's own page, not the directory.
+                  to={href(section === 'Scanners' && scanner ? 'willy' : pages[0][0])}
+                >
+                  {icon(path)}
+                  <span>{section}</span>
+                  <small>{short}</small>
+                </Link>
+              )
+            })}
+          </div>
+          {current && current[3].length > 1 && (
+            <div className="station-pages">
+              <h2>{current[0]}</h2>
+              {current[3].map(([id, label, short, path]) => (
                 <Link
                   key={id}
                   aria-label={label}
@@ -150,25 +216,13 @@ export function EthStation({ view, tf, children }: { view: string; tf: string; c
                   aria-current={view === id ? 'page' : undefined}
                   to={href(id)}
                 >
-                  <svg
-                    width="19"
-                    height="19"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.65"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d={path} />
-                  </svg>
+                  {icon(path)}
                   <span>{label}</span>
                   <small>{short}</small>
                 </Link>
               ))}
             </div>
-          ))}
+          )}
         </nav>
         <FramePositions tf={tf} />
       </aside>

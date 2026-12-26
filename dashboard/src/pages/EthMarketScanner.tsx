@@ -7,7 +7,6 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Candle } from '../api/types'
 import { EthPriceAlerts } from '../components/EthPriceAlerts'
-import { MarketCanvas } from '../components/MarketCanvas'
 import { EmptyState, Pill, QueryState, Section, Stat, StatGrid, Time, Toolbar } from '../components/kit'
 import { fmtInt, fmtPct, fmtRecordedPrice } from '../lib/format'
 import { ETH_SCALPING_FRAMES, tfMs } from '../lib/timeframes'
@@ -162,7 +161,6 @@ export default function EthMarketScanner() {
                         {stale && (
                           <Pill tone="warn">{latest ? 'Closed data delayed' : 'Waiting for candles'}</Pill>
                         )}
-                        <MarketCanvas symbol={symbol} bars={bars} positions={[]} width={475} height={165} />
                         {latest && (
                           <>
                             <div

@@ -1,7 +1,6 @@
 import DeskControl from '../components/DeskControl'
 import { useDeskSnapshot } from '../api/paperFeeds'
-import { EthAuction } from './EthAuction'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
@@ -14,6 +13,7 @@ import { frameEntryNote, frameEntryState } from '../lib/ethEntryState'
 import { ethLink } from '../lib/ethWorkspace'
 import { useNow } from '../lib/useNow'
 import { willyContract } from '../../../shared/willyContracts'
+import { Loading } from '../components/kit'
 import '../styles/pages/paperDesks.css'
 
 import { fmtUsd as money, fmtNum as n } from '../lib/format'
@@ -250,6 +250,7 @@ function Decision({ r }: { r: Ranked }) {
     </details>
   )
 }
+const Vela = lazy(() => import('./ChartPage').then((m) => ({ default: m.ChartPage })))
 /** The account and positions poll every 10 s; allow one missed poll before calling them unavailable. */
 const FRESH_MS = 25_000
 function DeskActivity({
@@ -502,7 +503,18 @@ function Eth({ tf }: { tf: string }) {
           setParams(next, { replace: true, state })
         }}
       />
-      <EthAuction tf={tf} />
+      <section className="desk-chart panel" aria-label="ETH price chart">
+        <header className="station-row">
+          <h2>
+            Vela <span>{tf}</span>
+          </h2>
+          <Link to={ethLink('overview', tf) + '&lens=TPO'}>Order flow ↗</Link>
+          <Link to={ethLink('chart', tf)}>Full chart ↗</Link>
+        </header>
+        <Suspense fallback={<Loading kind="chart" height={345} label="Loading the Vela chart" />}>
+          <Vela desk fixedSymbol="ETHUSD" key={tf} />
+        </Suspense>
+      </section>
       <div className="pd-columns">
         {a ? <Wheel data={a} /> : loading(agents.isError, agents.isPending)}
         <section className="pd-panel">
