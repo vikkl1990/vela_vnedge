@@ -9042,3 +9042,15 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Not changed: the history window.** Four of 37 scanners give different signals from the live 1,000-bar window than from long history. A 2,000-bar window fixes VWAP Range Breakout (5 of 5), only partly helps Reaction Level Matrix (27 of 31) and does not help Breakout Pattern Setup. The fast path assumes exactly 1,000 bars, so a per-scanner window or persisted script state is separate work.
 
 **Validation.** `ethPaperSources.test.ts` (pre-fill extreme, post-fill crossing, unknown path, post-fill target touch), `stratEntryBars.test.ts`, `logicAudit.test.ts`, `dashboard/test/positionTargets.test.ts`.
+
+## 377 — Record-only scanners, the Scanner chart, and an honest desk ribbon (2026-12-26)
+
+**Record-only scanners.** `scanners.<id>.recordOnly: true` runs a scanner and keeps every signal, and opens nothing: the first origin gate refuses it with "record only: this scanner is recorded, not traded". On the ETH scalping profile this is the only way a script outside the Willy and Zeiierman contracts may be enabled. Its runs go to the worker pool's shadow tier, so they are not counted in the live queue (whose 500-deep guard skips entries), wait for live runs and are held back around each bar close. Under load a shadow run may be dropped: recording is best effort, trading is not affected.
+
+**Why.** AlgoAlpha's library (123 loadable scripts) was surveyed on 62 days of 15-minute ETH bars: 97 produce entry signals with the desk's reader, 7 silent tools gain signals from the generic trailing and oscillator rules with a pinned plot, 15 remain silent (they draw boxes and lines the worker does not return) and 4 fail to run. Over 1 h and 4 h holds, 3 of 338 script-and-rule combinations beat the 11.8 bps round-trip cost in both halves of the sample and 6 lost more than that in both: no evidence of an edge. They are recorded, not traded.
+
+**Scanner chart.** `GET /api/paper/eth/families?hours=N` groups every enabled ETH scanner by script family (Willy, Zeiierman, AlgoAlpha) with entry, exit and information counts and the latest move per timeframe. The dashboard's Scanner chart page has a tab per family, a scanner-by-timeframe board, and puts a selected scanner and timeframe on the Vela chart.
+
+**Desk ribbon.** The Paper desk ribbon adds the wallet, the distance below the all-time high (the drawdown lock's high restarts when it is armed) and the day and week loss against their limits; the four 24-hour tiles name their timeframe.
+
+**Validation.** `api/ethFamilies.test.ts`, `paper/entryGates.test.ts`, `dashboard/test/families.test.ts`, `dashboard/test/deskRibbon.test.ts`, `dashboard/e2e/ethFamilies.spec.ts`, `dashboard/e2e/ethDeskRibbon.spec.ts`.

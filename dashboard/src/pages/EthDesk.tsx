@@ -48,10 +48,15 @@ function Metrics({ tf, scanner }: Scope) {
     ['Open · ' + tf, rows?.length ?? '—', ''],
     ['Unrealized · ' + tf, fmtPnlUsd(pnl), tone(pnl)],
     ['Margin in use · ' + tf, isNum(margin) ? '$' + fmtMoney(margin) : '—', ''],
-    ['Net after fees · 24h', incomplete ? 'Pending' : fmtPnlUsd(net), tone(net)],
-    ['Closed · 24h', summary?.closed ?? '—', ''],
-    ['Win rate · 24h', incomplete ? 'Pending' : summary?.closed ? fmtPct(summary.winRate) : '—', ''],
-    ['Fees · closed 24h', isNum(summary?.commission) ? '$' + fmtMoney(summary.commission, 4) : '—', ''],
+    // These four are this frame's trades only, like the three before them.
+    [`Net after fees · ${tf} · 24h`, incomplete ? 'Pending' : fmtPnlUsd(net), tone(net)],
+    [`Closed · ${tf} · 24h`, summary?.closed ?? '—', ''],
+    [`Win rate · ${tf} · 24h`, incomplete ? 'Pending' : summary?.closed ? fmtPct(summary.winRate) : '—', ''],
+    [
+      `Fees · ${tf} · closed 24h`,
+      isNum(summary?.commission) ? '$' + fmtMoney(summary.commission, 4) : '—',
+      '',
+    ],
   ] as const
   return (
     <>

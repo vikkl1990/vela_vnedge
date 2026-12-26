@@ -371,6 +371,8 @@ export const api = {
     request<import('../../../shared/ethFrameTiming').EthFrameTiming>('/paper/eth/frame-timing', { signal }),
   ethLiveBoard: (tf: string, signal: AbortSignal) =>
     request<import('./ethPaper').EthLiveBoard>(`/paper/eth/live${qs({ tf })}`, { signal }),
+  ethFamilies: (hours: number) =>
+    get<import('../../../shared/ethFamilies').FamilyReport>(`/paper/eth/families?hours=${hours}`),
   ethSelector: (days: number) =>
     get<import('../../../shared/ethSelector').EthSelectorReport>(`/paper/eth/selector?days=${days}`),
   ethReadings: () => get<import('../../../shared/ethReadings').EthReadings>('/paper/eth/readings'),

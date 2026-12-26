@@ -1143,7 +1143,10 @@ export class ScannerEngine extends EventEmitter {
               timezone: sc.timezone,
             },
             {
-              priority: live ? 'live' : 'background',
+              // Decision 377: a record-only scanner runs in the shadow tier. It is not counted in the
+              // live queue, waits for live runs, and is held back around each bar close, so recording
+              // a large family cannot delay or crowd out a signal the desk may act on.
+              priority: live ? (sc.recordOnly === true ? 'shadow' : 'live') : 'background',
               ...(live ? { rank: TF_SECONDS[tf] ?? 0 } : {}),
               ...(live &&
               focused &&

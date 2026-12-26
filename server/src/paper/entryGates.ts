@@ -99,6 +99,14 @@ export function scannerPaperRefusal(
 
 /** Where a signal may trade at all: decided before anything is recorded for it. */
 export const ORIGIN_GATES: EntryGate[] = [
+  {
+    // Decision 377: the signal is kept; nothing is opened, sized or reserved for it.
+    name: 'record-only',
+    check: (env, { ctx }) =>
+      env.config.scanners[ctx.scannerId]?.recordOnly === true
+        ? 'record only: this scanner is recorded, not traded'
+        : null,
+  },
   { name: 'paper-only-cell', check: (env, { ctx }) => paperOnlyRefusal(env, ctx) },
   {
     name: 'native-profile-shadow',

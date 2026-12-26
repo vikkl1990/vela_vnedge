@@ -1,0 +1,146 @@
+/* Scanner chart: family tabs, the chart, and a scanner-by-timeframe board of recorded moves. */
+.families {
+  display: grid;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.fam-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fam-tabs button {
+  display: grid;
+  gap: 1px;
+  min-width: 132px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.fam-tabs button.on {
+  border-color: var(--accent-2);
+  background: var(--accent-soft);
+  color: var(--text, inherit);
+}
+.fam-tabs small {
+  font-weight: 400;
+  font-size: 0.74rem;
+  color: var(--muted-2);
+}
+.fam-chart,
+.fam-board {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 10px 12px;
+}
+.fam-chart > header,
+.fam-board > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.families h2 {
+  margin: 0 auto 0 0;
+  font-size: 0.86rem;
+}
+.families h2 span {
+  color: var(--muted-2);
+  font-weight: 400;
+}
+.families header small,
+.fam-empty {
+  color: var(--muted-2);
+  font-size: 0.8rem;
+}
+.fam-scroll {
+  overflow: auto;
+  max-height: 70vh;
+}
+.fam-board table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+.fam-board thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  color: var(--muted-2);
+  font-weight: 500;
+  text-align: left;
+  padding: 4px 6px;
+}
+.fam-board thead th.on {
+  color: var(--accent-3);
+}
+.fam-board tbody th {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  text-align: left;
+  font-weight: 500;
+  padding: 3px 10px 3px 0;
+  max-width: 230px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fam-board tbody th small {
+  color: var(--muted-2);
+  font-weight: 400;
+}
+.fam-board td {
+  border-top: 1px solid var(--border-subtle);
+  padding: 2px;
+  min-width: 96px;
+}
+.fam-board td.off {
+  color: var(--muted-2);
+  text-align: center;
+}
+.fam-board td button {
+  display: grid;
+  width: 100%;
+  gap: 0;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fam-board td button:hover,
+.fam-board td button:focus-visible {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+.fam-board td.on button {
+  border-color: var(--accent-2);
+  background: var(--accent-soft);
+}
+.fam-board td b {
+  font-weight: 600;
+}
+.fam-board td b.gain {
+  color: var(--gain);
+}
+.fam-board td b.loss {
+  color: var(--loss);
+}
+.fam-board td span {
+  color: var(--muted-2);
+  font-size: 0.72rem;
+}

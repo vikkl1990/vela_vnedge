@@ -1,4 +1,5 @@
 import { ETH_STRAT } from '../scanners/ethStrat.ts';
+import { ethFamilyReport } from './ethFamilies.ts';
 import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
 import { ethReadings } from './ethReadings.ts';
@@ -289,6 +290,23 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
       funding: app.marks.funding(SYMBOL) ?? null,
       book: app.depthRecorder.displayedLevels(SYMBOL, at),
     });
+  });
+
+  add('GET', '/api/paper/eth/families', (_params, url) => {
+    required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
+    const hours = Number(url.searchParams.get('hours') ?? 24);
+    required(Number.isInteger(hours) && hours >= 1 && hours <= 168, 'Choose 1 to 168 hours');
+    const now = Date.now();
+    const read = () =>
+      ethFamilyReport(
+        app.db,
+        app.config.get(),
+        (id) => app.registry.get(id),
+        ETH_SCANNER_PAPER_FRAMES,
+        now - hours * 3_600_000,
+        now,
+      );
+    return app.db.readOnly ? app.db.transaction(read) : read();
   });
 
   add('GET', '/api/paper/eth/selector', (_params, url) => {
