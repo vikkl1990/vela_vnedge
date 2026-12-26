@@ -1,7 +1,7 @@
 import { ethLink } from '../lib/ethWorkspace'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { JournalQuery, JournalRow } from '../api/journal'
-import { useJournal, useMarkets, useScannerIndex } from '../api/queries'
+import { useEthAllocations, useJournal, useMarkets, useScannerIndex } from '../api/queries'
 import { useBook } from '../lib/bookScope'
 import { fmtR, fmtRecordedMoney as money, fmtRecordedPrice as price } from '../lib/format'
 import { ASSET_GROUPS, ASSET_SECTORS, matchesClass } from '../../../shared/assetClass'
@@ -94,6 +94,14 @@ export function TradeJournal({
   const q = useJournal(query, !f.error),
     scanners = useScannerIndex(),
     markets = useMarkets()
+  // The ETH desk trades only its assigned scanners; listing the whole library (thousands of
+  // scripts) buried them. Fall back to the library only until the assignments have loaded.
+  const assigned = useEthAllocations(fixedSymbol === 'ETHUSD').data?.rows
+  const deskScanners = (
+    assigned
+      ? [...new Map(assigned.map((r) => [r.scannerId, { id: r.scannerId, name: r.name }])).values()]
+      : (scanners.data ?? []).map((x) => ({ id: x.id, name: x.name }))
+  ).sort((a, b) => a.name.localeCompare(b.name))
   const update = (values: Record<string, string>) => {
     const next = updateJournalFilters(params, values)
     next.delete('trade')
@@ -473,16 +481,16 @@ export function TradeJournal({
                       onChange={(e) => update({ scanner: e.target.value })}
                     >
                       <option value="">All scanners</option>
-                      {f.scanner && !scanners.data?.some((s) => s.id === f.scanner) && (
-                        <option value={f.scanner}>{f.scanner}</option>
+                      {f.scanner && !deskScanners.some((s) => s.id === f.scanner) && (
+                        <option value={f.scanner}>
+                          {scanners.data?.find((s) => s.id === f.scanner)?.name ?? f.scanner}
+                        </option>
                       )}
-                      {[...(scanners.data ?? [])]
-                        .sort((a, b) => a.name.localeCompare(b.name))
-                        .map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
+                      {deskScanners.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
                     </select>
                   ) : (
                     <>
