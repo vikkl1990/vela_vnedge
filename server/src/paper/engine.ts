@@ -367,6 +367,16 @@ type LevelsStage = Admitted<PaperEngine['admitLevels']>;
 type FeeStage = Admitted<PaperEngine['admitFees']>;
 type SizeStage = Admitted<PaperEngine['admitSize']>;
 
+type LimitEligibleResult = NonNullable<ReturnType<PaperEngine['limitEligible']>>;
+type LimitPolicyResult = NonNullable<ReturnType<PaperEngine['limitPolicy']>>;
+type LimitLevelsResult = NonNullable<ReturnType<PaperEngine['limitLevels']>>;
+type LimitSizeResult = NonNullable<ReturnType<PaperEngine['limitSize']>>;
+type LimitCapacityResult = NonNullable<ReturnType<PaperEngine['limitCapacity']>>;
+type PendingPolicyResult = NonNullable<ReturnType<PaperEngine['pendingPolicy']>>;
+type PendingLevelsResult = NonNullable<ReturnType<PaperEngine['pendingLevels']>>;
+type PendingSizeResult = NonNullable<ReturnType<PaperEngine['pendingSize']>>;
+type PendingCapacityResult = NonNullable<ReturnType<PaperEngine['pendingCapacity']>>;
+
 export class PaperEngine extends EventEmitter {
   /**
    * `simulated` keeps fills inside this book. `mirrored` means an exchange executor is
@@ -3701,13 +3711,13 @@ export class PaperEngine extends EventEmitter {
   }
 
   /** Decision 185: fill a resting limit at its own price as a maker; levels from the fill, every gate asked again. */
-  private fillLimit(
+  /** Limit fill stage 1: whether this observation may fill the resting order at all. */
+  private limitEligible(
     pe: PendingEntry,
-    at: number,
     eventAt: number,
     observation: LimitFillObservation['trigger'],
-    printId?: string | number,
-  ): Position | null {
+    printId: string | number | undefined,
+  ) {
     const hold = this.paperOnlyRefusal(pe);
     if (hold) {
       this.cancelPending(pe.id, hold);
@@ -3738,6 +3748,18 @@ export class PaperEngine extends EventEmitter {
         (strict && (!pe.makerArrival || eventAt < pe.makerArrival.at)))
     )
       return null;
+    return { partial, strict, held, key, available };
+  }
+
+  /** Limit fill stage 2: the policies, timing and exchange status the order must still satisfy. */
+  private limitPolicy(
+    pe: PendingEntry,
+    at: number,
+    eventAt: number,
+    observation: LimitFillObservation['trigger'],
+    d: LimitEligibleResult,
+  ) {
+    const { held } = d;
     this.pending.delete(pe.id);
     // the scanner's and the market's own stop and exit rules, as at entry (decision 190: the global ones were used)
     const cfg = this.configFor(pe),
@@ -3818,6 +3840,17 @@ export class PaperEngine extends EventEmitter {
       }
       return cancel(exchangeBlock);
     }
+    return { cfg, L, cancel };
+  }
+
+  /** Limit fill stage 3: stop and targets at the limit price, and risk against costs. */
+  private limitLevels(
+    pe: PendingEntry,
+    at: number,
+    observation: LimitFillObservation['trigger'],
+    d: LimitEligibleResult & LimitPolicyResult,
+  ) {
+    const { cfg, L, cancel } = d;
     if (this.makerTape(pe)) {
       const quote = this.entryPrice(pe.symbol, pe.side === 'long' ? 'buy' : 'sell', L.price, cfg, at);
       if ('reject' in quote) return cancel(`unpriceable maker observation: ${quote.reject}`);
@@ -3859,6 +3892,16 @@ export class PaperEngine extends EventEmitter {
       'maker-fill-refusal',
     );
     if (feeErr) return cancel(feeErr);
+    return { levels };
+  }
+
+  /** Limit fill stage 4: the position cap, the risk gate and the size that may fill now. */
+  private limitSize(
+    pe: PendingEntry,
+    at: number,
+    d: LimitEligibleResult & LimitPolicyResult & LimitLevelsResult,
+  ) {
+    const { held, cfg, L, cancel, levels } = d;
     const positionCap = this.positionCap(cfg);
     if (positionCap > 0 && this.open.size - (held ? 1 : 0) >= positionCap)
       return cancel(`max open positions (${positionCap})`);
@@ -3909,6 +3952,16 @@ export class PaperEngine extends EventEmitter {
       const reserveBlock = this.oppositeHeadroom(cfg, pe.side, size, L.price, pe.market.contractValue, at);
       if (reserveBlock) return cancel(reserveBlock);
     }
+    return { size };
+  }
+
+  /** Limit fill stage 5: maker depth, funding and exposure for the sized fill. */
+  private limitCapacity(
+    pe: PendingEntry,
+    at: number,
+    d: LimitEligibleResult & LimitPolicyResult & LimitLevelsResult & LimitSizeResult,
+  ) {
+    const { strict, cfg, L, cancel, levels, size } = d;
     const evidence: EntryFillEvidence = {};
     let makerDepth: ReturnType<typeof makerDepthEvidence> = null;
     if (strict) {
@@ -3956,6 +4009,31 @@ export class PaperEngine extends EventEmitter {
       });
       if (x) return cancel(`risk ${x}`);
     }
+    return { evidence, makerDepth };
+  }
+
+  private fillLimit(
+    pe: PendingEntry,
+    at: number,
+    eventAt: number,
+    observation: LimitFillObservation['trigger'],
+    printId?: string | number,
+  ): Position | null {
+    const s1 = this.limitEligible(pe, eventAt, observation, printId);
+    if (!s1) return null;
+    const s2 = this.limitPolicy(pe, at, eventAt, observation, s1);
+    if (!s2) return null;
+    const s3 = this.limitLevels(pe, at, observation, { ...s1, ...s2 });
+    if (!s3) return null;
+    const s4 = this.limitSize(pe, at, { ...s1, ...s2, ...s3 });
+    if (!s4) return null;
+    const s5 = this.limitCapacity(pe, at, { ...s1, ...s2, ...s3, ...s4 });
+    if (!s5) return null;
+    const { partial, strict, held, key, available } = s1;
+    const { cfg, L, cancel } = s2;
+    const { levels } = s3;
+    let { size } = s4;
+    const { evidence, makerDepth } = s5;
     const context: FillContext = {
       ...evidence,
       ref: L.price,
@@ -4134,31 +4212,8 @@ export class PaperEngine extends EventEmitter {
   }
 
   /** Fill a pending entry at `price` (first print after the latency window, or the 1m close when the tape is silent). */
-  private fillPending(
-    pe: PendingEntry,
-    priceIn: number,
-    at: number,
-    source: 'tape' | 'candle',
-    receivedAt = this.now(),
-  ): Position | null {
-    if (!this.decisionActive) {
-      try {
-        return this.commitWithCheckpoint(
-          () => this.fillPending(pe, priceIn, at, source, receivedAt),
-          undefined,
-          pe,
-        );
-      } catch (e) {
-        log.error(`pending ${source} fill for #${pe.id} ${pe.symbol} rolled back: ${String(e)}`);
-        return null;
-      }
-    }
-    const hold = this.paperOnlyRefusal(pe);
-    if (hold) {
-      this.cancelPending(pe.id, hold);
-      return null;
-    }
-    let price = priceIn;
+  /** Pending fill stage 1: the policies, deadlines and exchange status the queued order must still satisfy. */
+  private pendingPolicy(pe: PendingEntry, receivedAt: number) {
     this.pending.delete(pe.id);
     const cfg = this.configFor(pe);
     const cancel = (reason: string) => {
@@ -4215,6 +4270,19 @@ export class PaperEngine extends EventEmitter {
       }
       return cancel(exchangeBlock);
     }
+    return { cfg, cancel };
+  }
+
+  /** Pending fill stage 2: the executable price now, the levels at that price, and risk against costs. */
+  private pendingLevels(
+    pe: PendingEntry,
+    priceIn: number,
+    source: 'tape' | 'candle',
+    receivedAt: number,
+    d: PendingPolicyResult,
+  ) {
+    const { cfg, cancel } = d;
+    let price = priceIn;
     // A tape print wakes the order; it is not an executable market quote. Every deferred market
     // entry rechecks the current book and requireQuote policy, just like an immediate entry.
     let quoted = false;
@@ -4270,6 +4338,18 @@ export class PaperEngine extends EventEmitter {
       'market-fill-refusal',
     );
     if (feeErr) return cancel(feeErr);
+    return { price, quoted, context, geometry, levels, scannerLevels, requiresTargets };
+  }
+
+  /** Pending fill stage 3: the position being replaced, the cap, the risk gate, the size and the depth it would consume. */
+  private pendingSize(
+    pe: PendingEntry,
+    at: number,
+    receivedAt: number,
+    d: PendingPolicyResult & PendingLevelsResult,
+  ) {
+    const { cfg, cancel, context, geometry, levels, scannerLevels, requiresTargets } = d;
+    let { price, quoted } = d;
     // decision 186: a reversal's held position is still open; it is closed only if this entry fills
     const held = pe.replacingId !== undefined ? this.open.get(pe.replacingId) : undefined;
     if (cfg.ethScannerPaper?.executionModel) {
@@ -4418,6 +4498,17 @@ export class PaperEngine extends EventEmitter {
       });
       if (g?.reject) return cancel(`risk ${g.reject}`);
     }
+    return { held, leverageMult, size, price, quoted };
+  }
+
+  /** Pending fill stage 4: margin, opposite-side headroom, depth, funding and exposure for the sized fill. */
+  private pendingCapacity(
+    pe: PendingEntry,
+    receivedAt: number,
+    d: PendingPolicyResult & PendingLevelsResult & PendingSizeResult,
+  ) {
+    const { cfg, cancel, price, context, levels, held } = d;
+    let { size } = d;
     if (cfg.ethScannerPaper && context.source !== 'depth')
       return this.waitForEntryDepth(pe, 'fresh execution depth unavailable', receivedAt)
         ? null
@@ -4466,6 +4557,45 @@ export class PaperEngine extends EventEmitter {
       });
       if (x) return cancel(`risk ${x}`);
     }
+    return { size };
+  }
+
+  private fillPending(
+    pe: PendingEntry,
+    priceIn: number,
+    at: number,
+    source: 'tape' | 'candle',
+    receivedAt = this.now(),
+  ): Position | null {
+    if (!this.decisionActive) {
+      try {
+        return this.commitWithCheckpoint(
+          () => this.fillPending(pe, priceIn, at, source, receivedAt),
+          undefined,
+          pe,
+        );
+      } catch (e) {
+        log.error(`pending ${source} fill for #${pe.id} ${pe.symbol} rolled back: ${String(e)}`);
+        return null;
+      }
+    }
+    const hold = this.paperOnlyRefusal(pe);
+    if (hold) {
+      this.cancelPending(pe.id, hold);
+      return null;
+    }
+    const s1 = this.pendingPolicy(pe, receivedAt);
+    if (!s1) return null;
+    const s2 = this.pendingLevels(pe, priceIn, source, receivedAt, s1);
+    if (!s2) return null;
+    const s3 = this.pendingSize(pe, at, receivedAt, { ...s1, ...s2 });
+    if (!s3) return null;
+    const s4 = this.pendingCapacity(pe, receivedAt, { ...s1, ...s2, ...s3 });
+    if (!s4) return null;
+    const { cfg, cancel } = s1;
+    const { price, quoted, held } = s3;
+    const { context, levels } = s2;
+    const { size } = s4;
     if (held && held.status === 'open') {
       const exitQuote = this.marketPrice(
         held.symbol,
