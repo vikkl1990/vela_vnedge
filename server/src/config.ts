@@ -743,6 +743,12 @@ export interface RiskConfig {
   maxWeeklyLossPct: number;
   /** Close every open position when a kill switch trips. */
   closeAllOnKill: boolean;
+  /**
+   * Decision 369: lock new entries when equity falls this % below its high since the lock was armed (0 or absent = off).
+   * The high starts at the equity when the lock is first armed or last unlocked, so it never measures from an old peak.
+   * A locked book stays locked across restarts and period rolls until an operator unlocks it.
+   */
+  drawdownLockPct?: number;
   /** Total open + pending count ceiling; 0 disables only this ceiling. */
   maxPositionsTotal: number;
   /** Per-market open + pending count ceiling; 0 disables only this ceiling. */
@@ -1873,6 +1879,7 @@ export function validateRealismAndRisk(c: AppConfig): string[] {
   };
   pct(r.maxDailyLossPct, 'maxDailyLossPct');
   pct(r.maxWeeklyLossPct, 'maxWeeklyLossPct');
+  if (r.drawdownLockPct !== undefined) pct(r.drawdownLockPct, 'drawdownLockPct');
   pct(r.perScannerDailyLossPct, 'perScannerDailyLossPct');
   pct(r.maxBetaExposurePct, 'maxBetaExposurePct', 100_000);
   if (!Number.isInteger(r.maxPositionsTotal) || r.maxPositionsTotal < 0)

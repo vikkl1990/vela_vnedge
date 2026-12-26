@@ -70,6 +70,11 @@ export const riskRoutes: Extension = (add, app) => {
     if (!result.ok) throw Object.assign(new Error(result.reason), { status: 409 });
     return app.risk.state();
   });
+  add('POST', '/api/risk/drawdown-unlock', () => {
+    const result = app.risk.unlockDrawdown();
+    if (!result.ok) throw Object.assign(new Error(result.reason), { status: 409 });
+    return app.risk.state();
+  });
   add('POST', '/api/risk/reset', () => {
     app.risk.reset();
     return app.risk.state();
