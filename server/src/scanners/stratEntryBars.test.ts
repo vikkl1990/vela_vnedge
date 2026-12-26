@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Db } from '../db.ts';
+import { DEFAULT_CONFIG } from '../config.ts';
+import { PaperEngine } from '../paper/engine.ts';
 import { ETH_STRAT, StratEntryBars } from './ethStrat.ts';
 
 function store() {
@@ -55,4 +58,66 @@ test('a position that was open before this process started has no trusted range'
   late.observe([p], 'ETHUSD', 1524, p.entryAt + 6_000);
   assert.equal(late.range(p, START), undefined);
   assert.equal(kv.size, 0, 'nothing is recorded for a partly observed candle');
+});
+
+test('STRAT releases ranges on committed closes and voids, including before the first scan', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const paper = new PaperEngine(db, () => DEFAULT_CONFIG);
+  const bars = new StratEntryBars(db, START - 1);
+  bars.attach(paper);
+  const key = (id: number) => 'eth-strat.entry-bar.' + id;
+  let open = [p];
+  paper.openPositions = () => open;
+  for (let id = 1; id <= 1000; id++) {
+    const start = START + id * 120_000;
+    const position = { ...p, id, entryAt: start + 500 };
+    open = [position];
+    paper.onExecutablePrint!('ETHUSD', 1524, start + 1000);
+    assert.equal(bars['live'].size, 1);
+    if (id % 2) {
+      assert.deepEqual(bars.range(position, start), { high: 1524, low: 1523 });
+      paper.onExecutablePrint!('ETHUSD', 1528, start + 60_000);
+      assert.equal(bars['live'].size, 0, 'a later bar cannot recreate the range');
+      assert.ok(db.kvGet(key(id)));
+    }
+    if (id <= 2) {
+      assert.throws(
+        () =>
+          db.transaction(() => {
+            paper.emit('position', { type: 'closed', position });
+            throw Error('rollback');
+          }),
+        /rollback/,
+      );
+      if (id === 1) assert.ok(db.kvGet(key(id)));
+      else assert.equal(bars['live'].size, 1);
+    }
+    open = [];
+    db.transaction(() => paper.emit('position', { type: id % 3 ? 'closed' : 'voided', position }));
+    assert.equal(bars['live'].size, 0);
+    assert.equal(db.kvGet(key(id)), undefined);
+  }
+});
+
+test('STRAT startup retains open snapshots and removes only obsolete entry ranges', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.db.close());
+  const paper = new PaperEngine(db, () => DEFAULT_CONFIG);
+  db.run(
+    `INSERT INTO positions(id,status,scanner_id,scanner_name,symbol,tf,side,qty,qty_open,contract_value,
+    entry_price,entry_at,risk_amount,levels_source) VALUES(?,'open',?,'STRAT','ETHUSD','1m','short',1,1,1,1523,?,1,'script')`,
+    p.id,
+    ETH_STRAT,
+    p.entryAt,
+  );
+  const frozen = { high: 1524, low: 1523 };
+  db.kvSet('eth-strat.entry-bar.' + p.id, frozen);
+  db.kvSet('eth-strat.entry-bar.999', frozen);
+  db.kvSet('other.999', 'untouched');
+  const restarted = new StratEntryBars(db, START + 120_000);
+  restarted.attach(paper);
+  assert.deepEqual(restarted.range(p, START), frozen);
+  assert.equal(db.kvGet('eth-strat.entry-bar.999'), undefined);
+  assert.equal(db.kvGet('other.999'), 'untouched');
 });
