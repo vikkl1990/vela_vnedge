@@ -1,5 +1,6 @@
 import { dirname, join } from 'node:path';
 import { registerMeme, sendControl } from './memeRoutes.ts';
+import { registerTrend } from './trendRoutes.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import type { Extension } from '../api/extensions.ts';
@@ -154,6 +155,7 @@ export const deskRoutes: Extension = (add, app) => {
     return cfg;
   };
   registerMeme(add, allowed);
+  registerTrend(add, allowed, process.env.VNEDGE_TREND_VIEW);
   add('GET', '/api/paper/desks/study', () => {
     allowed();
     return comparisons;

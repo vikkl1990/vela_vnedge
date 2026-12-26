@@ -1353,7 +1353,13 @@
 @media (max-width: 510px) {
   .eth-only-toolbar .paper-desk-nav {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  /* Four desks on one row: the two-word names wrap inside their cell instead of spilling. */
+  .paper-desk-nav a {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.15;
   }
 }
 

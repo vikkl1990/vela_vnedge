@@ -8963,3 +8963,17 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **What it does not do.** The fallback chart stays as the failure path when Vela cannot load. The non-ETH profile's pages are untouched. The Meme card still cannot show its cash-floor block, which exists only in the deployed Meme service.
 
 **Validation.** `dashboard/e2e/ethScalping.spec.ts` (menu sections and carried focus), `dashboard/e2e/paperDesks.spec.ts` (order-flow lenses on the desk, Vela on the Account page), `dashboard/test/fillSource.test.ts`.
+
+## 371 — Trend Paper: the daily breakout as its own Paper desk (2026-12-26)
+
+**Why.** Every intraday scanner on the ETH desk lost to fees on the full-year tape, in every regime. The one rule that held up on this project's data was a daily breakout across ten coins (55-day entry, 20-day exit, 2N stop): positive after costs on 8 of 10 coins from February 2024 to December 2026, at doubled costs, without its five best days and in both halves. Its alpha t-statistic was 1.1, so it is unproven. It cannot run on the ETH desk, which permits only ETHUSD on frames up to 4h.
+
+**What it does.** `trend/` is an independent service in the pattern of the Meme desk: public Delta India market data only, its own JSON ledger, a published read-only view. `shared/trend.ts` holds the rules and types, `trend/rules.ts` the pure decisions, `trend/book.ts` the ledger with fees and 8-hour funding, `trend/desk.ts` the desk without I/O. The API serves `GET /api/paper/desks/trend`; the dashboard adds `/desks/trend` and a fourth entry in the desk switcher.
+
+**What it does not do.** It is not in the cross-desk book or on the Platform page yet. It has no pause or close control. It does not pyramid or size by volatility, which the original rules do. It trades no real order.
+
+**Known cost.** Fills are taken at the polled quote every 5 seconds, not at the level, so a fast break fills worse than the backtest assumed. A coin waits for the next UTC day after an exit, which delays a same-day reversal the backtest allowed. Daily rules produce few trades: evidence accumulates over months.
+
+**Validation.** `trend/trend.test.ts` (levels, entries, exits, sizing, fees, funding, restart, the desk loop), `server/src/isolation/trendRoutes.test.ts`, `dashboard/test/trendDesk.test.ts`, `dashboard/e2e/trendDesk.spec.ts`. A dry run against live Delta data produced levels and quotes for all ten coins with no errors and no position, every coin being inside its 55-day range.
+
+**Revisit if** the desk should appear in the cross-desk book, or after six months of Paper results.

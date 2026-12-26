@@ -328,6 +328,8 @@ export const api = {
     signal: AbortSignal,
   ) =>
     request<import('../../../shared/platformBook').PlatformBook>(`/paper/platform/book${qs(q)}`, { signal }),
+  deskTrend: (signal: AbortSignal) =>
+    request<import('../../../shared/trend').TrendView>('/paper/desks/trend', { signal }),
   deskMeme: (signal: AbortSignal) =>
     request<import('../../../shared/meme').Desk>('/paper/desks/meme', { signal }),
   memeBars: (symbol: string, tf: string, signal: AbortSignal) =>
