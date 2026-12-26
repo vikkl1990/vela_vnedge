@@ -1,5 +1,6 @@
 import { retreatEvidence } from '../research/retreatEvidence.ts';
-import { CSP_REPORT_ONLY, crossSiteWrite, localDevOrigin } from './origin.ts';
+import { crossSiteWrite, localDevOrigin } from './origin.ts';
+import { CONTENT_SECURITY_POLICY } from '../../../shared/csp.ts';
 import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
 import { signalTimeline } from '../signals/timeline.ts';
 import { selectionStudyView } from '../research/candidateSelection.ts';
@@ -266,8 +267,7 @@ export class ApiServer {
 
   private async dispatch(req: http.IncomingMessage, res: http.ServerResponse) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
-    res.setHeader('Content-Security-Policy-Report-Only', CSP_REPORT_ONLY);
+    res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (this.options.internal && url.pathname.startsWith('/internal/')) {
       await this.options.internal(req, res, url);

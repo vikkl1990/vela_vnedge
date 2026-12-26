@@ -289,6 +289,10 @@ export const test = base.extend<{ writes: string[]; faults: string[] }>({
     void writes
     const faults: string[] = []
     page.on('pageerror', (e) => faults.push(e.message))
+    // Under the production build's policy, anything the browser refuses to load or run is a fault.
+    page.on('console', (m) => {
+      if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) faults.push(m.text())
+    })
     await page.addInitScript(() => {
       localStorage.setItem('vnedge.theme', 'dark')
       // A deterministic stream: API reads and mutations remain intercepted above.

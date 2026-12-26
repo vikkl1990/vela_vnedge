@@ -1,4 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
+// VNEDGE_E2E_BUILD=1 runs the suite against the production build, served with the content security policy.
+const built = !!process.env.VNEDGE_E2E_BUILD
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -21,9 +23,12 @@ export default defineConfig({
   ],
   // The API target is deliberately unreachable. Every API request is mocked; these tests cannot trade.
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 5179 --strictPort',
+    command: built
+      ? 'npm run build && npx vite preview --host 127.0.0.1 --port 5179 --strictPort'
+      : 'npm run dev -- --host 127.0.0.1 --port 5179 --strictPort',
+    timeout: 180_000,
     url: 'http://127.0.0.1:5179',
-    env: { VNEDGE_API: 'http://127.0.0.1:1' },
+    env: { VNEDGE_API: 'http://127.0.0.1:1', ...(built ? { VITE_E2E: '1' } : {}) },
     reuseExistingServer: false,
   },
 })

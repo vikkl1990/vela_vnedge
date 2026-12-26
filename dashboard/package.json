@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test:browser": "tsc --noEmit -p tsconfig.e2e.json && playwright test",
+    "test:browser:build": "tsc --noEmit -p tsconfig.e2e.json && VNEDGE_E2E_BUILD=1 playwright test",
     "format": "prettier --write src e2e test playwright.config.ts",
     "format:check": "prettier --check src e2e test playwright.config.ts"
   },

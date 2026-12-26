@@ -44,6 +44,8 @@ test('position updates use native levels with no Pine worker and preserve the ch
   faults,
   writes,
 }, info) => {
+  // Imports a source module from the dev server, which a production build does not serve.
+  test.skip(!!process.env.VNEDGE_E2E_BUILD, 'needs the dev server')
   void faults
   const workers: string[] = []
   page.on('worker', (w) => workers.push(w.url()))
