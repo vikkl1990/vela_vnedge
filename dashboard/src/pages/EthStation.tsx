@@ -20,6 +20,7 @@ const sections = [
     'M3 4h18v16H3z M3 9h18 M15 9v11',
     [
       ['overview', 'Paper desk', 'Desk', 'M3 4h18v16H3z M3 9h18 M15 9v11'],
+      ['cockpit', 'Cockpit', 'Cockpit', 'M3 4h12v10H3z M17 4h4v10h-4z M3 16h18v4H3z'],
       ['account', 'Account', 'Account', 'M3 6h18v13H3z M3 10h18 M16 14.5h2'],
     ],
   ],
