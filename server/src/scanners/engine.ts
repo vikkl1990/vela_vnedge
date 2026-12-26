@@ -1,7 +1,7 @@
 import type { ScannerRunTiming } from './runTiming.ts';
 import { CandidateSelectionStudy, restingSelection } from '../research/candidateSelection.ts';
 import { feeBudget } from '../paper/feeBudget.ts';
-import { initEthSelector, recordEthSelector } from '../paper/ethSelector.ts';
+import { hourlyBars, initEthSelector, recordEthSelector } from '../paper/ethSelector.ts';
 import { currentResearch, researchProvenance } from '../validation/provenance.ts';
 import { runResearchTask } from '../research/tasks.ts';
 import { recordChartReceipt } from './chartReceipts.ts';
@@ -2036,7 +2036,7 @@ export class ScannerEngine extends EventEmitter {
           recordEthSelector(
             this.db,
             { signalId: sigId, scannerId: s.id, tf, side: ev.side, at: now },
-            this.candles.get(symbol, '1h', { limit: 300, closedOnly: true }),
+            hourlyBars((frame, limit) => this.candles.get(symbol, frame, { limit, closedOnly: true })),
           );
         } catch (e) {
           log.warn(`selector score not recorded for signal ${sigId}: ${String(e)}`);

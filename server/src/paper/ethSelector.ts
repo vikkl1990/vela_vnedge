@@ -48,6 +48,30 @@ export function hourlyTrend(bars: { time: number; close: number }[], at: number)
   return (run[run.length - 1].close > day ? 1 : -1) + (day > four ? 1 : -1);
 }
 
+/**
+ * Closed hourly bars for the trend, from whichever frame the engine actually holds. The desk
+ * keeps candles only for frames with a scanner assigned, so 1h is usually absent: an hour's close
+ * is then the close of its last 30-minute or 15-minute candle.
+ */
+export function hourlyBars(
+  get: (tf: string, limit: number) => { time: number; close: number }[],
+): { time: number; close: number }[] {
+  const direct = get('1h', 300);
+  if (direct.length >= 100) return direct;
+  for (const [tf, minutes] of [
+    ['30m', 30],
+    ['15m', 15],
+  ] as const) {
+    const step = minutes * 60_000;
+    const hours = get(tf, 1000)
+      // The candle that ends on the hour carries that hour's close.
+      .filter((b) => (b.time + step) % HOUR === 0)
+      .map((b) => ({ time: b.time + step - HOUR, close: b.close }));
+    if (hours.length >= 100) return hours;
+  }
+  return direct;
+}
+
 /** Score one signal against the other entry signals of the last 15 minutes. The signal's own cell is not counted. */
 export function selectorScore(
   recent: SelectorSignal[],
