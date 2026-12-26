@@ -2,7 +2,8 @@ import { triggerDetail } from '../lib/ethTrigger'
 import { lazy, Suspense, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract } from '../../../shared/willyContracts'
-import { useConfig, usePositions } from '../api/queries'
+import { useConfig, useEthAllocations, usePositions, useRisk } from '../api/queries'
+import { frameEntryLine, frameEntryState } from '../lib/ethEntryState'
 import { useEthLiveBoard } from '../api/useEthLiveBoard'
 import { useEthJournal } from '../api/useEthJournal'
 import { Loading, Time, ToggleGroup } from '../components/kit'
@@ -19,7 +20,16 @@ type Scope = { tf: string; scanner?: string }
 
 function Metrics({ tf, scanner }: Scope) {
   const closed = useEthJournal(tf, 'closed', scanner)
-  const limit = useConfig().data?.ethScannerPaper?.limitEntry
+  const paper = useConfig().data?.ethScannerPaper
+  const limit = paper?.limitEntry
+  const allocations = useEthAllocations()
+  const entry = frameEntryState(allocations.data?.rows, tf)
+  const risk = useRisk().data
+  const free = risk?.ethPortfolio?.available
+  // Same test as the Account page: under the minimum margin, no entry of any style can be funded.
+  const unfunded =
+    !!entry?.open && isNum(free) && isNum(paper?.minMarginUsd) && free + 1e-8 < paper.minMarginUsd
+  const stopped = !!risk && (risk.halted || risk.day?.tripped || risk.week?.tripped)
   const positions = usePositions()
   const rows = positions.isSuccess
     ? positions.data.filter(
@@ -55,11 +65,13 @@ function Metrics({ tf, scanner }: Scope) {
       </dl>
       {/* Open figures and 24h figures are separate reads: state when each was taken. */}
       <p className="station-asof" aria-label="Figures read at">
-        <span>
-          {limit?.frames.includes(tf)
-            ? `Entries on ${tf}: resting limit, cancelled unfilled after ${Math.round(limit.waitMs / 1000)} s`
-            : `Entries on ${tf}: market order`}
-        </span>
+        <span className={entry && !entry.open ? 'loss' : ''}>{frameEntryLine(tf, entry, limit)}</span>
+        {!!entry?.open && stopped && <span className="loss">New entries paused by risk controls</span>}
+        {unfunded && !stopped && (
+          <span className="loss">
+            Blocked now by margin: ${fmtMoney(free)} free, ${fmtMoney(paper.minMarginUsd)} minimum
+          </span>
+        )}
         {scanner && <span>Showing {nameOf(scanner)} only</span>}
         <span className={positions.isError ? 'loss' : ''}>
           Open positions{' '}

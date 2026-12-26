@@ -5,7 +5,7 @@ import { willyContract, willyNativeReady } from '../../../shared/willyContracts'
 import { api } from '../api/client'
 import { ethLink } from '../lib/ethWorkspace'
 import { useCanTrade } from '../auth/AuthGate'
-import { useConfig, useScannerIndex, useWillyBoard } from '../api/queries'
+import { useConfig, useEthAllocations, useScannerIndex, useWillyBoard } from '../api/queries'
 import {
   BookChip,
   Callout,
@@ -100,6 +100,11 @@ export default function EthWilly({ tf }: { tf: string }) {
   const ethOnly = config.data?.runtimeProfile === 'eth-scalping'
   const paperOnly = config.data?.incubator?.paperOnlyCells?.some(
     (cell) => cell.symbol === symbol && cell.tf === tf,
+  )
+  const pausedEntries = new Set(
+    useEthAllocations()
+      .data?.rows.filter((r) => r.tf === tf && r.paused)
+      .map((r) => r.scannerId),
   )
   const paperReaders = new Map<string, string>()
   if (paperOnly && config.data?.execution.mode === 'paper') {
@@ -347,6 +352,9 @@ export default function EthWilly({ tf }: { tf: string }) {
                               <Pill tone="accent" title={paperReader}>
                                 Paper scheduled
                               </Pill>
+                            )}
+                            {!preview && paperReader && pausedEntries.has(paperReader) && (
+                              <Pill tone="warn">Entries paused</Pill>
                             )}
                             <Pill tone="muted">{row.role}</Pill>
                             {script && (

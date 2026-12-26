@@ -4,7 +4,9 @@ import { istDate } from '../../../shared/platformBook'
 import { fmtMoney, fmtPnlUsd } from '../lib/format'
 import { Link } from 'react-router-dom'
 import { useDeskSnapshot, useMemeSnapshot } from '../api/paperFeeds'
-import { usePositions, useRisk, useHealth, useStats } from '../api/queries'
+import { useConfig, useEthAllocations, usePositions, useRisk, useHealth, useStats } from '../api/queries'
+import { frameEntryState } from '../lib/ethEntryState'
+import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { useNow } from '../lib/useNow'
 import { fmtUsd as usd } from '../lib/format'
 import { activity, clock, usdc, type Account } from '../lib/platformActivity'
@@ -121,6 +123,11 @@ export default function Platform() {
   const risk = eth && limits.isSuccess && now - limits.dataUpdatedAt < 15000 ? limits.data : null
   const wallet = risk?.ethPortfolio
   const limited = risk?.day?.tripped || risk?.week?.tripped
+  const allocations = useEthAllocations(!!eth).data?.rows
+  // Frames where at least one assigned scanner may still place an entry.
+  const entering = allocations && ETH_SCALPING_FRAMES.filter((f) => frameEntryState(allocations, f)?.open)
+  const floor = useConfig().data?.ethScannerPaper?.minMarginUsd
+  const unfunded = wallet != null && floor != null && wallet.available + 1e-8 < floor
   const connected = feed.isSuccess && feed.data.feed.connected && now - feed.dataUpdatedAt < 50000
   const live = m?.symbols.filter((x) => m.quotes[x] && meme.now - m.quotes[x].at < 15000).length
   const rows = activity(eth, positions, m, sol)
@@ -167,7 +174,13 @@ export default function Platform() {
                   ? 'Checking risk'
                   : risk.halted || limited
                     ? 'Entries paused'
-                    : 'Auto entries'
+                    : unfunded
+                      ? 'Entries blocked · margin'
+                      : entering && entering.length < ETH_SCALPING_FRAMES.length
+                        ? entering.length
+                          ? 'Auto entries · ' + entering.join(', ') + ' only'
+                          : 'No frame can enter'
+                        : 'Auto entries'
             }
             values={[
               ['Wallet', usd(wallet?.wallet)],

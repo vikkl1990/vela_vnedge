@@ -9,7 +9,8 @@ import type { AgentBoard } from '../../../shared/ethAgents'
 import type { DeskStudy, Ranked, SolanaView, SpotTrialView } from '../../../shared/paperDesks'
 import { api } from '../api/client'
 import type { RiskState } from '../api/types'
-import { useConfig, usePositions, useRisk } from '../api/queries'
+import { useConfig, useEthAllocations, usePositions, useRisk } from '../api/queries'
+import { frameEntryNote, frameEntryState } from '../lib/ethEntryState'
 import { ethLink } from '../lib/ethWorkspace'
 import { useNow } from '../lib/useNow'
 import { willyContract } from '../../../shared/willyContracts'
@@ -268,6 +269,7 @@ function DeskActivity({
 }) {
   const config = useConfig()
   const positions = usePositions()
+  const allocations = useEthAllocations().data?.rows
   const capital = limits?.ethPortfolio
   const min = config.data?.ethScannerPaper?.minMarginUsd
   const available = capital?.available
@@ -396,10 +398,12 @@ function DeskActivity({
       <div className="pd-frames" aria-label="ETH timeframe">
         {ETH_SCALPING_FRAMES.map((f) => {
           const x = agents?.frames.find((r) => r.tf === f)
+          const note = frameEntryNote(frameEntryState(allocations, f))
           return (
             <button key={f} type="button" aria-pressed={tf === f} onClick={() => select(f)}>
               <strong>{f}</strong>
               <small>{x ? x.live + '/' + x.assigned + ' live' : 'Checking'}</small>
+              {note && <small className="pd-caution">{note}</small>}
               {open && <small>{open.filter((p) => p.tf === f).length} open</small>}
               {capital?.frames?.[f] && (
                 <small>
