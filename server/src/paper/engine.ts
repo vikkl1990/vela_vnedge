@@ -360,6 +360,13 @@ export interface PendingEntry {
  * Live paper-trading account. Persists positions/orders/equity to SQLite and emits
  * `position` ({type, position}), `trade` (closed position), `order` (fill) and `stats`.
  */
+type Admitted<F extends (...args: any[]) => unknown> = Exclude<ReturnType<F>, { decision: EntryDecision }>;
+type PositionStage = Admitted<PaperEngine['admitPosition']>;
+type PriceStage = Admitted<PaperEngine['admitPrice']>;
+type LevelsStage = Admitted<PaperEngine['admitLevels']>;
+type FeeStage = Admitted<PaperEngine['admitFees']>;
+type SizeStage = Admitted<PaperEngine['admitSize']>;
+
 export class PaperEngine extends EventEmitter {
   /**
    * `simulated` keeps fills inside this book. `mirrored` means an exchange executor is
@@ -2359,26 +2366,22 @@ export class PaperEngine extends EventEmitter {
       if (pe.signalId) this.db.updateSignalAction(pe.signalId, `${d.action}:${d.reason ?? ''}`, null);
     }
   }
-  private executeEntry(ev: ScanEvent, ctx: EntryContext, planned?: PlannedReclaim): EntryDecision {
-    // the market's and the scanner's own rules, so a stop width they ask for is used at entry and
-    // then carried on the position for the rest of the trade (decision 43)
-    const cfg = this.configFor(ctx);
-    const precheck = firstRefusal(
-      PRECHECK_GATES,
-      {
-        ...this.gateEnv(),
-        alignmentBlock: (_cell, side, at) => this.alignmentBlock(ctx, side, at),
-        exchangeBlock: (symbol, at) => this.entryBlock?.(symbol, at),
-      },
-      { ev, ctx, paper: cfg, planned: !!planned },
-    );
-    if (precheck) return { action: 'rejected', reason: precheck.reason };
-    const maxAge = cfg.maxSignalAgeSec ?? 0;
+  /** Admission stage 1: what this cell already holds or has resting, and whether the signal may replace it. */
+  private admitPosition(
+    ev: ScanEvent,
+    ctx: EntryContext,
+    cfg: PaperConfig,
+    planned: PlannedReclaim | undefined,
+    maxAge: number,
+  ) {
     // Opposing legs consume separate slots and full margin. Neither leg becomes
     // a reversal credit, even when the other leg has a close in flight.
     const slotSide = cfg.ethScannerPaper?.independentSides ? ev.side : undefined;
     const existing = this.findOpen(ctx.scannerId, ctx.symbol, ctx.tf, slotSide);
-    if (planned && existing) return { action: 'ignored', reason: 'reclaim trial already holds a position' };
+    if (planned && existing)
+      return {
+        decision: { action: 'ignored', reason: 'reclaim trial already holds a position' } as EntryDecision,
+      };
     // Reversal policy (decision 77): the replacement must pass every admission check — price, levels, fees,
     // risk gate, size, exposure — with the existing position counted as gone; only then is the existing
     // position closed. A replacement that cannot be admitted leaves the position as it was.
@@ -2398,16 +2401,23 @@ export class PaperEngine extends EventEmitter {
         this.partialExits.closing(existing));
     if (existing) {
       if (existing.side === ev.side && !ctx.executionPlan?.basket && !awaitingNativeClose)
-        return { action: 'ignored', reason: 'already in position' };
+        return { decision: { action: 'ignored', reason: 'already in position' } as EntryDecision };
       if (!ctx.executionPlan?.basket) {
         if (existing.side !== ev.side && !independentClose) {
           if (!cfg.allowReversal)
-            return { action: 'ignored', reason: 'opposite signal while in position (reversal disabled)' };
+            return {
+              decision: {
+                action: 'ignored',
+                reason: 'opposite signal while in position (reversal disabled)',
+              } as EntryDecision,
+            };
           const markNow = this.marks.get(existing.symbol) ?? ctx.refPrice;
           if (!reversalAllowed(existing, markNow, cfg)) {
             return {
-              action: 'ignored',
-              reason: `reversal held: position at ${openR(existing, markNow).toFixed(2)}R, below the ${cfg.reversalMinR}R needed to bank it`,
+              decision: {
+                action: 'ignored',
+                reason: `reversal held: position at ${openR(existing, markNow).toFixed(2)}R, below the ${cfg.reversalMinR}R needed to bank it`,
+              } as EntryDecision,
             };
           }
         }
@@ -2426,16 +2436,27 @@ export class PaperEngine extends EventEmitter {
             : 'reversal refused, position kept';
       return { action: 'rejected', reason: `${prefix}: ${reason}` };
     };
-    let closed: Position | undefined;
     if (this.findPending(ctx.scannerId, ctx.symbol, ctx.tf, slotSide))
-      return { action: 'ignored', reason: 'entry already pending' };
+      return { decision: { action: 'ignored', reason: 'entry already pending' } as EntryDecision };
     if (cfg.ethScannerPaper?.executionModel && !slotSide) {
       const conflict = opposingEthOrder(this.open.values(), this.pending.values(), ev.side!, replacing?.id);
-      if (conflict) return refused(conflict);
+      if (conflict) return { decision: refused(conflict) };
     }
     const positionCap = this.positionCap(cfg);
     if (positionCap > 0 && this.occupiedSlots() - (replacing ? 1 : 0) >= positionCap)
-      return refused(`max open positions (${positionCap})`);
+      return { decision: refused(`max open positions (${positionCap})`) };
+    return { existing, replacing, independentClose, continuationExpiresAt, awaitingNativeClose, refused };
+  }
+
+  /** Admission stage 2: the executable or resting price for the order. */
+  private admitPrice(
+    ev: ScanEvent,
+    ctx: EntryContext,
+    cfg: PaperConfig,
+    planned: PlannedReclaim | undefined,
+    d: { replacing: Position | undefined; refused: (reason: string) => EntryDecision },
+  ) {
+    const { replacing, refused } = d;
     // A market entry pays the spread: buy at the ask, sell at the bid when a fresh quote exists.
     // The script's own price is only a reference and is often minutes old by the time we act.
     const le = planned
@@ -2456,7 +2477,9 @@ export class PaperEngine extends EventEmitter {
       le.books.includes(this.book === 0 ? 'account' : 'shadow') &&
       this.limitEntryAllowed?.() === false
     )
-      return refused('execution adapter cannot honor resting maker entry; market substitution disabled');
+      return {
+        decision: refused('execution adapter cannot honor resting maker entry; market substitution disabled'),
+      };
     // Decision 366: the ETH desk rests at the quote, so it needs no ATR to place the order.
     const ethRest = !!cfg.ethScannerPaper?.limitEntry && this.book === 0 && !planned;
     let willRestLimit = !!(
@@ -2470,17 +2493,19 @@ export class PaperEngine extends EventEmitter {
     );
     const reference = ev.price && ev.price > 0 ? ev.price : ctx.refPrice;
     const quoted = this.entryPrice(ctx.symbol, ev.side === 'long' ? 'buy' : 'sell', reference, cfg, ctx.at);
-    if ('reject' in quoted) return refused(`unpriceable: ${quoted.reject}`);
+    if ('reject' in quoted) return { decision: refused(`unpriceable: ${quoted.reject}`) };
     // Admit a resting order at its intended price, not at a market price it will never pay.
     const quoteAnchor = willRestLimit && !planned && (ethRest || quoteMakerCell(cfg, ctx));
     if (quoteAnchor && !quoted.quoted)
-      return refused('unpriceable: quote-anchored maker entry requires a fresh executable quote');
+      return {
+        decision: refused('unpriceable: quote-anchored maker entry requires a fresh executable quote'),
+      };
     const limitReference = quoteAnchor ? quoted.price : reference;
     const limitOffset = le?.atrByTf?.[ctx.tf] ?? le?.atr ?? 0;
     let limitPrice: number | undefined;
     if (willRestLimit) {
       const tick = ctx.market.tickSize;
-      if (!(tick > 0)) return refused('maker entry requires a positive tick size');
+      if (!(tick > 0)) return { decision: refused('maker entry requires a positive tick size') };
       limitPrice = passiveMakerPrice(
         ev.side!,
         planned?.price ?? limitReference,
@@ -2489,14 +2514,40 @@ export class PaperEngine extends EventEmitter {
         tick,
         quoted.quoted ? quoted.price : undefined,
       );
-      if (!(limitPrice > 0 && Number.isFinite(limitPrice))) return refused('invalid maker entry price');
+      if (!(limitPrice > 0 && Number.isFinite(limitPrice)))
+        return { decision: refused('invalid maker entry price') };
     }
     let price = limitPrice ?? quoted.price;
     const entryContext: FillContext = { ref: reference, source: quoted.quoted ? 'quote' : 'slippage' };
+    return {
+      le,
+      tfMs,
+      ethRest,
+      willRestLimit,
+      reference,
+      quoted,
+      quoteAnchor,
+      limitReference,
+      limitOffset,
+      limitPrice,
+      price,
+      entryContext,
+    };
+  }
+
+  /** Admission stage 3: stop and targets at that price, and whether the scanner's own levels survive it. */
+  private admitLevels(
+    ev: ScanEvent,
+    ctx: EntryContext,
+    cfg: PaperConfig,
+    d: { existing: Position | undefined; price: number; refused: (reason: string) => EntryDecision },
+  ) {
+    const { existing, price, refused } = d;
     const geometry = ctx.executionPlan?.basket
       ? basketLevels(price, ctx.market.tickSize, existing)
       : { sl: ev.sl, tp: ev.tp };
-    if (cfg.ethScannerPaper && ev.sl === undefined) return refused('scanner entry did not publish a stop');
+    if (cfg.ethScannerPaper && ev.sl === undefined)
+      return { decision: refused('scanner entry did not publish a stop') };
     const nativeError = nativeGeometryError(
       ctx.executionPlan?.sourceScannerId ?? ctx.scannerId,
       ev.side!,
@@ -2504,13 +2555,13 @@ export class PaperEngine extends EventEmitter {
       geometry.sl,
       geometry.tp,
     );
-    if (nativeError) return refused(nativeError);
+    if (nativeError) return { decision: refused(nativeError) };
     const levels = resolveLevels(
       { side: ev.side!, price, ...geometry, atr: ctx.atr },
       cfg,
       ctx.market.tickSize,
     );
-    if ('error' in levels) return refused(levels.error);
+    if ('error' in levels) return { decision: refused(levels.error) };
     const roundedNativeError = nativeGeometryError(
       ctx.executionPlan?.sourceScannerId ?? ctx.scannerId,
       ev.side!,
@@ -2518,13 +2569,13 @@ export class PaperEngine extends EventEmitter {
       levels.sl,
       levels.tp,
     );
-    if (roundedNativeError) return refused(roundedNativeError);
+    if (roundedNativeError) return { decision: refused(roundedNativeError) };
     const feeAware = this.feeAwareEligible(ctx, cfg);
     const scannerLevels = feeAware || !!cfg.ethScannerPaper;
     const requiresTargets = feeAware || ctx.policy?.exitMode === 'levels';
     const tick = ctx.market.tickSize;
     if (scannerLevels && !intactNativeLevels(ev.side!, price, ev.sl, ev.tp, tick, levels, requiresTargets))
-      return refused('executable price crossed or changed the scanner stop or targets');
+      return { decision: refused('executable price crossed or changed the scanner stop or targets') };
 
     // Decision 146: keep the default account ATR-stop policy except where native stops are explicitly enabled.
     const nativeAllowed = !ctx.executionPlan && ctx.policy?.reading.entryProtection === 'native';
@@ -2534,7 +2585,22 @@ export class PaperEngine extends EventEmitter {
       !nativeAllowed &&
       levels.source !== 'atr-fallback'
     )
-      return refused("the scanner's own stop: the account takes only the ATR stop (decision 146)");
+      return {
+        decision: refused("the scanner's own stop: the account takes only the ATR stop (decision 146)"),
+      };
+    return { levels, feeAware, scannerLevels, requiresTargets, tick };
+  }
+
+  /** Admission stage 4: risk against round-trip costs, with the post-only fallback where a cell allows it. */
+  private admitFees(
+    ev: ScanEvent,
+    ctx: EntryContext,
+    cfg: PaperConfig,
+    planned: PlannedReclaim | undefined,
+    d: PositionStage & PriceStage & LevelsStage,
+  ) {
+    const { replacing, refused, tfMs, reference, quoted, levels, feeAware, tick } = d;
+    let { willRestLimit, limitPrice, price } = d;
     const spread = this.spreadPct(ctx.symbol, cfg, ctx.at);
     const marketFeeErr = this.feeCheck(
       [price, levels.sl, cfg, ctx.symbol, spread, { maker: willRestLimit }],
@@ -2557,13 +2623,14 @@ export class PaperEngine extends EventEmitter {
         !this.makerFillBook ||
         this.limitEntryAllowed?.() === false
       )
-        return refused(marketFeeErr);
+        return { decision: refused(marketFeeErr) };
       const closedAt = ev.barTime + tfMs;
       const deadline = Math.min(ctx.at + 60_000, closedAt + (cfg.maxSignalAgeSec || 60) * 1000);
       if (!(closedAt > 0 && tfMs > 0 && closedAt <= ctx.at && deadline > ctx.at + cfg.latencyMs))
-        return refused(marketFeeErr);
+        return { decision: refused(marketFeeErr) };
       const passive = passiveMakerPrice(ev.side!, reference, 0, 0, tick, quoted.price);
-      if (!intactNativeLevels(ev.side!, passive, ev.sl, ev.tp, tick, levels)) return refused(marketFeeErr);
+      if (!intactNativeLevels(ev.side!, passive, ev.sl, ev.tp, tick, levels))
+        return { decision: refused(marketFeeErr) };
       if (
         this.feeCheck(
           [passive, levels.sl, cfg, ctx.symbol, spread, { maker: true }],
@@ -2572,11 +2639,33 @@ export class PaperEngine extends EventEmitter {
           true,
         )
       )
-        return refused(marketFeeErr);
+        return { decision: refused(marketFeeErr) };
       price = limitPrice = passive;
       feeAwareExpiry = deadline;
       willRestLimit = true;
     }
+    return { price, limitPrice, willRestLimit, feeAwareExpiry };
+  }
+
+  /** Admission stage 5: the portfolio risk gate, the order size, and the depth the order would consume. */
+  private admitSize(
+    ev: ScanEvent,
+    ctx: EntryContext,
+    cfg: PaperConfig,
+    d: PositionStage & PriceStage & LevelsStage & FeeStage,
+  ) {
+    const {
+      replacing,
+      refused,
+      willRestLimit,
+      quoted,
+      entryContext,
+      levels,
+      scannerLevels,
+      requiresTargets,
+      tick,
+    } = d;
+    let { price } = d;
     // portfolio risk layer: kill switches, position caps, cooldowns, regime filter, drawdown scaling
     let leverageMult = 1;
     if (this.risk) {
@@ -2592,7 +2681,7 @@ export class PaperEngine extends EventEmitter {
         ...(cfg.ethScannerPaper?.skipAtrAndChop ? { skipAtrAndChop: true } : {}),
         replacing: replacing?.id,
       });
-      if (g.reject) return refused(`risk ${g.reject}`);
+      if (g.reject) return { decision: refused(`risk ${g.reject}`) };
       leverageMult = g.leverageMult;
     }
     let size = this.size(
@@ -2613,7 +2702,7 @@ export class PaperEngine extends EventEmitter {
       { maker: willRestLimit, quoted: !willRestLimit && quoted.quoted },
       ctx.sizeScale,
     );
-    if (size.qty < 1) return refused(size.reason ?? 'size');
+    if (size.qty < 1) return { decision: refused(size.reason ?? 'size') };
     if (
       !willRestLimit &&
       this.cfgRef().execution.mode === 'paper' &&
@@ -2659,22 +2748,22 @@ export class PaperEngine extends EventEmitter {
             ctx.sizeScale,
           ),
       );
-      if ('reject' in plan) return refused(plan.reject);
+      if ('reject' in plan) return { decision: refused(plan.reject) };
       price = plan.price;
       size = plan.size;
       quoted.quoted = true;
       entryContext.source = 'depth';
       entryContext.depth = plan.depth;
       if (levels.tp.some((tp) => (ev.side === 'long' ? price >= tp : price <= tp)))
-        return refused('depth price moved past target');
+        return { decision: refused('depth price moved past target') };
       const valid = resolveLevels(
         { side: ev.side!, price, sl: levels.sl, tp: levels.tp },
         cfg,
         ctx.market.tickSize,
       );
-      if ('error' in valid) return refused(`depth price moved past levels (${valid.error})`);
+      if ('error' in valid) return { decision: refused(`depth price moved past levels (${valid.error})`) };
       if (scannerLevels && !intactNativeLevels(ev.side!, price, ev.sl, ev.tp, tick, valid, requiresTargets))
-        return refused('depth price crossed or changed the scanner stop or targets');
+        return { decision: refused('depth price crossed or changed the scanner stop or targets') };
       const g = this.risk?.gate({
         scannerId: ctx.scannerId,
         symbol: ctx.symbol,
@@ -2687,15 +2776,26 @@ export class PaperEngine extends EventEmitter {
         ...(cfg.ethScannerPaper?.skipAtrAndChop ? { skipAtrAndChop: true } : {}),
         replacing: replacing?.id,
       });
-      if (g?.reject) return refused(`risk ${g.reject}`);
+      if (g?.reject) return { decision: refused(`risk ${g.reject}`) };
     }
+    return { leverageMult, size, price };
+  }
+
+  /** Admission stage 6: margin, opposite-side headroom, depth, funding and exposure for the sized order. */
+  private admitCapacity(
+    ev: ScanEvent,
+    ctx: EntryContext,
+    cfg: PaperConfig,
+    d: PositionStage & PriceStage & LevelsStage & FeeStage & SizeStage,
+  ) {
+    const { replacing, refused, ethRest, willRestLimit, price, entryContext, levels, size } = d;
     // A resting entry takes no liquidity: it is admitted at its own price and checked against fresh depth below.
     if (cfg.ethScannerPaper && entryContext.source !== 'depth' && !(willRestLimit && ethRest))
-      return refused('fresh execution depth unavailable');
+      return { decision: refused('fresh execution depth unavailable') };
     const marginBlock = this.scannerMarginRefusal(cfg, size, price, ctx.market.contractValue);
-    if (marginBlock) return refused(marginBlock);
+    if (marginBlock) return { decision: refused(marginBlock) };
     const reserveBlock = this.oppositeHeadroom(cfg, ev.side!, size, price, ctx.market.contractValue, ctx.at);
-    if (reserveBlock) return refused(reserveBlock);
+    if (reserveBlock) return { decision: refused(reserveBlock) };
     const depthBlock = this.depthRefusal(
       ctx.symbol,
       size.qty,
@@ -2708,7 +2808,7 @@ export class PaperEngine extends EventEmitter {
       { ...ctx, score: ev.score ?? ctx.scoreOverride },
       entryContext,
     );
-    if (depthBlock) return refused(depthBlock);
+    if (depthBlock) return { decision: refused(depthBlock) };
     const fundingBlock = this.fundingEntryBlock?.(
       ctx.symbol,
       ev.side!,
@@ -2717,7 +2817,7 @@ export class PaperEngine extends EventEmitter {
       size.riskAmount,
       ctx.at,
     );
-    if (fundingBlock) return refused(fundingBlock);
+    if (fundingBlock) return { decision: refused(fundingBlock) };
     if (this.risk) {
       const x = this.risk.exposureCheck({
         symbol: ctx.symbol,
@@ -2726,8 +2826,46 @@ export class PaperEngine extends EventEmitter {
         notional: size.qty * ctx.market.contractValue * price,
         replacing: replacing?.id,
       });
-      if (x) return refused(`risk ${x}`);
+      if (x) return { decision: refused(`risk ${x}`) };
     }
+    return { ok: true as const };
+  }
+
+  private executeEntry(ev: ScanEvent, ctx: EntryContext, planned?: PlannedReclaim): EntryDecision {
+    // the market's and the scanner's own rules, so a stop width they ask for is used at entry and
+    // then carried on the position for the rest of the trade (decision 43)
+    const cfg = this.configFor(ctx);
+    const precheck = firstRefusal(
+      PRECHECK_GATES,
+      {
+        ...this.gateEnv(),
+        alignmentBlock: (_cell, side, at) => this.alignmentBlock(ctx, side, at),
+        exchangeBlock: (symbol, at) => this.entryBlock?.(symbol, at),
+      },
+      { ev, ctx, paper: cfg, planned: !!planned },
+    );
+    if (precheck) return { action: 'rejected', reason: precheck.reason };
+    const maxAge = cfg.maxSignalAgeSec ?? 0;
+    const held = this.admitPosition(ev, ctx, cfg, planned, maxAge);
+    if (held.decision) return held.decision;
+    const priced = this.admitPrice(ev, ctx, cfg, planned, held);
+    if (priced.decision) return priced.decision;
+    const levelled = this.admitLevels(ev, ctx, cfg, { ...held, ...priced });
+    if (levelled.decision) return levelled.decision;
+    const costed = this.admitFees(ev, ctx, cfg, planned, { ...held, ...priced, ...levelled });
+    if (costed.decision) return costed.decision;
+    const sized = this.admitSize(ev, ctx, cfg, { ...held, ...priced, ...levelled, ...costed });
+    if (sized.decision) return sized.decision;
+    const funded = this.admitCapacity(ev, ctx, cfg, { ...held, ...priced, ...levelled, ...costed, ...sized });
+    if (funded.decision) return funded.decision;
+    // Commit: nothing below can refuse except a failed write while closing the position being replaced.
+    const { replacing, awaitingNativeClose, continuationExpiresAt, refused } = held;
+    const { le, tfMs, ethRest, reference, quoted, quoteAnchor, limitReference, limitOffset, entryContext } =
+      priced;
+    const { levels } = levelled;
+    const { limitPrice, willRestLimit, feeAwareExpiry } = costed;
+    const { leverageMult, size, price } = sized;
+    let closed: Position | undefined;
     const deferReversal =
       Boolean(replacing) &&
       (awaitingNativeClose ||
