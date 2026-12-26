@@ -123,13 +123,20 @@ export function fmtAge(ms: number | null | undefined): string {
   return `${Math.floor(m / 60)}h`
 }
 
+/**
+ * Every clock time on the dashboard is shown in the desk's zone, whatever the browser's own zone is,
+ * so a row's time and the IST trading day it is filed under always agree.
+ */
+export const DESK_ZONE = 'Asia/Kolkata'
 const dtf = new Intl.DateTimeFormat('en-GB', {
+  timeZone: DESK_ZONE,
   hour: '2-digit',
   minute: '2-digit',
   second: '2-digit',
   hour12: false,
 })
 const dtfDate = new Intl.DateTimeFormat('en-GB', {
+  timeZone: DESK_ZONE,
   day: '2-digit',
   month: 'short',
   hour: '2-digit',
@@ -137,6 +144,7 @@ const dtfDate = new Intl.DateTimeFormat('en-GB', {
   hour12: false,
 })
 const dtfFull = new Intl.DateTimeFormat('en-GB', {
+  timeZone: DESK_ZONE,
   day: '2-digit',
   month: 'short',
   year: 'numeric',

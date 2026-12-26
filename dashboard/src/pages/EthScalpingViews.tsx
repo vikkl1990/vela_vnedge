@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { istDate } from '../../../shared/platformBook'
 import { EthTools } from './EthControls'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -105,7 +106,7 @@ export function EthResearch({ tf }: { tf: string }) {
 }
 
 function EthLosses({ tf }: { tf: string }) {
-  const [date, setDate] = useState(() => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10))
+  const [date, setDate] = useState(() => istDate(Date.now()))
   const from = Date.parse(date + 'T00:00:00+05:30')
   const report = useQuery({
     queryKey: ['trade-diagnostics', date],

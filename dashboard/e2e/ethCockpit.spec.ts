@@ -136,6 +136,10 @@ test('the cockpit shows the ladder, the automated desk and telemetry, and exits 
 
   const tele = page.getByRole('region', { name: 'Positions, fills and connection' })
   await expect(tele.getByRole('row')).toHaveCount(2) // the heading and the one ETH position
+  await expect(
+    tele.getByRole('table', { name: 'Open ETH Paper positions, the selected frame first' }),
+  ).toBeVisible()
+  await expect(page.getByText(/Dashboard build .+ · built/)).toBeVisible()
   await expect(tele).toContainText('1.00%') // mark 1550 to stop 1534.5
   await expect(tele).toContainText('20.0%') // mark 1550 to liquidation 1240
   await expect(tele).toContainText('● Connected')
@@ -143,7 +147,8 @@ test('the cockpit shows the ladder, the automated desk and telemetry, and exits 
   // One press arms the exit; only the second sends it.
   await tele.getByRole('button', { name: 'Exit' }).click()
   expect(closes).toEqual([])
-  await tele.getByRole('button', { name: 'Confirm exit' }).click()
+  // The armed button says what it will close.
+  await tele.getByRole('button', { name: 'Close long 1 at market' }).click()
   await expect.poll(() => closes).toEqual(['POST'])
 
   // Keys: 4 selects 15m, ? opens the list; no key sends an order.
@@ -153,6 +158,11 @@ test('the cockpit shows the ladder, the automated desk and telemetry, and exits 
   await expect(page.getByRole('complementary', { name: 'Keyboard shortcuts' })).toContainText(
     'No key places, changes or closes an order.',
   )
+  // Shortcuts can be switched off on this page, and stay off.
+  await page.getByRole('checkbox', { name: 'Keyboard shortcuts on this page' }).uncheck()
+  await page.locator('body').press('1')
+  await expect(page).toHaveURL(/tf=15m/)
+  await page.getByRole('checkbox', { name: 'Keyboard shortcuts on this page' }).check()
   await page.locator('body').press('Escape')
   await expect(page.getByRole('complementary', { name: 'Keyboard shortcuts' })).toHaveCount(0)
   expect(closes).toEqual(['POST'])

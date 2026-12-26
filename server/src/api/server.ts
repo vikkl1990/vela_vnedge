@@ -1,4 +1,5 @@
 import { retreatEvidence } from '../research/retreatEvidence.ts';
+import { CSP_REPORT_ONLY, crossSiteWrite, localDevOrigin } from './origin.ts';
 import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
 import { signalTimeline } from '../signals/timeline.ts';
 import { selectionStudyView } from '../research/candidateSelection.ts';
@@ -266,6 +267,7 @@ export class ApiServer {
   private async dispatch(req: http.IncomingMessage, res: http.ServerResponse) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy-Report-Only', CSP_REPORT_ONLY);
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (this.options.internal && url.pathname.startsWith('/internal/')) {
       await this.options.internal(req, res, url);
@@ -284,7 +286,7 @@ export class ApiServer {
     // Session cookies travel on this API, so the origin cannot be a wildcard. Only a local
     // development origin is reflected, and only then are credentials allowed.
     const origin = String(req.headers.origin ?? '');
-    if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)) {
+    if (origin && localDevOrigin(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
@@ -294,6 +296,11 @@ export class ApiServer {
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
+      return;
+    }
+    // The engine's control endpoint is reached only over its local socket, never by a browser.
+    if (!this.options.controlOnly && crossSiteWrite(req.method, req.headers.origin, req.headers.host)) {
+      json(res, 403, { error: 'cross-site request refused' }, req);
       return;
     }
     if (url.pathname === '/api/events') {

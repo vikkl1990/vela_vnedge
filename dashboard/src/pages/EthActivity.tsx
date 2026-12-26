@@ -1,4 +1,5 @@
 import { triggerDetail } from '../lib/ethTrigger'
+import { istDate } from '../../../shared/platformBook'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { willyContract } from '../../../shared/willyContracts'
@@ -97,7 +98,7 @@ function Decisions({ tf, scanner }: Scope) {
 }
 
 function Fills({ tf, scanner }: Scope) {
-  const date = new Date(useNow(60_000) + 330 * 60_000).toISOString().slice(0, 10)
+  const date = istDate(useNow(60_000))
   const q = { date, scanner, tf }
   const fills = useQuery({
     queryKey: ['eth-paper', 'fills', q],
