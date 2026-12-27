@@ -4,6 +4,7 @@
 export const FUNNEL_STAGES = [
   "record-only",
   "margin",
+  "risk",
   "market",
   "levels",
   "position",
@@ -17,6 +18,7 @@ export type FunnelStage = (typeof FUNNEL_STAGES)[number];
 export const FUNNEL_LABEL: Record<FunnelStage, string> = {
   "record-only": "Recorded only, not eligible to trade",
   margin: "Refused: no free margin",
+  risk: "Refused: loss limit, drawdown lock or pause",
   market: "Refused: market too quiet or choppy",
   levels: "Refused: stop or target missing, crossed or invalid",
   position: "Refused: already in a position or cooling off",
@@ -57,8 +59,9 @@ export function funnelStage(action: string | null | undefined): FunnelStage {
   if (/no fill|limit lapsed/.test(a)) return "no-fill";
   if (/margin|leverage cap|cannot fund|exposure|capacity/.test(a))
     return "margin";
-  if (/risk regime|choppy|ATR|paused|halt|loss limit|drawdown/.test(a))
-    return "market";
+  // A desk limit that stops every entry is not the market being quiet.
+  if (/drawdown|loss limit|paused|manual halt|kill/.test(a)) return "risk";
+  if (/risk regime|choppy|ATR/.test(a)) return "market";
   if (/already in|already open|cooldown|opposite|position/.test(a))
     return "position";
   if (/stop|target|levels|crossed|price moved/.test(a)) return "levels";
