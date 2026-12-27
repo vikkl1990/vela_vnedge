@@ -68,3 +68,16 @@ python3 -B ops/test_meme_quant.py
 For exit research, use `python3 ops/meme-receipts.py "$PATH_DB" --paths > "$PRIVATE/observations.json"` to export saved samples from a copy of `exit-paths.db`. Run `node ops/meme-exit-study.mjs "$PRIVATE/book.json" "$PRIVATE/observations.json" "$REPORT" "$DEPTH_MS"`. The control replay must match the actual intent and receipt. The alternative requests an exit after net executable profit reaches 0.20 times initial price risk and then falls to 0.10 or below. It waits for a later executable book and applies the desk's ordinary fees. It excludes manual exits, mismatches and observed gaps over six seconds. No additional trades are assumed.
 
 The variance ratio and volatility shift studies compare the same scanner rules over two 14-day candle periods and separately on actual filled tickets. Historical quotes are unavailable for the Liquidity scanner. Ordered trades can overlap and exhibit dependence. Raw win rates, smoothed probabilities, stressed price moves, conformal band hits, sequential likelihoods and half-Kelly values are descriptive only. The desk never reads the reports for order decisions.
+
+## Measuring entry costs
+
+The default entry filter mode is `observe`. After all existing checks pass, the desk records a private `entryReview` on the signal. The review uses the same fresh order book and whole quantity as the proposed entry.
+
+- At least six of the twelve closed bars before the signal candle must have traded volume.
+- The cost of an immediate full unwind must fit within one ATR of the position. Cost includes the difference between entry and opposing volume-weighted prices, contract value, size and both taker fees including tax. No early-exit fee waiver is assumed for this check. Real exit prices can differ.
+
+Setting `MEME_ENTRY_FILTER=enforce` on the Meme Paper service makes either failed check or missing evidence reject a new entry before any fee or margin is booked. A legacy pending entry without activity data fails this check in enforce mode. Existing positions keep their original five-bar stops, two-risk-unit targets and twelve-bar time limits. The filter has no effect on exits, position sizing or cash limits.
+
+Use a private snapshot exported with `ops/meme-receipts.py --snapshot` to measure outcomes with `node ops/meme-entry-filter.mjs "$PRIVATE/book.json"`. The comparison includes closed observation-mode trades only. It excludes historical trades without a review, open positions and enforced decisions. Rejected tickets have no observed outcome. It cannot predict replacement trades. Profit factor is undefined when there are no losses. A daily Sharpe ratio requires a separate time series of portfolio returns including open positions.
+
+Run `node --test meme/*.test.ts ops/meme-entry-filter.test.mjs ops/meme-exit-study.test.mjs` to check both modes and the comparison.

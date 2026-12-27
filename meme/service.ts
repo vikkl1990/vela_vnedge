@@ -33,7 +33,11 @@ if (
   throw Error("Dedicated state and runtime directories required");
 mkdirSync(data, { recursive: true, mode: 0o700 });
 mkdirSync(dir, { recursive: true, mode: 0o750 });
-const book = new PaperBook(join(data, "meme.db"));
+const book = new PaperBook(
+  join(data, "meme.db"),
+  Date.now(),
+  process.env.MEME_ENTRY_FILTER === "enforce" ? "enforce" : "observe",
+);
 const paths = new ExitPaths(data, () => fault("Exit observations incomplete"));
 const assets = new Map<string, Asset>(),
   quotes = new Map<string, Quote>(),

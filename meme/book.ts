@@ -99,6 +99,39 @@ export function sweep(levels: Level[], qty: number) {
 export function costs(a: Asset, qty: number, price: number) {
   return price * qty * a.cv * a.fee * 1.18;
 }
+// Measured on the same fresh L2 book used to admit this exact quantity.
+// Budget both fees even if a quick exit would later qualify for a waiver.
+export function entryReview(
+  reading: Pick<Reading, "atr" | "activePrior12">,
+  asset: Asset,
+  qty: number,
+  entry: number,
+  unwind: number,
+) {
+  const active = reading.activePrior12;
+  const units = qty * asset.cv;
+  const cost =
+    Math.abs(entry - unwind) * units +
+    costs(asset, qty, entry) +
+    costs(asset, qty, unwind);
+  const budget = reading.atr * units;
+  const reason =
+    !Number.isInteger(active) ||
+    active == null ||
+    active < 0 ||
+    active > 12 ||
+    !Number.isFinite(budget) ||
+    budget <= 0 ||
+    !Number.isFinite(cost)
+      ? "Missing entry evidence"
+      : active < 6
+        ? "Thin recent volume"
+        : cost > budget + 1e-10
+          ? "Trading cost above ATR"
+          : null;
+  return { active: active ?? null, budget, cost, reason };
+}
+
 export class PaperBook {
   db: DatabaseSync;
   s: State;
@@ -196,7 +229,13 @@ export class PaperBook {
       trades: this.trades,
     };
   }
-  constructor(path: string, now = Date.now()) {
+  private readonly entryPolicy: "observe" | "enforce";
+  constructor(
+    path: string,
+    now = Date.now(),
+    entryPolicy: "observe" | "enforce" = "observe",
+  ) {
+    this.entryPolicy = entryPolicy;
     this.boot = now;
     this.db = new DatabaseSync(path);
     this.db
@@ -504,6 +543,25 @@ export class PaperBook {
         Math.round((price + (long ? 2 : -2) * dist) / a.tick) * a.tick;
       if (!(target > 0 && (long ? target > price : target < price)))
         return reject("Invalid target");
+      // Only compare otherwise admissible tickets. Keep the decision in the
+      // same transaction as its status, without exposing private L2 data.
+      const review = entryReview(r, a, qty, price, unwind.price);
+      this.db
+        .prepare(
+          "UPDATE signals SET data=json_set(data,'$.entryReview',json(?)) WHERE id=?",
+        )
+        .run(
+          JSON.stringify({
+            policy: this.entryPolicy,
+            ...review,
+            qty,
+            entry: price,
+            unwind: unwind.price,
+          }),
+          id,
+        );
+      if (this.entryPolicy === "enforce" && review.reason)
+        return reject(review.reason);
       const opened: Position = {
         id,
         symbol: d.symbol,
