@@ -1,4 +1,5 @@
 import type { ScannerRunTiming } from './runTiming.ts';
+import { saveSignalContext, signalContext } from './signalContext.ts';
 import { FrameBlocks, frameUnsupported, staleVerdicts } from './adapt.ts';
 import { CandidateSelectionStudy, restingSelection } from '../research/candidateSelection.ts';
 import { feeBudget } from '../paper/feeBudget.ts';
@@ -1808,6 +1809,15 @@ export class ScannerEngine extends EventEmitter {
       action: 'received:awaiting decision',
       positionId: null,
     });
+    // Decision 381: what the chart looked like, kept beside a newly received ETH entry. Research only.
+    if (row && row.attempts === 0 && ev.kind === 'entry' && ev.side && symbol === 'ETHUSD')
+      try {
+        const minutes = this.candles.get(symbol, '1m', { closedOnly: true, limit: 61 });
+        const ref = ev.price && ev.price > 0 ? ev.price : minutes.at(-1)?.close;
+        if (ref) saveSignalContext(this.db, row.signal_id, signalContext(ev.side, ref, ev.sl, minutes));
+      } catch (e) {
+        log.warn(`signal context not recorded for signal ${row.signal_id}: ${String(e)}`);
+      }
     if (row?.state === 'pending')
       await this.processReceipt(row, targets?.recovered === true || row.attempts > 0);
   }

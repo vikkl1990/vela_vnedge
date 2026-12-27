@@ -1,4 +1,5 @@
 import type { AppConfig } from '../config.ts';
+import { TF_SECONDS } from '../config.ts';
 import type { Db } from '../db.ts';
 import { willyContract } from '../scanners/willyContracts.ts';
 import { readFrameBlocks, scoreSignals } from '../scanners/adapt.ts';
@@ -109,8 +110,14 @@ export function ethScoreReport(
   now: number,
 ): ScoreReport {
   const from = bars.length ? bars[0].time : now;
-  const signals = db.all<{ scanner_id: string; tf: string; side: string | null; at: number }>(
-    "SELECT scanner_id, tf, side, at FROM signals WHERE symbol='ETHUSD' AND kind='entry' AND at>=? AND at<=?",
+  const signals = db.all<{
+    scanner_id: string;
+    tf: string;
+    side: string | null;
+    at: number;
+    bar_time: number;
+  }>(
+    "SELECT scanner_id, tf, side, at, bar_time FROM signals WHERE symbol='ETHUSD' AND kind='entry' AND at>=? AND at<=?",
     from,
     now - SCORE_HORIZON_MS,
   );
@@ -120,7 +127,14 @@ export function ethScoreReport(
     costBps: SCORE_COST_BPS,
     hours: Math.max(0, Math.round((now - SCORE_HORIZON_MS - from) / 3_600_000)),
     scores: scoreSignals(
-      signals.map((s) => ({ scannerId: s.scanner_id, tf: s.tf, side: s.side, at: s.at })),
+      signals.map((s) => ({
+        scannerId: s.scanner_id,
+        tf: s.tf,
+        side: s.side,
+        at: s.at,
+        // Decision 381: score from the bar close, so a late-arriving record-only signal is not scored late.
+        closedAt: TF_SECONDS[s.tf] ? s.bar_time + TF_SECONDS[s.tf] * 1000 : undefined,
+      })),
       bars,
       SCORE_HORIZON_MS,
       SCORE_COST_BPS,

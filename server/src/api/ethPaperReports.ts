@@ -1,4 +1,5 @@
 import { ETH_STRAT } from '../scanners/ethStrat.ts';
+import { signalContexts } from '../scanners/signalContext.ts';
 import { ethFamilyReport, ethScoreReport } from './ethFamilies.ts';
 import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
@@ -377,8 +378,17 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
       app.db,
       page.filter((r) => r.kind === 'entry').map((r) => r.id),
     );
+    // Decision 381: stop distance, fee share and the last hour, as recorded when the signal arrived.
+    const contexts = signalContexts(
+      app.db,
+      page.filter((r) => r.kind === 'entry').map((r) => r.id),
+    );
     return {
-      rows: page.map((r) => (notes.has(r.id) ? { ...r, selector: notes.get(r.id) } : r)),
+      rows: page.map((r) => ({
+        ...r,
+        ...(notes.has(r.id) ? { selector: notes.get(r.id) } : {}),
+        ...(contexts.has(r.id) ? { context: contexts.get(r.id) } : {}),
+      })),
       truncated: rows.length > PAGE_ROWS,
     };
   });

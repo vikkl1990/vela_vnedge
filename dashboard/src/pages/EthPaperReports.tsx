@@ -26,6 +26,7 @@ import {
 import { fmtMoney, fmtPct, fmtPnlUsd, fmtRecordedPrice } from '../lib/format'
 import { entryModel } from '../lib/fillSource'
 import { rewardLabel, skippedLabel } from '../lib/selectorNote'
+import { contextNote, costly } from '../lib/signalContext'
 import { useNow } from '../lib/useNow'
 
 const reportLimitNote = 'Showing the latest 200 matches. Choose a scanner or timeframe to narrow the report.'
@@ -253,6 +254,11 @@ export function EthPaperDecisions({ tf }: { tf: string }) {
                           {triggerDetail(r) && <span className="eth-reason">{triggerDetail(r)}</span>}
                           {skippedLabel(r.selector, !!r.positionId) && (
                             <div className="muted small">{skippedLabel(r.selector, !!r.positionId)}</div>
+                          )}
+                          {r.kind === 'entry' && contextNote(r.context, r.side) && (
+                            <div className={'small ' + (costly(r.context) ? 'loss' : 'muted')}>
+                              {contextNote(r.context, r.side)}
+                            </div>
                           )}
                         </>
                       )

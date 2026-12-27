@@ -9092,3 +9092,16 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Consequences.** Manual trades share the desk's equity, limits and capacity with the scanners and are recorded under `manual-desk`, so they can be reported apart. The desk's results now mix automated and hand-placed trades unless read by scanner.
 
 **Validation.** `paper/manual.test.ts`, `dashboard/test/tradeLines.test.ts`, `dashboard/e2e/ethChartTrade.spec.ts`.
+
+## 381 — Record what the chart looked like at each signal, and score from the bar close (2026-12-27)
+
+**Evidence.** Over 26,351 recorded ETH entries (11 to 27 December 2026): 81% of opened trades had round-trip fees above a quarter of the risk to the stop and 55% above half; the median 1m stop was 13.9 bps against 11.8 bps of fees. In 57% of five-minute windows the fleet signalled both sides. Record-only scanners signal 18 s (1m) to about 150 s (1h, 4h) after the bar close because they run in the shadow tier, and the scorecard measured them from the minute they arrived in. Entries in an active hour and with the last hour's move were positive after fees in that window, but the same context alone over all of 2026 made +1.6 bps before fees: it is not an edge.
+
+**Decision.**
+- `signal_context` (one row per newly received ETHUSD entry): stop distance in bps, fees as a share of that risk, the standard deviation of one-minute moves over the last hour, and the last hour's move. Written beside the signal by the scanner engine; a gap in the minute series records no hour figures. It gates and sizes nothing.
+- `GET /api/paper/eth/decisions` returns it as `context`; the Cockpit and the decisions report show it under each entry, in the loss colour when fees are half the risk or more.
+- The scorecard scores each entry from the close of its own bar (`closedAt`), not from its arrival.
+
+**Not changed.** The engine already refuses an entry whose stop is through the executable price (159 refusals in the window; no position opened with a stop on the wrong side). The 95 cases first read as that defect were trades stopped within the minute after the fill. The fee-to-risk floor and holding both sides at once are desk policy and stay as they are.
+
+**Validation.** `scanners/signalContext.test.ts`, `scanners/adapt.test.ts`, `dashboard/test/signalContext.test.ts`.
