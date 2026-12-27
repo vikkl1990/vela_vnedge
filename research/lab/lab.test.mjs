@@ -11,7 +11,9 @@ import {
   measure,
   resolve,
   result,
+  track,
 } from './engine.mjs';
+import { ledgerSummary, updateLedger } from './setups.mjs';
 
 const T = 1_780_000_020; // a whole minute
 /** One-minute bars from [high, low, close] triples; each opens at the previous close. */
@@ -189,4 +191,100 @@ test('the brief carries the one-off studies, each with its verdict', async () =>
     brief({ now: 1, data: { first: 1, last: 1, bars: 1 }, verdicts: [], before: {}, deskDay: null }),
     /Studies outside/,
   );
+});
+
+test('a live order is waiting, open, missed or done on the bars held so far', () => {
+  const rows = [
+    [100, 100, 100],
+    [100.4, 100.1, 100.3],
+    [100.3, 99.5, 99.8],
+    [100.2, 99.7, 100.1],
+    [101.5, 100, 101.4],
+  ];
+  const order = { side: 'long', at: T + 60, entry: 99.6, stop: 99, target: 101, expireMin: 10, holdMin: 30 };
+  const upTo = (n) => market(series(rows).slice(0, n));
+  assert.deepEqual(track(upTo(2), order), { status: 'waiting' });
+  assert.deepEqual(track(upTo(3), order), { status: 'open', entryT: T + 120, entryPx: 99.6 });
+  assert.equal(track(upTo(4), order).status, 'open');
+  const done = track(upTo(5), order);
+  assert.equal(done.status, 'done');
+  assert.deepEqual([done.trade.reason, done.trade.exitPx, done.trade.entryMaker], ['target', 101, true]);
+  // The same answers as the tester gives once the outcome is in.
+  assert.deepEqual(
+    track(market(series([...rows, ...flat(60, 101.4)])), order).trade,
+    resolve(market(series([...rows, ...flat(60, 101.4)])), order),
+  );
+  assert.deepEqual(track(upTo(5), { ...order, entry: 99.2, expireMin: 1 }), {
+    status: 'missed',
+    reason: 'not filled in time',
+  });
+  assert.deepEqual(track(upTo(5), { ...order, entry: 99.2, target: 100.35 }), {
+    status: 'missed',
+    reason: 'reached the target without a fill',
+  });
+});
+
+test('a bar still forming is never handed to a rule', () => {
+  const bars = series(flat(10), 1_780_000_200);
+  assert.equal(aggregate(bars, 5, 1, 1_780_000_200 + 600).length, 2);
+  assert.equal(aggregate(bars, 5, 1, 1_780_000_200 + 599).length, 1);
+  // Even a bar allowed to miss minutes is held back until its period has passed.
+  assert.equal(aggregate(bars.slice(0, 9), 5, 0.8, 1_780_000_200 + 540).length, 1);
+  assert.equal(aggregate(bars.slice(0, 9), 5, 0.8, 1_780_000_200 + 600).length, 2);
+});
+
+test('the ledger records a setup once from go-live, never edits its levels, and follows it to its end', () => {
+  const rows = [
+    [100, 100, 100],
+    [100.4, 100.1, 100.3],
+    [100.3, 99.5, 99.8],
+    [100.2, 99.7, 100.1],
+    [101.5, 100, 101.4],
+  ];
+  const bars = series(rows);
+  let levels = { entry: 99.6, stop: 99, target: 101 };
+  const rule = {
+    id: 'r',
+    title: 'R',
+    live: true,
+    run: () => [
+      { side: 'long', at: T + 60, ...levels, expireMin: 10, holdMin: 30 },
+      { side: 'short', at: T - 600, entry: 105, stop: 106, target: 103, expireMin: 10, holdMin: 30 },
+      { side: 'long', at: T + 6000, ...levels, expireMin: 10, holdMin: 30 },
+    ],
+  };
+  const at = (n, prev, now) => updateLedger(prev, [rule], {}, market(bars.slice(0, n)), now);
+  let ledger = at(2, { goLive: T, setups: [] }, T + 120);
+  // Before go-live and after "now" are both left out.
+  assert.equal(ledger.setups.length, 1);
+  assert.deepEqual(
+    [ledger.setups[0].status, ledger.setups[0].seenAt, ledger.setups[0].riskBps],
+    ['waiting', T + 120, 60.2],
+  );
+  levels = { entry: 99.6, stop: 98, target: 105 };
+  ledger = at(3, ledger, T + 180);
+  assert.equal(ledger.setups.length, 1, 'the same setup is not recorded twice');
+  assert.deepEqual(
+    [ledger.setups[0].status, ledger.setups[0].stop, ledger.setups[0].target],
+    ['open', 99, 101],
+  );
+  ledger = at(5, ledger, T + 300);
+  const s = ledger.setups[0];
+  assert.deepEqual([s.status, s.exitPx, s.r], ['won', 101, 2.33]);
+  assert.ok(s.netBps > 130 && s.netBps < 140);
+  assert.deepEqual(ledgerSummary(ledger), {
+    seen: 1,
+    waiting: 0,
+    open: 0,
+    missed: 0,
+    finished: 1,
+    won: 1,
+    lost: 0,
+    totalR: 2.33,
+    netBps: s.netBps,
+  });
+  // A finished setup is left alone by later runs.
+  assert.deepEqual(at(5, ledger, T + 360).setups[0], s);
+  // With no ledger yet, go-live is now: nothing from the past is recorded.
+  assert.deepEqual(at(5, null, T + 300).setups, []);
 });

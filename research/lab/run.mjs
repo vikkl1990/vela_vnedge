@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { HOLDOUT_START, aggregate, judge, market, resolve } from './engine.mjs';
+import { ledgerSummary } from './setups.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
@@ -118,7 +119,7 @@ const binanceFunding = () => async (last) => {
   return got.map((x) => [Math.round(x.fundingTime / 1000 / 3600) * 3600, Number(x.fundingRate) * 100]);
 };
 
-async function rules() {
+export async function rules() {
   const out = [];
   for (const f of fs
     .readdirSync(path.join(here, 'rules'))
@@ -224,6 +225,19 @@ export function brief(run) {
       );
     if (judged.some((x) => x.forward)) lines.push('');
   }
+  if (run.ledger?.goLive) {
+    const s = ledgerSummary(run.ledger);
+    lines.push(
+      '## Live setups (record-only)',
+      '',
+      `Watching since ${date(run.ledger.goLive)}: ${s.seen} setups seen, ${s.waiting} waiting at a level, ${s.open} in a trade, ${s.missed} missed, ${s.finished} finished (${s.won} won, ${s.lost} lost).` +
+        (s.finished
+          ? ` Finished setups total ${s.totalR >= 0 ? '+' : ''}${s.totalR} R and average ${bps(s.netBps)} bps after fees.`
+          : ''),
+      'No order is placed for these. A few weeks of them is the forward test the history could not give.',
+      '',
+    );
+  }
   if (run.findings?.length) {
     lines.push('## Studies outside the nightly run', '');
     for (const f of run.findings)
@@ -275,7 +289,7 @@ export async function main(now = Math.floor(Date.now() / 1000)) {
     // Frames of an hour or more tolerate up to a tenth of their minutes missing.
     frame: (minutes) =>
       frames.get(minutes) ??
-      frames.set(minutes, aggregate(data.rows, minutes, minutes >= 60 ? 0.9 : 1)).get(minutes),
+      frames.set(minutes, aggregate(data.rows, minutes, minutes >= 60 ? 0.9 : 1, m.last + 60)).get(minutes),
   };
   const regFile = path.join(dir, 'holdout-registry.json'),
     stateFile = path.join(dir, 'results.json');
@@ -315,6 +329,9 @@ export async function main(now = Math.floor(Date.now() / 1000)) {
     verdicts,
     before,
     deskDay: await desk(now),
+    ledger: fs.existsSync(path.join(dir, 'setups.json'))
+      ? JSON.parse(fs.readFileSync(path.join(dir, 'setups.json'), 'utf8'))
+      : null,
     // One-off studies that need data the nightly run does not hold; kept in the brief so they are not redone.
     findings: JSON.parse(fs.readFileSync(path.join(here, 'findings.json'), 'utf8')),
   };

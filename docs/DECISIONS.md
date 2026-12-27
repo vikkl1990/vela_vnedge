@@ -9167,3 +9167,19 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Not built.** A shortlist that ranks eligible signals before margin is given out. No score tested predicts which signals win (decision 385), so the ranking rule is left for a separate decision.
 
 **Validation.** `api/ethFunnel.test.ts`, `dashboard/test/funnel.test.ts`, `dashboard/e2e/ethFunnel.spec.ts`.
+
+## 387 — A setup engine, record-only: live setups from two models, followed forward (2026-12-27)
+
+**Evidence.** The scanner fleet's signals carry no edge before fees (decision 385). The only tests that were positive before fees by a useful margin were setups with a level and an invalidation: Sweep + IFVG + CISD on 30m and 1h, and the trend, gap pullback and reclaim on 4h → 1h → 5m (+7 to +36 bps a trade). None passed the lab's consistency tests on history, so they are the best starting point and not a proven edge. History cannot settle it; a forward record can.
+
+**Decision.** A watcher records those three rules live and places nothing.
+- `research/lab/watch.mjs` runs every five minutes: it refreshes the one-minute series, asks the rules marked `live` for setups, and updates `data/lab/setups.json`.
+- A rule is only ever shown bars whose period has fully passed (`aggregate(..., end)`), so a setup cannot be read off a bar still forming.
+- A setup is recorded once, the first time it is produced at or after go-live, with the time it was first seen; its entry, stop and target are never edited afterwards. Setups from before go-live are not recorded.
+- `track()` follows each one with the tester's own rules (a limit must be touched; a bar touching stop and target is the stop): waiting, open, missed, or won, lost, timed, with the result in R and after fees.
+- `GET /api/paper/eth/setups` reads the ledger; the ETH workspace gains a Setups page; the nightly brief prints the totals.
+- `ops/vnedge-lab-watch.service` and `.timer` run it with write access to `data/lab` only.
+
+**Not done.** No setup is traded, and the scanner fleet is unchanged. Promotion to trading is a later decision, on a forward record of weeks.
+
+**Validation.** `research/lab/lab.test.mjs` (tracking, closed bars only, the ledger), `api/ethSetups.test.ts`, `dashboard/e2e/ethSetups.spec.ts`. A replay of the last 20 days through the ledger recorded 52 setups, about 2.6 a day.

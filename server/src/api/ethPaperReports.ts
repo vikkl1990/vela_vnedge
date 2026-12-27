@@ -2,13 +2,14 @@ import { ETH_STRAT } from '../scanners/ethStrat.ts';
 import { signalContexts } from '../scanners/signalContext.ts';
 import { ethFamilyReport, ethScoreReport } from './ethFamilies.ts';
 import { ethFunnelReport } from './ethFunnel.ts';
+import { readSetupLedger } from './ethSetups.ts';
 import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
 import { ethReadings } from './ethReadings.ts';
 import { ethSelectorReport, selectorNotes } from '../paper/ethSelector.ts';
 import type { App } from '../app.ts';
 import { tradeDiagnostics } from '../analytics/tradeDiagnostics.ts';
-import { ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
+import { DATA_DIR, ETH_SCANNER_PAPER_FRAMES, TF_SECONDS } from '../config.ts';
 import type { RunFunnel } from '../scanners/engine.ts';
 import { rowToSignal } from '../db.ts';
 import { quietReason } from './ethHeartbeat.ts';
@@ -292,6 +293,12 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
       funding: app.marks.funding(SYMBOL) ?? null,
       book: app.depthRecorder.displayedLevels(SYMBOL, at),
     });
+  });
+
+  // Decision 387: live setups recorded by the lab's watcher. A file read; record-only.
+  add('GET', '/api/paper/eth/setups', () => {
+    required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
+    return readSetupLedger(DATA_DIR);
   });
 
   // Decision 386: the desk's signal funnel over the last hours.

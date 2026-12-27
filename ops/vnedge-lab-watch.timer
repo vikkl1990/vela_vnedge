@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the VN Edge setup watcher every five minutes
+
+[Timer]
+# Half a minute after each five-minute close, away from the scanner fleet's busiest second.
+OnCalendar=*-*-* *:00/5:35 UTC
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

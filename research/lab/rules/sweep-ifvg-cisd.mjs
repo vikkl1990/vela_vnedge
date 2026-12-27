@@ -76,5 +76,7 @@ export default [30, 60].map((minutes) => ({
   id: `sweep-ifvg-cisd-${minutes}m`,
   title: `Sweep + IFVG + CISD retest, ${minutes}m`,
   ...card,
+  // Recorded live by the setup watcher (decision 387); it places nothing.
+  live: true,
   run: (ctx) => orders(ctx.frame(minutes), minutes),
 }));
