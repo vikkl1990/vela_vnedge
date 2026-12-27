@@ -105,6 +105,10 @@ const fill = (order, entryT, entryPx, maker) => ({ side: order.side, entryT, ent
 
 /** What the trade made in basis points of its entry price, before and after fees times `feeMult`. */
 export function result(trade, feeMult = 1) {
+  // A rule that is not a single order on Delta (two venues, or funding in the result) reports its own
+  // figures: what it made before costs and what those costs are.
+  if (trade.grossBps !== undefined)
+    return { gross: trade.grossBps, net: trade.grossBps - (trade.feeBps ?? 0) * feeMult };
   const d = trade.side === 'long' ? 1 : -1;
   const gross = ((trade.exitPx - trade.entryPx) / trade.entryPx) * d * 1e4;
   // A target is a resting limit; a stop and a timed exit cross the spread.

@@ -21,11 +21,16 @@ Costs used unless stated: 11.8 bps round trip at market, 8.26 bps with a resting
 | Agreement between scanners | Dec 2026 | 778 five-minute windows | +2.2 bps before fees when 80% agree | Under the cost |
 | Sweep + IFVG + CISD retest, 1m to 15m | Dec 2026 | All of 2026 | −0.51 R on 1m to −0.08 R on 15m | Stops of 19 to 89 bps are too close to the cost |
 | Sweep + IFVG + CISD retest, 30m | Dec 2026 | Jan to Sep 2026 | +15.8 bps after fees | Negative in the first half and without its five best days |
-| Sweep + IFVG + CISD retest, 1h | Dec 2026 | Jan to Sep, then the holdout | +36.0 bps in training; −134.1 bps on 39 holdout trades | Passed training, failed the holdout |
+| Sweep + IFVG + CISD retest, 1h | Dec 2026 | Jan to Sep 2026 | +35.2 bps after fees over 111 trades | Negative in the second half (−7.4 bps). On a price series with 5,100 minutes missing it passed training and then lost 134 bps a trade on the holdout |
 | 20-bar breakout on 4h (2 ATR stop, 4 ATR target) | Dec 2026 | Jan to Sep 2026 | −58.0 bps after fees | Negative in both halves |
 | Trend, gap pullback, reclaim and retest: scalp 1h → 15m → 1m | Dec 2026 | Jan to Sep 2026 | −5.5 bps after fees over 883 trades | Negative in both halves |
 | Same model: day 4h → 1h → 5m | Dec 2026 | Jan to Sep 2026 | −0.3 bps after fees over 181 trades | Break-even at normal fees, −7.5 bps at double; negative without its five best days |
 | Same model: swing daily → 4h → 1h | Dec 2026 | Jan to Sep 2026 | −76.1 bps over 19 trades | Too few trades to judge, and negative |
+| Funding, one leg around the settlement (30 min each side) | Dec 2026 | Jan to Sep 2026, 743 settlements | +2.0 bps before fees including the funding, −9.8 after | Funding is about 0.6 bps a settlement against 11.8 bps to get in and out |
+| Funding difference, Delta against Binance, both legs | Dec 2026 | All of 2026 | +2.2% to +2.8% of one leg for the year | All of it from one stretch in Q1; zero since July, so nothing to judge on the holdout. Needs capital on two venues |
+| Funding on Delta alone (short the perpetual, hold spot) | Dec 2026 | All of 2026, 1,081 settlements | 5.2% of position size for the year, positive 83% of the time | Not dead, but small: about 2.6% a year on the capital for both sides, before venue risk |
+| Follow Binance when Delta lags by 2 bps in a minute | Dec 2026 | All of 2026, 17,890 signals | +1.4 bps before fees; zero entered a minute later | Under the cost, and the +1.4 is mostly Delta's stale last price |
+| Follow Binance on 5-second moves | Dec 2026 | 1 to 10 Dec 2026, 172,785 steps | Delta makes 8.99 of Binance's 9.25 bps in the same 5 seconds; nothing after | No lead at 5 seconds; any lead is faster than this bot can act |
 | 5,806-strategy GitHub vault (X post) | Dec 2026 | File list and samples | Not tested | Scraped write-ups with no fees, dates or numbers; mostly moving-average variants |
 
 ## What the dead ideas have in common
@@ -36,6 +41,5 @@ Costs used unless stated: 11.8 bps round trip at market, 8.26 bps with a resting
 
 ## Not yet tested
 
-- Funding carry (hold the perpetual against spot or another venue and collect funding).
-- The price lead of larger exchanges over Delta.
 - Breakouts on daily bars with a resting limit entry (the Trend Paper desk trades a form of this).
+- Anything using order-book depth or liquidations as the signal, not price bars.

@@ -160,3 +160,10 @@ test('the holdout is shown once, only after training passes, and never to a chan
   assert.equal(edited.status, 'changed after its holdout judgement');
   assert.equal(edited.burn, undefined);
 });
+
+test('a rule that is not one order on Delta reports its own result and costs, and double fees still double them', () => {
+  const carry = { side: 'short', entryT: 1, grossBps: 3, feeBps: 7 };
+  assert.deepEqual(result(carry), { gross: 3, net: -4 });
+  assert.deepEqual(result(carry, 2), { gross: 3, net: -11 });
+  assert.deepEqual(result({ side: 'short', entryT: 1, grossBps: 1.5 }), { gross: 1.5, net: 1.5 });
+});

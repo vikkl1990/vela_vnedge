@@ -9133,3 +9133,14 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **First run.** Nine rules: eight died in training, among them the three-timeframe model (trend, gap pullback, reclaim and retest) on its scalp, day and swing stacks; Sweep + IFVG + CISD on 1h passed training (+36.0 bps a trade, 108 trades) and failed the holdout (−134.1 bps, 39 trades).
 
 **Validation.** `research/lab/lab.test.mjs`.
+
+## 384 — Funding carry and the exchange lead, tested and added to the lab (2026-12-27)
+
+**Funding.** ETHUSD on Delta settled 1,081 times in 2026: mean 0.0048% per eight hours (5.3% a year), positive 83% of the time, never above 0.01%. Binance's ETHUSDT perpetual paid 2.3% a year. The difference (3.0% a year) came almost entirely from the first quarter and has been zero since July. Being on the paid side for the hour around a settlement makes about 2 bps before fees. Holding both venues against each other made 2.2% to 2.8% of one leg for the year, from one stretch.
+
+**Exchange lead.** On one-minute closes Delta and Binance move together (correlation 0.995). Trading Delta towards Binance when it lags by 2 bps makes 1.4 bps before fees and nothing when entered a minute later. On 5-second bars for 1 to 10 December, Delta makes 8.99 of Binance's 9.25 bps inside the same five seconds, and nothing follows.
+
+**Decision.** Neither is traded. The lab now keeps three reference series (Delta's hourly funding, Binance funding, Binance one-minute closes), and a rule may report its own result before costs and its own costs when it is not a single order on Delta. Four rules were added: funding on one leg, funding across two venues, and the exchange lead entered at once and a minute late.
+
+**Validation.** `research/lab/lab.test.mjs`.
+

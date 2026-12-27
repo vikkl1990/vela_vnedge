@@ -55,6 +55,69 @@ export async function prices(file, now, offline = false) {
   return { rows, added, error };
 }
 
+/**
+ * A cached reference series: rows `[t, value]` in a CSV, extended by `fetchFrom(lastTime)` until it
+ * returns nothing new. A failed fetch keeps what is held and is reported.
+ */
+export async function series(file, fetchFrom, offline = false) {
+  const rows = fs.existsSync(file)
+    ? fs
+        .readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => l.split(',').map(Number))
+    : [];
+  let error = null,
+    added = 0;
+  for (let guard = 0; !offline && guard < 600; guard++) {
+    try {
+      const last = rows.at(-1)?.[0] ?? START - 1;
+      const fresh = (await fetchFrom(last)).filter((r) => r[0] > last && r.every(Number.isFinite));
+      if (!fresh.length) break;
+      rows.push(...fresh);
+      fs.appendFileSync(file, fresh.map((r) => r.join(',')).join('\n') + '\n');
+      added += fresh.length;
+      await new Promise((r) => setTimeout(r, 120));
+    } catch (e) {
+      error = String(e?.message ?? e);
+      break;
+    }
+  }
+  return { rows, added, error };
+}
+const getJson = async (url) => {
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'research-client' },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+};
+const BINANCE = 'https://fapi.binance.com/fapi/v1';
+/** Delta's hourly funding figure, percent per eight hours. */
+const deltaFunding = (now) => async (last) => {
+  const from = last + 3600,
+    to = Math.min(from + 2000 * 3600, Math.floor(now / 3600) * 3600);
+  if (from > to) return [];
+  const got =
+    (await getJson(`${API}?resolution=1h&symbol=FUNDING:ETHUSD&start=${from}&end=${to}`)).result ?? [];
+  return got.map((c) => [c.time, Number(c.close)]).sort((a, b) => a[0] - b[0]);
+};
+/** Binance ETHUSDT perpetual: one-minute closes, and funding in percent per eight hours. */
+const binanceMinutes = (now) => async (last) => {
+  const got = await getJson(
+    `${BINANCE}/klines?symbol=ETHUSDT&interval=1m&startTime=${(last + 60) * 1000}&limit=1500`,
+  );
+  // The last row is the minute still forming.
+  return got.map((k) => [k[0] / 1000, Number(k[4])]).filter((r) => r[0] + 60 <= now);
+};
+const binanceFunding = () => async (last) => {
+  const got = await getJson(
+    `${BINANCE}/fundingRate?symbol=ETHUSDT&startTime=${(last + 1) * 1000}&limit=1000`,
+  );
+  return got.map((x) => [Math.round(x.fundingTime / 1000 / 3600) * 3600, Number(x.fundingRate) * 100]);
+};
+
 async function rules() {
   const out = [];
   for (const f of fs
@@ -118,6 +181,11 @@ export function brief(run) {
   lines.push(
     `Prices: ETHUSD one-minute bars, ${date(data.first)} to ${date(data.last)} (${data.bars.toLocaleString('en-US')} bars${data.added ? `, ${data.added} new` : ''}).` +
       (data.error ? ` Price refresh failed (${data.error}); this run used the bars already held.` : ''),
+    ...(data.extra ?? []).map(
+      (x) =>
+        `${x.name}: ${x.rows.toLocaleString('en-US')} rows.` +
+        (x.error ? ` Refresh failed (${x.error}); the rows already held were used.` : ''),
+    ),
     `Training span: up to ${date(HOLDOUT_START)}. Holdout: everything after, shown to a rule once and only if it passes training.`,
     '',
     '## Training results',
@@ -177,7 +245,26 @@ export async function main(now = Math.floor(Date.now() / 1000)) {
     throw new Error(`only ${data.rows.length} bars held: ${data.error ?? 'no data'}`);
   const m = market(data.rows),
     frames = new Map();
+  const offline = process.env.LAB_OFFLINE === '1';
+  const fundD = await series(path.join(dir, 'funding-delta.csv'), deltaFunding(now), offline),
+    fundB = await series(path.join(dir, 'funding-binance.csv'), binanceFunding(), offline),
+    refM = await series(path.join(dir, 'binance1m.csv'), binanceMinutes(now), offline);
+  const hourly = new Map(fundD.rows);
   const ctx = {
+    // Delta settles every eight hours at 00, 08 and 16 UTC; the figure of the hour before applies.
+    funding: fundD.rows
+      .filter(([t]) => t % 28800 === 0 && hourly.has(t - 3600))
+      .map(([t]) => [t, hourly.get(t - 3600)]),
+    refFunding: new Map(fundB.rows),
+    ref: new Map(refM.rows),
+    // The last Delta close at or before `t` (the bar that ended then), looking back ten minutes at most.
+    price: (t) => {
+      for (let k = 60; k <= 600; k += 60) {
+        const i = m.at.get(t - k);
+        if (i !== undefined) return data.rows[i][4];
+      }
+      return undefined;
+    },
     m1: data.rows,
     // Frames of an hour or more tolerate up to a tenth of their minutes missing.
     frame: (minutes) =>
@@ -194,7 +281,7 @@ export async function main(now = Math.floor(Date.now() / 1000)) {
   for (const { rule, hash } of await rules()) {
     const trades = rule
       .run(ctx)
-      .map((o) => resolve(m, o))
+      .map((o) => (o.grossBps !== undefined ? o : resolve(m, o)))
       .filter(Boolean);
     const v = judge(rule, hash, trades, registry, now);
     if (v.burn) {
@@ -207,7 +294,18 @@ export async function main(now = Math.floor(Date.now() / 1000)) {
   }
   const run = {
     now,
-    data: { first: m.first, last: m.last, bars: data.rows.length, added: data.added, error: data.error },
+    data: {
+      first: m.first,
+      last: m.last,
+      bars: data.rows.length,
+      added: data.added,
+      error: data.error,
+      extra: [
+        ['Delta funding (hourly)', fundD],
+        ['Binance funding', fundB],
+        ['Binance one-minute closes', refM],
+      ].map(([name, x]) => ({ name, rows: x.rows.length, error: x.error })),
+    },
     verdicts,
     before,
     deskDay: await desk(now),
