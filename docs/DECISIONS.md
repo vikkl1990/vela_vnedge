@@ -9144,3 +9144,13 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 
 **Validation.** `research/lab/lab.test.mjs`.
 
+## 385 — No scalping edge on ETHUSD before fees, in any source held (2026-12-27)
+
+**Evidence.** Four studies, each chosen on a training span and checked once on a holdout, all before fees. Scanner signals mixed with price context and each other (475,321 signals, 46,815 combinations, followed or faded, 5 to 60 minutes): training chose fewer than chance and the holdout median was +0.3 bps. Trade flow and price at 5 seconds over the year (15,364 states): the strongest single reading is about 1 bp and nothing held up. The order book at 1 second over 14 days: price moves towards the heavier side by 0.10 to 0.13 bps over 5 seconds, in nearly every hour, and no state reaches 1.5 bps. Binance does not lead Delta at 5 seconds (decision 384).
+
+**Conclusion.** On ETHUSD the predictable part of the next move is at most about 1 bp, the spread is 0.34 bps, and the cheapest round trip is 2.36 bps (a resting limit in and a close inside the Scalper Offer's 30 minutes). No logic that reacts to a signal and pays that fee can scalp this market. The one real signal, book imbalance, fits a strategy that quotes both sides, and that needs a round-trip fee near 0.2 bps.
+
+**Decision.** Nothing is traded on these. The results are kept in `research/lab/findings.json`, printed in the nightly brief, and listed in the graveyard; the scripts are in `research/lab/studies/`.
+
+**Validation.** `research/lab/lab.test.mjs`.
+

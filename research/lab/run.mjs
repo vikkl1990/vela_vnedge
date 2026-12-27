@@ -224,6 +224,12 @@ export function brief(run) {
       );
     if (judged.some((x) => x.forward)) lines.push('');
   }
+  if (run.findings?.length) {
+    lines.push('## Studies outside the nightly run', '');
+    for (const f of run.findings)
+      lines.push(`- **${f.title}** (${f.date}; ${f.data}). ${f.measured} **${f.verdict}**`);
+    lines.push('');
+  }
   if (deskDay)
     lines.push(
       '## The desk, last 24 hours',
@@ -309,6 +315,8 @@ export async function main(now = Math.floor(Date.now() / 1000)) {
     verdicts,
     before,
     deskDay: await desk(now),
+    // One-off studies that need data the nightly run does not hold; kept in the brief so they are not redone.
+    findings: JSON.parse(fs.readFileSync(path.join(here, 'findings.json'), 'utf8')),
   };
   fs.writeFileSync(stateFile, JSON.stringify({ now, verdicts }, null, 2));
   const text = brief(run);

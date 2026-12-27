@@ -1,0 +1,30 @@
+[
+  {
+    "date": "2026-12-27",
+    "title": "Scanner signals, mixed and matched",
+    "data": "475,321 entry signals from 25 scanners, 1m to 30m, 22 Jan to 11 Dec 2026",
+    "measured": "46,815 combinations of scanner, timeframe, signal type and price context, following or fading, held 5 to 60 minutes. Training chose 80 (chance alone gives about 126); on the holdout their median was +0.3 bps before fees and 2 held up, which is what chance predicts.",
+    "verdict": "No edge before fees."
+  },
+  {
+    "date": "2026-12-27",
+    "title": "Trade flow and price at 5 seconds",
+    "data": "5.98 million 5-second steps, all of 2026",
+    "measured": "15,364 states of buying or selling pressure, volume surge, the last minute, the last 15 minutes and place in the range. The strongest single reading is about 1 bp over 15 minutes; 13 states passed training (chance gives about 41) and none held up.",
+    "verdict": "No edge before fees."
+  },
+  {
+    "date": "2026-12-27",
+    "title": "Order book at 1 second",
+    "data": "1.12 million seconds of best bid and ask with sizes, 12 to 27 Dec 2026",
+    "measured": "Price moves towards the heavier side of the book: +0.13 bps over 5 seconds when the bid is much heavier, -0.10 when the ask is, in nearly every hour. No state of book, flow and recent move reaches 1.5 bps. The spread is 0.34 bps.",
+    "verdict": "A real signal a third of a tick in size. Usable only at a round-trip fee near 0.2 bps; the cheapest today is 2.36."
+  },
+  {
+    "date": "2026-12-27",
+    "title": "The same book and momentum readings on 45 other perpetuals",
+    "data": "About one day of quotes for each market",
+    "measured": "Spreads run from 1 to 24 bps, so crossing costs more than on ETH. Nothing consistent between the first two thirds of the day and the rest.",
+    "verdict": "Not conclusive: one day is too short."
+  }
+]
