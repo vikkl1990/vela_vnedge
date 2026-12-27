@@ -9105,3 +9105,19 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Not changed.** The engine already refuses an entry whose stop is through the executable price (159 refusals in the window; no position opened with a stop on the wrong side). The 95 cases first read as that defect were trades stopped within the minute after the fill. The fee-to-risk floor and holding both sides at once are desk policy and stay as they are.
 
 **Validation.** `scanners/signalContext.test.ts`, `scanners/adapt.test.ts`, `dashboard/test/signalContext.test.ts`.
+
+## 383 — A research lab: graveyard, locked holdout, double fees, nightly brief (2026-12-27)
+
+**Evidence.** In one session about fifteen ideas were tested on ETHUSD with one-off scripts and none survived, but the results lived only in a conversation, the year was split in halves with nothing held back, and a result found on two weeks of data (active-hour momentum, +13 bps) was nearly taken for an edge before the full year showed +1.6 bps.
+
+**Decision.** `research/lab/` holds the loop. It is research only: no broker, settings, store or routing dependency, and it cannot place or change an order.
+- **Rules** (`rules/*.mjs`) turn one-minute bars into orders and carry their own card: a source, why it should make money, and who loses when it wins.
+- **Tester** (`engine.mjs`) fills orders on later one-minute bars (a bar touching stop and target is the stop; a limit must be touched), charges 5.9 bps a side at market and 2.36 bps resting, and ignores the closing-fee waiver.
+- **Pass bar on the training span** (before 10 September 2026): at least 100 trades, positive after fees, positive at double fees, positive in both halves, positive without the five best days. Every failed reason is reported.
+- **Holdout** (10 September 2026 onward, fixed): computed only for a rule that passes training, once. The verdict is written to `data/lab/holdout-registry.json` at once; a rule judged before keeps its verdict, and a rule whose file changed afterwards is not judged again, only followed forward.
+- **Run** (`run.mjs`): refreshes the price cache from Delta's public candles, tests every rule, writes `data/lab/brief.md` and a dated copy, and adds the desk's last 24 hours when its journal is reachable.
+- **Graveyard** (`graveyard.md`): what died and why, read before anything is tested.
+
+**First run.** Nine rules: eight died in training, among them the three-timeframe model (trend, gap pullback, reclaim and retest) on its scalp, day and swing stacks; Sweep + IFVG + CISD on 1h passed training (+36.0 bps a trade, 108 trades) and failed the holdout (−134.1 bps, 39 trades).
+
+**Validation.** `research/lab/lab.test.mjs`.

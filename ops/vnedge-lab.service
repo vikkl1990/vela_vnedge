@@ -1,0 +1,26 @@
+[Unit]
+Description=VN Edge research lab: refresh prices, test every rule, write the brief (decision 383)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/vnedge
+UMask=0077
+ExecStart=/opt/vnedge-runtime/node-v24.22.3-linux-arm64/bin/node --no-warnings=ExperimentalWarning research/lab/run.mjs
+# The first run downloads the year of one-minute candles; later runs take seconds.
+TimeoutStartSec=20min
+Nice=15
+MemoryMax=900M
+CPUQuota=100%
+TasksMax=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+# Research only: it writes its own folder and nothing else.
+ReadWritePaths=/opt/vnedge/data/lab
+LimitCORE=0

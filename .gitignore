@@ -21,3 +21,6 @@ server/.test-artifacts/
 
 # Private Vela downloads. Keep upstream sources on the importing machine.
 /data/library/
+
+# Research lab cache and nightly output (prices, results, briefs)
+data/lab/
