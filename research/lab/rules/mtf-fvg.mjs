@@ -106,5 +106,7 @@ export default [
   id: `mtf-fvg-${s.key}`,
   title: `Trend, gap pullback, reclaim and retest: ${s.title}`,
   ...card,
+  // Only the day stack is recorded live (decision 387): the scalp stack lost in training and the swing one barely trades.
+  live: s.key === 'day',
   run: (ctx) => orders(ctx, s),
 }));

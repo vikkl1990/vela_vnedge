@@ -373,6 +373,7 @@ export const api = {
     request<import('./ethPaper').EthLiveBoard>(`/paper/eth/live${qs({ tf })}`, { signal }),
   ethFamilies: (hours: number) =>
     get<import('../../../shared/ethFamilies').FamilyReport>(`/paper/eth/families?hours=${hours}`),
+  ethSetups: () => get<import('../../../shared/ethSetups').SetupLedger>('/paper/eth/setups'),
   ethFunnel: (hours: number) =>
     get<import('../../../shared/ethFunnel').FunnelReport>(`/paper/eth/funnel?hours=${hours}`),
   ethScorecard: () => get<import('../../../shared/ethFamilies').ScoreReport>('/paper/eth/scorecard'),

@@ -1,0 +1,95 @@
+/* Live setups: tiles since go-live, then waiting, open and ended tables. */
+.setups {
+  display: grid;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.setups > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.setups h2,
+.setups h3 {
+  margin: 0;
+}
+.setups h3 {
+  font-size: 0.82rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.su-tag {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.su-warn {
+  margin: 0;
+  color: var(--warn, #e0b04a);
+}
+.su-empty {
+  color: var(--muted);
+}
+.su-tiles {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.su-tiles div {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  min-width: 0;
+}
+.su-tiles dt {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.su-tiles dd {
+  margin: 2px 0 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.su-tiles dd small {
+  font-size: 0.76rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.setups > section {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow-x: auto;
+}
+.setups table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.setups th,
+.setups td {
+  padding: 5px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.setups td:first-child {
+  white-space: normal;
+}
+.setups .num {
+  text-align: right;
+}
+@media (max-width: 900px) {
+  .su-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

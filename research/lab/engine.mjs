@@ -22,9 +22,10 @@ export function market(bars) {
 
 /**
  * Bars of `minutes` built from one-minute bars. A bar with a missing minute is dropped, unless `share`
- * allows it: the minute series has gaps, and a daily bar is rarely whole.
+ * allows it: the minute series has gaps, and a daily bar is rarely whole. A bar whose period runs past
+ * `end` is still forming and is never returned, however many of its minutes are held.
  */
-export function aggregate(bars, minutes, share = 1) {
+export function aggregate(bars, minutes, share = 1, end = Infinity) {
   const step = minutes * 60,
     out = [];
   let cur = null,
@@ -43,7 +44,7 @@ export function aggregate(bars, minutes, share = 1) {
       n = 1;
     }
   }
-  if (cur && n >= minutes * share) out.push(cur);
+  if (cur && n >= minutes * share && cur[0] + step <= end) out.push(cur);
   return out;
 }
 
@@ -100,6 +101,55 @@ export function resolve(m, order) {
       return { ...fill(order, entryT, entryPx, limit), exitT: t + 60, exitPx: c, reason: 'time' };
   }
   return null;
+}
+/**
+ * Where a live order stands on the bars held so far. Same rules as `resolve`, but it answers before
+ * the outcome is known: 'waiting' (a limit not yet touched), 'open' (filled, still running), 'missed'
+ * (lapsed, or the target came first) or 'done' with the trade.
+ */
+export function track(m, order) {
+  const d = order.side === 'long' ? 1 : -1;
+  const limit = order.entry !== 'market';
+  const beyond = (px, level) => (d > 0 ? px >= level : px <= level);
+  const through = (px, level) => (d > 0 ? px <= level : px >= level);
+  let entryT = null,
+    entryPx = null;
+  if (!limit) {
+    const i = m.at.get(order.at - 60);
+    if (i === undefined) return { status: 'waiting' };
+    entryT = order.at;
+    entryPx = m.bars[i][4];
+  }
+  const done = (t, exitPx, reason) => ({
+    status: 'done',
+    trade: { ...fill(order, entryT, entryPx, limit), exitT: t + 60, exitPx, reason },
+  });
+  for (let t = order.at; t <= m.last; t += 60) {
+    const i = m.at.get(t);
+    if (i === undefined) continue;
+    const [, , h, l, c] = m.bars[i];
+    const fav = d > 0 ? h : l,
+      adv = d > 0 ? l : h;
+    if (entryT === null) {
+      if (t - order.at > (order.expireMin ?? 0) * 60)
+        return { status: 'missed', reason: 'not filled in time' };
+      if (order.target !== undefined && beyond(fav, order.target))
+        return { status: 'missed', reason: 'reached the target without a fill' };
+      if (!through(adv, order.entry)) continue;
+      entryT = t;
+      entryPx = order.entry;
+      if (order.stop !== undefined && through(adv, order.stop)) return done(t, order.stop, 'stop');
+      continue;
+    }
+    if (order.stop !== undefined && through(adv, order.stop)) return done(t, order.stop, 'stop');
+    if (order.target !== undefined && beyond(fav, order.target)) return done(t, order.target, 'target');
+    if (t + 60 - entryT >= order.holdMin * 60) return done(t, c, 'time');
+  }
+  if (entryT === null)
+    return m.last + 60 - order.at > (order.expireMin ?? 0) * 60
+      ? { status: 'missed', reason: 'not filled in time' }
+      : { status: 'waiting' };
+  return { status: 'open', entryT, entryPx };
 }
 const fill = (order, entryT, entryPx, maker) => ({ side: order.side, entryT, entryPx, entryMaker: maker });
 

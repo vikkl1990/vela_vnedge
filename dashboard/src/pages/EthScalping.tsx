@@ -55,12 +55,14 @@ const EthPerformance = lazy(() =>
 const EthCockpit = lazy(() => import('./EthCockpit'))
 const EthFamilies = lazy(() => import('./EthFamilies'))
 const EthFunnel = lazy(() => import('./EthFunnel'))
+const EthSetups = lazy(() => import('./EthSetups'))
 const EthChart = lazy(() => import('./ChartPage').then(({ ChartPage }) => ({ default: ChartPage })))
 const views = [
   ['overview', 'Overview'],
   ['account', 'Account'],
   ['cockpit', 'Cockpit'],
   ['funnel', 'Signal funnel'],
+  ['setups', 'Setups'],
   ['agents', 'Agents'],
   ['market', 'Market scanner'],
   ['scanners', 'All scanners'],
@@ -99,6 +101,7 @@ export default function EthScalping() {
           id !== 'account' &&
           id !== 'families' &&
           id !== 'funnel' &&
+          id !== 'setups' &&
           id !== 'cockpit' &&
           id !== 'scanners' &&
           id !== 'lifecycle' &&
@@ -128,6 +131,11 @@ export default function EthScalping() {
       {view === 'cockpit' && ethOnly && (
         <Suspense fallback={<Loading kind="cards" rows={2} label="Loading the cockpit" />}>
           <EthCockpit tf={tf} />
+        </Suspense>
+      )}
+      {view === 'setups' && ethOnly && (
+        <Suspense fallback={<Loading kind="cards" rows={2} label="Loading setups" />}>
+          <EthSetups />
         </Suspense>
       )}
       {view === 'funnel' && ethOnly && (
