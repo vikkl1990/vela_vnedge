@@ -419,7 +419,14 @@ export default function EthCockpit({ tf }: { tf: string }) {
           <Link to={ethLink('chart', tf)}>Full chart ↗</Link>
         </header>
         <Suspense fallback={<Loading kind="chart" height={345} label="Loading the Vela chart" />}>
-          <Vela desk fixedSymbol="ETHUSD" key={tf} tradeLines={trade.lines} onTradeLineMove={trade.onMove} />
+          <Vela
+            desk
+            fixedSymbol="ETHUSD"
+            key={tf}
+            tradeLines={trade.lines}
+            onTradeLineMove={trade.onMove}
+            onPriceMenu={trade.onMenu}
+          />
         </Suspense>
         {help && (
           <aside className="ck-keys" aria-label="Keyboard shortcuts">

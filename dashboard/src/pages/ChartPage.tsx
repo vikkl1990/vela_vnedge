@@ -67,12 +67,14 @@ export function ChartPage({
   desk = false,
   tradeLines,
   onTradeLineMove,
+  onPriceMenu,
 }: {
   fixedSymbol?: string
   desk?: boolean
   /** Decision 380: lines the Cockpit lets the desk drag on the single chart. */
   tradeLines?: TradeLine[]
   onTradeLineMove?: (id: string, price: number) => void
+  onPriceMenu?: (price: number, x: number, y: number) => void
 } = {}) {
   const markets = useMarkets()
   const config = useConfig()
@@ -988,6 +990,7 @@ export function ChartPage({
           height="100%"
           tradeLines={tradeLines}
           onTradeLineMove={onTradeLineMove}
+          onPriceMenu={onPriceMenu}
           scripts={scripts}
           positionOverlay={positionLevels}
           scriptLifecycle={lifecycleByFrame[tf]}

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { qk, usePositions } from '../api/queries'
@@ -12,6 +12,7 @@ import {
   draftLines,
   draftRefusal,
   draftReward,
+  menuItems,
   moveRefusal,
   parseMove,
   pendingLines,
@@ -33,6 +34,8 @@ type OrderMove = Exclude<LineMove, { kind: 'draft' }>
 export function useChartTrade(tf: string): {
   lines: TradeLine[] | undefined
   onMove: (id: string, price: number) => void
+  /** Undefined for a sign-in that cannot trade: the chart then keeps the browser's own menu. */
+  onMenu: ((price: number, x: number, y: number) => void) | undefined
   panel: ReactNode
 } {
   const canTrade = useCanTrade()
@@ -45,6 +48,20 @@ export function useChartTrade(tf: string): {
   const [review, setReview] = useState(false)
   const [move, setMove] = useState<OrderMove | null>(null)
   const [note, setNote] = useState<{ tone: 'loss' | 'gain'; text: string } | null>(null)
+  const [menu, setMenu] = useState<{ price: number; x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!menu) return
+    const close = () => setMenu(null)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', key)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [menu])
 
   const open = useMemo(
     () => (positions.data ?? []).filter((p) => p.symbol === 'ETHUSD' && p.tf === tf && p.qtyOpen > 0),
@@ -108,7 +125,7 @@ export function useChartTrade(tf: string): {
       return l.id === id ? { ...l, price: move.price, label: l.label + ' (confirm in panel)' } : l
     }
     return [
-      ...open.flatMap(positionLines).map(moved),
+      ...open.flatMap((p, i) => positionLines(p, i)).map(moved),
       ...pendingLines(resting),
       ...(draft ? draftLines(draft) : []),
     ]
@@ -151,6 +168,40 @@ export function useChartTrade(tf: string): {
     <small>Entries are placed by the scanners. This sign-in cannot place or change orders.</small>
   ) : (
     <section className="ck-trade" aria-label="Chart trading">
+      {menu && (
+        <ul
+          className="ck-menu"
+          role="menu"
+          aria-label="Chart price actions"
+          style={{ left: menu.x, top: menu.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {menuItems(menu.price, mark, draft, TICK).map((item) => (
+            <li key={item.label} role="none">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setNote(null)
+                  setReview(false)
+                  setDraft(item.draft)
+                  setMenu(null)
+                }}
+              >
+                {item.label}
+              </button>
+            </li>
+          ))}
+          {!menuItems(menu.price, mark, draft, TICK).length && (
+            <li role="none" className="ck-empty">
+              No live price yet.
+            </li>
+          )}
+          <li role="none">
+            <small>Opens the ticket. Nothing is sent.</small>
+          </li>
+        </ul>
+      )}
       <h3>Trade from the chart · {tf}</h3>
       {note && (
         <p role={note.tone === 'loss' ? 'alert' : 'status'} className={'ck-trade-note ' + note.tone}>
@@ -237,7 +288,10 @@ export function useChartTrade(tf: string): {
               New {side}
             </button>
           ))}
-          <small>Drag a stop or target line on the chart to change it. Every change is confirmed here.</small>
+          <small>
+            Right-click the chart to start an order with its stop at that price. Drag a stop or target line to
+            change it. Every change is confirmed here.
+          </small>
         </div>
       ) : (
         <form
@@ -313,5 +367,6 @@ export function useChartTrade(tf: string): {
       )}
     </section>
   )
-  return { lines, onMove, panel }
+  const onMenu = canTrade ? (price: number, x: number, y: number) => setMenu({ price, x, y }) : undefined
+  return { lines, onMove, onMenu, panel }
 }
