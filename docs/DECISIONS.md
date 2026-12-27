@@ -9068,3 +9068,11 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Dashboard.** The Scanner chart board gains the score per scanner, a best-first sort, and "n/a" with the reason on a timeframe a script cannot run on.
 
 **Validation.** `scanners/adapt.test.ts`, `api/ethFamilies.test.ts`, `dashboard/test/families.test.ts`, `dashboard/e2e/ethFamilies.spec.ts`.
+
+## 379 — Follow-up to 376: the audit corrections applied everywhere they belong (2026-12-27)
+
+**Evidence.** A review of decision 376 found four gaps. The fill-ordering correction (`economicFills`) reached only one of three replay tools. `StratEntryBars` kept an entry for every position for the life of the process and left its `kv` row behind. A script target touch still flagged a zero-contract leg as taken, the case 376 fixed for price targets. `ops/eth-exit-controls.mjs` was reformatted with the wrong Prettier settings, hiding a five-line change in a 200-line diff.
+
+**Decision.** `ops/eth-momentum.mjs` and `ops/eth-combined-study.mjs` now order fills with `economicFills`. `StratEntryBars` drops a position from memory and `kv` when it closes, sweeps rows for positions no longer open at start-up, and exposes `tracked` for tests. `applyScriptExit` leaves a zero-contract leg unflagged. `ops/eth-exit-controls.mjs` is back in the repository's formatting.
+
+**Validation.** `scanners/stratEntryBars.test.ts`, `paper/logicAudit.test.ts`.

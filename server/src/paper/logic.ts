@@ -1453,8 +1453,10 @@ export function applyScriptExit(
     const fills: Fill[] = [];
     for (let k = 0; k <= i && pos.status === 'open'; k++) {
       if (pos.tpHit[k]) continue;
-      pos.tpHit[k] = true;
+      // A script's touch of a level with no contracts allocated is not an execution: nothing is
+      // filled there, so nothing is flagged as hit.
       if (pos.legs[k] <= 0) continue;
+      pos.tpHit[k] = true;
       const isLast = k === pos.tp.length - 1;
       const q = isLast ? pos.qtyOpen : Math.min(pos.legs[k], pos.qtyOpen);
       fills.push(
