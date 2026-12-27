@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { istDate } from '../../../shared/platformBook'
@@ -14,6 +14,7 @@ import {
 } from '../api/queries'
 import type { Position } from '../api/types'
 import { useCanTrade } from '../auth/AuthGate'
+import { useChartTrade } from '../components/ChartTrade'
 import DeskControl from '../components/DeskControl'
 import { DrawdownLock } from '../components/DrawdownLock'
 import { Loading, Pill, SidePill, Time } from '../components/kit'
@@ -88,7 +89,7 @@ function Ladder() {
 }
 
 /** The automated side of the desk: what may enter now, the guardrails, and the latest decisions. */
-function BotDock({ tf }: { tf: string }) {
+function BotDock({ tf, trade }: { tf: string; trade: ReactNode }) {
   const now = useNow(15_000)
   const config = useConfig().data
   const paper = config?.ethScannerPaper
@@ -149,7 +150,7 @@ function BotDock({ tf }: { tf: string }) {
             limited={!!(risk.day?.tripped || risk.week?.tripped || risk.drawdownLock?.locked)}
           />
         )}
-        <small>Entries are placed by the scanners. There is no manual order ticket on this desk.</small>
+        {trade}
       </div>
       <h3>Latest decisions · {tf}</h3>
       <ul className="ck-decisions">
@@ -376,6 +377,7 @@ const KEYS: [string, string][] = [
 export default function EthCockpit({ tf }: { tf: string }) {
   const [params, setParams] = useSearchParams()
   const [help, setHelp] = useState(false)
+  const trade = useChartTrade(tf)
   const [keys, setKeys] = useState(() => shortcutsOn(window.localStorage))
   const go = useNavigate()
   useEffect(() => {
@@ -417,7 +419,7 @@ export default function EthCockpit({ tf }: { tf: string }) {
           <Link to={ethLink('chart', tf)}>Full chart ↗</Link>
         </header>
         <Suspense fallback={<Loading kind="chart" height={345} label="Loading the Vela chart" />}>
-          <Vela desk fixedSymbol="ETHUSD" key={tf} />
+          <Vela desk fixedSymbol="ETHUSD" key={tf} tradeLines={trade.lines} onTradeLineMove={trade.onMove} />
         </Suspense>
         {help && (
           <aside className="ck-keys" aria-label="Keyboard shortcuts">
@@ -448,7 +450,7 @@ export default function EthCockpit({ tf }: { tf: string }) {
         )}
       </section>
       <Ladder />
-      <BotDock tf={tf} />
+      <BotDock tf={tf} trade={trade.panel} />
       <Telemetry tf={tf} />
     </div>
   )

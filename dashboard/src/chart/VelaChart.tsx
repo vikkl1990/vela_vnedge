@@ -14,6 +14,8 @@ import { withScriptTimezones } from './scriptTimezone'
 import { scriptContextKey, settledTrades, type AuthorLedger } from './tradeComparison'
 import { venueSymbol, type ChartVenue } from './venues'
 import { POSITION_LEVELS, positionLevelsIndicator, type PositionOverlay } from './positionOverlay'
+import { useTradeLineSync } from './tradeLineSync'
+import type { TradeLine } from '../lib/tradeLines'
 import { pineStartup } from './pineStartup'
 import {
   SCRIPT_LIFECYCLE,
@@ -60,6 +62,9 @@ interface Props {
   captureLedger?: boolean
   onSignalCheck?: (observation: ChartObservation) => void
   onAuthorLedger?: (ledger: AuthorLedger) => void
+  /** Decision 380: order and position lines the desk can drag. */
+  tradeLines?: TradeLine[]
+  onTradeLineMove?: (id: string, price: number) => void
 }
 
 type VelaModule = typeof import('@luxalgo/vela')
@@ -102,6 +107,8 @@ export function VelaChart({
   onAuthorLedger,
   onSignalCheck,
   marks,
+  tradeLines,
+  onTradeLineMove,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<VelaType | null>(null)
@@ -118,6 +125,8 @@ export function VelaChart({
   const positionHandleRef = useRef<{ handle: IndicatorHandle; payload: string } | null>(null)
   const lifecycleHandleRef = useRef<{ handle: IndicatorHandle; payload: string } | null>(null)
   const [loading, setLoading] = useState(true)
+  // eslint-disable-next-line react-hooks/refs -- the instance is stable once `ready` is true
+  useTradeLineSync(ready ? chartRef.current : null, tradeLines, onTradeLineMove)
   const { theme } = useTheme()
   const marketRef = useRef({ symbol, tf })
   const scriptsRef = useRef(scripts)

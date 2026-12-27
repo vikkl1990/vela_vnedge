@@ -130,9 +130,11 @@ test('the cockpit shows the ladder, the automated desk and telemetry, and exits 
 
   const dock = page.getByRole('region', { name: 'Automated desk' })
   await expect(dock).toContainText('Paper')
-  await expect(dock).toContainText('There is no manual order ticket on this desk.')
-  await expect(dock.getByRole('listitem').first()).toContainText('rejected')
-  await expect(dock.getByRole('listitem').first()).toContainText('cannot fund the $50 scanner minimum')
+  // Decision 380: the dock now carries the chart-trading panel for this frame's position.
+  await expect(dock.getByRole('region', { name: 'Chart trading' })).toContainText('#81 long')
+  const decision = dock.locator('.ck-decisions li').first()
+  await expect(decision).toContainText('rejected')
+  await expect(decision).toContainText('cannot fund the $50 scanner minimum')
 
   const tele = page.getByRole('region', { name: 'Positions, fills and connection' })
   await expect(tele.getByRole('row')).toHaveCount(2) // the heading and the one ETH position

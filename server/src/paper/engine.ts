@@ -58,6 +58,7 @@ import type { ExecutionPlanSnapshot } from './executionPlans.ts';
 import { makeTradePolicy, saveTradePolicy, loadTradePolicy, type TradePolicy } from './tradePolicy.ts';
 import { scannerExitPolicy } from './policy.ts';
 import { applyFundingSettlement, closingFeeWaived, restingEntryStop } from './logic.ts';
+import { MANUAL_SCANNER, manualEntryRefusal, manualStopRefusal, manualTargetRefusal } from './manual.ts';
 import { recordFillBudget, fillBudget } from './decisionTrace.ts';
 import { reviewEntry, recordEntryReview } from './entryRevalidation.ts';
 import { feeBudget, recordFeeBudget, type FeeContext } from './feeBudget.ts';
@@ -5377,12 +5378,99 @@ export class PaperEngine extends EventEmitter {
     return this.causal(position);
   }
 
-  closeManual(id: number, reason = 'manual', at = this.now()): Position | undefined {
+  closeManual(id: number, reason = 'manual', at = this.now(), qty?: number): Position | undefined {
     const pos = this.open.get(id);
     if (!pos) return undefined;
     const px = this.marks.get(pos.symbol) ?? pos.entryPrice;
-    this.applyFills(pos, [fillExit(pos, px, pos.qtyOpen, reason, at, this.configFor(pos), true)]);
+    const size = qty === undefined ? pos.qtyOpen : Math.min(qty, pos.qtyOpen);
+    this.applyFills(pos, [fillExit(pos, px, size, reason, at, this.configFor(pos), true)]);
     return pos;
+  }
+
+  /**
+   * Decision 380: the desk's own hand on a position. A stop may only move towards the price, and
+   * goes through the same latency and acknowledgement as an engine amendment; nothing here loosens risk.
+   */
+  manualStop(id: number, price: number, at = this.now()): string | null {
+    const pos = this.open.get(id);
+    if (!pos) return 'no open position';
+    const refusal = manualStopRefusal(pos, price, this.mark(pos.symbol));
+    if (refusal) return refusal;
+    const run = () => {
+      if (this.causal(pos) && this.exitExecution.state(pos.id))
+        this.exitExecution.amend(pos, price, at, this.configFor(pos).latencyMs);
+      else pos.sl = price;
+      this.persist(pos);
+    };
+    if (this.decisionActive) run();
+    else this.commitDecision(run, pos);
+    this.emit('position', { type: 'updated', position: pos });
+    return null;
+  }
+
+  /** Decision 380: move a target that has not filled. Order between targets is kept. */
+  manualTarget(id: number, index: number, price: number): string | null {
+    const pos = this.open.get(id);
+    if (!pos) return 'no open position';
+    const refusal = manualTargetRefusal(pos, index, price, this.mark(pos.symbol));
+    if (refusal) return refusal;
+    const run = () => {
+      pos.tp[index] = price;
+      this.persist(pos);
+    };
+    if (this.decisionActive) run();
+    else this.commitDecision(run, pos);
+    this.emit('position', { type: 'updated', position: pos });
+    return null;
+  }
+
+  /**
+   * Decision 380: an entry placed by hand. It is an ordinary entry event under a reserved scanner
+   * identity, so every origin, precheck and admission stage applies; nothing opens a position directly.
+   */
+  async manualEntry(order: {
+    symbol: string;
+    tf: string;
+    side: Side;
+    sl: number;
+    tp: number[];
+    market: MarketInfo;
+    atr?: number;
+  }): Promise<EntryDecision> {
+    await this.prepareEntryDepth?.(order.symbol);
+    const at = this.now(),
+      ref = this.mark(order.symbol),
+      tfMs = (TF_SECONDS[order.tf] ?? 0) * 1000;
+    if (!ref || !tfMs) return { action: 'rejected', reason: 'no executable price for a manual order' };
+    const refusal = manualEntryRefusal(order.side, ref, order.sl, order.tp);
+    if (refusal) return { action: 'rejected', reason: refusal };
+    return this.onEntry(
+      {
+        kind: 'entry',
+        side: order.side,
+        price: ref,
+        sl: order.sl,
+        tp: order.tp,
+        label: 'MANUAL',
+        message: 'manual order',
+        source: 'derived',
+        // The order is its own signal: its bar closes now, so it is never stale and never early.
+        barTime: at - tfMs,
+        barIndex: 0,
+      },
+      {
+        scannerId: MANUAL_SCANNER,
+        scannerName: 'Manual order',
+        symbol: order.symbol,
+        tf: order.tf,
+        market: order.market,
+        atr: order.atr,
+        refPrice: ref,
+        at,
+        signalId: null,
+        exitMode: 'both',
+      },
+    );
   }
 
   /** Close every open position that belongs to one scanner (used when a scanner is removed/disabled). */

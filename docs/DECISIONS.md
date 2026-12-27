@@ -9076,3 +9076,17 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 **Decision.** `ops/eth-momentum.mjs` and `ops/eth-combined-study.mjs` now order fills with `economicFills`. `StratEntryBars` drops a position from memory and `kv` when it closes, sweeps rows for positions no longer open at start-up, and exposes `tracked` for tests. `applyScriptExit` leaves a zero-contract leg unflagged. `ops/eth-exit-controls.mjs` is back in the repository's formatting.
 
 **Validation.** `scanners/stratEntryBars.test.ts`, `paper/logicAudit.test.ts`.
+
+## 380 — The desk's own hand on the Cockpit chart (2026-12-27)
+
+**Evidence.** The chart drew positions but could not act on them: no manual entry, no way to cancel a resting entry, no part close, and stop and target lines that could not be moved. `cancelPending` had no route. The chart library (`@luxalgo/vela`) has no trading API; its horizontal-line drawings can be placed from code, locked, and report one `drawing:edited` when a drag ends.
+
+**Decision.**
+- **Routes (ETH Paper only, added to the profile's write allowlist).** `POST /api/positions/:id/close` takes an optional `fraction` and closes whole contracts. `POST /api/positions/:id/levels` moves the stop or one target. `POST /api/paper/eth/orders/:id/cancel` cancels a resting entry. `POST /api/paper/eth/manual-order` places a market entry with a stop and one to three targets.
+- **A hand-moved stop only tightens.** It must be beyond the working stop and short of the price, and it goes through the same latency and acknowledgement as an engine amendment (`exitExecution.amend`). A target moves only while unfilled, stays on the profit side, and keeps its order among the targets.
+- **A manual entry is an ordinary entry.** `PaperEngine.manualEntry` builds an entry event under the reserved scanner identity `manual-desk` and calls `onEntry`, so the origin gates, prechecks and every admission stage (position, price, levels, fees, size, capacity) apply. It carries no size: the desk's margin rule sizes it. Nothing calls `openAt` directly. A resting manual limit at a chosen price is not offered; the engine's limit entries are placed by scanner policy.
+- **Dashboard.** The Cockpit chart draws entry (locked), stop and funded unfilled targets (draggable), resting entries (locked) and the draft ticket's levels (draggable). A drag sends nothing: a wrong-way drag is refused on the page, a valid one asks for Apply. Part close, cancel and place each take two presses. No key places, changes or closes an order.
+
+**Consequences.** Manual trades share the desk's equity, limits and capacity with the scanners and are recorded under `manual-desk`, so they can be reported apart. The desk's results now mix automated and hand-placed trades unless read by scanner.
+
+**Validation.** `paper/manual.test.ts`, `dashboard/test/tradeLines.test.ts`, `dashboard/e2e/ethChartTrade.spec.ts`.
