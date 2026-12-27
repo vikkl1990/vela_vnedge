@@ -1,6 +1,13 @@
 import { velaChartSource } from '../../../shared/velaAuthor'
 import { chartWindowKey, type ChartCohort, type ChartObservation } from '../../../shared/chartVerification'
-import type { IndicatorHandle, ScriptRun, TimelineMark, Vela as VelaType } from '@luxalgo/vela'
+import type {
+  IndicatorHandle,
+  NativeIndicatorDescriptor,
+  OHLCV,
+  ScriptRun,
+  TimelineMark,
+  Vela as VelaType,
+} from '@luxalgo/vela'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { useTheme } from '../lib/theme'
@@ -45,6 +52,8 @@ interface Props {
   tf: string
   height?: number | string
   scripts?: ChartScript[]
+  /** Authoritative closed bars for desks with their own feed. Never mix in live provider data. */
+  snapshot?: { bars: OHLCV[]; timezone: string; indicator?: NativeIndicatorDescriptor }
   positionOverlay?: PositionOverlay | null
   /** Script-reported entry, stop, targets and exit per trade for this market and timeframe. */
   scriptLifecycle?: ScriptLifecycleOverlay | null
@@ -91,6 +100,7 @@ export function VelaChart({
   venue = 'delta',
   height = 520,
   scripts = [],
+  snapshot,
   positionOverlay,
   scriptLifecycle,
   onScriptError,
@@ -120,6 +130,7 @@ export function VelaChart({
   const [loading, setLoading] = useState(true)
   const { theme } = useTheme()
   const marketRef = useRef({ symbol, tf })
+  const barsRef = useRef(snapshot?.bars)
   const scriptsRef = useRef(scripts)
   useEffect(() => {
     scriptsRef.current = scripts
@@ -269,7 +280,8 @@ export function VelaChart({
           chart = new vela.Vela(el, {
             symbol: venueSymbol(symbol, venue),
             timeframe: deltaToVelaTf(tf),
-            live: true,
+            data: snapshot?.bars,
+            live: !snapshot,
             theme,
             height,
             volume: true,
@@ -277,7 +289,7 @@ export function VelaChart({
             drawings: { clearOnSymbolChange: true },
           })
           try {
-            chart.data.registerProvider(venue, provider)
+            if (!snapshot) chart.data.registerProvider(venue, provider)
           } catch (e) {
             throw new Error(`registerProvider failed: ${(e as Error).message}`)
           }
@@ -515,15 +527,20 @@ export function VelaChart({
           })
           chart.renderer.set('scalePriceOnly', true)
           // Only the display axis follows the journal clock. Keep the script and exchange clocks intact.
-          if (venue === 'delta' && symbol === 'ETHUSD') {
+          if (snapshot || (venue === 'delta' && symbol === 'ETHUSD')) {
             chart.renderer.applyConfig({
-              timeScale: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+              timeScale: { timezone: snapshot?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone },
             })
           }
           chart
             .ready()
             .then(() => {
               if (!cancelled) {
+                const indicator = snapshot?.indicator
+                if (indicator && chart) {
+                  if (!vela.getNativeIndicator(indicator.type)) vela.registerNativeIndicator(indicator)
+                  chart.addNativeIndicator(indicator.type)
+                }
                 setReady(true)
                 setLoading(false)
               }
@@ -545,7 +562,7 @@ export function VelaChart({
           console.error('[vela] init failed', e)
           const msg = (e as Error)?.message ?? String(e)
           setFailed(msg)
-          toastExternal('error', 'Chart failed to initialise — using fallback', msg)
+          if (!snapshot) toastExternal('error', 'Chart failed to initialise — using fallback', msg)
         }
       })
       .catch((e: unknown) => {
@@ -590,12 +607,18 @@ export function VelaChart({
   useEffect(() => {
     const chart = chartRef.current
     if (!chart || !ready) return
-    if (marketRef.current.symbol === symbol && marketRef.current.tf === tf) return
+    if (
+      marketRef.current.symbol === symbol &&
+      marketRef.current.tf === tf &&
+      barsRef.current === snapshot?.bars
+    )
+      return
+    barsRef.current = snapshot?.bars
     marketRef.current = { symbol, tf }
     // `loading` is driven by Vela's own load:start / load:end events.
     try {
       chart
-        .setMarket({ symbol: venueSymbol(symbol, venue), timeframe: deltaToVelaTf(tf) })
+        .setMarket({ symbol: venueSymbol(symbol, venue), timeframe: deltaToVelaTf(tf), data: snapshot?.bars })
         .catch((e: unknown) => {
           console.error('[vela] setMarket failed', e)
           toastExternal('error', 'Failed to switch market', (e as Error)?.message)
@@ -605,7 +628,7 @@ export function VelaChart({
       console.error('[vela] setMarket threw', e)
       toastExternal('error', 'Failed to switch market', (e as Error)?.message)
     }
-  }, [symbol, tf, ready, venue])
+  }, [symbol, tf, ready, venue, snapshot?.bars])
 
   // ---- theme ------------------------------------------------------------------
   useEffect(() => {
@@ -837,7 +860,11 @@ export function VelaChart({
   }, [marks, ready, symbol, tf])
 
   if (failed)
-    return venue === 'delta' ? (
+    return snapshot ? (
+      <div role="alert" className="panel">
+        Vela chart unavailable for {symbol} · {tf}
+      </div>
+    ) : venue === 'delta' ? (
       <FallbackChart symbol={symbol} tf={tf} height={height} reason={failed} tickSize={tickSize} />
     ) : (
       <div role="alert" className="panel">

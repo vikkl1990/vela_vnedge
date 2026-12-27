@@ -80,7 +80,7 @@
   min-width: 0;
   overflow: hidden;
 }
-.mm :is(button, input, select) {
+.mm :is(button, input, select):not(:where(.vela-container *)) {
   min-width: 0;
   border: 1px solid #33455b;
   border-radius: 6px;
@@ -95,7 +95,7 @@
 .mm :is(button, select) {
   cursor: pointer;
 }
-.mm :is(button, select):hover:not(:disabled) {
+.mm :is(button, select):not(:where(.vela-container *)):hover:not(:disabled) {
   background: #1e2d41;
   border-color: #4a667f;
 }
@@ -211,19 +211,8 @@
   padding: 14px 16px;
   border-bottom: 1px solid var(--mm-edge);
 }
-.mm-plot {
-  display: block;
-  width: 100%;
-  padding: 0 10px 10px;
-  overflow: visible;
-  cursor: crosshair;
-}
-.mm-plot text {
-  font:
-    13px ui-monospace,
-    monospace;
-  fill: var(--mm-muted);
-  font-variant-numeric: tabular-nums;
+.mm-chart .vela-wrap {
+  min-height: 0;
 }
 .mm-chart header {
   border: 0;
@@ -435,9 +424,6 @@
   .mm-bars > div {
     padding: 0 10px;
   }
-  .mm-plot text {
-    font-size: 15px;
-  }
 }
 @media (max-width: 600px) {
   .mm {
@@ -477,12 +463,6 @@
     font-size: 11px;
     gap: 6px;
     padding: 0 10px 6px;
-  }
-  .mm-plot {
-    padding: 4px 5px;
-  }
-  .mm-plot text {
-    font-size: 19px;
   }
   .mm-tools .mm-switch {
     width: 100%;
