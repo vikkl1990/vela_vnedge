@@ -1,0 +1,162 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  HOLDOUT_START,
+  MAKER_BPS,
+  TAKER_BPS,
+  aggregate,
+  failures,
+  judge,
+  market,
+  measure,
+  resolve,
+  result,
+} from './engine.mjs';
+
+const T = 1_780_000_020; // a whole minute
+/** One-minute bars from [high, low, close] triples; each opens at the previous close. */
+const series = (rows, start = T) => {
+  let prev = rows[0][2];
+  return rows.map(([h, l, c], i) => {
+    const bar = [start + i * 60, prev, h, l, c, 1];
+    prev = c;
+    return bar;
+  });
+};
+const flat = (n, px = 100) => Array.from({ length: n }, () => [px, px, px]);
+
+test('a market order fills at the close before it may act and leaves at the stop, the target or on time', () => {
+  const m = market(series([[100, 100, 100], [100.5, 99.9, 100.2], [101.2, 100.1, 101], ...flat(70, 101)]));
+  const long = { side: 'long', at: T + 60, entry: 'market', stop: 99, target: 101, holdMin: 30 };
+  const hit = resolve(m, long);
+  assert.deepEqual([hit.entryPx, hit.exitPx, hit.reason, hit.entryMaker], [100, 101, 'target', false]);
+  assert.equal(resolve(m, { ...long, target: 105 }).reason, 'time');
+  const stopped = resolve(m, { ...long, stop: 99.95 });
+  assert.deepEqual([stopped.exitPx, stopped.reason], [99.95, 'stop']);
+});
+
+test('a bar that touches stop and target is the stop', () => {
+  const m = market(series([[100, 100, 100], [102, 98, 100], ...flat(70)]));
+  const r = resolve(m, { side: 'long', at: T + 60, entry: 'market', stop: 99, target: 101, holdMin: 30 });
+  assert.equal(r.reason, 'stop');
+  const short = resolve(m, {
+    side: 'short',
+    at: T + 60,
+    entry: 'market',
+    stop: 101,
+    target: 99,
+    holdMin: 30,
+  });
+  assert.equal(short.reason, 'stop');
+});
+
+test('a resting limit fills only when touched, lapses, and is dropped if the target comes first', () => {
+  const rows = [
+    [100, 100, 100],
+    [100.4, 100.1, 100.3],
+    [100.3, 99.5, 99.8],
+    [101.5, 99.7, 101.4],
+    ...flat(80, 101.4),
+  ];
+  const m = market(series(rows));
+  const order = { side: 'long', at: T + 60, entry: 99.6, stop: 99, target: 101, expireMin: 10, holdMin: 30 };
+  const r = resolve(m, order);
+  assert.deepEqual(
+    [r.entryPx, r.entryT, r.entryMaker, r.reason, r.exitPx],
+    [99.6, T + 120, true, 'target', 101],
+  );
+  assert.equal(resolve(m, { ...order, entry: 99.2 }), null, 'never touched');
+  assert.equal(resolve(m, { ...order, expireMin: 0 }), null, 'lapsed before the touch');
+  assert.equal(resolve(m, { ...order, target: 100.35 }), null, 'target reached before the retest');
+  // The fill bar itself is judged only for the stop.
+  assert.equal(resolve(m, { ...order, stop: 99.55 }).reason, 'stop');
+});
+
+test('an order the data cannot resolve is not counted', () => {
+  const m = market(series(flat(20)));
+  assert.equal(resolve(m, { side: 'long', at: T + 60, entry: 'market', holdMin: 60 }), null);
+});
+
+test('fees depend on how each side was filled, and double fees double only the fees', () => {
+  const base = { side: 'long', entryPx: 1000, exitPx: 1002 };
+  const market_ = result({ ...base, entryMaker: false, reason: 'time' });
+  assert.ok(Math.abs(market_.gross - 20) < 1e-9 && Math.abs(market_.net - (20 - 2 * TAKER_BPS)) < 1e-9);
+  const resting = result({ ...base, entryMaker: true, reason: 'target' });
+  assert.ok(Math.abs(resting.net - (20 - 2 * MAKER_BPS)) < 1e-9);
+  assert.ok(
+    Math.abs(
+      result({ ...base, entryMaker: true, reason: 'stop' }, 2).net - (20 - 2 * (MAKER_BPS + TAKER_BPS)),
+    ) < 1e-9,
+  );
+  assert.ok(result({ ...base, side: 'short', entryMaker: false, reason: 'time' }).gross < 0);
+});
+
+test('whole bars only: a frame with a missing minute is dropped', () => {
+  const bars = series(flat(10), 1_780_000_200).filter((_, i) => i !== 7);
+  const five = aggregate(bars, 5);
+  assert.equal(five.length, 1);
+  assert.equal(five[0][0], 1_780_000_200);
+});
+
+const trade = (entryT, bps) => ({
+  side: 'long',
+  entryT,
+  entryPx: 1000,
+  exitPx: 1000 * (1 + bps / 1e4),
+  entryMaker: true,
+  reason: 'target',
+});
+const steady = (from, n, bps) => Array.from({ length: n }, (_, i) => trade(from + i * 86_400, bps));
+
+test('a rule must clear fees, double fees, both halves and the loss of its best days, with enough trades', () => {
+  const good = measure(steady(HOLDOUT_START - 200 * 86_400, 150, 20));
+  assert.deepEqual(failures(good), []);
+  assert.match(failures(measure(steady(0, 50, 20)))[0], /only 50 trades/);
+  // +6 bps before fees clears 4.72 bps of fees and not 9.44.
+  assert.deepEqual(
+    failures(measure(steady(0, 150, 6))).map((w) => w.split(' (')[0]),
+    ['loses at double fees'],
+  );
+  const lopsided = measure([...steady(0, 75, -30), ...steady(100 * 86_400, 75, 90)]);
+  assert.ok(failures(lopsided).some((w) => w.startsWith('not positive in both halves')));
+  // Five huge days carry an otherwise losing record.
+  const lucky = measure([...steady(0, 145, 2), ...steady(200 * 86_400, 5, 2000)]);
+  assert.ok(failures(lucky).includes('negative without its five best days'));
+});
+
+test('the holdout is shown once, only after training passes, and never to a changed rule', () => {
+  const rule = { id: 'r', title: 'R' };
+  const train = steady(HOLDOUT_START - 200 * 86_400, 150, 20);
+  const dead = judge(
+    rule,
+    'h1',
+    [...steady(HOLDOUT_START - 200 * 86_400, 150, -5), ...steady(HOLDOUT_START, 60, 50)],
+    {},
+    1,
+  );
+  assert.equal(dead.status, 'dead');
+  assert.equal(dead.holdout, undefined, 'a rule that fails training never sees the holdout');
+  assert.equal(dead.burn, undefined);
+
+  const win = judge(
+    rule,
+    'h1',
+    [...train, ...steady(HOLDOUT_START, 60, 20)],
+    {},
+    HOLDOUT_START + 100 * 86_400,
+  );
+  assert.equal(win.status, 'winner');
+  assert.equal(win.burn.pass, true);
+  const lose = judge(rule, 'h1', [...train, ...steady(HOLDOUT_START, 60, -20)], {}, 9);
+  assert.equal(lose.status, 'failed the holdout');
+  assert.equal(lose.burn.pass, false);
+
+  // Judged before: the stored verdict stands whatever the trades now say, and nothing is burned again.
+  const registry = { r: lose.burn };
+  const again = judge(rule, 'h1', [...train, ...steady(HOLDOUT_START, 60, 20)], registry, 10);
+  assert.equal(again.status, 'failed the holdout');
+  assert.equal(again.burn, undefined);
+  const edited = judge(rule, 'h2', [...train, ...steady(HOLDOUT_START, 60, 20)], { r: win.burn }, 11);
+  assert.equal(edited.status, 'changed after its holdout judgement');
+  assert.equal(edited.burn, undefined);
+});
