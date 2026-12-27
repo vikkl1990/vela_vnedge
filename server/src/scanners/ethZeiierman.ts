@@ -27,8 +27,11 @@ const plans = new Map<string, Plan>([
     'trendcylinder-expo',
     {
       hash: '03ae0bbb4f4f78ec59329d03b69e367f953eae526adf2b929e44f9b0d064b5cf',
-      buy: 'bullishShift',
-      sell: 'bearishShift',
+      // The author's shift alerts need a falling bar directly followed by a rising one. Outside the
+      // ATR warm-up the line is flat between jumps, so they never fire (decision 382). The chart's own
+      // colour change is the trend shift: a jump the other way after the last one.
+      buy: 'not na(averageTrueRange) and isBullishTrend and colorForPlot[1] == bearishTrendColor',
+      sell: 'not na(averageTrueRange) and isBearishTrend and colorForPlot[1] == bullishTrendColor',
       support: 'currentTrend',
       resistance: 'currentTrend',
     },
