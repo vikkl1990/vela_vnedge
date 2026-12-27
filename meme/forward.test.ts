@@ -334,7 +334,9 @@ test("Read-only snapshots survive restart, never backfill pre-start triggers, an
   view(sample(T - M), T - M + 31000);
   worker.poll(dir, out, T - M + 31000);
   assert.deepEqual(readdirSync(out), []);
-  view(band(), T + 32000);
+  const short = band();
+  short.bars = short.bars.slice(-50);
+  view(short, T + 32000);
   const snapshot = () =>
     readdirSync(dir)
       .sort()
@@ -349,7 +351,9 @@ test("Read-only snapshots survive restart, never backfill pre-start triggers, an
   assert.throws(() => worker.poll(dir, out, T + 47000), /Stale/);
   for (let i = 1; i <= 2; i++) {
     const at = T + i * M + 32000;
-    view(sample(T + i * M), at);
+    const minute = sample(T + i * M);
+    minute.bars = minute.bars.slice(-95);
+    view(minute, at);
     worker.poll(dir, out, at);
   }
   assert.equal(read().rows[1].open, 1);
@@ -363,9 +367,26 @@ test("Read-only snapshots survive restart, never backfill pre-start triggers, an
   worker.poll(dir, out, T + 4 * M + 31000);
   assert.equal(read().account, account);
   assert.equal(read().rows[1].setups, 0);
+  assert.equal(read().scanned, 1);
+  for (const i of [5, 6, 7, 8]) {
+    const at = T + i * M,
+      invalid = sample(at);
+    if (i === 5) invalid.bars = invalid.bars.slice(-49);
+    if (i === 6) invalid.bars.splice(25, 1);
+    if (i === 7) invalid.bars.at(-1)!.time = at;
+    if (i === 8)
+      invalid.bars.unshift({ ...invalid.bars[0], time: at - 97 * M });
+    view(invalid, at + 31000);
+    worker.poll(dir, out, at + 31000);
+    assert.equal(read().scanned, 0);
+  }
   worker.close();
   const db = new DatabaseSync(join(data, "forward.db"), { readOnly: true });
   assert.equal(db.prepare("select count(*) as n from sessions").get()?.n, 2);
+  assert.equal(
+    db.prepare("select sum(shortWindows) as n from coverage").get()?.n,
+    3,
+  );
   assert.deepEqual(
     db
       .prepare("select kind from events order by rowid")

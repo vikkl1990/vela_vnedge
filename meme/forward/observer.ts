@@ -59,9 +59,12 @@ function samples(view: Desk, dir: string, end: number) {
           data.at > view.at ||
           data.asset.symbol !== symbol ||
           !valid(data.asset) ||
-          data.bars.length !== 96
+          !Array.isArray(data.bars) ||
+          data.bars.length > 96
         )
           continue;
+        // Reuse the publisher's 50–96 continuous bar check. A shorter
+        // response is normal for thin markets. Never pad or drop a bar.
         const bars = windowBars(
           data.bars.map((b: Bar) => ({
             ...b,
@@ -70,7 +73,8 @@ function samples(view: Desk, dir: string, end: number) {
           tf,
           end,
         );
-        if (bars.length !== 96 || bars.at(-1)!.close !== r.price) continue;
+        if (bars.length !== data.bars.length || bars.at(-1)!.close !== r.price)
+          continue;
         rows.push({ asset: data.asset, reading: r, bars });
       } catch {
         // Count missing or conflicting candles in coverage, never synthesize a print.
@@ -91,6 +95,8 @@ export class ForwardObserver {
       PRAGMA synchronous=FULL;
       PRAGMA max_page_count=65536;
       CREATE TABLE IF NOT EXISTS sessions(account INTEGER PRIMARY KEY, state TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS coverage(account INTEGER, minute INTEGER, expected INTEGER, scanned INTEGER,
+        shortWindows INTEGER, PRIMARY KEY(account, minute));
       CREATE TABLE IF NOT EXISTS events(account INTEGER, minute INTEGER, strategy TEXT, kind TEXT, detail TEXT);
     `);
   }
@@ -127,6 +133,15 @@ export class ForwardObserver {
       // Wait for the desk's 30s signal window, then decide before the next open.
       if (end > state.through && view.at >= end + 30000 && now < end + 55000) {
         const { rows, expected } = samples(view, dir, end);
+        this.db
+          .prepare("INSERT INTO coverage VALUES(?,?,?,?,?)")
+          .run(
+            view.start,
+            end,
+            expected,
+            rows.length,
+            rows.filter((r) => r.bars.length < 96).length,
+          );
         const insert = this.db.prepare("INSERT INTO events VALUES(?,?,?,?,?)");
         advance(state, end, rows, expected, (name, kind, detail) => {
           insert.run(view.start, end, name, kind, JSON.stringify(detail));
