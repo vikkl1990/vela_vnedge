@@ -50,6 +50,8 @@ export type Reading = {
   ema9: number;
   ema21: number;
   volume: number;
+  /** Prior 12 closed candles with traded volume. Absent on legacy readings. */
+  activePrior12?: number;
   spark?: number[];
   triggers: Trigger[];
 };

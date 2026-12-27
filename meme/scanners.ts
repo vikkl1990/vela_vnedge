@@ -188,6 +188,7 @@ export function analyze(asset: Asset, tf: Frame, b: Bar[], q: Quote): Reading {
     ema9: last(fast),
     ema21: last(slow),
     volume: q.turnover,
+    activePrior12: b.slice(-13, -1).filter((bar) => bar.volume > 0).length,
     spark: closes.slice(-24),
     triggers,
   };
