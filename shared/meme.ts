@@ -132,6 +132,8 @@ export type QuantMonitor = {
 export const forwardNames = [
   "Momentum reversal 3R",
   "Band reclaim + trail",
+  "Momentum reversal 3R · filtered",
+  "Band reclaim + trail · filtered",
 ] as const;
 export type ForwardName = (typeof forwardNames)[number];
 export type ForwardView = {
@@ -149,6 +151,7 @@ export type ForwardView = {
     pending: number;
     open: number;
     rejected: number;
+    filtered: number;
     incomplete: number;
     closed: number;
     wins: number;

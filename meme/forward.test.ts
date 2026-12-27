@@ -371,7 +371,47 @@ test("Read-only snapshots survive restart, never backfill pre-start triggers, an
       .prepare("select kind from events order by rowid")
       .all()
       .map((x) => x.kind),
-    ["setup", "entry"],
+    ["setup", "setup", "entry", "entry"],
   );
   db.close();
+});
+
+test("Filtered tests use the confirmation spread, charge both fees and leave both reference rules alone", () => {
+  const { state, feed, events } = run();
+  const b = band();
+  b.reading.spread = 40;
+  feed(T, b, breakout());
+  feed(T + 2 * M, sample(T + 2 * M));
+  assert.equal(state.portfolios[1].positions.length, 1);
+  assert.equal(state.portfolios[3].filtered, 1);
+  assert.equal(state.portfolios[3].positions.length, 0);
+  const f = sample(T + 15 * M, "15m");
+  f.reading.atr = 0.15;
+  f.reading.spread = 4;
+  feed(T + 15 * M, f);
+  const [m, , mf] = report(state).rows;
+  assert.equal(m.pending, 1);
+  assert.equal(m.filtered, 0);
+  assert.equal(mf.rejected, 1);
+  assert.equal(mf.filtered, 1);
+  assert.equal(events.at(-1)?.detail.reason, "spread and fees above ATR");
+});
+test("Filtered variants require six preceding traded candles and a valid spread", () => {
+  for (const [n, spread, pass] of [
+    [5, 4, false],
+    [6, 4, true],
+    [6, NaN, false],
+    [6, 0, false],
+  ] as const) {
+    const { state, feed } = run();
+    const b = band();
+    for (const [i, v] of b.bars.slice(-13, -1).entries())
+      if (i >= n) v.volume = 0;
+    b.reading.spread = spread;
+    feed(T, b);
+    const rows = report(state).rows;
+    assert.equal(rows[1].pending, 1);
+    assert.equal(rows[3].pending, Number(pass));
+    assert.equal(rows[3].filtered, Number(!pass));
+  }
 });

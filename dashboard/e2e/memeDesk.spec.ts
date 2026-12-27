@@ -44,6 +44,7 @@ const data: Desk = source
           closed: 4,
           wins: 2,
           rejected: 1,
+          filtered: name.includes('filtered') ? 1 : 0,
           incomplete: 0,
           pending: 1,
           net: 2,
@@ -128,8 +129,8 @@ test('Meme Paper selects each interval, shows chart and journal, and only sends 
   if (!source) {
     await page.getByText('Meme forward tests', { exact: true }).click()
     for (const name of forwardNames) await expect(page.getByText(name, { exact: true })).toBeVisible()
-    await expect(page.getByText('Profit factor 1.400')).toHaveCount(2)
-    await expect(page.getByText('Daily Sharpe 0.210')).toHaveCount(2)
+    await expect(page.getByText('Profit factor 1.400')).toHaveCount(4)
+    await expect(page.getByText('Daily Sharpe 0.210')).toHaveCount(4)
     await expect(page.locator('.mm-portfolio')).toContainText('$1,000')
     expect(log).toEqual([])
   }

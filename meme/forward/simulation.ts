@@ -5,7 +5,13 @@ import {
   type ForwardView,
 } from "../../shared/meme.ts";
 import { step } from "../scanners.ts";
-import { signals, type Breakout, type Sample, type Setup } from "./rules.ts";
+import {
+  filterReason,
+  signals,
+  type Breakout,
+  type Sample,
+  type Setup,
+} from "./rules.ts";
 
 const minute = 60_000,
   day = 1440 * minute,
@@ -32,6 +38,7 @@ type Account = {
   positions: Position[];
   setups: number;
   rejected: number;
+  filtered: number;
   incomplete: number;
   closed: number;
   wins: number;
@@ -52,6 +59,7 @@ function portfolio(name: ForwardName): Account {
     positions: [],
     setups: 0,
     rejected: 0,
+    filtered: 0,
     incomplete: 0,
     closed: 0,
     wins: 0,
@@ -81,7 +89,10 @@ type RecordEvent = (
 const net = (p: Account) => p.gains - p.losses;
 const cash = (p: Account) =>
   initial + net(p) - p.positions.reduce((n, x) => n + x.fee, 0);
-const isBand = (p: Account) => p.name === forwardNames[1];
+const isBand = (p: Account) =>
+  p.name === forwardNames[1] || p.name === forwardNames[3];
+const filtered = (p: Account) =>
+  p.name === forwardNames[2] || p.name === forwardNames[3];
 
 function admit(p: Account, s: Setup, m: Sample | undefined, log: RecordEvent) {
   const { asset: a, sign: d, at, stop, tf, ref } = s;
@@ -293,7 +304,12 @@ export function advance(
     );
     for (const s of candidates) {
       p.setups++;
-      if (p.positions.some((x) => x.asset.symbol === s.asset.symbol)) {
+      const reason = filtered(p) ? filterReason(s) : null;
+      if (reason) {
+        p.rejected++;
+        p.filtered++;
+        log(p.name, "rejected", { ...s, reason });
+      } else if (p.positions.some((x) => x.asset.symbol === s.asset.symbol)) {
         p.rejected++;
         log(p.name, "rejected", { ...s, reason: "occupied at confirmation" });
       } else {
@@ -320,6 +336,7 @@ export function report(state: State): ForwardView {
         name,
         setups,
         rejected,
+        filtered: p.filtered,
         incomplete,
         closed,
         wins,

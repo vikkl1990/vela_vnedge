@@ -11,6 +11,8 @@ export type Setup = {
   at: number;
   sign: Direction;
   ref: number;
+  priorActive: number;
+  spreadBp: number | null;
   atr: number;
   stop: number;
 };
@@ -36,6 +38,8 @@ export function signals(samples: Sample[], watches: Breakout[], end: number) {
       at: end,
       sign,
       ref: bar.close,
+      priorActive: bars.slice(-13, -1).filter((b) => b.volume > 0).length,
+      spreadBp: Number.isFinite(r.spread) && r.spread > 0 ? r.spread : null,
       atr: r.atr,
       stop,
     });
@@ -108,4 +112,14 @@ export function signals(samples: Sample[], watches: Breakout[], end: number) {
     }
   }
   return { momentum, band, next };
+}
+
+// Use only information available on the confirmation candle. Preserve the
+// original simulated fill model in both arms so only selection differs.
+export function filterReason(s: Setup) {
+  if (s.priorActive < 6) return "thin recent volume";
+  if (s.spreadBp == null) return "missing spread";
+  const roundTrip =
+    s.ref * (Math.max(4, s.spreadBp) / 10000 + 2 * s.asset.fee * 1.18);
+  return roundTrip > s.atr ? "spread and fees above ATR" : null;
 }

@@ -80,8 +80,19 @@ export function registerMeme(
         data.rows.every(
           (r, i) =>
             r?.name === forwardNames[i] &&
-            [r.setups, r.pending, r.open, r.rejected, r.incomplete, r.closed, r.wins, r.days].every(count) &&
+            [
+              r.setups,
+              r.pending,
+              r.open,
+              r.rejected,
+              r.filtered,
+              r.incomplete,
+              r.closed,
+              r.wins,
+              r.days,
+            ].every(count) &&
             r.wins <= r.closed &&
+            r.filtered <= r.rejected &&
             r.closed + r.open + r.pending + r.incomplete + r.rejected === r.setups &&
             Number.isFinite(r.net) &&
             (r.pf === null || (Number.isFinite(r.pf) && r.pf >= 0)) &&

@@ -64,7 +64,8 @@ export function MemeForward({ data, now }: { data: Desk; now: number }) {
       </summary>
       <p>
         Each rule uses its own simulated $1,000 balance. Estimates use delayed minute prices, slippage and
-        fees. No orders or changes to the paper purse.
+        fees. No orders or changes to the paper purse. Filtered rules require six active bars in the last
+        twelve and estimated spread plus fees within one ATR.
       </p>
       {f.rows.map((r) => (
         <div key={r.name}>
@@ -72,6 +73,7 @@ export function MemeForward({ data, now }: { data: Desk; now: number }) {
             <strong>{r.name}</strong>
             <small>
               {r.setups} setups · {r.pending} pending · {r.rejected} rejected
+              {r.filtered > 0 && ' (' + r.filtered + ' by filter)'}
             </small>
           </span>
           <span>

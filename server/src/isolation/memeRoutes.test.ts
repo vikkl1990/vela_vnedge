@@ -95,6 +95,7 @@ test('Meme desk requires current Paper view, exact market and timeframe, scoped 
     pending: 0,
     open: 1,
     rejected: 0,
+    filtered: 0,
     incomplete: 0,
     closed: 1,
     wins: 0,
@@ -127,9 +128,10 @@ test('Meme desk requires current Paper view, exact market and timeframe, scoped 
     { account: account - 1 },
     { through: through - 120000 },
     { through: through + 60000 },
-    { rows: [rows[0], rows[0]] },
+    { rows: [rows[0], rows[0], ...rows.slice(2)] },
     { rows: [null] },
-    { rows: [rows[0], { ...rows[1], wins: 2 }] },
+    { rows: [rows[0], { ...rows[1], wins: 2 }, ...rows.slice(2)] },
+    { rows: [{ ...rows[0], filtered: 1 }, ...rows.slice(1)] },
   ]) {
     observation(bad);
     assert.equal(view().forward, undefined);
