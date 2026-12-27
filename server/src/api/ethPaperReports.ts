@@ -1,6 +1,7 @@
 import { ETH_STRAT } from '../scanners/ethStrat.ts';
 import { signalContexts } from '../scanners/signalContext.ts';
 import { ethFamilyReport, ethScoreReport } from './ethFamilies.ts';
+import { ethFunnelReport } from './ethFunnel.ts';
 import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
 import { ethReadings } from './ethReadings.ts';
@@ -291,6 +292,15 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
       funding: app.marks.funding(SYMBOL) ?? null,
       book: app.depthRecorder.displayedLevels(SYMBOL, at),
     });
+  });
+
+  // Decision 386: the desk's signal funnel over the last hours.
+  add('GET', '/api/paper/eth/funnel', (_params, url) => {
+    required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
+    const hours = Number(url.searchParams.get('hours') ?? 24);
+    required(Number.isInteger(hours) && hours >= 1 && hours <= 168, 'Choose 1 to 168 hours');
+    const now = Date.now();
+    return ethFunnelReport(app.db, ETH_SCANNER_PAPER_FRAMES, now - hours * 3_600_000, now, now);
   });
 
   add('GET', '/api/paper/eth/families', (_params, url) => {

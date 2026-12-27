@@ -9154,3 +9154,16 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 
 **Validation.** `research/lab/lab.test.mjs`.
 
+
+## 386 — The signal funnel board, and the resting entry on every timeframe (2026-12-27)
+
+**Evidence.** In 24 hours the desk collected 18,499 ETH entry signals from 140 scanners. 16,274 were record-only; of the 2,225 eligible, 1,579 (71%) were refused for lack of free margin, 378 as too quiet or choppy, and 137 opened. Nothing ranks eligible signals: whichever arrive while margin is free are taken. Resting entries (decision 366) were on for 15m and 30m only, and 10 of 2,935 entries in 16 days filled as resting limits. Replaying the 2,921 market entries of 12 to 27 December as limits one tick inside the quote with a 30 s wait, against the recorded quotes and prints: 90% would have filled; the result after fees moves from −$520 to about −$190, from $244 less in entry fees and $60 of better prices, less the skipped trades, which were the better ones (+$0.11 each against +$0.001 for those that fill). The replay ignores queue position, so the fill rate is an upper estimate.
+
+**Decision.**
+- `GET /api/paper/eth/funnel?hours=N` (`api/ethFunnel.ts`, `shared/ethFunnel.ts`) reports the window by stage (record-only, margin, market, levels, position, no fill, other, waiting, opened), by timeframe, by commonest reason, and by how the opened entries were filled. Every signal is in exactly one stage. Read-only.
+- The ETH workspace gains a Signal funnel page showing it, with the resting-entry setting in words.
+- The resting entry itself needs no code: `ethScannerPaper.limitEntry.frames` decides where it applies. Extending it to all seven timeframes is a desk setting.
+
+**Not built.** A shortlist that ranks eligible signals before margin is given out. No score tested predicts which signals win (decision 385), so the ranking rule is left for a separate decision.
+
+**Validation.** `api/ethFunnel.test.ts`, `dashboard/test/funnel.test.ts`, `dashboard/e2e/ethFunnel.spec.ts`.

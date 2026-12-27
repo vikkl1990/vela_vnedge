@@ -1,0 +1,121 @@
+/* Signal funnel: three sized steps, then where signals stopped. */
+.funnel {
+  display: grid;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.funnel > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.funnel h2,
+.funnel h3 {
+  margin: 0;
+}
+.funnel h3 {
+  font-size: 0.82rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.fn-windows {
+  display: flex;
+  gap: 4px;
+}
+.fn-windows .on {
+  border-color: var(--accent-2);
+  background: var(--accent-soft);
+}
+.fn-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.fn-steps li {
+  display: grid;
+  grid-template-columns: 150px 90px minmax(0, 1fr) 130px;
+  align-items: center;
+  gap: 10px;
+}
+.fn-steps b {
+  text-align: right;
+  font-size: 1.05rem;
+}
+.fn-steps i {
+  display: block;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--accent-2);
+  justify-self: start;
+}
+.fn-steps small,
+.fn-line,
+.fn-entries {
+  color: var(--muted);
+}
+.fn-line,
+.fn-entries {
+  margin: 0;
+  font-size: 0.86rem;
+}
+.fn-line b,
+.fn-entries b {
+  color: var(--text, inherit);
+}
+.fn-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 14px;
+}
+.fn-grid > section {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  min-width: 0;
+}
+.fn-grid table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.fn-grid th,
+.fn-grid td {
+  padding: 4px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+.fn-grid .num {
+  text-align: right;
+}
+.fn-opened td {
+  font-weight: 600;
+}
+.fn-reasons {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .fn-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fn-steps li {
+    grid-template-columns: 1fr auto;
+  }
+  .fn-steps i,
+  .fn-steps small {
+    grid-column: 1 / -1;
+  }
+}

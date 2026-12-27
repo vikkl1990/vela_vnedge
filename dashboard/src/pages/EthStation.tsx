@@ -57,6 +57,7 @@ const sections = [
     [
       ['scanners', 'All scanners', 'Scans', 'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z'],
       ['families', 'Scanner chart', 'Families', 'M3 5h5v4H3z M10 5h5v4h-5z M17 5h4v4h-4z M3 12h18v7H3z'],
+      ['funnel', 'Signal funnel', 'Funnel', 'M3 4h18l-7 8v6l-4 2v-8z'],
       ['willy', 'Willy Algo', 'Willy', 'M3 12h4l3-8 4 16 3-8h4'],
       [
         'agents',
