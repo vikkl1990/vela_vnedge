@@ -2,7 +2,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import type { RouteAdder } from '../api/extensions.ts';
-import { frames, type Desk } from '../../../shared/meme.ts';
+import { frames, forwardNames, type ForwardView, type Desk } from '../../../shared/meme.ts';
 
 const refused = () => Object.assign(Error('Meme Paper service unavailable or stale'), { status: 503 });
 const invalid = () => Object.assign(Error('Invalid Meme Paper request'), { status: 400 });
@@ -11,6 +11,7 @@ export function registerMeme(
   allowed: () => unknown,
   dir = '/run/vnedge-meme-paper',
   quantDir = '/run/vnedge-meme-quant',
+  forwardDir = '/run/vnedge-meme-forward',
 ) {
   function read(name: string) {
     try {
@@ -55,6 +56,54 @@ export function registerMeme(
       /* The independent research feed can be unavailable. */
     }
   }
+  function forward(account: number, now: number): ForwardView | undefined {
+    try {
+      const path = join(forwardDir, 'forward.json');
+      const stat = lstatSync(path);
+      if (!stat.isFile() || stat.size > 8192) return;
+      const data: ForwardView = JSON.parse(readFileSync(path, 'utf8'));
+      const count = (v: number) => Number.isSafeInteger(v) && v >= 0;
+      if (
+        data?.mode === 'observation' &&
+        data.version === 1 &&
+        count(account) &&
+        data.account === account &&
+        [data.since, data.through, data.scanned, data.expected, data.missed].every(count) &&
+        account <= data.since &&
+        data.since < data.through &&
+        data.through % 60000 === 0 &&
+        data.through <= now &&
+        now - data.through < 120000 &&
+        data.scanned <= data.expected &&
+        Array.isArray(data.rows) &&
+        data.rows.length === forwardNames.length &&
+        data.rows.every(
+          (r, i) =>
+            r?.name === forwardNames[i] &&
+            [
+              r.setups,
+              r.pending,
+              r.open,
+              r.rejected,
+              r.filtered,
+              r.incomplete,
+              r.closed,
+              r.wins,
+              r.days,
+            ].every(count) &&
+            r.wins <= r.closed &&
+            r.filtered <= r.rejected &&
+            r.closed + r.open + r.pending + r.incomplete + r.rejected === r.setups &&
+            Number.isFinite(r.net) &&
+            (r.pf === null || (Number.isFinite(r.pf) && r.pf >= 0)) &&
+            (r.sharpe === null || (r.days >= 7 && Number.isFinite(r.sharpe))),
+        )
+      )
+        return data;
+    } catch {
+      // The optional observer can be stopped or unavailable independently.
+    }
+  }
   function view() {
     allowed();
     const x: Desk = read('view'),
@@ -71,7 +120,7 @@ export function registerMeme(
       !Array.isArray(x.rows)
     )
       throw refused();
-    return { ...x, quant: monitor(x.start, now), servedAt: now };
+    return { ...x, quant: monitor(x.start, now), forward: forward(x.start, now), servedAt: now };
   }
   add('GET', '/api/paper/desks/meme', view);
   add('GET', '/api/paper/desks/meme/chart', (_, url) => {
@@ -91,7 +140,7 @@ export function registerMeme(
       data.bars.at(-1)?.time + parseInt(tf, 10) * 60000 !== row.at
     )
       throw refused();
-    return data;
+    return { at: data.at, symbol, tf, bars: data.bars };
   });
   // Authenticated trade role only. The API cannot route these commands to the ETH execution process.
   add('POST', '/api/paper/desks/meme/control', (_, __, body) => {

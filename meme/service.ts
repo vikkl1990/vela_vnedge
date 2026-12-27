@@ -156,7 +156,8 @@ async function scan(a: Asset, tf: Frame, end: number) {
     !Object.values(r).every((v) => typeof v !== "number" || Number.isFinite(v))
   )
     throw Error("Invalid reading");
-  publish(key, { at: Date.now(), symbol: a.symbol, tf, bars });
+  // Product units let the read-only forward observer price whole lots offline.
+  publish(key, { at: Date.now(), symbol: a.symbol, tf, bars, asset: a });
   rows.set(key, r);
   completed.set(key, end);
   if (now >= end && Date.now() - productsAt < 600000) {
