@@ -48,14 +48,14 @@ export function positionLines(p: Position): TradeLine[] {
 
 /** A resting entry at its limit price. It is cancelled from the panel, not dragged. */
 export function pendingLines(
-  rows: Array<{ id: number; side: string; pending?: { price?: number | null } | null }>,
+  rows: Array<{ id: number; side: string | null; pending?: { price?: number | null } | null }>,
 ): TradeLine[] {
   return rows
     .filter((r) => ok(r.pending?.price))
     .map((r) => ({
       id: `pend:${r.id}`,
       price: r.pending!.price!,
-      label: `#${r.id} ${r.side} limit`,
+      label: `#${r.id} ${r.side ?? ''} limit`.replace('  ', ' '),
       role: 'pending' as const,
       draggable: false,
     }))
