@@ -423,3 +423,50 @@ test('Ichimoku cloud breaks and retests publish a structural plan on ETH, and a 
       .map((x) => [x.barTime, x.side, x.sl]);
   assert.deepEqual(own(eth.entries), own(orig.entries));
 });
+
+test('TrendCylinder plans follow the chart colour change, not the warm-up or the author shift alerts', async (t) => {
+  t.mock.method(DeltaRest.prototype, 'candles', async () => []);
+  const id = 'trendcylinder-expo';
+  // Quiet around 1500, a jump to 1560 at bar 450, back to 1500 at bar 550, up to 1560 again at bar 620.
+  const level = (i: number) => (i < 450 ? 1500 : i < 550 ? 1560 : i < 620 ? 1500 : 1560);
+  let seed = 11;
+  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32;
+  let last = 1500;
+  const bars = Array.from({ length: 700 }, (_, i) => {
+    const open = last;
+    const close = (last = Math.round(20 * (level(i) + (random() - 0.5))) / 20);
+    return {
+      time: 1797354000000 + i * 60000,
+      open,
+      high: Math.max(open, close) + 0.3,
+      low: Math.min(open, close) - 0.3,
+      close,
+      volume: 100,
+    };
+  });
+  const base = { ...job(squeeze), scannerId: id, bars, plotTail: 5, source: registry.get(id)!.patched };
+  const read = async (source: string, config: object) => {
+    const r = await runJob({ ...base, source });
+    assert.ok(r.ok, r.error);
+    return readPrefix(r, bars, id, config, Infinity, source).filter((x) => x.kind === 'entry');
+  };
+  const at = (i: number) => bars[i].time;
+  const plans = await read(ethPaperSource(id, base.source)!, { sources: ['alert'] });
+  // Nothing while the average true range is still warming up, and nothing in the quiet stretch after it.
+  assert.ok(plans.length > 0);
+  assert.ok(
+    plans.every((p) => p.barTime >= at(450)),
+    'no plan before the first real jump',
+  );
+  const sides = new Map(plans.map((p) => [p.barTime, p.side]));
+  assert.equal(sides.get(at(550)), 'short');
+  assert.equal(sides.get(at(620)), 'long');
+  for (const p of plans) {
+    assert.match(p.message, /ETH Paper Zeiierman structure/);
+    assert.ok(p.price && p.sl && (p.side === 'long' ? p.sl < p.price : p.sl > p.price));
+    assert.equal(p.tp.length, 3);
+  }
+  // The author's own shift conditions fire only during the warm-up on this series.
+  const author = await read(base.source, { sources: ['alertcondition'] });
+  assert.ok(author.length > 0 && author.every((x) => x.barTime < at(450)));
+});

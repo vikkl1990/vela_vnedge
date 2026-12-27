@@ -9106,6 +9106,18 @@ This first study is explicitly a shadow observation, not a new execution arm. It
 
 **Validation.** `scanners/signalContext.test.ts`, `scanners/adapt.test.ts`, `dashboard/test/signalContext.test.ts`.
 
+## 382 — Why three enabled scanners never signalled live, and what was changed (2026-12-27)
+
+**TrendCylinder (Zeiierman).** The author's alert conditions are `bullishShift = isBullishTrend and isBearishTrend[1]` and its mirror: a bar where the trend line fell, directly followed by one where it rose. The line moves only when price is more than `0.7 × 9 × ATR` away from it and is otherwise flat (its drift term is `ATR / 2^100`), so two opposite moves on consecutive bars do not occur. They do occur while `ta.rma(ta.atr(200), 10)` is still `na` and the line tracks every close: on 1,200 fifteen-minute ETH bars all 59 shifts fell in the first 2.5 days, the warm-up. A live run always sits past the warm-up, so the scanner never signalled, and a backtest counted 59 signals that could not happen live. The ETH plan now reads the chart's own colour change (a jump the other way after the last jump) once the average true range exists: `isBullishTrend and colorForPlot[1] == bearishTrendColor`, and its mirror. On live-sized windows this gives about five plans a day on 1m and fewer above, each with the trend line as its stop. The prefix revision pin follows the new program.
+
+**Volume Divergence Reversal Signals (AlgoAlpha).** `volNorm = volume / ta.highest(volume, normLength) * 100` with `normLength = 1000`, while the engine runs every scanner on `historyBars = 1000`: the series is `na` on every bar it is given. With 1,200 bars the script signals; with 1,000 it emits nothing. Setting the script input `Normalization Length` to 800 (a desk setting, `scanners.<id>.inputs`) reproduces on 1,000 bars the same three signals the default produced on 1,200 (1m, 5m and 15m, 26 to 27 December). No code changes.
+
+**Liquidation Reversal Signals (AlgoAlpha).** Not broken. It needs 15-minute data inside the chart timeframe, so it is off 1m, 3m and 5m, and on 15m and 30m its history shows no signal since it was enabled.
+
+**Left as is.** Smart Money Interest Index (a 0-to-1 strength reading with no direction) and Liquidity Weighted Moving Averages (both lines flat at one price in this runtime) still run and still say nothing.
+
+**Validation.** `scanners/ethPaperSources.test.ts` (TrendCylinder on a synthetic series), `pine/ethPrefix.test.ts`.
+
 ## 383 — A research lab: graveyard, locked holdout, double fees, nightly brief (2026-12-27)
 
 **Evidence.** In one session about fifteen ideas were tested on ETHUSD with one-off scripts and none survived, but the results lived only in a conversation, the year was split in halves with nothing held back, and a result found on two weeks of data (active-hour momentum, +13 bps) was nearly taken for an edge before the full year showed +1.6 bps.

@@ -20,7 +20,7 @@ const revisions = new Map([
   ['vwap-range-breakout', '587aa2abd5eeadec48f0a914b2d7e93536103c55cb65b359b713b41d174a209f'],
   ['false-breakout-expo', '064bc43ce2623459317f85268fbc8a1b05ebc50b281eb10baec167549a463053'],
   ['volume-supertrend-ai-expo', 'a9cf039565546f0dfcd19a4f1df5b6ae9da0276ec9534f4e62fb2639bd806b61'],
-  ['trendcylinder-expo', '9e3e57ffd19cef10c7d989ce4c0fcb0b0ca1bd3779b6bfb41ca758710a9789ca'],
+  ['trendcylinder-expo', '4a3a18208b708d639dd4a5bffdcd057c8b6dad81b4fe815423cb73c9f85cfb9b'],
   [
     'adaptive-moving-average-ama-signals-zeiierman',
     'c12b2deaa212d9e35cd57f2b0281ba33cc9000f1877425a96cc1803b17706b7f',
