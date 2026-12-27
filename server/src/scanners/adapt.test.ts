@@ -117,3 +117,36 @@ test('entries are scored by the next hour after a round trip, and thin samples r
   assert.equal(follows.winRate, 100);
   assert.ok(scores[1].meanBps < -70 && scores[1].winRate === 0);
 });
+
+test('an entry is scored from its bar close, however late the signal arrived', () => {
+  const M = 60_000,
+    t0 = 1_800_000_000_000;
+  // Price climbs one basis point a minute: a later start gives a different result only if the start moves.
+  const bars = Array.from({ length: 200 }, (_, i) => ({ time: t0 + i * M, close: 1000 * (1 + i / 10_000) }));
+  const closedAt = t0 + 30 * M;
+  const [prompt] = scoreSignals(
+    [{ scannerId: 'p', tf: '15m', side: 'long', at: closedAt + 3_000, closedAt }],
+    bars,
+    60 * M,
+    0,
+  );
+  const [late] = scoreSignals(
+    [{ scannerId: 'l', tf: '15m', side: 'long', at: closedAt + 150_000, closedAt }],
+    bars,
+    60 * M,
+    0,
+  );
+  assert.equal(late.meanBps, prompt.meanBps);
+  // The bar that closes at `closedAt` is the one-minute bar opened a minute earlier.
+  const from = bars[29].close,
+    to = bars[89].close;
+  assert.ok(Math.abs(prompt.meanBps - (to / from - 1) * 1e4) < 1e-9);
+  // Without a bar close the arrival minute is used, as before.
+  const [arrival] = scoreSignals(
+    [{ scannerId: 'a', tf: '15m', side: 'long', at: closedAt + 150_000 }],
+    bars,
+    60 * M,
+    0,
+  );
+  assert.notEqual(arrival.meanBps, prompt.meanBps);
+});

@@ -383,7 +383,10 @@ export const api = {
   ethPaperDecisions: (q: import('./ethPaper').EthPaperQuery & { outcome?: 'rejected' | 'trades' }) =>
     get<
       import('./ethPaper').EthReportPage<
-        Signal & { selector?: import('../../../shared/ethSelector').SelectorNote }
+        Signal & {
+          selector?: import('../../../shared/ethSelector').SelectorNote
+          context?: import('../lib/signalContext').SignalContext
+        }
       >
     >(`/paper/eth/decisions${qs(q)}`),
   ethPaperGates: (q: import('./ethPaper').EthPaperQuery) =>

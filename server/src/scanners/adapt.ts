@@ -73,6 +73,12 @@ export interface ScoreInput {
   tf: string;
   side: string | null;
   at: number;
+  /**
+   * When the signal's bar closed (bar time plus the timeframe). Given, the entry is scored from that
+   * close; a record-only scanner's signal can arrive minutes after it, and would otherwise be scored
+   * from a later price than a trading scanner's.
+   */
+  closedAt?: number;
 }
 export interface ScannerScore {
   scannerId: string;
@@ -89,7 +95,8 @@ export const SCORE_MIN_ENTRIES = 20;
 
 /**
  * What each scanner's recorded entries went on to do: the move in the signal's direction from the
- * first one-minute close at or after the signal to the close `horizonMs` later, less `costBps`.
+ * close of the signal's bar to the close `horizonMs` later, less `costBps`. A signal without a known
+ * bar close is scored from the close of the minute it arrived in.
  * It measures direction only: no stop, no target, no sizing. Entries too recent to have a result,
  * or outside the candles held, are left out.
  */
@@ -103,7 +110,11 @@ export function scoreSignals(
   const acc = new Map<string, { n: number; sum: number; wins: number }>();
   for (const s of signals) {
     if (s.side !== 'long' && s.side !== 'short') continue;
-    const start = Math.floor(s.at / 60_000) * 60_000;
+    // A one-minute bar opened at `start` closes at `start + 60 s`: the bar close is that bar's close.
+    const start =
+      s.closedAt !== undefined && Number.isFinite(s.closedAt)
+        ? Math.floor(s.closedAt / 60_000) * 60_000 - 60_000
+        : Math.floor(s.at / 60_000) * 60_000;
     const a = closeAt.get(start);
     const b = closeAt.get(start + horizonMs);
     if (!(a! > 0) || !(b! > 0)) continue;

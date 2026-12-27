@@ -25,6 +25,7 @@ import { fmtMoney, fmtPct, fmtPnlUsd, fmtRecordedPrice, isNum } from '../lib/for
 import { feedState, SHORTCUTS_KEY, shortcutsOn } from '../lib/connection'
 import { buildLadder, distancePct } from '../lib/ladder'
 import { rewardLabel } from '../lib/selectorNote'
+import { contextNote, costly } from '../lib/signalContext'
 import { ETH_SCALPING_FRAMES } from '../lib/timeframes'
 import { useNow } from '../lib/useNow'
 import { useLiveTick } from '../sse/prices'
@@ -175,6 +176,11 @@ function BotDock({ tf, trade }: { tf: string; trade: ReactNode }) {
                   {r.kind === 'entry' && r.selector && <small> · {rewardLabel(r.selector)}</small>}
                 </span>
                 {cut >= 0 && <small className="ck-reason">{r.action.slice(cut + 1)}</small>}
+                {contextNote(r.context, r.side) && (
+                  <small className={'ck-reason' + (costly(r.context) ? ' loss' : '')}>
+                    {contextNote(r.context, r.side)}
+                  </small>
+                )}
               </li>
             )
           })}
