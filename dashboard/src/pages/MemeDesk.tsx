@@ -1,11 +1,13 @@
 import { MemeQuant } from '../components/MemeQuant'
 import { useMemeSnapshot } from '../api/paperFeeds'
 import { fmtPct, fmtUsd as money } from '../lib/format'
-import { useState, useEffect, memo } from 'react'
+import type { Vela } from '@luxalgo/vela'
+import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useSearchParams, useLocation } from 'react-router-dom'
-import { frames, type Bar, type Frame, type Desk, type Reading, type Receipt } from '../../../shared/meme'
-import { ema } from '../../../meme/scanners'
+import { frames, type Bar, type Frame, type Desk, type Reading } from '../../../shared/meme'
+import { VelaChart } from '../chart/VelaChart'
+import { memeAverages, memeFillMarks } from '../chart/memeOverlay'
 import { api } from '../api/client'
 import { useNow } from '../lib/useNow'
 import { useCanTrade } from '../auth/AuthGate'
@@ -48,161 +50,54 @@ function Trace({ xs }: { xs: number[] }) {
     </svg>
   )
 }
-const Plot = memo(function Plot({
-  bars,
-  tf,
-  receipts,
-  compact,
-}: {
-  bars: Bar[]
-  tf: Frame
-  receipts: Receipt[]
-  compact: boolean
-}) {
-  const [hover, point] = useState<number | null>(null)
-  const [zoom, setZoom] = useState(false)
-  const closes = bars.map((b) => b.close)
-  const fast = ema(closes, 9),
-    slow = ema(closes, 21)
-  const v = bars.slice(zoom ? -32 : -80),
-    offset = bars.length - v.length
-  const max = Math.max(...v.map((b) => b.high), ...slow.slice(offset), ...fast.slice(offset))
-  const min = Math.min(...v.map((b) => b.low), ...slow.slice(offset), ...fast.slice(offset))
-  const scale = max - min || max * 0.01
-  const w = 700,
-    h = compact ? 114 : 260,
-    dx = w / v.length,
-    x = (i: number) => dx * (i + 0.5)
-  const y = (p: number) => 20 + ((max - p) * (h - 38)) / scale
-  const vol = Math.max(...v.map((b) => b.volume), 1)
-  const line = (values: number[]) =>
-    values
-      .slice(offset)
-      .map((n, i) => x(i) + ',' + y(n))
-      .join(' ')
-  const dt = parseInt(tf) * 60000
-  const i = hover !== null && v[hover] ? hover : v.length - 1,
-    b = v[i]
+function CandleReadout({ chart, bars }: { chart: Vela | null; bars: Bar[] }) {
+  const [time, setTime] = useState<number | null>(null)
+  const [zoomed, zoom] = useState(false)
+  useEffect(() => chart?.renderer.onCrosshairMove((e) => setTime(e.ohlc?.time ?? null)), [chart])
+  const b = bars.find((x) => x.time === time) ?? bars.at(-1)!
   return (
-    <>
-      {!compact && (
-        <div className="mm-ohlc">
-          <span>{at(b.time).slice(0, 5)} IST</span>
-          <span>O {price(b.open)}</span>
-          <span>H {price(b.high)}</span>
-          <span>L {price(b.low)}</span>
-          <span className={tone(b.close - b.open)}>C {price(b.close)}</span>
-          <button
-            onClick={() => {
-              setZoom(!zoom)
-              point(null)
-            }}
-          >
-            {zoom ? 'Show more' : 'Zoom in'}
-          </button>
-        </div>
-      )}
-      <svg
-        className="mm-plot"
-        role="img"
-        aria-label={'Closed ' + tf + ' candles with volume and EMA 9 and 21'}
-        viewBox={'0 0 830 ' + (h + 48)}
-        onPointerLeave={() => point(null)}
-        onPointerMove={(ev) => {
-          const rect = ev.currentTarget.getBoundingClientRect()
-          point(Math.floor(((ev.clientX - rect.left) * 830) / rect.width / dx))
+    <div className="mm-ohlc">
+      <span>{at(b.time).slice(0, 5)} IST</span>
+      <span>O {price(b.open)}</span>
+      <span>H {price(b.high)}</span>
+      <span>L {price(b.low)}</span>
+      <span className={tone(b.close - b.open)}>C {price(b.close)}</span>
+      <button
+        disabled={!chart}
+        onClick={() => {
+          const from = (zoomed ? bars[0] : (bars.at(-32) ?? bars[0])).time
+          chart?.setVisibleRange({ from, to: bars.at(-1)!.time })
+          zoom(!zoomed)
         }}
       >
-        {(compact ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map((f) => {
-          const p = max - f * scale
-          return (
-            <g key={f}>
-              <line x2={w} y1={y(p)} y2={y(p)} stroke="var(--mm-edge)" strokeDasharray="4 4" />
-              <text x={w + 9} y={y(p) + 4}>
-                {price(p)}
-              </text>
-            </g>
-          )
-        })}
-        {v.map((c, j) => {
-          const color = c.close >= c.open ? 'var(--mm-green)' : 'var(--mm-red)',
-            k = j + offset
-          const cross =
-            k && c.volume > 0
-              ? fast[k] > slow[k] && fast[k - 1] <= slow[k - 1]
-                ? 1
-                : fast[k] < slow[k] && fast[k - 1] >= slow[k - 1]
-                  ? -1
-                  : 0
-              : 0
-          return (
-            <g key={c.time} fill={color} transform={'translate(' + x(j) + ' 0)'}>
-              <line y1={y(c.high)} y2={y(c.low)} stroke={color} strokeWidth="1.15" />
-              <rect
-                x={-dx * 0.34}
-                y={y(Math.max(c.open, c.close))}
-                width={dx * 0.68}
-                height={Math.max(1.1, Math.abs(y(c.open) - y(c.close)))}
-              />
-              <rect
-                opacity=".42"
-                x={-dx * 0.34}
-                width={dx * 0.68}
-                height={(32 * c.volume) / vol}
-                y={h + 24 - (32 * c.volume) / vol}
-              />
-              {cross !== 0 && (
-                <path
-                  d="M -5 6 L 0 -2 L 5 6 Z"
-                  transform={
-                    'translate(0 ' + (cross > 0 ? y(c.low) + 9 : y(c.high) - 9) + ') scale(1 ' + cross + ')'
-                  }
-                  fill={cross > 0 ? 'var(--mm-green)' : 'var(--mm-red)'}
-                />
-              )}
-              {j % Math.ceil(v.length / 6) === 0 && (
-                <text x="0" y={h + 44}>
-                  {at(c.time).slice(0, 5)}
-                </text>
-              )}
-            </g>
-          )
-        })}
-        <polyline fill="none" stroke="#ffbe57" strokeWidth="1.8" points={line(fast)} />
-        <polyline fill="none" stroke="#6eafff" strokeWidth="1.8" points={line(slow)} />
-        {!compact &&
-          receipts
-            .filter((f) => f.tf === tf && f.time >= v[0].time && f.time < v.at(-1)!.time + dt)
-            .map((f) => (
-              <circle
-                key={f.order}
-                cx={(dx * (f.time - v[0].time)) / dt}
-                cy={y(f.price)}
-                r="4"
-                fill={f.net === null ? 'white' : '#c898ff'}
-                stroke="#151b24"
-              >
-                <title>
-                  {f.reason} · {price(f.price)} · {at(f.time)}
-                </title>
-              </circle>
-            ))}
-        {hover !== null && <line x1={x(i)} x2={x(i)} y2={h + 25} stroke="#98abbc" strokeDasharray="4 4" />}
-      </svg>
-    </>
+        {zoomed ? 'Show more' : 'Zoom in'}
+      </button>
+    </div>
   )
-})
+}
+
 function Chart({ row, desk, compact = false }: { row: Reading; desk: Desk; compact?: boolean }) {
   const { symbol, tf } = row
+  const [chart, setChart] = useState<Vela | null>(null)
   const q = useQuery({
     queryKey: ['meme-candles', symbol, tf, row.at],
-    queryFn: ({ signal }) => api.memeBars(symbol, tf, signal),
+    queryFn: async ({ signal }) => {
+      const { bars } = await api.memeBars(symbol, tf, signal)
+      // The desk and its candle file can advance on different HTTP requests.
+      if (!bars.length || bars.at(-1)!.time + parseInt(tf) * 60000 !== row.at)
+        throw Error('Candle snapshot changed')
+      return bars
+    },
     staleTime: 60000,
     gcTime: 65000,
     retry: 1,
     refetchInterval: (query) => (query.state.status === 'error' ? 4000 : false),
   })
-  const bars = q.data?.bars
+  const bars = q.data
+  const marks = useMemo(
+    () => (bars && !compact ? memeFillMarks(desk.fills, symbol, tf, bars) : undefined),
+    [bars, compact, desk.fills, symbol, tf],
+  )
   return (
     <section className="mm-panel mm-chart">
       <header>
@@ -217,22 +112,27 @@ function Chart({ row, desk, compact = false }: { row: Reading; desk: Desk; compa
           <span style={{ color: '#6eafff' }}>━ EMA 21</span>
         </div>
       </header>
-      {bars?.length && bars.at(-1)!.time + parseInt(tf) * 60000 === row.at ? (
-        <Plot
-          bars={bars}
-          tf={tf}
-          compact={compact}
-          receipts={desk.fills.filter((f) => f.symbol === symbol)}
-        />
+      {bars ? (
+        <div role="region" aria-label={`Vela chart · ${symbol} · ${tf} closed candles`}>
+          {!compact && <CandleReadout chart={chart} bars={bars} />}
+          <VelaChart
+            onChartReady={setChart}
+            symbol={symbol}
+            tf={tf}
+            height={compact ? 220 : 400}
+            snapshot={{ bars, timezone: 'Asia/Kolkata', indicator: memeAverages }}
+            marks={marks}
+          />
+        </div>
       ) : (
         <div className="mm-empty">Waiting for matching candles…</div>
       )}
       {!compact && (
         <footer>
-          <span>▲ ▼ EMA crosses</span>
-          <span>● Entry</span>
-          <span style={{ color: '#c898ff' }}>● Exit</span>
-          <span>Closed through {at(row.at)} IST</span>
+          <span>↑ ↓ EMA crosses</span>
+          <span>E · Entry</span>
+          <span>X · Exit</span>
+          <span>Vela · Closed through {at(row.at)} IST</span>
         </footer>
       )}
     </section>
@@ -621,7 +521,7 @@ export default function MemeDesk() {
         <div className="mm-charts">
           {row ? (
             <>
-              <Chart row={row} desk={d} />
+              <Chart key={row.symbol + tf} row={row} desk={d} />
               <Diagnostics r={row} />
             </>
           ) : (
@@ -629,7 +529,7 @@ export default function MemeDesk() {
               Waiting for verified {symbol} {tf} candles…
             </div>
           )}
-          {compare && <Chart row={compare} desk={d} compact />}
+          {compare && <Chart key={compare.symbol + tf} row={compare} desk={d} compact />}
         </div>
         <section className="mm-panel mm-ranking" aria-label="Market rankings">
           <header>

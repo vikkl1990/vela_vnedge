@@ -77,6 +77,11 @@ test('Meme Paper selects each interval, shows chart and journal, and only sends 
 }, info) => {
   void faults
   const log: string[] = []
+  let retriedStaleWindow = false
+  const otherFeeds: string[] = []
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/candles') otherFeeds.push(r.url())
+  })
   await page.route('**/api/config', (r) =>
     r.fulfill({
       json: {
@@ -91,7 +96,13 @@ test('Meme Paper selects each interval, shows chart and journal, and only sends 
   await page.route('**/api/paper/desks/meme', (r) => r.fulfill({ json: { ...data, servedAt: data.at } }))
   await page.route('**/api/paper/desks/meme/chart?*', (r) => {
     const u = new URL(r.request().url()).searchParams
-    return r.fulfill({ json: sample(u.get('symbol')!, u.get('tf')!) })
+    const snapshot = sample(u.get('symbol')!, u.get('tf')!)
+    // A service close can race the desk response. Only the matching tail may render.
+    if (!retriedStaleWindow && u.get('symbol') === 'DOGEUSD' && u.get('tf') === '5m') {
+      retriedStaleWindow = true
+      return r.fulfill({ json: { ...snapshot, bars: snapshot.bars.slice(0, -1) } })
+    }
+    return r.fulfill({ json: snapshot })
   })
   await page.route('**/api/paper/desks/meme/control', (r) => {
     log.push(r.request().postDataJSON().action)
@@ -99,7 +110,13 @@ test('Meme Paper selects each interval, shows chart and journal, and only sends 
   })
   await page.goto(base + '/desks/meme')
   await expect(page.getByRole('link', { name: 'Meme Paper' })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('img', { name: /Closed 5m/ }).first()).toBeVisible()
+  const charts = page.getByRole('region', { name: /Vela chart .*5m closed candles/ })
+  await expect(charts).toHaveCount(2)
+  expect(retriedStaleWindow).toBe(true)
+  for (const chart of [charts.first(), charts.last()]) {
+    await expect(chart.locator('.vela-container canvas').first()).toBeVisible()
+    await expect(chart.locator('.vela-loading')).toHaveCount(0)
+  }
   await expect(page.locator('.mm-list button')).toHaveCount(data.symbols.length)
   for (const w of info.project.name === 'phone' ? [375, 320] : [1440, 1024, 768]) {
     await page.setViewportSize({ width: w, height: w > 1000 ? 1024 : 844 })
@@ -109,14 +126,16 @@ test('Meme Paper selects each interval, shows chart and journal, and only sends 
     if (process.env.MEME_SHOTS)
       await page.screenshot({ path: process.env.MEME_SHOTS + '/meme-' + w + '.png', fullPage: true })
   }
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+  await page.getByRole('button', { name: 'Show more', exact: true }).click()
   await page.getByLabel('Find coin').fill('pepe')
   await page.locator('.mm-list button').first().click()
   for (const tf of frames) {
     await page.getByRole('button', { name: tf, exact: true }).click()
     await expect(page.getByRole('heading', { name: '1000PEPEUSD · ' + tf, exact: true })).toBeVisible()
-    await expect(
-      page.getByRole('img', { name: 'Closed ' + tf + ' candles with volume and EMA 9 and 21' }).first(),
-    ).toBeVisible()
+    const chart = page.getByRole('region', { name: 'Vela chart · 1000PEPEUSD · ' + tf + ' closed candles' })
+    await expect(chart.locator('.vela-container canvas').first()).toBeVisible()
+    await expect(chart.locator('.vela-loading')).toHaveCount(0)
   }
   await page.getByRole('button', { name: 'Fills', exact: true }).click()
   await page.getByRole('button', { name: 'Signals', exact: true }).click()
@@ -127,6 +146,7 @@ test('Meme Paper selects each interval, shows chart and journal, and only sends 
     expect(data.totals.reduce((acc, x) => acc + x.net, 0)).toBeCloseTo(data.net, 8)
   }
   await expect(page).toHaveTitle(/Meme Paper/)
+  expect(otherFeeds).toEqual([])
   expect(log).toEqual([])
   await page.getByRole('button', { name: 'Pause entries' }).click()
   await expect.poll(() => log).toEqual(['pause'])
