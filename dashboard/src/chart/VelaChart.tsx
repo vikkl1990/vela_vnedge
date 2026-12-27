@@ -14,7 +14,7 @@ import { withScriptTimezones } from './scriptTimezone'
 import { scriptContextKey, settledTrades, type AuthorLedger } from './tradeComparison'
 import { venueSymbol, type ChartVenue } from './venues'
 import { POSITION_LEVELS, positionLevelsIndicator, type PositionOverlay } from './positionOverlay'
-import { useTradeLineSync } from './tradeLineSync'
+import { usePriceMenu, useTradeLineSync } from './tradeLineSync'
 import type { TradeLine } from '../lib/tradeLines'
 import { pineStartup } from './pineStartup'
 import {
@@ -65,6 +65,8 @@ interface Props {
   /** Decision 380: order and position lines the desk can drag. */
   tradeLines?: TradeLine[]
   onTradeLineMove?: (id: string, price: number) => void
+  /** A right-click on the price pane: the price there and the pointer's place on screen. */
+  onPriceMenu?: (price: number, x: number, y: number) => void
 }
 
 type VelaModule = typeof import('@luxalgo/vela')
@@ -109,6 +111,7 @@ export function VelaChart({
   marks,
   tradeLines,
   onTradeLineMove,
+  onPriceMenu,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<VelaType | null>(null)
@@ -127,6 +130,8 @@ export function VelaChart({
   const [loading, setLoading] = useState(true)
   // eslint-disable-next-line react-hooks/refs -- the instance is stable once `ready` is true
   useTradeLineSync(ready ? chartRef.current : null, tradeLines, onTradeLineMove)
+  // eslint-disable-next-line react-hooks/refs -- as above; the container outlives the chart
+  usePriceMenu(ready ? chartRef.current : null, ready ? containerRef.current : null, onPriceMenu)
   const { theme } = useTheme()
   const marketRef = useRef({ symbol, tf })
   const scriptsRef = useRef(scripts)

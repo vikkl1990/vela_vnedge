@@ -373,3 +373,38 @@
   width: 100%;
   min-width: 0;
 }
+
+.ck-menu {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  min-width: 180px;
+  background: var(--panel, #111827);
+  border: 1px solid var(--border, #263042);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  font-size: 0.82rem;
+}
+.ck-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ck-menu button:hover,
+.ck-menu button:focus-visible {
+  background: rgb(255 255 255 / 8%);
+}
+.ck-menu small {
+  display: block;
+  padding: 4px 8px;
+  color: var(--muted-2);
+}

@@ -85,7 +85,7 @@ export function useTradeLineSync(
       }
       const time = Date.now() - 60_000
       for (const l of want.values()) {
-        const sig = JSON.stringify([l.price, l.label, l.role, l.draggable])
+        const sig = JSON.stringify([l.price, l.label, l.role, l.draggable, l.align])
         const h = held.current.get(l.id)
         if (h?.sig === sig) continue
         const style = {
@@ -93,7 +93,13 @@ export function useTradeLineSync(
           lineWidth: l.role === 'entry' ? 2 : 1,
           lineStyle: l.draggable ? 'solid' : 'dashed',
         }
-        const text = { value: l.label, color: COLOR[l.role], size: 'small', hAlign: 'left', vAlign: 'top' }
+        const text = {
+          value: l.label,
+          color: COLOR[l.role],
+          size: 'small',
+          hAlign: l.align ?? 'right',
+          vAlign: 'top',
+        }
         if (h) {
           held.current.set(l.id, { drawingId: h.drawingId, sig, price: l.price })
           d.lock(h.drawingId, false)
@@ -132,4 +138,37 @@ export function useTradeLineSync(
     },
     [],
   )
+}
+
+/**
+ * A right-click on the price pane reports the price under the pointer and where the pointer is.
+ * The chart has no context menu of its own in this setup; the page draws one.
+ */
+export function usePriceMenu(
+  chart: Vela | null,
+  container: HTMLElement | null,
+  onMenu: ((price: number, x: number, y: number) => void) | undefined,
+) {
+  const menuRef = useRef(onMenu)
+  useEffect(() => {
+    menuRef.current = onMenu
+  }, [onMenu])
+  const active = !!onMenu
+  useEffect(() => {
+    if (!chart || !container || !active) return
+    let price: number | null = null
+    const off = chart.renderer.onCrosshairMove((e) => {
+      price = e.paneKind === 'price' || e.paneKind === undefined ? e.price : null
+    })
+    const open = (e: MouseEvent) => {
+      if (price === null || !Number.isFinite(price)) return
+      e.preventDefault()
+      menuRef.current?.(price, e.clientX, e.clientY)
+    }
+    container.addEventListener('contextmenu', open, true)
+    return () => {
+      off()
+      container.removeEventListener('contextmenu', open, true)
+    }
+  }, [chart, container, active])
 }

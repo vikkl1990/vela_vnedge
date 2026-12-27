@@ -5,6 +5,7 @@ import {
   draftLines,
   draftRefusal,
   draftReward,
+  menuItems,
   moveRefusal,
   parseMove,
   pendingLines,
@@ -22,18 +23,39 @@ const pos = {
   legs: [1, 1, 0],
 } as never
 
-test('a position draws a locked entry, a draggable stop and only unfilled targets', () => {
-  const lines = positionLines(pos)
+test('a position draws a locked entry, a draggable stop and only targets that can still fill', () => {
+  const lines = positionLines(pos, 1)
   assert.deepEqual(
-    lines.map((l) => [l.id, l.draggable]),
+    lines.map((l) => [l.id, l.label, l.draggable, l.align]),
     [
-      ['pos:7:entry', false],
-      ['pos:7:sl', true],
-      ['pos:7:tp:1', true],
-      ['pos:7:tp:2', false],
+      ['pos:7:entry', '#7 long', false, 'center'],
+      ['pos:7:sl', '#7 stop', true, 'center'],
+      ['pos:7:tp:1', '#7 T2', true, 'center'],
     ],
   )
-  assert.match(lines[3].label, /no size/)
+  // Neighbouring positions put their labels in different places along the line.
+  assert.deepEqual(
+    [0, 1, 2, 3].map((slot) => positionLines(pos, slot)[0].align),
+    ['right', 'center', 'left', 'right'],
+  )
+})
+
+test('a right-click offers a ticket with its stop there, or a level for the open ticket', () => {
+  assert.deepEqual(menuItems(1494, 1500, null), [
+    { label: 'New long · stop 1494', draft: { side: 'long', sl: 1494, tp: [1506, 1512] } },
+  ])
+  assert.deepEqual(menuItems(1503, 1500, null)[0].draft, { side: 'short', sl: 1503, tp: [1497, 1494] })
+  assert.deepEqual(menuItems(1500.01, 1500, null), [])
+  assert.deepEqual(menuItems(1494, undefined, null), [])
+  const d = { side: 'long' as const, sl: 1494, tp: [1506, 1512] }
+  assert.deepEqual(menuItems(1496, 1500, d), [{ label: 'Stop at 1496', draft: { ...d, sl: 1496 } }])
+  assert.deepEqual(
+    menuItems(1508, 1500, d).map((i) => [i.label, i.draft.tp]),
+    [
+      ['Target 1 at 1508', [1508, 1512]],
+      ['Target 2 at 1508', [1506, 1508]],
+    ],
+  )
 })
 
 test('a pending entry draws only when it rests at a price', () => {

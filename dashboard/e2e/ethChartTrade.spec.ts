@@ -139,12 +139,12 @@ test('the Cockpit chart moves a stop, part-closes, cancels and places an order o
   }
 
   // Away from the price: refused on the page, nothing sent, and the line goes back.
-  await drag('#81 long stop', 25)
+  await drag('#81 stop', 25)
   await expect(panel.getByRole('alert')).toContainText('only be moved towards the price')
   expect(sent).toEqual([])
 
   // Towards the price: a confirmation first, and the request only on Apply.
-  await drag('#81 long stop', -25)
+  await drag('#81 stop', -25)
   const confirm = panel.getByRole('group', { name: 'Confirm level change' })
   await expect(confirm).toContainText('Move #81 stop to')
   expect(sent).toEqual([])
@@ -166,6 +166,21 @@ test('the Cockpit chart moves a stop, part-closes, cancels and places an order o
   await panel.getByRole('button', { name: 'Cancel order #90' }).click()
   await expect.poll(() => sent.length).toBe(3)
   expect(sent[2].path).toBe('/api/paper/eth/orders/90/cancel')
+
+  // A right-click below the market opens a long ticket with its stop at that price, and sends nothing.
+  const stopY = (await lineY(page, '#81 stop'))!
+  await page.mouse.move(canvas.x + 200, canvas.y + stopY - 12)
+  await page.mouse.move(canvas.x + 210, canvas.y + stopY - 12)
+  await page.mouse.click(canvas.x + 210, canvas.y + stopY - 12, { button: 'right' })
+  const menu = page.getByRole('menu', { name: 'Chart price actions' })
+  await expect(menu.getByRole('menuitem')).toHaveText(/^New long · stop 99\.\d+$/)
+  await menu.getByRole('menuitem').click()
+  await expect(menu).toHaveCount(0)
+  const fromMenu = panel.getByRole('form', { name: 'Manual order ticket' })
+  await expect(fromMenu).toContainText('New long at market')
+  await expect(fromMenu).toContainText('First target pays 1.0R')
+  expect(sent).toHaveLength(3)
+  await fromMenu.getByRole('button', { name: 'Discard' }).click()
 
   // A new order is reviewed before it is sent, and the desk's refusal is shown as given.
   await panel.getByRole('button', { name: 'New long' }).click()
