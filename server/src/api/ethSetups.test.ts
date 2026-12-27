@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readSetupLedger } from './ethSetups.ts';
+import { journalDir, readSetupLedger } from './ethSetups.ts';
 import { setupSummary } from '../../../shared/ethSetups.ts';
 
 const setup = (id: string, status: string, extra: object = {}) => ({
@@ -86,4 +86,10 @@ test('a long ledger keeps every unfinished setup and the newest finished ones', 
     read.setups.map((s) => s.id),
     ['10', '115', '116', '117', '118', '119', '500'],
   );
+});
+
+test('the ledger is looked for beside the journal that was opened, not under the process data folder', () => {
+  assert.equal(journalDir('/opt/vnedge/data/vnedge.db', '/tmp/vnedge-report-x'), '/opt/vnedge/data');
+  assert.equal(journalDir(':memory:', '/tmp/fallback'), '/tmp/fallback');
+  assert.equal(journalDir('', '/tmp/fallback'), '/tmp/fallback');
 });

@@ -2,7 +2,7 @@ import { ETH_STRAT } from '../scanners/ethStrat.ts';
 import { signalContexts } from '../scanners/signalContext.ts';
 import { ethFamilyReport, ethScoreReport } from './ethFamilies.ts';
 import { ethFunnelReport } from './ethFunnel.ts';
-import { readSetupLedger } from './ethSetups.ts';
+import { journalDir, readSetupLedger } from './ethSetups.ts';
 import { assignedReaders, ethFrameTiming } from './ethFrameTiming.ts';
 import { ethLifecycle } from './ethLifecycle.ts';
 import { ethReadings } from './ethReadings.ts';
@@ -298,7 +298,7 @@ export function ethPaperReportRoutes(add: RouteAdder, app: App) {
   // Decision 387: live setups recorded by the lab's watcher. A file read; record-only.
   add('GET', '/api/paper/eth/setups', () => {
     required(app.ethScalpingOnly, 'ETH scalping profile is required', 409);
-    return readSetupLedger(DATA_DIR);
+    return readSetupLedger(journalDir(app.db.file, DATA_DIR));
   });
 
   // Decision 386: the desk's signal funnel over the last hours.

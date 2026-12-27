@@ -42,3 +42,11 @@ export function readSetupLedger(dataDir: string, keep = 300): SetupLedger {
     return { goLive: null, setups: [] };
   }
 }
+
+/**
+ * The folder the journal lives in. The isolated API points its own data folder at a temporary copy,
+ * so the ledger is found beside the journal it actually opened, not under the process's data folder.
+ */
+export function journalDir(dbFile: string, fallback: string): string {
+  return dbFile && dbFile !== ':memory:' ? path.dirname(dbFile) : fallback;
+}
