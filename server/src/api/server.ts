@@ -56,6 +56,7 @@ import {
 } from '../auth/routes.ts';
 import { signalActivity } from './uiMetrics.ts';
 import { positionView } from '../paper/engine.ts';
+import { partQty } from '../paper/manual.ts';
 import { LibraryService } from '../library/library.ts';
 import { EXTENSIONS } from './extensions.ts';
 import { aggregateMonthly } from '../pine/provider.ts';
@@ -387,7 +388,9 @@ export class ApiServer {
         req.method === 'POST' &&
         (deskControl ||
           url.pathname === '/api/paper/eth/scanner-entry' ||
-          /^\/api\/positions\/\d+\/close$/.test(url.pathname));
+          /^\/api\/positions\/\d+\/(close|levels)$/.test(url.pathname) ||
+          /^\/api\/paper\/eth\/orders\/\d+\/cancel$/.test(url.pathname) ||
+          url.pathname === '/api/paper/eth/manual-order');
       if ((read && (archived || outside)) || (!read && !controls.includes(url.pathname) && !paperControl)) {
         json(res, 409, { error: 'This operation is unavailable in the ETH scalping profile' }, req);
         return;
@@ -1092,7 +1095,7 @@ export class ApiServer {
     });
     this.add('GET', '/api/positions', () => this.positionViews.all());
     this.add('GET', '/api/positions/health', positionsHealthReader(a));
-    this.add('POST', '/api/positions/:id/close', (_r, _s, p) => {
+    this.add('POST', '/api/positions/:id/close', (_r, _s, p, _url, body) => {
       const id = Number(p.id);
       if (a.ethScalpingOnly) {
         const position = a.paper.openPositions().find((row) => row.id === id);
@@ -1100,9 +1103,71 @@ export class ApiServer {
         if (!a.paper.supportsVerifiedExit(position))
           throw new HttpError(409, 'verified exit execution is unavailable');
       }
-      const pos = a.paper.closeManual(id);
+      // Decision 380: a part close takes whole contracts and leaves the rest working.
+      let qty: number | undefined;
+      if (body?.fraction !== undefined && body.fraction !== 1) {
+        const open = a.paper.openPositions().find((row) => row.id === id);
+        if (!open) throw new HttpError(404, 'no open position');
+        const part = partQty(open.qtyOpen, Number(body.fraction));
+        if (part === null) throw new HttpError(400, 'that part rounds to nothing or to the whole position');
+        qty = part;
+      }
+      const pos = a.paper.closeManual(id, 'manual', undefined, qty);
       if (!pos) throw new HttpError(404, 'no open position');
       return this.positionViews.one(pos);
+    });
+    // Decision 380: the desk's hand on working orders and levels. ETH Paper only.
+    const ethOpen = (raw: string) => {
+      const id = Number(raw),
+        position = a.paper.openPositions().find((row) => row.id === id);
+      if (!position || !isEthScalpCell(position)) throw new HttpError(404, 'no open ETH scalping position');
+      return position;
+    };
+    this.add('POST', '/api/positions/:id/levels', (_r, _s, p, _url, body) => {
+      const position = ethOpen(p.id);
+      if (body?.sl === undefined && body?.target === undefined)
+        throw new HttpError(400, 'give sl, or target {index, price}');
+      if (body.sl !== undefined) {
+        const refusal = a.paper.manualStop(position.id, Number(body.sl));
+        if (refusal) throw new HttpError(409, refusal);
+      }
+      if (body.target !== undefined) {
+        const refusal = a.paper.manualTarget(
+          position.id,
+          Number(body.target?.index),
+          Number(body.target?.price),
+        );
+        if (refusal) throw new HttpError(409, refusal);
+      }
+      return this.positionViews.one(position);
+    });
+    this.add('POST', '/api/paper/eth/orders/:id/cancel', (_r, _s, p) => {
+      const id = Number(p.id),
+        pending = a.paper.pendingEntries().find((row) => row.id === id);
+      if (!pending || !isEthScalpCell(pending)) throw new HttpError(404, 'no pending ETH scalping order');
+      if (!a.paper.cancelPending(id, 'cancelled by hand')) throw new HttpError(404, 'no pending order');
+      return { cancelled: id };
+    });
+    this.add('POST', '/api/paper/eth/manual-order', async (_r, _s, _p, _url, body) => {
+      const side = body?.side,
+        tf = String(body?.tf ?? '');
+      if (side !== 'long' && side !== 'short') throw new HttpError(400, 'side must be long or short');
+      if (!ETH_SCANNER_PAPER_FRAMES.includes(tf)) throw new HttpError(400, 'not an ETH Paper timeframe');
+      const tp = Array.isArray(body.tp) ? body.tp.map(Number) : [];
+      const decision = await a.paper.manualEntry({
+        symbol: 'ETHUSD',
+        tf,
+        side,
+        sl: Number(body.sl),
+        tp,
+        market: await a.scanners.marketInfo('ETHUSD'),
+      });
+      if (decision.action === 'rejected' || decision.action === 'ignored')
+        throw new HttpError(409, decision.reason ?? 'order refused');
+      return {
+        action: decision.action,
+        positionId: decision.position?.id ?? decision.pendingId ?? null,
+      };
     });
     // the path a trade took, for the forensic view: samples plus level events (decision 35)
     this.add('GET', '/api/positions/:id/path', (_r, _s, p) => {

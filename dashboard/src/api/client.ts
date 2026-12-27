@@ -397,7 +397,15 @@ export const api = {
     get<{ paused: boolean }>(`/paper/eth/scanner-entry${qs({ scannerId, tf })}`),
   setEthScannerEntry: (scannerId: string, tf: string, paused: boolean) =>
     post<{ paused: boolean }>('/paper/eth/scanner-entry', { scannerId, tf, paused }),
-  closePosition: (id: number) => post<Position>(`/positions/${id}/close`),
+  closePosition: (id: number, fraction?: number) =>
+    post<Position>(`/positions/${id}/close`, fraction === undefined ? undefined : { fraction }),
+  /** Decision 380: the desk's hand on a position's levels, a resting entry, and a new entry. */
+  moveStop: (id: number, sl: number) => post<Position>(`/positions/${id}/levels`, { sl }),
+  moveTarget: (id: number, index: number, price: number) =>
+    post<Position>(`/positions/${id}/levels`, { target: { index, price } }),
+  cancelEthOrder: (id: number) => post<{ cancelled: number }>(`/paper/eth/orders/${id}/cancel`),
+  ethManualOrder: (order: { side: 'long' | 'short'; tf: string; sl: number; tp: number[] }) =>
+    post<{ action: string; positionId: number | null }>('/paper/eth/manual-order', order),
   closeAll: () => post<{ requested: number; closed: number; pending: number }>('/paper/close-all'),
   trades: (q: TradeQuery = {}) => get<Trade[]>(`/trades${qs(q)}`),
   tradesPage: (q: TradeQuery = {}) => get<TradePage>(`/trades/page${qs(q)}`),

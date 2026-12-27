@@ -1,4 +1,5 @@
 import type { ChartObservation } from '../../../shared/chartVerification'
+import type { TradeLine } from '../lib/tradeLines'
 import { SignalChecks } from '../chart/SignalChecks'
 import type { ScriptRun } from '@luxalgo/vela'
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
@@ -61,7 +62,18 @@ import { willyContract } from '../../../shared/willyContracts'
 
 const LS_KEY = 'vnedge.chart'
 
-export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string; desk?: boolean } = {}) {
+export function ChartPage({
+  fixedSymbol,
+  desk = false,
+  tradeLines,
+  onTradeLineMove,
+}: {
+  fixedSymbol?: string
+  desk?: boolean
+  /** Decision 380: lines the Cockpit lets the desk drag on the single chart. */
+  tradeLines?: TradeLine[]
+  onTradeLineMove?: (id: string, price: number) => void
+} = {}) {
   const markets = useMarkets()
   const config = useConfig()
   const scanners = useScannerIndex()
@@ -974,6 +986,8 @@ export function ChartPage({ fixedSymbol, desk = false }: { fixedSymbol?: string;
           symbol={symbol}
           tf={tf}
           height="100%"
+          tradeLines={tradeLines}
+          onTradeLineMove={onTradeLineMove}
           scripts={scripts}
           positionOverlay={positionLevels}
           scriptLifecycle={lifecycleByFrame[tf]}

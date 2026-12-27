@@ -308,3 +308,68 @@
     grid-template-areas: 'chart' 'dock' 'ladder' 'tele';
   }
 }
+
+/* Decision 380: trading from the chart. */
+.ck-trade {
+  display: grid;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+.ck-trade h3 {
+  margin: 0;
+}
+.ck-trade-note {
+  margin: 0;
+}
+.ck-trade-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--loss);
+  border-radius: 6px;
+}
+.ck-trade-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.ck-trade-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.ck-trade-list small {
+  color: var(--muted-2);
+}
+.ck-trade-actions,
+.ck-trade-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ck-ticket {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+.ck-ticket > strong,
+.ck-ticket > small,
+.ck-ticket > .ck-trade-actions {
+  grid-column: 1 / -1;
+}
+.ck-ticket label {
+  display: grid;
+  gap: 2px;
+  color: var(--muted-2);
+}
+.ck-ticket input {
+  width: 100%;
+  min-width: 0;
+}
