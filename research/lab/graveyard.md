@@ -31,6 +31,10 @@ Costs used unless stated: 11.8 bps round trip at market, 8.26 bps with a resting
 | Funding on Delta alone (short the perpetual, hold spot) | Dec 2026 | All of 2026, 1,081 settlements | 5.2% of position size for the year, positive 83% of the time | Not dead, but small: about 2.6% a year on the capital for both sides, before venue risk |
 | Follow Binance when Delta lags by 2 bps in a minute | Dec 2026 | All of 2026, 17,890 signals | +1.4 bps before fees; zero entered a minute later | Under the cost, and the +1.4 is mostly Delta's stale last price |
 | Follow Binance on 5-second moves | Dec 2026 | 1 to 10 Dec 2026, 172,785 steps | Delta makes 8.99 of Binance's 9.25 bps in the same 5 seconds; nothing after | No lead at 5 seconds; any lead is faster than this bot can act |
+| Scanner signals mixed with price context and each other, followed or faded | Dec 2026 | 475,321 signals, Jan to Dec 2026 | 46,815 combinations; holdout median +0.3 bps before fees | Training found fewer good combinations than chance (80 against 126), and 2 held up |
+| Trade flow and price states at 5 seconds | Dec 2026 | 5.98 million steps, all of 2026 | Strongest single reading about 1 bp; 0 of 13 chosen states held up | Nothing above chance before fees |
+| Order-book imbalance at 1 second | Dec 2026 | 1.12 million seconds, 12 to 27 Dec 2026 | +0.13 / −0.10 bps over 5 seconds, in nearly every hour | Real but a third of a tick; needs a round-trip fee near 0.2 bps against 2.36 |
+| Book and momentum readings on 45 other perpetuals | Dec 2026 | About one day each | Spreads of 1 to 24 bps; nothing consistent | Not dead, not judged: one day of data |
 | 5,806-strategy GitHub vault (X post) | Dec 2026 | File list and samples | Not tested | Scraped write-ups with no fees, dates or numbers; mostly moving-average variants |
 
 ## What the dead ideas have in common
@@ -38,8 +42,10 @@ Costs used unless stated: 11.8 bps round trip at market, 8.26 bps with a resting
 - Signals read from price bars alone sit near zero before fees on 1m to 15m, so the cost decides the result.
 - Results improve as the stop widens past about 100 bps, and then run out of trades.
 - A result found on two weeks of data has not once survived the full year.
+- On ETH the predictable part of the next move is at most about 1 bp in every source tested (bars, scanner signals, trade flow, order book, Binance), against a cheapest round trip of 2.36 bps.
 
 ## Not yet tested
 
 - Breakouts on daily bars with a resting limit entry (the Trend Paper desk trades a form of this).
-- Anything using order-book depth or liquidations as the signal, not price bars.
+- Deeper order-book levels and liquidations as the signal (only the best bid and ask sizes were tested).
+- The other perpetuals with more than a day of quotes.

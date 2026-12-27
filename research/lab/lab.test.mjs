@@ -167,3 +167,26 @@ test('a rule that is not one order on Delta reports its own result and costs, an
   assert.deepEqual(result(carry, 2), { gross: 3, net: -11 });
   assert.deepEqual(result({ side: 'short', entryT: 1, grossBps: 1.5 }), { gross: 1.5, net: 1.5 });
 });
+
+test('the brief carries the one-off studies, each with its verdict', async () => {
+  const fs = await import('node:fs');
+  const { brief } = await import('./run.mjs');
+  const findings = JSON.parse(fs.readFileSync(new URL('./findings.json', import.meta.url), 'utf8'));
+  assert.ok(findings.length >= 4);
+  for (const f of findings)
+    for (const k of ['date', 'title', 'data', 'measured', 'verdict']) assert.ok(f[k], `${f.title}: ${k}`);
+  const text = brief({
+    now: 1_798_000_000,
+    data: { first: 1_767_225_600, last: 1_798_000_000, bars: 1, added: 0, error: null },
+    verdicts: [],
+    before: {},
+    deskDay: null,
+    findings,
+  });
+  assert.match(text, /## Studies outside the nightly run/);
+  for (const f of findings) assert.ok(text.includes(f.title) && text.includes(f.verdict));
+  assert.doesNotMatch(
+    brief({ now: 1, data: { first: 1, last: 1, bars: 1 }, verdicts: [], before: {}, deskDay: null }),
+    /Studies outside/,
+  );
+});
