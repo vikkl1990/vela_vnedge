@@ -42,6 +42,34 @@ node --test server/src/isolation/memeRoutes.test.ts server/test/meme-isolation.t
 sudo python3 ops/meme-receipts.py /var/lib/vnedge-meme-paper/meme.db > meme-fills.csv
 ```
 
+## Forward tests in observation mode
+
+The optional [forward observer](forward/observer.ts) measures two rules independently. It has no order interface. Its inputs are the desk's published view and closed candle files, including the product units and fees saved with each window. The [service definition](../ops/vnedge-meme-forward.service) uses a separate user, a read-only view, private storage and no exchange or control socket access. The observer can continue measuring while Paper entries are paused. The original scanners, positions, fills, controls and purse remain independent.
+
+| Test | Entry | Exit |
+| --- | --- | --- |
+| Momentum reversal 3R | On 15m or 30m, watch the prior 12-bar level from a Momentum breakout. Enter the opposite way on the first close back through that level in the next three bars. A directional retest within 0.15 breakout ATR that closes beyond the level cancels the watch. | Stop one tick outside the last five bars at confirmation. Target 3R. Time limit 24 frame durations. |
+| Band reclaim + trail | On any desk frame, require a Band reclaim trigger, a close back through the breached band and volume at least 1.5× a positive preceding 20-bar average. The stop distance must cover four times both taxed fees plus 4 bp of round-trip slippage, or 63.2 bp at a 5 bp fee. | Keep the five-bar stop, 2R target and 12-frame limit. After a minute closes at least 1R ahead, tighten the stop to one signal ATR behind that close for subsequent minutes. |
+
+R is the distance from the modeled entry to the original stop. Each rule has its own continuous simulated $1,000 balance with whole lots at 5×, $50–$100 margin, one position per symbol, ten total, 1% planned risk per setup, 5% total planned risk and a $700 entry floor. The observer uses the first matching 96-bar windows after startup. It checks the current minute after the desk's 30-second scan window, accepts only scans published within that window and skips late decisions. A missing confirmation invalidates the corresponding watch. An inactive candle consumes one bar of the watch without confirming a trade.
+
+Entries use the minute open 60 seconds after confirmation. The entry minute must trade, and size cannot exceed 10% of the preceding minute's volume. Missing entry minutes reject the setup. On a stop or target touch, wait for the minute close plus 60 seconds. On timeout, wait until the limit plus 60 seconds. Use the next traded open, with stops first on ambiguous bars. These are delayed candle estimates. They cannot establish historical order-book availability. Both fills include 2 bp adverse movement rounded against the trade. Fees include 18% tax and the desk's assumed exit waiver through 15 minutes. Funding and liquidation are excluded.
+
+### Results and recovery
+
+Expand **Meme forward tests** on the Meme Paper page. This read-only panel appears only for a recent observation matching the current Paper account start. The scan counts cover the latest minute. The missed-minute count tracks skipped processing cycles. Each row shows setups, pending and open observations, rejections, incomplete paths, closed results, net win rate, profit factor and unannualized daily Sharpe. Net includes both applicable fees. Profit factor is blank without a loss. Sharpe uses the mean divided by the sample standard deviation of daily equity returns at zero reference rate, including idle days and open marks at midnight IST. It needs at least seven complete returns with nonzero variance. The first partial day and unavailable daily marks are excluded.
+
+The unit expects Node 24 and the repository's `meme` and `shared` directories under its working directory. It is independent of the Paper unit and requires separate activation. It stores a transactional cursor, pending confirmations, open observations and daily statistics in the private `forward.db` under its own state directory. The `events` table retains setup, rejection, entry, close, incomplete and midnight evidence keyed by account and processing minute. Detail timestamps are Unix milliseconds. The database is capped at 65,536 pages. A write failure prevents cursor advancement. The dashboard drops an expired result after two minutes.
+
+Restarts recover existing state without re-entering historical setups. Open paths can catch up from the available 96-minute window. An unrecoverable path is marked incomplete, excluded from closed results and suppresses Sharpe for that rule. A new Paper account starts a separate observation session. Previous sessions remain private.
+
+Run the targeted checks from the repository root.
+
+```sh
+node --test meme/*.test.ts ops/meme-exit-study.test.mjs server/src/isolation/memeRoutes.test.ts server/test/meme-isolation.test.ts
+npm run test:browser --workspace=dashboard -- memeDesk.spec.ts paperDesks.spec.ts
+```
+
 ## Entry depth and research
 
 Before accepting an entry, the desk also walks the opposite side of that same fresh order book for the entire proposed size. It rejects a missing full exit or an average exit price at or beyond the stop. The rejected signal retains its depth and size in the private ledger. No fee, reservation or execution receipt is created. This check cannot guarantee future stop liquidity.

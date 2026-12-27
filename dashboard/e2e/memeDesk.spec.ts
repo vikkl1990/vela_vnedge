@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { test, expect } from './fixtures'
-import { frames, type Desk } from '../../shared/meme'
+import { frames, forwardNames, type Desk } from '../../shared/meme'
 const source = process.env.MEME_DESK_SAMPLE
 const base = process.env.MEME_DESK_URL ?? ''
 const now = Date.now()
@@ -24,10 +24,34 @@ const data: Desk = source
       version: 1,
       mode: 'paper',
       desk: 'meme',
-      start: now,
+      start: now - 864000000,
       paused: false,
       errors: [],
       productsAt: now,
+      forward: {
+        mode: 'observation',
+        version: 1,
+        account: now - 864000000,
+        since: now - 863000000,
+        through: Math.floor(now / 60000) * 60000,
+        expected: 3,
+        scanned: 3,
+        missed: 0,
+        rows: forwardNames.map((name) => ({
+          name,
+          setups: 7,
+          open: 1,
+          closed: 4,
+          wins: 2,
+          rejected: 1,
+          incomplete: 0,
+          pending: 1,
+          net: 2,
+          pf: 1.4,
+          days: 8,
+          sharpe: 0.21,
+        })),
+      },
       positions: [],
       signals: [],
       fills: [],
@@ -101,6 +125,14 @@ test('Meme Paper selects each interval, shows chart and journal, and only sends 
   await expect(page.getByRole('link', { name: 'Meme Paper' })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('img', { name: /Closed 5m/ }).first()).toBeVisible()
   await expect(page.locator('.mm-list button')).toHaveCount(data.symbols.length)
+  if (!source) {
+    await page.getByText('Meme forward tests', { exact: true }).click()
+    for (const name of forwardNames) await expect(page.getByText(name, { exact: true })).toBeVisible()
+    await expect(page.getByText('Profit factor 1.400')).toHaveCount(2)
+    await expect(page.getByText('Daily Sharpe 0.210')).toHaveCount(2)
+    await expect(page.locator('.mm-portfolio')).toContainText('$1,000')
+    expect(log).toEqual([])
+  }
   for (const w of info.project.name === 'phone' ? [375, 320] : [1440, 1024, 768]) {
     await page.setViewportSize({ width: w, height: w > 1000 ? 1024 : 844 })
     await expect

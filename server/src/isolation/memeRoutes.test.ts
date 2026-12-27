@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import { forwardNames } from '../../../shared/meme.ts';
 import { registerMeme } from './memeRoutes.ts';
 import { permissionFor } from '../auth/routes.ts';
 test('Meme desk requires current Paper view, exact market and timeframe, scoped trade commands', async (t) => {
@@ -26,6 +27,7 @@ test('Meme desk requires current Paper view, exact market and timeframe, scoped 
       routes.set(route, fn);
     },
     () => assert(paper),
+    d,
     d,
     d,
   );
@@ -84,6 +86,56 @@ test('Meme desk requires current Paper view, exact market and timeframe, scoped 
     assert.equal(view().quant, undefined);
     assert.equal(view().mode, 'paper');
   }
+  const through = Math.floor(at / 60000) * 60000;
+  const account = through - 600000;
+  write({ start: account });
+  const rows = forwardNames.map((name) => ({
+    name,
+    setups: 2,
+    pending: 0,
+    open: 1,
+    rejected: 0,
+    incomplete: 0,
+    closed: 1,
+    wins: 0,
+    net: -1,
+    pf: 0,
+    days: 1,
+    sharpe: null,
+  }));
+  const observation = (over: object) =>
+    writeFileSync(
+      join(d, 'forward.json'),
+      JSON.stringify({
+        account,
+        version: 1,
+        mode: 'observation',
+        since: account + 1000,
+        through,
+        scanned: 5,
+        expected: 5,
+        missed: 0,
+        rows,
+        ...over,
+      }),
+    );
+  observation({});
+  assert.deepEqual(view().forward.rows, rows);
+  assert.deepEqual(view().positions, [{ id }]);
+  for (const bad of [
+    { mode: 'paper' },
+    { account: account - 1 },
+    { through: through - 120000 },
+    { through: through + 60000 },
+    { rows: [rows[0], rows[0]] },
+    { rows: [null] },
+    { rows: [rows[0], { ...rows[1], wins: 2 }] },
+  ]) {
+    observation(bad);
+    assert.equal(view().forward, undefined);
+    assert.equal(view().mode, 'paper');
+  }
+  assert.deepEqual(received, []);
   assert.throws(() => chart('symbol=../view&tf=1m'));
   assert.throws(() => chart('symbol=ETHUSD&tf=1m'));
   assert.throws(() => chart('symbol=DOGEUSD&tf=2m'));

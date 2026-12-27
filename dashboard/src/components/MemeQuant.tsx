@@ -45,3 +45,56 @@ export function MemeQuant({ data, now }: { data: Desk; now: number }) {
     </details>
   )
 }
+
+export function MemeForward({ data, now }: { data: Desk; now: number }) {
+  const f = data.forward
+  if (!f || f.mode !== 'observation' || f.account !== data.start || now - f.through >= 120000) return null
+  const time = new Date(f.through).toLocaleString('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  return (
+    <details className="mq">
+      <summary>
+        <strong>Meme forward tests</strong> · Observation only · {f.scanned}/{f.expected} scans · Through{' '}
+        {time} IST
+      </summary>
+      <p>
+        Each rule uses its own simulated $1,000 balance. Estimates use delayed minute prices, slippage and
+        fees. No orders or changes to the paper purse.
+      </p>
+      {f.rows.map((r) => (
+        <div key={r.name}>
+          <span>
+            <strong>{r.name}</strong>
+            <small>
+              {r.setups} setups · {r.pending} pending · {r.rejected} rejected
+            </small>
+          </span>
+          <span>
+            {r.open} open · {r.closed} closed
+            <small>
+              Win rate {r.closed ? ((100 * r.wins) / r.closed).toFixed(1) + '%' : '—'} · {r.incomplete}{' '}
+              incomplete
+            </small>
+          </span>
+          <span>
+            Net {r.net.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}
+            <small>Profit factor {r.pf === null ? '—' : r.pf.toFixed(3)}</small>
+          </span>
+          <span>
+            Daily Sharpe {r.sharpe === null ? '—' : r.sharpe.toFixed(3)}
+            <small>{r.days} full days</small>
+          </span>
+        </div>
+      ))}
+      <p>
+        Net and win rate use closed observations. Profit factor needs a loss. Daily Sharpe needs at least
+        seven complete daily returns with variation. {f.missed} missed minutes.
+      </p>
+    </details>
+  )
+}

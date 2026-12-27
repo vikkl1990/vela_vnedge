@@ -129,7 +129,37 @@ export type QuantMonitor = {
     spread: number | null;
   })[];
 };
+export const forwardNames = [
+  "Momentum reversal 3R",
+  "Band reclaim + trail",
+] as const;
+export type ForwardName = (typeof forwardNames)[number];
+export type ForwardView = {
+  version: 1;
+  mode: "observation";
+  account: number;
+  since: number;
+  through: number;
+  scanned: number;
+  expected: number;
+  missed: number;
+  rows: {
+    name: ForwardName;
+    setups: number;
+    pending: number;
+    open: number;
+    rejected: number;
+    incomplete: number;
+    closed: number;
+    wins: number;
+    net: number;
+    pf: number | null;
+    days: number;
+    sharpe: number | null;
+  }[];
+};
 export type Desk = {
+  forward?: ForwardView;
   quant?: QuantMonitor;
   totals?: Totals[];
   version: 1;

@@ -1,0 +1,36 @@
+[Unit]
+Description=VN Edge Meme forward tests (observation only)
+After=vnedge-meme-paper.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=vnedge-meme-forward
+Group=ubuntu
+WorkingDirectory=/opt/vnedge-meme-forward
+Environment=MEME_VIEW=/run/vnedge-meme-paper
+StateDirectory=vnedge-meme-forward
+StateDirectoryMode=0700
+RuntimeDirectory=vnedge-meme-forward
+RuntimeDirectoryMode=0750
+ReadOnlyPaths=/run/vnedge-meme-paper
+InaccessiblePaths=-/run/vnedge-meme-paper/controls.sock -/var/lib/vnedge-meme-paper -/opt/vnedge
+PrivateNetwork=yes
+RestrictAddressFamilies=~AF_UNIX AF_INET AF_INET6
+ExecStart=/opt/vnedge-runtime/node-v24.22.3-linux-arm64/bin/node --no-warnings --max-old-space-size=96 meme/forward/service.ts
+Restart=on-failure
+RestartSec=10
+UMask=0027
+Nice=15
+MemoryMax=192M
+CPUQuota=15%
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectHome=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

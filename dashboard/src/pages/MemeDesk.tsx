@@ -1,4 +1,4 @@
-import { MemeQuant } from '../components/MemeQuant'
+import { MemeQuant, MemeForward } from '../components/MemeQuant'
 import { useMemeSnapshot } from '../api/paperFeeds'
 import { fmtPct, fmtUsd as money } from '../lib/format'
 import { useState, useEffect, memo } from 'react'
@@ -593,6 +593,7 @@ export default function MemeDesk() {
         ))}
       </div>
       <MemeQuant data={d} now={now} />
+      <MemeForward data={d} now={now} />
       <div className="mm-tools" id="meme-chart">
         <select value={symbol ?? ''} aria-label="Chart contract" onChange={(e) => pick(e.target.value, tf)}>
           {d.symbols.map((s) => (
