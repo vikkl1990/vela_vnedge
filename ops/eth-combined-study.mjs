@@ -10,7 +10,7 @@ import {
   isConfirmation,
 } from '../server/src/research/ethExitConfirmation.ts';
 import { EntryProbe, isEntryTrial, trialKeys } from '../server/src/research/ethEntryTrials.ts';
-import { fillExit } from '../server/src/paper/logic.ts';
+import { economicFills, fillExit } from '../server/src/paper/logic.ts';
 import { priceExit } from '../server/src/paper/exitExecution.ts';
 import { depthBookKey } from '../server/src/paper/depthLiquidity.ts';
 import { loadControls, sign, near, fresh, applyFunding } from './eth-exit-controls.mjs';
@@ -144,8 +144,10 @@ function advance(s, at) {
     item: { p, stops },
     runs,
   } = s;
-  while (p.fills[s.cursor]?.at <= at) {
-    const f = p.fills[s.cursor++];
+  // The cursor walks fills in the order they took effect, not the order funding was appended.
+  const fills = (s.fills ??= economicFills(p.fills, p.entryAt));
+  while (fills[s.cursor]?.at <= at) {
+    const f = fills[s.cursor++];
     assert(f.reason === 'funding');
     if (s.native) applyFunding(s.native, f, p.qty);
     for (const r of runs) if (!r.exit) applyFunding(r.x, f, p.qty);

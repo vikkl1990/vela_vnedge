@@ -4,6 +4,7 @@ import { TF_SECONDS } from '../config.ts';
 import type { Position } from '../paper/logic.ts';
 
 export const ETH_STRAT = 'strat-trap-vwap-engine-author-native';
+const PREFIX = 'eth-strat.entry-bar.';
 
 // 0 leaves author history intact. The engine supplies 1 (flat), 2 (pending),
 // 3/4 (held), or 5 (ambiguous). A chart or a backtest never reads the book.
@@ -19,46 +20,73 @@ export const ETH_STRAT = 'strat-trap-vwap-engine-author-native';
  */
 export class StratEntryBars {
   private readonly startedAt: number;
-  private readonly live = new Map<number, { high: number; low: number; end: number }>();
+  /** Positions being watched or already read; an entry leaves when its position closes. */
+  private readonly live = new Map<number, { high: number; low: number; end: number; frozen: boolean }>();
   private db: Db;
   constructor(db: Db, startedAt: number) {
     this.db = db;
     this.startedAt = startedAt;
+    // Ranges kept for positions that closed while the engine was down.
+    if (!db.readOnly)
+      db.run?.(
+        `DELETE FROM kv WHERE k LIKE '${PREFIX}%' AND CAST(substr(k, ${PREFIX.length + 1}) AS INTEGER) NOT IN (SELECT id FROM positions WHERE status='open')`,
+      );
   }
   private key(id: number) {
-    return `eth-strat.entry-bar.${id}`;
+    return PREFIX + id;
   }
   /** One executable print. `open` is the book's open positions. */
   observe(open: readonly Position[], symbol: string, price: number, time: number) {
     if (symbol !== 'ETHUSD') return;
+    const held = new Set<number>();
     for (const p of open) {
       if (p.scannerId !== ETH_STRAT || p.symbol !== symbol) continue;
+      held.add(p.id);
       // Only a position opened while this process was watching has an unbroken record.
       if (p.entryAt < this.startedAt || time < p.entryAt) continue;
-      const span = TF_SECONDS[p.tf] * 1000;
-      const end = (Math.floor(p.entryAt / span) + 1) * span;
       let r = this.live.get(p.id);
-      if (!r) this.live.set(p.id, (r = { high: p.entryPrice, low: p.entryPrice, end }));
-      if (time >= end) continue;
+      if (!r) {
+        const span = TF_SECONDS[p.tf] * 1000;
+        const end = (Math.floor(p.entryAt / span) + 1) * span;
+        this.live.set(p.id, (r = { high: p.entryPrice, low: p.entryPrice, end, frozen: false }));
+      }
+      if (r.frozen || time >= r.end) continue;
       if (price > r.high) r.high = price;
       if (price < r.low) r.low = price;
     }
+    // A closed position needs its range no longer, in memory or on disk.
+    for (const [id, r] of this.live)
+      if (!held.has(id)) {
+        this.live.delete(id);
+        if (r.frozen) this.db.run?.('DELETE FROM kv WHERE k=?', this.key(id));
+      }
   }
   /** The post-fill extremes once the entry bar has closed; undefined when they were not fully observed. */
   range(p: Pick<Position, 'id' | 'entryAt' | 'entryPrice' | 'tf'>, lastClosedBar: number) {
     const span = TF_SECONDS[p.tf] * 1000;
     const start = Math.floor(p.entryAt / span) * span;
     if (lastClosedBar < start) return undefined;
+    const seen = this.live.get(p.id);
+    if (seen?.frozen) return { high: seen.high, low: seen.low };
     const saved = this.db.kvGet<{ high: number; low: number }>(this.key(p.id));
-    if (saved && saved.high >= saved.low && saved.low > 0) return saved;
+    if (saved && saved.high >= saved.low && saved.low > 0) {
+      // Read after a restart: remember it so the position's close can clear it.
+      this.live.set(p.id, { ...saved, end: start + span, frozen: true });
+      return saved;
+    }
     if (p.entryAt < this.startedAt) return undefined;
     // A bar with no print after the fill still has the fill itself as its only observation.
-    const r = this.live.get(p.id) ?? { high: p.entryPrice, low: p.entryPrice };
+    const r = seen ?? { high: p.entryPrice, low: p.entryPrice, end: start + span, frozen: false };
+    r.frozen = true;
+    this.live.set(p.id, r);
     const frozen = { high: r.high, low: r.low };
     // Later runs, and a restart, must read the same candle the first run read.
     this.db.kvSet(this.key(p.id), frozen);
-    this.live.delete(p.id);
     return frozen;
+  }
+  /** How many positions are tracked; for tests and diagnostics. */
+  get tracked() {
+    return this.live.size;
   }
 }
 

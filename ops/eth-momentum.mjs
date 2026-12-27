@@ -1,7 +1,15 @@
 // ETH Paper research only. Every policy starts from the original funded entry.
 // The module has no broker, settings, store or routing dependencies.
 import assert from 'node:assert/strict';
-import { feeFor, fillExit, impactOnly, leverageForStop, slip, splitLegs } from '../server/src/paper/logic.ts';
+import {
+  economicFills,
+  feeFor,
+  fillExit,
+  impactOnly,
+  leverageForStop,
+  slip,
+  splitLegs,
+} from '../server/src/paper/logic.ts';
 import { priceExit } from '../server/src/paper/exitExecution.ts';
 import { isExecutableTrade } from '../server/src/execution/tradeFreshness.ts';
 import { fresh, sign, net, applyFunding } from './eth-exit-controls.mjs';
@@ -271,7 +279,8 @@ export function settleOriginal(run, item, from = 1) {
   const { x } = run,
     { p, cfg, market } = item;
   let original = p.qty;
-  for (const f of p.fills.slice(from)) {
+  // Funding reconciled after a later execution is settled where it took effect.
+  for (const f of economicFills(p.fills, p.entryAt).slice(from)) {
     if (f.reason === 'funding') {
       if (x.qtyOpen) applyFunding(x, f, original);
       continue;
