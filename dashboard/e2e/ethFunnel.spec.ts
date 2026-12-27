@@ -36,6 +36,7 @@ test('the signal funnel shows what was collected, what was eligible, where signa
         stages: {
           'record-only': 16274 * k,
           margin: 1579 * k,
+          risk: 2 * k,
           market: 378 * k,
           levels: 42 * k,
           position: 84 * k,
@@ -77,6 +78,7 @@ test('the signal funnel shows what was collected, what was eligible, where signa
   await expect(first).toContainText('1,579')
   await expect(first).toContainText('71%')
   await expect(stopped).toContainText('4 resting at a limit · 133 at market')
+  await expect(stopped.getByRole('row', { name: /loss limit, drawdown lock or pause/ })).toContainText('2')
   await expect(funnel.getByRole('region', { name: 'By timeframe' }).getByRole('row')).toHaveCount(4)
   await expect(
     funnel.getByRole('region', { name: 'Commonest reasons' }).getByRole('listitem').first(),

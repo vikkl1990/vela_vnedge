@@ -19,6 +19,9 @@ test('each recorded action lands in one stage of the funnel', () => {
     ['rejected:margin or leverage cap exhausted', 'margin'],
     ['rejected:risk regime: ATR 0.04% < 0.3%', 'market'],
     ['rejected:risk regime: choppy (efficiency 0.12 < 0.25)', 'market'],
+    ['rejected:risk drawdown lock: equity fell 15.0% from its high (limit 15%); unlock by hand', 'risk'],
+    ['rejected:risk manual halt (manual)', 'risk'],
+    ['rejected:risk daily loss limit reached', 'risk'],
     ['ignored:already in position', 'position'],
     ['rejected:risk re-entry cooldown: ETHUSD stopped by x', 'position'],
     ['rejected:executable price crossed or changed the scanner stop or targets', 'levels'],
@@ -105,6 +108,7 @@ test('the report counts the window by stage, timeframe, reason and how entries w
       {
         'record-only': 2,
         margin: 2,
+        risk: 0,
         market: 1,
         levels: 0,
         position: 0,

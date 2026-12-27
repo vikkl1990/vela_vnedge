@@ -13,6 +13,7 @@ const report: FunnelReport = {
   stages: {
     'record-only': 800,
     margin: 140,
+    risk: 6,
     market: 30,
     levels: 0,
     position: 10,
@@ -43,6 +44,7 @@ test('where eligible signals stopped is listed largest first, as a share of the 
       ['margin', 140],
       ['market', 30],
       ['position', 10],
+      ['risk', 6],
       ['no-fill', 4],
       ['waiting', 2],
     ],
