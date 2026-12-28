@@ -9,7 +9,7 @@ import { ETH_SCALPING_FRAMES as frames } from '../lib/timeframes'
 import studies from '../lib/zeiiermanPublic.json'
 import '../styles/pages/ethDirectory.css'
 
-const groups = ['All', 'Paper', 'Installed', 'Willy Algo', 'Zeiierman', 'Held'] as const
+const groups = ['All', 'Paper', 'Installed', 'Willy Algo', 'Zeiierman', 'AlgoAlpha', 'Held'] as const
 type Group = (typeof groups)[number]
 const zeiierman = new Map(studies.map((s) => [s.id, s]))
 const unavailable = new Map([
@@ -78,6 +78,8 @@ function directory(cfg: Config, index: ScannerIndexEntry[]) {
         id,
         name,
         author,
+        // Recorded and never traded (decision 377).
+        recordOnly: c?.enabled === true && c.recordOnly === true,
         assigned,
         status,
         reader,
@@ -106,6 +108,7 @@ function directory(cfg: Config, index: ScannerIndexEntry[]) {
       return true
     }),
     Zeiierman: rows.filter((r) => r.z),
+    AlgoAlpha: rows.filter((r) => r.author === 'AlgoAlpha'),
     Held: rows.filter((r) => r.status === 'Held'),
   }
 }
@@ -242,6 +245,7 @@ export default function EthScannerDirectory({ tf }: { tf: string }) {
               <small>
                 {r.author}
                 {r.w && ' · ' + r.w.role}
+                {r.recordOnly && ' · record only'}
               </small>
               {r.reader && <code>{r.id}</code>}
             </div>
