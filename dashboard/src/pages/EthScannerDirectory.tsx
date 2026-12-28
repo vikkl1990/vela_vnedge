@@ -1,10 +1,13 @@
+import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { WILLY_CONTRACTS, willyContract, willyScannerCandidates } from '../../../shared/willyContracts'
+import { api } from '../api/client'
 import { useConfig, useScannerIndex } from '../api/queries'
 import type { Config } from '../api/types/config'
 import type { ScannerIndexEntry } from '../api/types/scanner'
 import { ethLink } from '../lib/ethWorkspace'
+import { ruleSummary } from '../lib/scannerRules'
 import { ETH_SCALPING_FRAMES as frames } from '../lib/timeframes'
 import studies from '../lib/zeiiermanPublic.json'
 import '../styles/pages/ethDirectory.css'
@@ -17,6 +20,50 @@ const unavailable = new Map([
   ['CeUI4gJs', 'Restricted'],
   ['mAqEoupb', 'Removed'],
 ])
+
+// Entry and exit rules in plain words, fetched when a row is opened.
+function Rules({ id, recordOnly }: { id: string; recordOnly: boolean }) {
+  const q = useQuery({
+    queryKey: ['scanner-contract', id],
+    queryFn: () => api.scannerContract(id),
+    staleTime: 600_000,
+  })
+  if (q.isPending) return <p className="ed-rules">Loading rules…</p>
+  if (q.error || !q.data) return <p className="ed-rules">Rules are not available for this scanner.</p>
+  const r = ruleSummary(q.data, recordOnly)
+  const context = q.data.summary.role === 'context'
+  const list = (items: string[]) =>
+    items.length ? (
+      <ul>
+        {items.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
+    ) : (
+      <p>
+        {context ? 'None: this script marks context or levels and gives no entry signal.' : 'None recorded.'}
+      </p>
+    )
+  return (
+    <div className="ed-rules" role="region" aria-label="Entry and exit rules">
+      {r.idea && <p>{r.idea}</p>}
+      <dl>
+        <dt>Long entry</dt>
+        <dd>{list(r.long)}</dd>
+        <dt>Short entry</dt>
+        <dd>{list(r.short)}</dd>
+        <dt>Script stop</dt>
+        <dd>{r.stop}</dd>
+        <dt>Script target</dt>
+        <dd>{r.target}</dd>
+        <dt>Script exit</dt>
+        <dd>{r.exit}</dd>
+        <dt>Desk exit</dt>
+        <dd>{r.desk}</dd>
+      </dl>
+    </div>
+  )
+}
 
 // Keep each reader's own assignments. Several scripts have more than one executable reader.
 function directory(cfg: Config, index: ScannerIndexEntry[]) {
@@ -123,6 +170,7 @@ export default function EthScannerDirectory({ tf }: { tf: string }) {
   const [group, setGroup] = useState<Group>('All')
   const [frame, setFrame] = useState('')
   const [query, setQuery] = useState('')
+  const [open, setOpen] = useState<string | null>(null)
   const [limit, setLimit] = useState(40)
   if (!data || registry.isError || cfg.isError)
     return registry.isError || cfg.isError ? (
@@ -280,6 +328,15 @@ export default function EthScannerDirectory({ tf }: { tf: string }) {
             </div>
             <div className="ed-links">
               {r.chart && <Link to={ethLink('chart', selected, r.id)}>Chart</Link>}
+              {r.reader && (
+                <button
+                  className="ed-rules-toggle"
+                  aria-expanded={open === r.id}
+                  onClick={() => setOpen(open === r.id ? null : r.id)}
+                >
+                  Entry / exit
+                </button>
+              )}
               {r.w && <Link to={ethLink('willy', selected, r.id)}>Rules</Link>}
               {r.url && (
                 <a href={r.url} target="_blank" rel="noopener noreferrer">
@@ -287,6 +344,7 @@ export default function EthScannerDirectory({ tf }: { tf: string }) {
                 </a>
               )}
             </div>
+            {open === r.id && <Rules id={r.id} recordOnly={r.recordOnly} />}
           </article>
         )
       })}
