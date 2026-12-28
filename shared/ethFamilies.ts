@@ -1,10 +1,16 @@
-/** The three script families shown on the Scanner chart page, in tab order. */
-export const ETH_FAMILIES = ["willy", "zeiierman", "algoalpha"] as const;
+/** The script families shown on the Scanner chart page, in tab order. */
+export const ETH_FAMILIES = [
+  "willy",
+  "zeiierman",
+  "algoalpha",
+  "vnedge",
+] as const;
 export type EthFamily = (typeof ETH_FAMILIES)[number];
 export const ETH_FAMILY_NAME: Record<EthFamily, string> = {
   willy: "Willy",
   zeiierman: "Zeiierman",
   algoalpha: "AlgoAlpha",
+  vnedge: "VN Edge",
 };
 
 /** What one scanner did on one timeframe in the reporting window. */
@@ -65,5 +71,7 @@ export function familyOf(
   const text = s.name + " " + s.file;
   if (/zeiierman/i.test(text)) return "zeiierman";
   if (/algoalpha/i.test(text)) return "algoalpha";
+  // In-house scripts are filed as OPERATOR<number>-<name>-operator.pine.
+  if (/^OPERATOR\d+-/.test(s.file)) return "vnedge";
   return undefined;
 }

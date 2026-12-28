@@ -14,6 +14,11 @@ const meta = new Map(
     ['vwap-range-breakout', 'VWAP Range Breakout (Zeiierman)', '6W1FuMlT-VWAP-Range-Breakout-Zeiierman.pine'],
     ['kalman-step-signals', 'Kalman Step Signals [AlgoAlpha]', 'x-Kalman-Step-Signals-AlgoAlpha.pine'],
     ['some-other-script', 'Some Other Script', 'y-Some-Other.pine'],
+    [
+      'volume-breakout-20-bar-operator',
+      'Volume Breakout (20-bar)',
+      'OPERATOR10-Volume-Breakout-20-Bar-operator.pine',
+    ],
   ].map(([id, name, file]) => [id, { id, name, file }]),
 );
 const cfg = {
@@ -23,6 +28,7 @@ const cfg = {
     'vwap-range-breakout': { enabled: true, pairs: pairs(['15m']) },
     'kalman-step-signals': { enabled: true, recordOnly: true, pairs: pairs(FRAMES) },
     'some-other-script': { enabled: true, pairs: pairs(['1m']) },
+    'volume-breakout-20-bar-operator': { enabled: true, recordOnly: true, pairs: pairs(['5m']) },
     'trend-tracer': { enabled: false, pairs: pairs(['1m']) },
   },
 } as unknown as AppConfig;
@@ -31,6 +37,7 @@ test('a script is placed by its own identity', () => {
   assert.equal(familyOf(meta.get('precision-sniper')!, true), 'willy');
   assert.equal(familyOf(meta.get('vwap-range-breakout')!, false), 'zeiierman');
   assert.equal(familyOf(meta.get('kalman-step-signals')!, false), 'algoalpha');
+  assert.equal(familyOf(meta.get('volume-breakout-20-bar-operator')!, false), 'vnedge');
   assert.equal(familyOf(meta.get('some-other-script')!, false), undefined);
 });
 
@@ -91,8 +98,13 @@ test('each enabled scanner is listed under its family with what it recorded per 
   assert.equal(r.hours, 24);
   assert.deepEqual(
     Object.fromEntries(Object.entries(r.families).map(([k, v]) => [k, v.map((s) => s.id)])),
-    { willy: ['precision-sniper'], zeiierman: ['vwap-range-breakout'], algoalpha: ['kalman-step-signals'] },
-    'a script outside the three families and a disabled scanner are not listed',
+    {
+      willy: ['precision-sniper'],
+      zeiierman: ['vwap-range-breakout'],
+      algoalpha: ['kalman-step-signals'],
+      vnedge: ['volume-breakout-20-bar-operator'],
+    },
+    'a script outside the families and a disabled scanner are not listed',
   );
   const kalman = r.families.algoalpha[0];
   assert.equal(kalman.recordOnly, true);

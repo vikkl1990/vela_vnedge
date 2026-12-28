@@ -35,7 +35,7 @@ export default function EthFamilies({ tf }: { tf: string }) {
   })
   const scores = new Map((card.data?.scores ?? []).map((s) => [s.scannerId, s]))
   const byScore = params.get('sort') === 'score'
-  const list = q.data ? orderScanners(q.data.families[tab], scores, byScore) : undefined
+  const list = q.data ? orderScanners(q.data.families[tab] ?? [], scores, byScore) : undefined
   const totals = familyTotals(list)
   const go = (next: Record<string, string | null>) => {
     const p = new URLSearchParams(params)
