@@ -101,6 +101,7 @@ test('the scanner chart has a tab per family, a board of recorded moves, and put
     /Willy\s*1 scanners/,
     /Zeiierman\s*0 scanners/,
     /AlgoAlpha\s*1 scanners/,
+    /VN Edge\s*0 scanners/,
   ])
   await expect(tabs.getByRole('tab', { name: /Willy/ })).toHaveAttribute('aria-selected', 'true')
 
@@ -120,6 +121,11 @@ test('the scanner chart has a tab per family, a board of recorded moves, and put
   // A family with nothing assigned says so.
   await tabs.getByRole('tab', { name: /Zeiierman/ }).click()
   await expect(page.getByText('No Zeiierman scanner is assigned to the ETH desk yet.')).toBeVisible()
+
+  // The in-house family has its own tab, and tolerates a report from a server without it.
+  await tabs.getByRole('tab', { name: /VN Edge/ }).click()
+  await expect(page).toHaveURL(/tab=vnedge/)
+  await expect(page.getByText('No VN Edge scanner is assigned to the ETH desk yet.')).toBeVisible()
 
   // AlgoAlpha: record-only, on all seven frames; selecting a cell puts it on the chart.
   await tabs.getByRole('tab', { name: /AlgoAlpha/ }).click()
