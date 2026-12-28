@@ -20,6 +20,7 @@ const pairs = Object.entries(config)
   .flatMap(([scanner, s]) => s.pairs.map((p) => scanner + '/' + p.tf))
   .sort()
 const entries = Object.keys(config).map((key) => ({ ...scanners[0], name: key, id: key }))
+const algo = 'adaptive-macd-deluxe'
 const library = [
   ...entries,
   ...scanners.slice(20).map((s) => ({ ...s, active: false, enabled: false })),
@@ -150,4 +151,33 @@ test('scanner shortcut preserves the reader and pins it above other live rows', 
     .click()
   await expect(page.locator('.ed-assignments a')).toHaveCount(pairs.length)
   expect(writes).toEqual([])
+})
+
+test('AlgoAlpha scanners have their own filter and are marked record only', async ({ page }) => {
+  test.skip(!!process.env.ETH_DIRECTORY_ROWS, 'uses the sample library')
+  // Later routes win, so this test alone sees one AlgoAlpha scanner.
+  await page.route('**/api/config', (route) =>
+    route.fulfill({
+      json: {
+        runtimeProfile: 'eth-scalping',
+        execution: { mode: 'paper' },
+        paper: {},
+        symbols: ['ETHUSD'],
+        timeframes: tfs,
+        incubator: { paperOnlyCells: tfs.map((tf) => ({ symbol: 'ETHUSD', tf })) },
+        scanners: { ...config, [algo]: { ...assignment('5m'), recordOnly: true } },
+      },
+    }),
+  )
+  await page.route('**/api/scanners?view=lite', (route) =>
+    route.fulfill({
+      json: [...library, { ...scanners[0], id: algo, name: 'Adaptive MACD Deluxe', author: 'AlgoAlpha' }],
+    }),
+  )
+  await page.goto('/eth-scalping/scanners?tf=5m')
+  const dir = page.getByRole('region', { name: 'Scanner directory' })
+  await dir.getByRole('button', { name: 'AlgoAlpha 1' }).click()
+  await expect(dir.locator('article')).toHaveCount(1)
+  await expect(dir.locator('article')).toContainText('Adaptive MACD Deluxe')
+  await expect(dir.locator('article')).toContainText('AlgoAlpha · record only')
 })

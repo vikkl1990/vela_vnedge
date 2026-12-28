@@ -133,6 +133,8 @@ export interface ScannerConfig {
   inputs?: Record<string, number | string | boolean>
   pairs?: Array<{ symbol: string; tf: string }>
   hidden?: boolean
+  /** Signals are recorded and never traded. */
+  recordOnly?: boolean
   enabled: boolean
   symbols: string[] | null
   timeframes: string[] | null
