@@ -181,3 +181,35 @@ test('AlgoAlpha scanners have their own filter and are marked record only', asyn
   await expect(dir.locator('article')).toContainText('Adaptive MACD Deluxe')
   await expect(dir.locator('article')).toContainText('AlgoAlpha · record only')
 })
+
+test('a row opens its entry and exit rules in plain words', async ({ page }) => {
+  test.skip(!!process.env.ETH_DIRECTORY_ROWS, 'uses the sample library')
+  await page.route('**/api/scanners/*/contract', (route) =>
+    route.fulfill({
+      json: {
+        summary: { intent: 'Trades the trail flip.' },
+        author: {
+          entries: [
+            { side: 'long', marker: 'LONG', condition: 'Close above the Band 3 trail.' },
+            { side: 'short', marker: 'SHORT', condition: 'Close below the Band 3 trail.' },
+          ],
+          stop: { has: true, how: 'wick of the entry bar' },
+          targets: { has: false, how: 'none' },
+          exit: { has: false, how: 'none; opposite signal only' },
+        },
+        policy: { exitMode: 'both' },
+      },
+    }),
+  )
+  await page.goto('/eth-scalping/scanners?tf=5m')
+  const row = page.locator('article[data-reader="' + id + '"]')
+  await row.getByRole('button', { name: 'Entry / exit' }).click()
+  const rules = row.getByRole('region', { name: 'Entry and exit rules' })
+  await expect(rules).toContainText('Close above the Band 3 trail.')
+  await expect(rules).toContainText('Close below the Band 3 trail.')
+  await expect(rules).toContainText('Wick of the entry bar')
+  await expect(rules).toContainText('the desk sets its own targets')
+  await expect(rules).toContainText('whichever comes first')
+  await row.getByRole('button', { name: 'Entry / exit' }).click()
+  await expect(rules).toHaveCount(0)
+})
