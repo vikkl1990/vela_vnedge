@@ -9,5 +9,6 @@ Scripts behind the entries in `../findings.json`. They are not part of the night
 | `extract_book.js` | Run on the VM: reads `/opt/vnedge/data/replay/*.ndjson.gz` and writes one row a second (best bid, ask, sizes, buy and sell volume) | Input for the next two |
 | `book1s.py` | `chartfix/eth_book_1s.csv` from the extractor | Order book at 1 second |
 | `altbook.py` | `chartfix/alt_book_1s.csv` (the extractor with the symbol filter inverted and a symbol column) | Other perpetuals |
+| `breakout.py`, `breakout_hold.py` | `<SYMBOL>_1m.csv` per market (time, open, high, low, close, volume) and `products.json` (tick and spread per market) | Volume breakout of the prior 20-bar range; the second script shows the holdout for the one combination that passed |
 
-All of them choose on a training span and look at the holdout once. Results are before fees.
+All of them choose on a training span and look at the holdout once. Results are before fees, except the breakout study, which is after fees and spread.

@@ -26,5 +26,12 @@
     "data": "About one day of quotes for each market",
     "measured": "Spreads run from 1 to 24 bps, so crossing costs more than on ETH. Nothing consistent between the first two thirds of the day and the rest.",
     "verdict": "Not conclusive: one day is too short."
+  },
+  {
+    "date": "2026-12-28",
+    "title": "Volume breakout of the prior 20-bar range on 11 Delta perpetuals",
+    "data": "One-minute candles, January to December 2026, for ETH, BTC, SOL, ZEC, XMR, VVV, PEPE, INIT, BLESS, EVAA and SKYAI",
+    "measured": "45 combinations of timeframe (5m to 1d), volume ratio (none, 1.5, 2.5) and side. On 5m and 15m every one loses 21 to 26 bps a trade after fees. One passed training: 4h, long only, volume at least 2.5 times average (178 trades, +375 bps). On the holdout it averaged +232 bps over 85 trades, but 9 of 11 markets lost, the median trade lost 239 bps and one market (EVAA) made more than the whole profit. ETH: 5 holdout trades, all losses.",
+    "verdict": "Not robust: the result is one market's run. The scanner (volume-breakout-20-bar-operator) is kept record only."
   }
 ]
