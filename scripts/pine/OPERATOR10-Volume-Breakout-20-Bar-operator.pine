@@ -1,0 +1,58 @@
+// VN Edge in-house scanner. Not a TradingView publication.
+// Model: a bar that closes beyond the high or low of the prior N bars, on volume at least a set
+// multiple of its own prior N-bar average. Exit: a close back through the broken level, or a bar limit.
+//@version=6
+indicator("Volume Breakout (20-bar) [operator]", "Operator - Volume Breakout", overlay = true)
+
+len      = input.int(20, "Lookback bars", minval = 2)
+volMult  = input.float(1.5, "Volume ratio (0 = off)", minval = 0, step = 0.1)
+holdBars = input.int(10, "Maximum bars held", minval = 1)
+
+// The level is fixed before the bar opens: the current bar is never part of it.
+hi     = ta.highest(high, len)[1]
+lo     = ta.lowest(low, len)[1]
+avgVol = ta.sma(volume, len)[1]
+ratio  = avgVol > 0 ? volume / avgVol : na
+volOk  = volMult == 0 or (not na(ratio) and ratio >= volMult)
+
+var int   pos   = 0
+var float level = na
+var int   held  = 0
+
+bool exitLong  = false
+bool exitShort = false
+bool wasFlat   = pos == 0
+
+if barstate.isconfirmed and pos != 0
+    held += 1
+    if pos == 1 and (close < level or held >= holdBars)
+        exitLong := true
+        pos := 0
+    else if pos == -1 and (close > level or held >= holdBars)
+        exitShort := true
+        pos := 0
+
+bool longBreak  = barstate.isconfirmed and wasFlat and not na(hi) and close > hi and volOk
+bool shortBreak = barstate.isconfirmed and wasFlat and not na(lo) and close < lo and volOk
+
+if longBreak
+    pos := 1
+    level := hi
+    held := 0
+else if shortBreak
+    pos := -1
+    level := lo
+    held := 0
+
+plot(hi, "Prior high", color = color.new(color.teal, 40))
+plot(lo, "Prior low", color = color.new(color.red, 40))
+plot(pos != 0 ? level : na, "Breakout level", color = color.new(color.orange, 0), style = plot.style_linebr)
+plot(ratio, "Volume ratio", display = display.data_window)
+
+plotshape(longBreak, "Long Breakout", shape.triangleup, location.belowbar, color.teal, size = size.small)
+plotshape(shortBreak, "Short Breakout", shape.triangledown, location.abovebar, color.red, size = size.small)
+
+alertcondition(longBreak, title = "Long Breakout", message = "Close above the prior high on volume")
+alertcondition(shortBreak, title = "Short Breakout", message = "Close below the prior low on volume")
+alertcondition(exitLong, title = "Exit Long", message = "Close back below the level, or bar limit")
+alertcondition(exitShort, title = "Exit Short", message = "Close back above the level, or bar limit")

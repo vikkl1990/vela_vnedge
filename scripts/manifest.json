@@ -55691,5 +55691,21 @@
   "status": "ok",
   "reason": null,
   "overlay": true
+ },
+ {
+  "id": "volume-breakout-20-bar-operator",
+  "name": "Volume Breakout (20-bar)",
+  "author": "operator",
+  "file": "OPERATOR10-Volume-Breakout-20-Bar-operator.pine",
+  "url": null,
+  "pub": null,
+  "access": "Open-source script",
+  "pineVersion": "6",
+  "lines": 58,
+  "updated": "2026-12-28",
+  "scriptType": "indicator",
+  "status": "ok",
+  "reason": null,
+  "overlay": true
  }
 ]
